@@ -1,56 +1,106 @@
-# Welcome to your Expo app 👋
+# MyReels (مشغلي)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A personal, offline, read-only Android app that plays your phone gallery videos in a
+TikTok-style vertical feed. Arabic UI, dark theme, portrait only.
 
-## Get started
+**Hard rules baked into the design:** the app never moves, renames, deletes or writes
+any media file. No network use. No analytics. All data stays on the device.
 
-1. Install dependencies
+## Features
 
-   ```bash
-   npm install
-   ```
+- **Vertical video feed** from the device gallery (MediaStore videos), synced automatically
+  (app start / foreground / gallery change listener / manual rescan).
+- **Folders built automatically** from gallery albums (TikTok, WhatsApp Video, Download,
+  Camera… mapped to Arabic display names). One video belongs to exactly one folder.
+  Unmatched videos go to **غير مصنف**.
+- **Feed scopes**: general feed (mixed, seeded shuffle, unseen first) or a single-folder
+  feed (unseen newest first, then seen).
+- **Seen rule**: seen only after watching min(10 s, 80% of duration) of real playback
+  (seeks/pauses never count). Under that it stays unseen and can reappear.
+- **Like** (heart) — a flag; the liked view is the pseudo-folder **المعجب بها**.
+  The video never moves or duplicates.
+- **Comments** — plain-text personal notes per video in a TikTok-style bottom sheet
+  (add / edit / delete, Arabic dates, 2000-char limit).
+- **Share** — shares the actual video file through the Android share sheet
+  (cache-copy fallback, the original is never touched).
+- **Per-video playback speed** (0.5–2x, persisted per video), **global mute** (persisted).
+- **Gestures**: single tap = play/pause, double tap = zoom toggle (2.5x at tap point),
+  pinch 1x–4x, pan while zoomed with edge clamping, vertical swipe = next/previous.
+- **Clean screen mode**, **fullscreen for landscape videos**, loop playback,
+  keep-awake while playing, immersive navigation bar in the feed.
+- Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
-2. Start the app
+## Tech stack
 
-   ```bash
-   npx expo start
-   ```
+- Expo SDK 58 (latest stable), React Native 0.88, TypeScript strict, expo-router,
+  New Architecture.
+- expo-video (NOT the deprecated expo-av), expo-media-library (legacy stable API,
+  video-granular permission), expo-sqlite (WAL + FK, migrations by user_version),
+  expo-sharing, expo-file-system, expo-video-thumbnails, expo-haptics, expo-keep-awake,
+  expo-navigation-bar, zustand, @expo-google-fonts/cairo.
+- Development build required (`npx expo run:android`) — **Expo Go is NOT supported**
+  (media library access is limited there).
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Project setup
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Run (development build on a real device)
 
-### Other setup steps
+```bash
+npm run android          # npx expo run:android — builds and installs a dev build
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+You need Android Studio / SDK + a connected device or emulator.
 
-## Learn more
+## Scripts
 
-To learn more about developing your project with Expo, look at the following resources:
+| Script | Command | What it does |
+|---|---|---|
+| typecheck | `npm run typecheck` | `tsc --noEmit` (strict, zero errors) |
+| lint | `npm run lint` | `expo lint` (zero errors) |
+| test | `npm test` | jest-expo unit tests (73 cases) |
+| android | `npm run android` | development build |
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Release APK
 
-## Join the community
+The release APK is built with the EAS `preview` profile (`buildType: apk`):
 
-Join our community of developers creating universal apps.
+```bash
+# locally, logged into EAS
+npx eas build --platform android --profile preview
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+# or just push to GitHub — the workflow .github/workflows/eas-build.yml
+# queues an EAS build automatically (uses the EXPO_TOKEN repo secret)
+```
+
+The APK is a sideload-able internal build (`distribution: internal`).
+
+## Architecture (one-direction: UI → state → services → data)
+
+```
+src/
+  app/            expo-router routes (thin composition only)
+    (tabs)/       الرئيسية (general feed) / المجلدات / الإعدادات
+    folder/[id]   folder detail grid
+    feed/[scope]  scoped feed (folder id or liked) + startVideoId
+  domain/         PURE business rules (no React/Expo imports, unit-tested)
+    seenRules / feedOrder / folderMapping / aspectFit / relink
+  data/           SQLite: db, migrations, videos/folders/comments/settings repos
+  services/       permissions / mediaSync / share / thumbnails / logger
+  state/          zustand stores (write-through to DB)
+    libraryStore / feedStore / uiStore / settingsStore
+  features/       feed / folders / onboarding / ui components
+  __tests__/      unit tests for domain + stores + migrations
+```
+
+DB is the source of truth; on launch all rows load into `libraryStore`; every
+mutation is write-through (DB first, then store). The feed queue is a frozen
+array of video ids; new sync arrivals are inserted at activeIndex+3.
+
+## Privacy
+
+Read-only video access (`READ_MEDIA_VIDEO`, blocked: write/images/audio/location).
+Nothing ever leaves the device — no network, no analytics, no telemetry.
