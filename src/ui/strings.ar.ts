@@ -120,6 +120,8 @@ export const strings = {
   openSettings: 'فتح إعدادات النظام',
   limitedAccessBanner: 'لديك وصول محدد لجزء من الفيديوهات فقط',
   preparing: 'جارٍ التهيئة…',
+  errorDetails: 'تفاصيل الخطأ (للمطوّر)',
+  sendErrorLog: 'إرسال سجل الأخطاء',
 
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',
