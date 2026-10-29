@@ -9,6 +9,7 @@ import { UNSORTED_DISPLAY_NAME, UNSORTED_FOLDER_ID, mapAlbumTitleToDisplayName }
 import { planSync, type CollectedEntry } from '../domain/syncDiff';
 import { libraryStore } from '../state/libraryStore';
 import { hasVideoPermission } from './permissions';
+import { appendErrorLog } from '../ui/errorLog';
 
 /**
  * Media sync (plan 5.2): full + incremental scan, diff, relink, mutex,
@@ -22,6 +23,20 @@ export type SyncResult = {
   missing: number;
   relinked: number;
 };
+
+/**
+ * Explicit outcome: a null-returning API made callers show "done" even when
+ * the scan failed silently (finding F18 — 0 videos + "last scan: never" while
+ * the release build swallowed the thrown error).
+ */
+export type SyncOutcome =
+  | { status: 'ok'; result: SyncResult }
+  | { status: 'skipped'; reason: 'permission' | 'busy' }
+  | { status: 'failed'; error: Error };
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
 
 const PAGE_SIZE = 200;
 const LISTENER_DEBOUNCE_MS = 1500;
@@ -175,29 +190,38 @@ export type SyncOptions = {
 
 /**
  * Runs a sync under a mutex. If a sync is already running, schedules exactly
- * one follow-up run and returns null immediately.
+ * one follow-up run and returns a 'skipped' outcome immediately.
  */
-export async function syncLibrary(options: SyncOptions = {}): Promise<SyncResult | null> {
+export async function syncLibrary(options: SyncOptions = {}): Promise<SyncOutcome> {
   if (!(await hasVideoPermission())) {
-    return null;
+    return { status: 'skipped', reason: 'permission' };
   }
   if (syncing) {
     followUpRequested = true;
-    return null;
+    return { status: 'skipped', reason: 'busy' };
   }
   syncing = true;
   libraryStore.getState().setSyncing(true);
   libraryStore.getState().setSyncProgress(0);
-  let result: SyncResult | null = null;
   try {
-    result = await runSync((found) => {
+    const result = await runSync((found) => {
       libraryStore.getState().setSyncProgress(found);
       options.onProgress?.(found);
     });
+    return { status: 'ok', result };
   } catch (error) {
+    const err = toError(error);
     if (__DEV__) {
-      console.warn('[mediaSync] failed', error);
+      console.warn('[mediaSync] failed', err);
     }
+    // Release builds must not fail silently (F18): record the real error so
+    // the shareable diagnostic log can prove why the library stays empty.
+    appendErrorLog({
+      message: `[mediaSync] ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    return { status: 'failed', error: err };
   } finally {
     syncing = false;
     libraryStore.getState().setSyncing(false);
@@ -209,7 +233,6 @@ export async function syncLibrary(options: SyncOptions = {}): Promise<SyncResult
       }, 250);
     }
   }
-  return result;
 }
 
 /** Registers app-start / foreground / gallery-change triggers once. */

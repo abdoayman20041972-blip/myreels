@@ -110,6 +110,8 @@ export const strings = {
   aboutSection: 'حول التطبيق',
   versionLabel: 'الإصدار',
   rescanDoneToast: 'تم فحص المكتبة',
+  syncFailedToast: 'تعذّر فحص المكتبة',
+  syncBusyToast: 'الفحص قيد التنفيذ بالفعل',
 
   // Permission screen
   allowVideos: 'السماح بالوصول للفيديوهات',

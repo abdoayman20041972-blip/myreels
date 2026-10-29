@@ -11,6 +11,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/cairo';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
+import { appendErrorLog } from '@/ui/errorLog';
 import { ToastHost } from '@/ui/Toast';
 import { colors } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
@@ -48,6 +49,15 @@ export default function RootLayout() {
         if (__DEV__) {
           console.warn('[boot] failed', error);
         }
+        // F18: boot failures (db/hydrate/permission) must be visible in the
+        // shareable diagnostic log — a silent catch once hid the fact that
+        // startSyncListeners() below never ran, so the library stayed empty.
+        const err = error instanceof Error ? error : new Error(String(error));
+        appendErrorLog({
+          message: `[boot] ${err.message}`,
+          stack: err.stack,
+          at: Date.now(),
+        });
       } finally {
         if (!cancelled) {
           setBooted(true);

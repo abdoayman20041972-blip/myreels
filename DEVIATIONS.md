@@ -117,6 +117,21 @@ used. This file logs every deviation, why it was needed, and its impact.
     requires.
 22. **Share dialog title** — `shareVideoFile` takes a `dialogTitle` option set by
     the UI caller, so services do not import UI strings.
+23. **Native patch for expo-media-library 58.0.13 (patch-package)** — upstream's
+    native permission gate (`hasReadPermissions()` in `MediaLibraryModule.kt`)
+    required `WRITE_EXTERNAL_STORAGE` to be granted on Android < 13, which a
+    read-only app deliberately never has (blocked in `app.json`). Every
+    `getAlbumsAsync`/`getAssetsAsync` call threw "Missing MEDIA_LIBRARY
+    permissions" while the JS permission check (READ-only) reported full access —
+    the library stayed empty forever (finding F18). The patch limits the
+    < 13 branch to `READ_EXTERNAL_STORAGE` and is applied on every install via
+    `postinstall: patch-package` (guarded by `syncFailure.test.ts`).
+24. **Sync outcomes are explicit + failures are visible** — `syncLibrary` returns
+    `ok / skipped(permission|busy) / failed` instead of `SyncResult | null`, and
+    failures are appended to the shareable diagnostic log; settings/folders show
+    a failure toast carrying the real error message; boot failures are recorded
+    as well. Rationale: a null-returning API plus an unconditional success toast
+    once hid a total scan failure in release builds (F18).
 
 ## Could not be verified in this environment
 

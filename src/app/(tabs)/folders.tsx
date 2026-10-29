@@ -12,6 +12,7 @@ import {
 } from '@/state/libraryStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { strings } from '@/ui/strings.ar';
+import { useUiStore } from '@/state/uiStore';
 import { colors, fonts, fontSizes, spacing } from '@/ui/theme';
 
 /**
@@ -27,6 +28,7 @@ export default function FoldersTab() {
   const syncing = useLibraryStore((s) => s.syncing);
   const syncProgress = useLibraryStore((s) => s.syncProgress);
   const [rescanning, setRescanning] = useState(false);
+  const showToast = useUiStore((s) => s.showToast);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
   const pseudo = useMemo(() => computePseudoCounts(videos), [videos]);
@@ -71,9 +73,15 @@ export default function FoldersTab() {
 
   const rescan = useCallback(async () => {
     setRescanning(true);
-    await syncLibrary({ manual: true });
+    const outcome = await syncLibrary({ manual: true });
     setRescanning(false);
-  }, []);
+    // F18: a failed scan must not stay silent here either.
+    if (outcome.status === 'failed') {
+      showToast(`${strings.syncFailedToast} (${outcome.error.message})`);
+    } else if (outcome.status === 'skipped' && outcome.reason === 'busy') {
+      showToast(strings.syncBusyToast);
+    }
+  }, [showToast]);
 
   const isEmpty = videos.size === 0;
 

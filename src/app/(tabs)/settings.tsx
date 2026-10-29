@@ -38,9 +38,17 @@ export default function SettingsTab() {
 
   const rescan = async () => {
     setRescanning(true);
-    await syncLibrary({ manual: true });
+    const outcome = await syncLibrary({ manual: true });
     setRescanning(false);
-    showToast(strings.rescanDoneToast);
+    // F18: never pretend a failed scan succeeded — surface the real error.
+    if (outcome.status === 'ok') {
+      showToast(strings.rescanDoneToast);
+    } else if (outcome.status === 'failed') {
+      showToast(`${strings.syncFailedToast} (${outcome.error.message})`);
+    } else if (outcome.reason === 'busy') {
+      showToast(strings.syncBusyToast);
+    }
+    // 'permission' skip: the permission card above already shows the state.
   };
 
   const confirmReset = () => {
