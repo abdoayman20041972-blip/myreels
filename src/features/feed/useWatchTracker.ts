@@ -1,0 +1,73 @@
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
+import type { VideoPlayer } from 'expo-video';
+import { useLibraryStore } from '@/state/libraryStore';
+import { isCountableDelta } from '@/domain/seenRules';
+
+/**
+ * Watch tracker (plan 5.4). Adds watch-time deltas ONLY when:
+ * the video is active, status is playing, app is foreground, and
+ * 0 < delta <= 1500 ms. Persists every 5 s of accumulated time and on
+ * pause / leaving the item / app background.
+ */
+const PERSIST_INTERVAL_MS = 5000;
+
+export function useWatchTracker(
+  videoId: string | null,
+  player: VideoPlayer | null,
+  isActive: boolean,
+): void {
+  const accumulatedRef = useRef(0);
+
+  useEffect(() => {
+    if (!player || !videoId || !isActive) {
+      return;
+    }
+
+    let lastTime = player.currentTime;
+    let isPlaying = player.playing;
+
+    const flush = (): void => {
+      const buffered = accumulatedRef.current;
+      accumulatedRef.current = 0;
+      if (buffered > 0) {
+        void useLibraryStore.getState().addWatchTime(videoId, buffered);
+      }
+    };
+
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const deltaMs = Math.round((currentTime - lastTime) * 1000);
+      lastTime = currentTime;
+      if (!isPlaying || AppState.currentState !== 'active') {
+        return;
+      }
+      if (!isCountableDelta(deltaMs)) {
+        return;
+      }
+      accumulatedRef.current += deltaMs;
+      if (accumulatedRef.current >= PERSIST_INTERVAL_MS) {
+        flush();
+      }
+    });
+
+    const playingSub = player.addListener('playingChange', ({ isPlaying: playing }) => {
+      isPlaying = playing;
+      if (!playing) {
+        flush();
+      }
+    });
+
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        flush();
+      }
+    });
+
+    return () => {
+      flush();
+      timeSub.remove();
+      playingSub.remove();
+      appSub.remove();
+    };
+  }, [player, videoId, isActive]);
+}

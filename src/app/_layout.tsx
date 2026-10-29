@@ -1,18 +1,116 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import {
+  Cairo_400Regular,
+  Cairo_600SemiBold,
+  Cairo_700Bold,
+  useFonts,
+} from '@expo-google-fonts/cairo';
+import { ErrorBoundary } from '@/ui/ErrorBoundary';
+import { ToastHost } from '@/ui/Toast';
+import { colors } from '@/ui/theme';
+import { openDatabase } from '@/data/db';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useSettingsStore } from '@/state/settingsStore';
+import { PermissionScreen } from '@/features/onboarding/PermissionScreen';
+import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
+import { readVideoPermission } from '@/services/permissions';
+import { startSyncListeners } from '@/services/mediaSync';
+import { clearShareCache } from '@/services/share';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
-SplashScreen.preventAutoHideAsync();
+export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    Cairo_400Regular,
+    Cairo_600SemiBold,
+    Cairo_700Bold,
+  });
+  const [booted, setBooted] = useState(false);
+  const hydrated = useLibraryStore((s) => s.hydrated);
+  const permission = useSettingsStore((s) => s.permission);
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await openDatabase();
+        await useSettingsStore.getState().hydrate();
+        await useLibraryStore.getState().hydrate();
+        await readVideoPermission();
+        await clearShareCache();
+        startSyncListeners();
+      } catch (error) {
+        if (__DEV__) {
+          console.warn('[boot] failed', error);
+        }
+      } finally {
+        if (!cancelled) {
+          setBooted(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (booted && fontsLoaded) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [booted, fontsLoaded]);
+
+  const showApp = booted && permission?.granted === true;
+
+  const renderContent = useCallback(() => {
+    if (!booted || !fontsLoaded) {
+      return null;
+    }
+    if (!showApp) {
+      const denied = permission != null && !permission.granted && !permission.canAskAgain;
+      return (
+        <PermissionScreen
+          denied={denied}
+          onRequest={() => {
+            void import('@/services/permissions').then((m) => m.requestVideoPermission());
+          }}
+          onOpenSettings={() => {
+            void import('@/services/permissions').then((m) => m.openSystemSettings());
+          }}
+        />
+      );
+    }
+    return (
+      <>
+        {permission?.limited ? <LimitedAccessBanner /> : null}
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="folder/[id]" />
+          <Stack.Screen name="feed/[scope]" />
+        </Stack>
+      </>
+    );
+  }, [booted, fontsLoaded, showApp, permission?.limited]);
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <ErrorBoundary>
+          <StatusBar style="light" />
+          {renderContent()}
+          <ToastHost />
+        </ErrorBoundary>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

@@ -1,0 +1,81 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+
+/**
+ * End-of-feed card: message, Start over (new seed), Back (plan 5.5).
+ */
+type EndOfFeedCardProps = {
+  onStartOver: () => void;
+  onBack: () => void;
+};
+
+export function EndOfFeedCard({ onStartOver, onBack }: EndOfFeedCardProps): React.JSX.Element {
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>{strings.endOfFeed}</Text>
+      <Pressable style={styles.primaryButton} onPress={onStartOver} accessibilityLabel={strings.startOver}>
+        <Text style={styles.primaryText}>{strings.startOver}</Text>
+      </Pressable>
+      <Pressable style={styles.secondaryButton} onPress={onBack} accessibilityLabel={strings.back}>
+        <Text style={styles.secondaryText}>{strings.back}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.background,
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xl,
+    textAlign: 'center',
+  },
+  primaryButton: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xxl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  secondaryButton: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xxl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  primaryText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  secondaryText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  emptyText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+  },
+});
+
+/** Empty-state card used when a scope has no videos at all. */
+export function EmptyScopeCard({ message }: { message: string }): React.JSX.Element {
+  return (
+    <View style={styles.container}>
+      <Text style={styles.emptyText}>{message}</Text>
+    </View>
+  );
+}

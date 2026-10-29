@@ -1,0 +1,73 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+
+/**
+ * Dark error card when a video fails to load: skip (next) + retry (plan 6.2).
+ * Never crashes, never auto-deletes anything.
+ */
+type ErrorCardProps = {
+  onSkip: () => void;
+  onRetry: () => void;
+};
+
+export function ErrorCard({ onSkip, onRetry }: ErrorCardProps): React.JSX.Element {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>{strings.playError}</Text>
+      <View style={styles.row}>
+        <Pressable style={styles.secondaryButton} onPress={onSkip} accessibilityLabel={strings.skip}>
+          <Text style={styles.secondaryText}>{strings.skip}</Text>
+        </Pressable>
+        <Pressable style={styles.primaryButton} onPress={onRetry} accessibilityLabel={strings.retry}>
+          <Text style={styles.primaryText}>{strings.retry}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    ...absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.lg,
+    padding: spacing.xl,
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+  },
+  row: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  secondaryButton: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  primaryButton: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  secondaryText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  primaryText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+});
