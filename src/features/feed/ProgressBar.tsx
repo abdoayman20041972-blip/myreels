@@ -54,6 +54,8 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   const pan = Gesture.Pan()
     .runOnJS(true)
     .minDistance(0)
+    .activeOffsetX([-10, 10])
+    .failOffsetY([-12, 12])
     .onBegin(() => setTouching(true))
     .onUpdate((event) => {
       if (widthRef.current <= 0) {
