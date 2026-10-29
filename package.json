@@ -10,7 +10,7 @@
     "lint": "expo lint",
     "test": "jest",
     "test:watch": "jest --watch",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package && node scripts/verify-patch.js"
   },
   "dependencies": {
     "@expo-google-fonts/cairo": "^0.4.2",
