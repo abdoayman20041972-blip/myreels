@@ -6,7 +6,7 @@ import * as foldersRepo from '../data/foldersRepo';
 import { SETTINGS_KEYS, setSetting } from '../data/settingsRepo';
 import type { VideoRow, VideoScanInput } from '../data/types';
 import { UNSORTED_DISPLAY_NAME, UNSORTED_FOLDER_ID, mapAlbumTitleToDisplayName } from '../domain/folderMapping';
-import { fingerprintOf, matchNewAssetToMissing } from '../domain/relink';
+import { planSync, type CollectedEntry } from '../domain/syncDiff';
 import { libraryStore } from '../state/libraryStore';
 import { hasVideoPermission } from './permissions';
 
@@ -50,13 +50,21 @@ function assetToScanInput(
 
 async function collectAssets(
   onProgress?: (found: number) => void,
-): Promise<Map<string, { asset: MediaLibrary.Asset; albumId: string | null; albumTitle: string }>> {
+): Promise<Map<string, CollectedEntry>> {
   const albums = await MediaLibrary.getAlbumsAsync({ includeSmartAlbums: false });
-  const collected = new Map<
-    string,
-    { asset: MediaLibrary.Asset; albumId: string | null; albumTitle: string }
-  >();
+  const collected = new Map<string, CollectedEntry>();
   let found = 0;
+
+  const addAsset = (asset: MediaLibrary.Asset, albumId: string | null, albumTitle: string) => {
+    if (collected.has(asset.id)) {
+      return; // a video belongs to exactly ONE folder: first album wins
+    }
+    collected.set(asset.id, {
+      scan: assetToScanInput(asset, albumId ?? UNSORTED_FOLDER_ID),
+      albumId,
+      albumTitle,
+    });
+  };
 
   for (const album of albums) {
     let after: string | undefined;
@@ -68,9 +76,7 @@ async function collectAssets(
         after,
       });
       for (const asset of page.assets) {
-        if (!collected.has(asset.id)) {
-          collected.set(asset.id, { asset, albumId: album.id, albumTitle: album.title });
-        }
+        addAsset(asset, album.id, album.title);
       }
       found += page.assets.length;
       onProgress?.(found);
@@ -80,16 +86,34 @@ async function collectAssets(
       after = page.endCursor;
     }
   }
+
+  // Sweep ALL videos once and pick up assets that are in NO album — they go to
+  // the unsorted folder (plan 5.2 / plan 1). Without this sweep the unsorted
+  // folder can never be populated, because the album loop above only ever sees
+  // album members.
+  let sweepAfter: string | undefined;
+  for (;;) {
+    const page = await MediaLibrary.getAssetsAsync({
+      mediaType: MediaLibrary.MediaType.video,
+      first: PAGE_SIZE,
+      after: sweepAfter,
+    });
+    for (const asset of page.assets) {
+      addAsset(asset, null, '');
+    }
+    if (!page.hasNextPage || !page.endCursor) {
+      break;
+    }
+    sweepAfter = page.endCursor;
+  }
+  onProgress?.(collected.size);
   return collected;
 }
 
 async function runSync(onProgress?: (found: number) => void): Promise<SyncResult> {
   const db = await openDatabase();
   const collected = await collectAssets(onProgress);
-
   const existing = await videosRepo.getAllVideos(db);
-  const existingById = new Map(existing.map((v) => [v.id, v]));
-  const presentIds = new Set(collected.keys());
 
   // Folders: one per album + unsorted. A video belongs to exactly ONE folder.
   const folderInputs: foldersRepo.FolderInput[] = [];
@@ -112,70 +136,16 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
     created_at: Date.now(),
   });
 
-  const inserts: VideoScanInput[] = [];
-  const updates: VideoScanInput[] = [];
-
-  // Relink: match NEW assets to missing rows by fingerprint before marking missing.
-  const missingCandidates = existing.filter((v) => !presentIds.has(v.id));
-  const relinkTarget = new Map<string, VideoScanInput>(); // oldId -> scan input
-  const consumedNewIds = new Set<string>();
-
-  for (const [assetId, entry] of collected) {
-    if (existingById.has(assetId)) {
-      continue;
-    }
-    const scan = assetToScanInput(
-      entry.asset,
-      entry.albumId ?? UNSORTED_FOLDER_ID,
-    );
-    const match = matchNewAssetToMissing(
-      {
-        filename: scan.filename,
-        durationMs: scan.duration_ms,
-        width: scan.width,
-        height: scan.height,
-      },
-      missingCandidates.filter((row) => !relinkTarget.has(row.id)),
-    );
-    if (match) {
-      relinkTarget.set(match.id, scan);
-      consumedNewIds.add(assetId);
-    }
-  }
-
-  for (const [assetId, entry] of collected) {
-    if (consumedNewIds.has(assetId)) {
-      continue;
-    }
-    const scan = assetToScanInput(
-      entry.asset,
-      entry.albumId ?? UNSORTED_FOLDER_ID,
-    );
-    const current = existingById.get(assetId);
-    if (!current) {
-      inserts.push(scan);
-      continue;
-    }
-    const changed =
-      current.uri !== scan.uri ||
-      current.folder_id !== scan.folder_id ||
-      current.duration_ms !== scan.duration_ms ||
-      current.width !== scan.width ||
-      current.height !== scan.height ||
-      current.file_modified_at !== scan.file_modified_at;
-    if (changed) {
-      updates.push(scan);
-    }
-  }
-
-  // Rows that disappeared now (previously present) -> is_missing = 1.
-  const newlyMissing = existing
-    .filter((v) => !presentIds.has(v.id) && v.is_missing === 0 && !relinkTarget.has(v.id))
-    .map((v) => v.id);
+  // Pure diff (domain/syncDiff.ts): inserts / updates / soft-missing / relinks.
+  const plan = planSync(collected, existing);
 
   await foldersRepo.upsertFolders(db, folderInputs);
-  await videosRepo.applySync(db, { inserts, updates, missingIds: newlyMissing });
-  for (const [oldId, scan] of relinkTarget) {
+  await videosRepo.applySync(db, {
+    inserts: plan.inserts,
+    updates: plan.updates,
+    missingIds: plan.missingIds,
+  });
+  for (const { oldId, scan } of plan.relinks) {
     await videosRepo.relinkMove(db, oldId, scan);
   }
 
@@ -191,10 +161,10 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   libraryStore.getState().setLastSyncAt(now);
 
   return {
-    added: inserts.length,
-    updated: updates.length,
-    missing: newlyMissing.length,
-    relinked: relinkTarget.size,
+    added: plan.inserts.length,
+    updated: plan.updates.length,
+    missing: plan.missingIds.length,
+    relinked: plan.relinks.length,
   };
 }
 
