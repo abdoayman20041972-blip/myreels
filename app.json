@@ -7,13 +7,14 @@
     "icon": "./assets/images/icon.png",
     "scheme": "myreels",
     "userInterfaceStyle": "dark",
-    "platforms": ["android"],
+    "platforms": [
+      "android"
+    ],
     "owner": "abdulrahman2004",
     "android": {
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
       "blockedPermissions": [
-        "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_MEDIA_LOCATION"
@@ -22,7 +23,11 @@
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      }
+      },
+      "permissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -42,7 +47,9 @@
       [
         "expo-media-library",
         {
-          "granularPermissions": ["video"],
+          "granularPermissions": [
+            "video"
+          ],
           "isAccessMediaLocationEnabled": false
         }
       ],
