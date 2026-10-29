@@ -1,0 +1,137 @@
+/**
+ * All user-facing strings (Arabic). No hard-coded text in components (plan 6.1).
+ */
+export const strings = {
+  appName: 'مشغلي',
+
+  // Tabs
+  tabHome: 'الرئيسية',
+  tabFolders: 'المجلدات',
+  tabSettings: 'الإعدادات',
+
+  // Pseudo folders / scopes
+  unsorted: 'غير مصنف',
+  liked: 'المعجب بها',
+  allVideos: 'كل الفيديوهات',
+
+  // Common actions
+  play: 'تشغيل',
+  back: 'رجوع',
+  cancel: 'إلغاء',
+  save: 'حفظ',
+  delete: 'حذف',
+  edit: 'تعديل',
+  send: 'إرسال',
+  close: 'إغلاق',
+  ok: 'حسناً',
+
+  // Feed
+  unseen: 'غير مشاهد',
+  all: 'الكل',
+  endOfFeed: 'خلصت الفيديوهات الجديدة',
+  startOver: 'ابدأ من جديد',
+  playError: 'تعذر تشغيل هذا الفيديو',
+  skip: 'تخطي',
+  retry: 'إعادة المحاولة',
+  comment: 'تعليق',
+  comments: 'التعليقات',
+  commentHint: 'اكتب ملاحظتك على هذا الفيديو',
+  share: 'مشاركة',
+  speed: 'السرعة',
+  mute: 'كتم',
+  unmute: 'إلغاء الكتم',
+  cleanMode: 'الشاشة الخالية',
+  exitCleanMode: 'إظهار الواجهة',
+  fullscreen: 'ملء الشاشة',
+  more: 'المزيد',
+  markUnseen: 'تعليم كغير مشاهدة',
+  videoInfo: 'معلومات الفيديو',
+  speedShortcut: 'السرعة',
+  infoFilename: 'اسم الملف',
+  infoFolder: 'المجلد',
+  infoDuration: 'المدة',
+  infoResolution: 'الدقة',
+  infoDate: 'التاريخ',
+  markedUnseenToast: 'تم تعليم الفيديو كغير مشاهدة',
+  shareStartedToast: 'جارٍ تحضير الملف للمشاركة…',
+  shareDoneToast: 'تمت المشاركة',
+  shareFailedToast: 'تعذرت المشاركة',
+  like: 'إعجاب',
+  unlike: 'إلغاء الإعجاب',
+  loadingFeed: 'جارٍ التحميل…',
+
+  // Empty states
+  emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',
+  emptyFolder: 'لا توجد فيديوهات في هذا المجلد.',
+  emptyLiked: 'لم تعجب بأي فيديو بعد. اضغط على القلب في الفيد.',
+  emptyUnseenFolder: 'شاهدت كل فيديوهات هذا المجلد.',
+
+  // Comments
+  deleteCommentTitle: 'حذف التعليق',
+  deleteCommentBody: 'هل تريد حذف هذا التعليق؟',
+  editComment: 'تعديل التعليق',
+  commentEmptyHint: 'اكتب شيئاً أولاً',
+  commentTooLong: 'التعليق أطول من 2000 حرف',
+
+  // Folders
+  foldersTitle: 'المجلدات',
+  videosCount: 'فيديو',
+  unseenCount: 'غير مشاهد',
+  rescan: 'إعادة فحص المعرض',
+  rescaning: 'جارٍ فحص المعرض…',
+  emptyLibrary: 'لا توجد فيديوهات في المكتبة',
+  emptyLibraryHint: 'أضف فيديوهات للهاتف ثم أعد الفحص',
+  filterAll: 'الكل',
+  filterUnseen: 'غير مشاهد',
+  filterLiked: 'المعجب بها',
+  commentBadge: 'فيديو عليه ملاحظة',
+  unseenDot: 'غير مشاهد',
+  likedBadge: 'معجب به',
+
+  // Folder detail
+  runFolder: 'تشغيل',
+
+  // Settings
+  settingsTitle: 'الإعدادات',
+  permissionSection: 'الوصول للفيديوهات',
+  permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
+  permissionLimited: 'مسموح — وصول محدد لجزء من الفيديوهات',
+  permissionDenied: 'غير مسموح — اضغط للسماح',
+  fixPermission: 'إصلاح الوصول',
+  expandAccess: 'توسيع التحديد',
+  librarySection: 'المكتبة',
+  lastSync: 'آخر فحص',
+  never: 'لم يتم بعد',
+  resetWatch: 'إعادة تعيين سجل المشاهدة',
+  resetWatchConfirmTitle: 'إعادة تعيين سجل المشاهدة',
+  resetWatchConfirmBody:
+    'ستصبح كل الفيديوهات غير مشاهدة. الإعجابات والتعليقات لن تتأثر. هل تريد المتابعة؟',
+  resetDoneToast: 'تم إعادة تعيين سجل المشاهدة',
+  aboutSection: 'حول التطبيق',
+  versionLabel: 'الإصدار',
+  rescanDoneToast: 'تم فحص المكتبة',
+
+  // Permission screen
+  allowVideos: 'السماح بالوصول للفيديوهات',
+  permissionExplain: 'التطبيق يقرأ الفيديوهات فقط ولا يغير أو يرسل أي شيء',
+  permissionDeniedTitle: 'الوصول مرفوض',
+  permissionDeniedBody:
+    'لتمكين التطبيق من عرض فيديوهاتك، اسمح بالوصول من إعدادات النظام ثم عد إلى التطبيق.',
+  openSettings: 'فتح إعدادات النظام',
+  limitedAccessBanner: 'لديك وصول محدد لجزء من الفيديوهات فقط',
+  preparing: 'جارٍ التهيئة…',
+
+  // Accessibility labels
+  a11yLikeButton: 'إعجاب بهذا الفيديو',
+  a11yUnlikeButton: 'إلغاء الإعجاب بهذا الفيديو',
+  a11yCommentsButton: 'عرض التعليقات',
+  a11yShareButton: 'مشاركة هذا الفيديو',
+  a11yCleanModeButton: 'تشغيل الشاشة الخالية',
+  a11yExitCleanModeButton: 'إظهار الواجهة',
+  a11yMoreButton: 'خيارات إضافية',
+  a11yMuteButton: 'كتم الصوت',
+  a11yUnmuteButton: 'إلغاء كتم الصوت',
+  a11ySpeedChip: 'تغيير سرعة التشغيل',
+  a11yFullscreenButton: 'عرض بملء الشاشة',
+  a11yPlayPause: 'تشغيل أو إيقاف',
+} as const;

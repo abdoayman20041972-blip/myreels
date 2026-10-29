@@ -1,0 +1,52 @@
+/**
+ * Database row types (plan 4).
+ */
+
+export type FolderRow = {
+  id: string; // MediaLibrary album id, or 'unsorted'
+  album_title: string;
+  display_name: string;
+  created_at: number;
+};
+
+export type VideoRow = {
+  id: string; // MediaLibrary asset id
+  uri: string;
+  filename: string;
+  folder_id: string;
+  duration_ms: number;
+  width: number | null;
+  height: number | null;
+  file_created_at: number;
+  file_modified_at: number | null;
+  added_to_library_at: number;
+  is_missing: 0 | 1;
+  watched_ms: number;
+  is_seen: 0 | 1;
+  seen_at: number | null;
+  liked: 0 | 1;
+  liked_at: number | null;
+  playback_rate: number;
+  category: string | null; // reserved for future AI classification
+};
+
+export type CommentRow = {
+  id: number;
+  video_id: string;
+  body: string;
+  created_at: number;
+  updated_at: number;
+};
+
+/** Input for inserting/updating videos from a MediaLibrary scan. */
+export type VideoScanInput = {
+  id: string;
+  uri: string;
+  filename: string;
+  folder_id: string;
+  duration_ms: number;
+  width: number | null;
+  height: number | null;
+  file_created_at: number;
+  file_modified_at: number | null;
+};
