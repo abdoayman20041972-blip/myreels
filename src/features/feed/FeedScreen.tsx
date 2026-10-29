@@ -12,6 +12,7 @@ import {
   FeedStoreContext,
   useFeedStore,
   type FeedScope,
+  type FeedStore,
 } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
@@ -21,8 +22,12 @@ import { absoluteFill, colors } from '@/ui/theme';
 
 /**
  * Shared feed screen used by the home tab and the scoped /feed/[scope] route.
- * Owns: a per-instance feed store (queue freezing), the screen-local player
- * registry, immersive navigation bar, sheets, share overlay, sheet-open and
+ * FeedScreen itself only creates the per-instance feed store and provides it
+ * via context; ALL consumers (useFeedStore/useFeedStoreInstance) must live in
+ * FeedScreenInner or deeper — a React context provider rendered by a
+ * component applies to its children, never to the component itself.
+ * FeedScreenInner owns: the screen-local player registry, immersive
+ * navigation bar, sheets, share overlay, sheet-open and
  * focus/blur pause/resume of the active player.
  *
  * The home-tab feed stays mounted while other screens are shown on top, so it
@@ -40,12 +45,34 @@ export type FeedScreenProps = {
 /** How many feed screens are currently focused (0 -> restore the system nav bar). */
 let focusedFeedScreens = 0;
 
-export function FeedScreen({
+export function FeedScreen(props: FeedScreenProps): React.JSX.Element {
+  // Per-screen feed store (queue frozen for THIS screen's session). Rendering
+  // the provider HERE and consuming it in FeedScreenInner (a child) is what
+  // makes the context visible to every useFeedStore call below the provider.
+  const storeRef = useRef<FeedStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createFeedStore();
+  }
+  const store = storeRef.current;
+
+  return (
+    <FeedStoreContext.Provider value={store}>
+      <FeedScreenInner {...props} store={store} />
+    </FeedStoreContext.Provider>
+  );
+}
+
+type FeedScreenInnerProps = FeedScreenProps & {
+  store: FeedStore;
+};
+
+function FeedScreenInner({
   scope,
   folderId = null,
   startVideoId = null,
   canGoBack = false,
-}: FeedScreenProps): React.JSX.Element {
+  store,
+}: FeedScreenInnerProps): React.JSX.Element {
   const router = useRouter();
   const hydrated = useLibraryStore((s) => s.hydrated);
   const shareBusy = useUiStore((s) => s.shareBusy);
@@ -55,12 +82,6 @@ export function FeedScreen({
   const wasPlayingBeforeSheetRef = useRef(false);
   const wasPlayingBeforeBlurRef = useRef(false);
 
-  // Per-screen feed store (queue frozen for THIS screen's session).
-  const storeRef = useRef<ReturnType<typeof createFeedStore> | null>(null);
-  if (!storeRef.current) {
-    storeRef.current = createFeedStore();
-  }
-  const store = storeRef.current;
   const playersRef = useRef<PlayerRegistry>(new Map());
   const registerPlayer = useCallback(
     (index: number, player: VideoPlayer | null) => {
@@ -179,66 +200,64 @@ export function FeedScreen({
   }
 
   return (
-    <FeedStoreContext.Provider value={store}>
-      <View style={styles.root}>
-        <FeedList
-          emptyMessage={emptyMessage}
-          onBack={canGoBack ? () => router.back() : null}
-          players={playersRef.current}
-          registerPlayer={registerPlayer}
-        />
+    <View style={styles.root}>
+      <FeedList
+        emptyMessage={emptyMessage}
+        onBack={canGoBack ? () => router.back() : null}
+        players={playersRef.current}
+        registerPlayer={registerPlayer}
+      />
 
-        {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
-        {cleanMode ? (
-          <Pressable
-            style={styles.cleanRestore}
-            onPress={() => useUiStore.getState().setCleanMode(false)}
-            accessibilityLabel={strings.a11yExitCleanModeButton}
-          >
-            <Icon name="eye" size={24} />
-          </Pressable>
-        ) : null}
+      {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
+      {cleanMode ? (
+        <Pressable
+          style={styles.cleanRestore}
+          onPress={() => useUiStore.getState().setCleanMode(false)}
+          accessibilityLabel={strings.a11yExitCleanModeButton}
+        >
+          <Icon name="eye" size={24} />
+        </Pressable>
+      ) : null}
 
-        {/* Loading overlay during share cache-copy (plan 5.10) */}
-        {shareBusy ? (
-          <View style={styles.overlay} pointerEvents="auto">
-            <ActivityIndicator color={colors.text} />
-          </View>
-        ) : null}
+      {/* Loading overlay during share cache-copy (plan 5.10) */}
+      {shareBusy ? (
+        <View style={styles.overlay} pointerEvents="auto">
+          <ActivityIndicator color={colors.text} />
+        </View>
+      ) : null}
 
-        <SpeedSheet
-          visible={activeSheet === 'speed'}
-          currentRate={sheetVideo?.playback_rate ?? 1}
-          onClose={() => useUiStore.getState().closeSheet()}
-          onSelect={(rate) => {
-            if (sheetVideoId) {
-              void useLibraryStore.getState().setPlaybackRate(sheetVideoId, rate);
-            }
-            useUiStore.getState().closeSheet();
-          }}
-        />
+      <SpeedSheet
+        visible={activeSheet === 'speed'}
+        currentRate={sheetVideo?.playback_rate ?? 1}
+        onClose={() => useUiStore.getState().closeSheet()}
+        onSelect={(rate) => {
+          if (sheetVideoId) {
+            void useLibraryStore.getState().setPlaybackRate(sheetVideoId, rate);
+          }
+          useUiStore.getState().closeSheet();
+        }}
+      />
 
-        <CommentsSheet
-          visible={activeSheet === 'comments'}
-          videoId={sheetVideoId}
-          onClose={() => useUiStore.getState().closeSheet()}
-        />
+      <CommentsSheet
+        visible={activeSheet === 'comments'}
+        videoId={sheetVideoId}
+        onClose={() => useUiStore.getState().closeSheet()}
+      />
 
-        <MoreSheet
-          visible={activeSheet === 'more'}
-          video={sheetVideo}
-          folderName={sheetFolderName}
-          onClose={() => useUiStore.getState().closeSheet()}
-          onMarkUnseen={() => {
-            if (sheetVideoId) {
-              void useLibraryStore.getState().markUnseen(sheetVideoId);
-              useUiStore.getState().showToast(strings.markedUnseenToast);
-            }
-          }}
-          onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
-        />
-      </View>
-    </FeedStoreContext.Provider>
+      <MoreSheet
+        visible={activeSheet === 'more'}
+        video={sheetVideo}
+        folderName={sheetFolderName}
+        onClose={() => useUiStore.getState().closeSheet()}
+        onMarkUnseen={() => {
+          if (sheetVideoId) {
+            void useLibraryStore.getState().markUnseen(sheetVideoId);
+            useUiStore.getState().showToast(strings.markedUnseenToast);
+          }
+        }}
+        onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+      />
+    </View>
   );
 }
 
