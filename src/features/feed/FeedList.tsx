@@ -3,28 +3,39 @@ import { FlatList, View, type NativeScrollEvent, type NativeSyntheticEvent } fro
 import type { VideoPlayer } from 'expo-video';
 import { VideoItem } from './VideoItem';
 import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
-import { useFeedStore } from '@/state/feedStore';
+import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { feedLayout } from '@/ui/theme';
 import { strings } from '@/ui/strings.ar';
 
 /**
  * Vertical paging feed (plan 6.2):
  * - snapToInterval = item height (measured via onLayout; never assume window height),
  * - activeIndex set in onMomentumScrollEnd (not viewability),
- * - at most ~3 mounted items via windowSize 3 + batching knobs,
+ * - at most ~3 mounted items via windowSize = feedLayout.maxMountedPlayers
+ *   (lower the constant to 2 on weak devices),
  * - frozen queue; EndOfFeedCard after the last item.
  */
 const END_SENTINEL = '__end_of_feed__';
 
+/** Players of the mounted items, keyed by queue index. Owned by FeedScreen. */
+export type PlayerRegistry = Map<number, VideoPlayer>;
+
 type FeedListProps = {
   emptyMessage: string;
   onBack: (() => void) | null;
+  /** Screen-local player registry (sheet pause/resume + focus pause/resume). */
+  players: PlayerRegistry;
+  registerPlayer: (index: number, player: VideoPlayer | null) => void;
 };
 
-/** Registry so FeedScreen can pause/resume the active player for sheets. */
-export const feedPlayerRegistry: { current: Map<number, VideoPlayer> | null } = { current: null };
-
-export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Element {
+export function FeedList({
+  emptyMessage,
+  onBack,
+  players,
+  registerPlayer,
+}: FeedListProps): React.JSX.Element {
+  const store = useFeedStoreInstance();
   const queue = useFeedStore((s) => s.queue);
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const seed = useFeedStore((s) => s.seed);
@@ -35,25 +46,7 @@ export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Ele
 
   const [itemHeight, setItemHeight] = useState(0);
   const listRef = useRef<FlatList<string> | null>(null);
-  const playersRef = useRef(new Map<number, VideoPlayer>());
-
-  const registerPlayer = useCallback((index: number, player: VideoPlayer | null) => {
-    if (player) {
-      playersRef.current.set(index, player);
-    } else {
-      playersRef.current.delete(index);
-    }
-  }, []);
-
-  // Expose the players map for sheet pause/resume control.
-  useEffect(() => {
-    feedPlayerRegistry.current = playersRef.current;
-    return () => {
-      if (feedPlayerRegistry.current === playersRef.current) {
-        feedPlayerRegistry.current = null;
-      }
-    };
-  }, []);
+  void players; // registry is mutated imperatively by VideoItem/FeedScreen
 
   // New seed (start over) -> jump back to the first item.
   useEffect(() => {
@@ -86,18 +79,18 @@ export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Ele
       }
       const index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
       const maxVideoIndex = Math.max(0, queue.length - 1);
-      useFeedStore.getState().setActiveIndex(Math.min(index, maxVideoIndex));
+      store.getState().setActiveIndex(Math.min(index, maxVideoIndex));
     },
-    [itemHeight, queue.length],
+    [itemHeight, queue.length, store],
   );
 
   const handleSkip = useCallback(() => {
-    const next = Math.min(useFeedStore.getState().activeIndex + 1, Math.max(0, queue.length - 1));
-    useFeedStore.getState().setActiveIndex(next);
+    const next = Math.min(store.getState().activeIndex + 1, Math.max(0, queue.length - 1));
+    store.getState().setActiveIndex(next);
     if (itemHeight > 0) {
       listRef.current?.scrollToIndex({ index: next, animated: true });
     }
-  }, [itemHeight, queue.length]);
+  }, [itemHeight, queue.length, store]);
 
   const renderItem = useCallback(
     ({ item, index }: { item: string; index: number }) => {
@@ -105,7 +98,7 @@ export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Ele
         return (
           <View style={{ height: itemHeight, width: '100%' }}>
             <EndOfFeedCard
-              onStartOver={() => useFeedStore.getState().rebuild()}
+              onStartOver={() => store.getState().rebuild()}
               onBack={onBack ?? (() => {})}
             />
           </View>
@@ -123,7 +116,7 @@ export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Ele
         />
       );
     },
-    [itemHeight, activeIndex, handleSkip, onBack, registerPlayer, sourceLabelFor],
+    [itemHeight, activeIndex, handleSkip, onBack, registerPlayer, sourceLabelFor, store],
   );
 
   const getItemLayout = useCallback(
@@ -166,12 +159,12 @@ export function FeedList({ emptyMessage, onBack }: FeedListProps): React.JSX.Ele
           decelerationRate="fast"
           initialNumToRender={1}
           maxToRenderPerBatch={2}
-          windowSize={3}
+          windowSize={feedLayout.maxMountedPlayers}
           removeClippedSubviews
           showsVerticalScrollIndicator={false}
           scrollEnabled={scrollEnabled}
           onMomentumScrollEnd={onMomentumScrollEnd}
-          initialScrollIndex={Math.min(useFeedStore.getState().activeIndex, data.length - 1)}
+          initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
           style={{ backgroundColor: '#000000' }}
           extraData={activeIndex}
           onScrollToIndexFailed={(info) => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { VideoView, type VideoPlayer } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
@@ -8,15 +8,22 @@ import {
   focusTranslation,
 } from '@/domain/aspectFit';
 import { useFeedStore } from '@/state/feedStore';
+import { feedLayout } from '@/ui/theme';
 
 /**
  * Zoomable video surface (plan 5.11 / 6.2):
  * - single tap = play/pause (parent), double tap = zoom toggle 1x <-> 2.5x at tap point,
- * - pinch 1x-4x, pan only when zoom > 1 with edge clamping,
+ * - pinch 1x-4x, pan only when zoom > 1 with edge clamping (both axes),
  * - while zoom > 1, vertical feed paging is disabled,
  * - zoom resets on video change.
+ *
+ * The pan handler is ENABLED only while zoomed and activates on a small offset in
+ * EITHER axis. A horizontal-only activation offset (the previous behavior) made
+ * vertical panning of a zoomed video impossible, because a pure vertical drag
+ * never crossed the horizontal threshold while paging was already disabled.
  */
 const ANIM_SPEED = 180;
+const PAN_ACTIVATE_OFFSET = 8;
 
 type ZoomableVideoProps = {
   player: VideoPlayer | null;
@@ -36,6 +43,7 @@ export function ZoomableVideo({
   style,
 }: ZoomableVideoProps): React.JSX.Element {
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [isZoomed, setIsZoomed] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
   const translateX = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(0)).current;
@@ -46,6 +54,7 @@ export function ZoomableVideo({
 
   const applyValues = (zoom: number, x: number, y: number) => {
     animRef.current = { zoom, x, y };
+    setIsZoomed(zoom > 1.01);
     scale.setValue(zoom);
     translateX.setValue(x);
     translateY.setValue(y);
@@ -82,6 +91,7 @@ export function ZoomableVideo({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [containerSize.width, containerSize.height, animRef.current.zoom],
   );
+  void limits;
 
   const pinch = Gesture.Pinch()
     .runOnJS(true)
@@ -105,12 +115,14 @@ export function ZoomableVideo({
 
   const pan = Gesture.Pan()
     .runOnJS(true)
+    .enabled(isZoomed)
     .minPointers(1)
     .maxPointers(1)
-    .activeOffsetX([-12, 12])
+    .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
+    .activeOffsetY([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
     .onUpdate((event) => {
       if (animRef.current.zoom <= 1.01) {
-        return; // Only pan when zoomed; vertical swipes keep paging the feed.
+        return; // safety: never pan when not zoomed
       }
       const limitX = ((animRef.current.zoom - 1) * containerSize.width) / 2;
       const limitY = ((animRef.current.zoom - 1) * containerSize.height) / 2;
@@ -134,6 +146,8 @@ export function ZoomableVideo({
   const doubleTap = Gesture.Tap()
     .runOnJS(true)
     .numberOfTaps(2)
+    // Single tap waits only this long for the second tap (plan 6.2: ~220 ms).
+    .maxDelay(feedLayout.tapDoubleWindowMs)
     .onEnd((event) => {
       if (animRef.current.zoom > 1.01) {
         resetZoom();

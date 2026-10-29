@@ -1,14 +1,19 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, Platform } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import * as NavigationBar from 'expo-navigation-bar';
-import { FeedList, feedPlayerRegistry } from './FeedList';
+import type { VideoPlayer } from 'expo-video';
+import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
 import { CommentsSheet } from './CommentsSheet';
 import { MoreSheet } from './MoreSheet';
-import { useFeedStore, type FeedScope } from '@/state/feedStore';
+import {
+  createFeedStore,
+  FeedStoreContext,
+  useFeedStore,
+  type FeedScope,
+} from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
@@ -16,8 +21,14 @@ import { absoluteFill, colors } from '@/ui/theme';
 
 /**
  * Shared feed screen used by the home tab and the scoped /feed/[scope] route.
- * Owns: queue opening, immersive navigation bar, sheets, share overlay,
- * sheet-open pause/resume of the active player.
+ * Owns: a per-instance feed store (queue freezing), the screen-local player
+ * registry, immersive navigation bar, sheets, share overlay, sheet-open and
+ * focus/blur pause/resume of the active player.
+ *
+ * The home-tab feed stays mounted while other screens are shown on top, so it
+ * must pause when it loses focus (tab switch or a pushed route) and resume only
+ * if it was playing — otherwise two players could be audible at once (plan 6.2:
+ * only the active item plays).
  */
 export type FeedScreenProps = {
   scope: FeedScope;
@@ -25,6 +36,9 @@ export type FeedScreenProps = {
   startVideoId?: string | null;
   canGoBack?: boolean;
 };
+
+/** How many feed screens are currently focused (0 -> restore the system nav bar). */
+let focusedFeedScreens = 0;
 
 export function FeedScreen({
   scope,
@@ -38,60 +52,104 @@ export function FeedScreen({
   const cleanMode = useUiStore((s) => s.cleanMode);
   const activeSheet = useUiStore((s) => s.activeSheet);
   const sheetVideoId = useUiStore((s) => s.sheetVideoId);
-  const wasPlayingRef = useRef(false);
+  const wasPlayingBeforeSheetRef = useRef(false);
+  const wasPlayingBeforeBlurRef = useRef(false);
+
+  // Per-screen feed store (queue frozen for THIS screen's session).
+  const storeRef = useRef<ReturnType<typeof createFeedStore> | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createFeedStore();
+  }
+  const store = storeRef.current;
+  const playersRef = useRef<PlayerRegistry>(new Map());
+  const registerPlayer = useCallback(
+    (index: number, player: VideoPlayer | null) => {
+      if (player) {
+        playersRef.current.set(index, player);
+      } else {
+        playersRef.current.delete(index);
+      }
+    },
+    [],
+  );
+
+  const activeIndex = useFeedStore((s) => s.activeIndex);
 
   // Open (freeze) the queue once per mount.
   useEffect(() => {
-    useFeedStore.getState().openFeed({ scope, folderId, startVideoId });
+    store.getState().openFeed({ scope, folderId, startVideoId });
+    const players = playersRef.current;
     return () => {
-      useFeedStore.getState().reset();
+      store.getState().reset();
+      players.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Insert new videos arriving from sync while the feed is open (plan 5.5).
-  const videosCount = useLibraryStore((s) => s.videos.size);
-  const prevCountRef = useRef(videosCount);
-  useEffect(() => {
-    if (videosCount > prevCountRef.current) {
-      const videos = useLibraryStore.getState().videos;
-      const known = new Set(useFeedStore.getState().queue);
-      const newIds: string[] = [];
-      for (const id of videos.keys()) {
-        if (!known.has(id)) {
-          newIds.push(id);
+  // Pause when this screen loses focus (tab switch / route pushed on top);
+  // resume only if it was playing before. Keep-awake follows playback state.
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS === 'android') {
+        focusedFeedScreens += 1;
+        NavigationBar.setVisibilityAsync('hidden').catch(() => {});
+      }
+      const store2 = store;
+      if (wasPlayingBeforeBlurRef.current) {
+        wasPlayingBeforeBlurRef.current = false;
+        const player = playersRef.current.get(store2.getState().activeIndex);
+        if (player) {
+          void player.play();
         }
       }
-      if (newIds.length > 0) {
-        useFeedStore.getState().insertNewVideos(newIds);
-      }
-    }
-    prevCountRef.current = videosCount;
-  }, [videosCount]);
+      return () => {
+        if (Platform.OS === 'android') {
+          focusedFeedScreens -= 1;
+          if (focusedFeedScreens === 0) {
+            NavigationBar.setVisibilityAsync('visible').catch(() => {});
+          }
+        }
+        const player = playersRef.current.get(store2.getState().activeIndex);
+        wasPlayingBeforeBlurRef.current = player?.playing ?? false;
+        player?.pause();
+      };
+    }, [store]),
+  );
 
-  // Immersive navigation bar while the feed is visible (plan 6.1).
+  // Insert new videos arriving from sync while the feed is open (plan 5.5).
+  // Diff after every completed sync (lastSyncAt changes), not by count: a sync
+  // that adds one video and flags another missing keeps the count unchanged.
+  const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
+  const prevSyncRef = useRef<number | null>(null);
   useEffect(() => {
-    if (Platform.OS !== 'android') {
+    const prev = prevSyncRef.current;
+    prevSyncRef.current = lastSyncAt;
+    if (prev == null || lastSyncAt == null || lastSyncAt === prev) {
       return;
     }
-    NavigationBar.setVisibilityAsync('hidden').catch(() => {});
-    return () => {
-      NavigationBar.setVisibilityAsync('visible').catch(() => {});
-    };
-  }, []);
+    const queue = new Set(store.getState().queue);
+    const newIds: string[] = [];
+    for (const id of useLibraryStore.getState().videos.keys()) {
+      if (!queue.has(id)) {
+        newIds.push(id);
+      }
+    }
+    if (newIds.length > 0) {
+      store.getState().insertNewVideos(newIds);
+    }
+  }, [lastSyncAt, store]);
 
   // Opening a sheet pauses the video; closing resumes only if it was playing.
-  const activeIndex = useFeedStore((s) => s.activeIndex);
   useEffect(() => {
-    const player = feedPlayerRegistry.current?.get(activeIndex) ?? null;
+    const player = playersRef.current.get(activeIndex) ?? null;
     if (activeSheet) {
-      wasPlayingRef.current = player?.playing ?? false;
+      wasPlayingBeforeSheetRef.current = player?.playing ?? false;
       player?.pause();
     } else {
-      if (wasPlayingRef.current && player) {
+      if (wasPlayingBeforeSheetRef.current && player) {
         void player.play();
       }
-      wasPlayingRef.current = false;
+      wasPlayingBeforeSheetRef.current = false;
     }
   }, [activeSheet, activeIndex]);
 
@@ -102,12 +160,15 @@ export function FeedScreen({
     sheetVideo ? (s.folders.get(sheetVideo.folder_id)?.display_name ?? null) : null,
   );
 
-  const emptyMessage =
-    scope === 'liked'
-      ? strings.emptyLiked
-      : scope === 'folder'
-        ? strings.emptyFolder
-        : strings.emptyGeneral;
+  const emptyMessage = useMemo(
+    () =>
+      scope === 'liked'
+        ? strings.emptyLiked
+        : scope === 'folder'
+          ? strings.emptyFolder
+          : strings.emptyGeneral,
+    [scope],
+  );
 
   if (!hydrated) {
     return (
@@ -118,62 +179,66 @@ export function FeedScreen({
   }
 
   return (
-    <View style={styles.root}>
-      <FeedList
-        emptyMessage={emptyMessage}
-        onBack={canGoBack ? () => router.back() : null}
-      />
+    <FeedStoreContext.Provider value={store}>
+      <View style={styles.root}>
+        <FeedList
+          emptyMessage={emptyMessage}
+          onBack={canGoBack ? () => router.back() : null}
+          players={playersRef.current}
+          registerPlayer={registerPlayer}
+        />
 
-      {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
-      {cleanMode ? (
-        <Pressable
-          style={styles.cleanRestore}
-          onPress={() => useUiStore.getState().setCleanMode(false)}
-          accessibilityLabel={strings.a11yExitCleanModeButton}
-        >
-          <Icon name="eye" size={24} />
-        </Pressable>
-      ) : null}
+        {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
+        {cleanMode ? (
+          <Pressable
+            style={styles.cleanRestore}
+            onPress={() => useUiStore.getState().setCleanMode(false)}
+            accessibilityLabel={strings.a11yExitCleanModeButton}
+          >
+            <Icon name="eye" size={24} />
+          </Pressable>
+        ) : null}
 
-      {/* Loading overlay during share cache-copy (plan 5.10) */}
-      {shareBusy ? (
-        <View style={styles.overlay} pointerEvents="auto">
-          <ActivityIndicator color={colors.text} />
-        </View>
-      ) : null}
+        {/* Loading overlay during share cache-copy (plan 5.10) */}
+        {shareBusy ? (
+          <View style={styles.overlay} pointerEvents="auto">
+            <ActivityIndicator color={colors.text} />
+          </View>
+        ) : null}
 
-      <SpeedSheet
-        visible={activeSheet === 'speed'}
-        currentRate={sheetVideo?.playback_rate ?? 1}
-        onClose={() => useUiStore.getState().closeSheet()}
-        onSelect={(rate) => {
-          if (sheetVideoId) {
-            void useLibraryStore.getState().setPlaybackRate(sheetVideoId, rate);
-          }
-          useUiStore.getState().closeSheet();
-        }}
-      />
+        <SpeedSheet
+          visible={activeSheet === 'speed'}
+          currentRate={sheetVideo?.playback_rate ?? 1}
+          onClose={() => useUiStore.getState().closeSheet()}
+          onSelect={(rate) => {
+            if (sheetVideoId) {
+              void useLibraryStore.getState().setPlaybackRate(sheetVideoId, rate);
+            }
+            useUiStore.getState().closeSheet();
+          }}
+        />
 
-      <CommentsSheet
-        visible={activeSheet === 'comments'}
-        videoId={sheetVideoId}
-        onClose={() => useUiStore.getState().closeSheet()}
-      />
+        <CommentsSheet
+          visible={activeSheet === 'comments'}
+          videoId={sheetVideoId}
+          onClose={() => useUiStore.getState().closeSheet()}
+        />
 
-      <MoreSheet
-        visible={activeSheet === 'more'}
-        video={sheetVideo}
-        folderName={sheetFolderName}
-        onClose={() => useUiStore.getState().closeSheet()}
-        onMarkUnseen={() => {
-          if (sheetVideoId) {
-            void useLibraryStore.getState().markUnseen(sheetVideoId);
-            useUiStore.getState().showToast(strings.markedUnseenToast);
-          }
-        }}
-        onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
-      />
-    </View>
+        <MoreSheet
+          visible={activeSheet === 'more'}
+          video={sheetVideo}
+          folderName={sheetFolderName}
+          onClose={() => useUiStore.getState().closeSheet()}
+          onMarkUnseen={() => {
+            if (sheetVideoId) {
+              void useLibraryStore.getState().markUnseen(sheetVideoId);
+              useUiStore.getState().showToast(strings.markedUnseenToast);
+            }
+          }}
+          onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+        />
+      </View>
+    </FeedStoreContext.Provider>
   );
 }
 

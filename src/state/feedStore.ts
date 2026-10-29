@@ -1,4 +1,5 @@
-import { create } from 'zustand';
+import { createContext, useContext } from 'react';
+import { create, useStore } from 'zustand';
 import type { VideoRow } from '../data/types';
 import { buildQueue, insertIntoQueue, type FeedScopeType, type QueueVideo } from '../domain/feedOrder';
 import { useLibraryStore } from './libraryStore';
@@ -6,8 +7,28 @@ import { useLibraryStore } from './libraryStore';
 /**
  * Feed store — the queue is an array of video IDS frozen when a feed opens
  * (plan 3/5.5). Videos becoming seen do not reorder or disappear mid-session.
+ *
+ * The store is PER FEED SCREEN INSTANCE (created by createFeedStore). A single
+ * module-level store cannot work: the home-tab feed stays mounted while a
+ * scoped feed (/feed/[scope]) is pushed on top of it, so a shared store would
+ * (a) let the scoped feed overwrite the home tab's queue and (b) reset the
+ * queue to empty when the scoped feed unmounts, permanently breaking the home
+ * tab until app restart.
  */
 export type FeedScope = FeedScopeType;
+
+export type FeedStore = ReturnType<typeof createFeedStore>;
+
+export const FeedStoreContext = createContext<FeedStore | null>(null);
+
+/** Throws only on a programming error (FeedScreen always provides the store). */
+export function useFeedStoreInstance(): FeedStore {
+  const store = useContext(FeedStoreContext);
+  if (!store) {
+    throw new Error('FeedStoreContext is missing — render FeedScreen first.');
+  }
+  return store;
+}
 
 type OpenFeedParams = {
   scope: FeedScope;
@@ -59,91 +80,93 @@ function matchesScope(v: VideoRow, scope: FeedScope, folderId: string | null): b
   return folderId != null && v.folder_id === folderId;
 }
 
-export const useFeedStore = create<FeedState>()((set, get) => ({
-  scope: null,
-  folderId: null,
-  queue: [],
-  activeIndex: 0,
-  seed: 0,
-  startVideoId: null,
-  scrollEnabled: true,
+export function createFeedStore() {
+  return create<FeedState>()((set, get) => ({
+    scope: null,
+    folderId: null,
+    queue: [],
+    activeIndex: 0,
+    seed: 0,
+    startVideoId: null,
+    scrollEnabled: true,
 
-  openFeed: ({ scope, folderId = null, startVideoId = null }) => {
-    const videos = useLibraryStore.getState().videos;
-    const queueVideos: QueueVideo[] = [];
-    for (const v of videos.values()) {
-      if (scope === 'general' || scope === 'liked' || v.folder_id === folderId) {
-        queueVideos.push(toQueueVideo(v));
+    openFeed: ({ scope, folderId = null, startVideoId = null }) => {
+      const videos = useLibraryStore.getState().videos;
+      const queueVideos: QueueVideo[] = [];
+      for (const v of videos.values()) {
+        if (scope === 'general' || scope === 'liked' || v.folder_id === folderId) {
+          queueVideos.push(toQueueVideo(v));
+        }
       }
-    }
-    const seed = Date.now();
-    const queue = buildQueue(queueVideos, scope, seed, startVideoId);
-    const startIndex = startVideoId ? Math.max(0, queue.indexOf(startVideoId)) : 0;
-    set({
-      scope,
-      folderId,
-      queue,
-      seed,
-      startVideoId,
-      activeIndex: startIndex,
-      scrollEnabled: true,
-    });
-  },
+      const seed = Date.now();
+      const queue = buildQueue(queueVideos, scope, seed, startVideoId);
+      const startIndex = startVideoId ? Math.max(0, queue.indexOf(startVideoId)) : 0;
+      set({
+        scope,
+        folderId,
+        queue,
+        seed,
+        startVideoId,
+        activeIndex: startIndex,
+        scrollEnabled: true,
+      });
+    },
 
-  setActiveIndex: (index) => {
-    const { queue } = get();
-    const clamped = Math.max(0, Math.min(index, Math.max(0, queue.length - 1)));
-    set({ activeIndex: clamped });
-  },
+    setActiveIndex: (index) => {
+      const { queue } = get();
+      const clamped = Math.max(0, Math.min(index, Math.max(0, queue.length - 1)));
+      set({ activeIndex: clamped });
+    },
 
-  setScrollEnabled: (enabled) => {
-    if (get().scrollEnabled !== enabled) {
-      set({ scrollEnabled: enabled });
-    }
-  },
-
-  insertNewVideos: (videoIds) => {
-    const { scope, folderId, queue, activeIndex } = get();
-    if (!scope || videoIds.length === 0) {
-      return;
-    }
-    const videos = useLibraryStore.getState().videos;
-    const matching: string[] = [];
-    for (const id of videoIds) {
-      const v = videos.get(id);
-      if (v && matchesScope(v, scope, folderId)) {
-        matching.push(id);
+    setScrollEnabled: (enabled) => {
+      if (get().scrollEnabled !== enabled) {
+        set({ scrollEnabled: enabled });
       }
-    }
-    if (matching.length === 0) {
-      return;
-    }
-    const next = insertIntoQueue(queue, matching, activeIndex);
-    set({ queue: next });
-  },
+    },
 
-  rebuild: () => {
-    const { scope, folderId } = get();
-    if (!scope) {
-      return;
-    }
-    get().openFeed({ scope, folderId, startVideoId: null });
-  },
+    insertNewVideos: (videoIds) => {
+      const { scope, folderId, queue, activeIndex } = get();
+      if (!scope || videoIds.length === 0) {
+        return;
+      }
+      const videos = useLibraryStore.getState().videos;
+      const matching: string[] = [];
+      for (const id of videoIds) {
+        const v = videos.get(id);
+        if (v && matchesScope(v, scope, folderId)) {
+          matching.push(id);
+        }
+      }
+      if (matching.length === 0) {
+        return;
+      }
+      const next = insertIntoQueue(queue, matching, activeIndex);
+      set({ queue: next });
+    },
 
-  reset: () => {
-    set({
-      scope: null,
-      folderId: null,
-      queue: [],
-      activeIndex: 0,
-      seed: 0,
-      startVideoId: null,
-      scrollEnabled: true,
-    });
-  },
-}));
+    rebuild: () => {
+      const { scope, folderId } = get();
+      if (!scope) {
+        return;
+      }
+      get().openFeed({ scope, folderId, startVideoId: null });
+    },
 
-export const feedStore = {
-  getState: useFeedStore.getState,
-  setState: useFeedStore.setState,
-};
+    reset: () => {
+      set({
+        scope: null,
+        folderId: null,
+        queue: [],
+        activeIndex: 0,
+        seed: 0,
+        startVideoId: null,
+        scrollEnabled: true,
+      });
+    },
+  }));
+}
+
+/** Selector hook for the screen-local feed store. */
+export function useFeedStore<T>(selector: (state: FeedState) => T): T {
+  return useStore(useFeedStoreInstance(), selector);
+}
