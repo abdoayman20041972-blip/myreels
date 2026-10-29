@@ -1,0 +1,86 @@
+import { Directory, File, Paths } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library/legacy';
+import * as Sharing from 'expo-sharing';
+import type { VideoRow } from '../data/types';
+
+/**
+ * Share the video FILE through the Android share sheet (plan 5.10).
+ * The original file is never touched; a cache copy is used as fallback.
+ */
+
+const MIME_BY_EXT: Record<string, string> = {
+  mp4: 'video/mp4',
+  mkv: 'video/x-matroska',
+  webm: 'video/webm',
+  '3gp': 'video/3gpp',
+  '3gpp': 'video/3gpp',
+  mov: 'video/quicktime',
+  avi: 'video/x-msvideo',
+  m4v: 'video/mp4',
+  ts: 'video/mp2t',
+};
+
+export function mimeForFilename(filename: string): string {
+  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  return MIME_BY_EXT[ext] ?? 'video/*';
+}
+
+export type ShareOutcome = 'ok' | 'unavailable' | 'error';
+
+export async function shareVideoFile(video: VideoRow): Promise<ShareOutcome> {
+  try {
+    if (!(await Sharing.isAvailableAsync())) {
+      return 'unavailable';
+    }
+    const info = await MediaLibrary.getAssetInfoAsync(video.id);
+    const localUri = info.localUri ?? video.uri;
+    const mimeType = mimeForFilename(video.filename);
+
+    try {
+      await Sharing.shareAsync(localUri, { mimeType, dialogTitle: 'مشاركة' });
+      return 'ok';
+    } catch {
+      // FileProvider cannot expose that path -> copy to cache and share the copy.
+      const cacheDir = new Directory(Paths.cache, 'myreels-share');
+      if (!cacheDir.exists) {
+        cacheDir.create({ idempotent: true });
+      }
+      const copy = new File(cacheDir, `${Date.now()}-${video.filename}`);
+      new File(localUri).copy(copy);
+      try {
+        await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle: 'مشاركة' });
+        return 'ok';
+      } finally {
+        try {
+          copy.delete();
+        } catch {
+          /* best effort */
+        }
+      }
+    }
+  } catch (error) {
+    if (__DEV__) {
+      console.warn('[share] failed', error);
+    }
+    return 'error';
+  }
+}
+
+/** Clears leftover share cache copies at app start (plan 5.10). */
+export async function clearShareCache(): Promise<void> {
+  try {
+    const cacheDir = new Directory(Paths.cache, 'myreels-share');
+    if (!cacheDir.exists) {
+      return;
+    }
+    for (const entry of cacheDir.list()) {
+      try {
+        entry.delete();
+      } catch {
+        /* best effort */
+      }
+    }
+  } catch {
+    /* best effort */
+  }
+}
