@@ -31,6 +31,10 @@ used. This file logs every deviation, why it was needed, and its impact.
    not a valid schema key, so `expo.name` is set to **مشغلي** (what Android shows in
    the launcher) while the project/slug stay `myreels`. Impact: launcher shows the
    Arabic name, matching the Arabic-UI intent.
+   **Update:** `expo.slug` was set to `d-v-scrolling-` to match the existing EAS
+   project (`c8f89ea1-…`, `@abdulrahman2004/d-v-scrolling-`) the owner asked to
+   build on — EAS requires the config slug to equal the project slug. Impact:
+   none on the app; only the Expo dashboard URL/name.
 
 ## Small behavioral decisions (unspecified in the plan)
 
