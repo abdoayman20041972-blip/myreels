@@ -16,6 +16,11 @@ export type FolderCounts = { total: number; unseen: number };
 export const PSEUDO_ALL = 'all';
 export const PSEUDO_LIKED = 'liked';
 
+// Serializes addWatchTime calls: two flushes racing each other would both read
+// the same watched_ms baseline and the later write would drop the earlier
+// delta (read-modify-write without a queue).
+let watchTimeQueue: Promise<void> = Promise.resolve();
+
 type LibraryState = {
   hydrated: boolean;
   videos: Map<string, VideoRow>;
@@ -117,15 +122,12 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   },
 
   applySyncResult: ({ videos: freshVideos, folders: freshFolders }) => {
-    const nextVideos = cloneMap(get().videos);
-    for (const v of freshVideos) {
-      nextVideos.set(v.id, v);
-    }
-    const nextFolders = cloneMap(get().folders);
-    for (const f of freshFolders) {
-      nextFolders.set(f.id, f);
-    }
-    set({ videos: nextVideos, folders: nextFolders });
+    // Full replace (the DB is the source of truth): a merge would keep rows
+    // whose id changed (relink) or that vanished from the DB forever.
+    set({
+      videos: new Map(freshVideos.map((v) => [v.id, v])),
+      folders: new Map(freshFolders.map((f) => [f.id, f])),
+    });
   },
 
   setSyncing: (syncing) => set({ syncing }),
@@ -138,31 +140,37 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     await setSetting(db, SETTINGS_KEYS.lastSyncAt, String(ts));
   },
 
-  addWatchTime: async (videoId, deltaMs) => {
-    const current = get().videos.get(videoId);
-    if (!current) {
-      return;
-    }
-    const step = stepWatch(
-      current.watched_ms,
-      deltaMs,
-      current.duration_ms,
-      current.is_seen === 1,
-    );
-    const newSeen: 0 | 1 = current.is_seen === 1 || domainIsSeen(step.watchedMs, current.duration_ms) ? 1 : 0;
+  addWatchTime: (videoId, deltaMs) => {
+    // Serialize: each step must read the watched_ms written by the previous one.
+    const run = async (): Promise<void> => {
+      const current = get().videos.get(videoId);
+      if (!current) {
+        return;
+      }
+      const step = stepWatch(
+        current.watched_ms,
+        deltaMs,
+        current.duration_ms,
+        current.is_seen === 1,
+      );
+      const newSeen: 0 | 1 =
+        current.is_seen === 1 || domainIsSeen(step.watchedMs, current.duration_ms) ? 1 : 0;
 
-    const db = await openDatabase();
-    await videosRepo.setWatchProgress(db, videoId, step.watchedMs, newSeen === 1);
+      const db = await openDatabase();
+      await videosRepo.setWatchProgress(db, videoId, step.watchedMs, newSeen === 1);
 
-    const next = cloneMap(get().videos);
-    const updated: VideoRow = {
-      ...current,
-      watched_ms: step.watchedMs,
-      is_seen: newSeen,
-      seen_at: newSeen === 1 ? (current.seen_at ?? Date.now()) : current.seen_at,
+      const next = cloneMap(get().videos);
+      const updated: VideoRow = {
+        ...current,
+        watched_ms: step.watchedMs,
+        is_seen: newSeen,
+        seen_at: newSeen === 1 ? (current.seen_at ?? Date.now()) : current.seen_at,
+      };
+      next.set(videoId, updated);
+      set({ videos: next });
     };
-    next.set(videoId, updated);
-    set({ videos: next });
+    watchTimeQueue = watchTimeQueue.then(run, run);
+    return watchTimeQueue;
   },
 
   toggleLike: async (videoId) => {
