@@ -27,7 +27,16 @@ export function mimeForFilename(filename: string): string {
 
 export type ShareOutcome = 'ok' | 'unavailable' | 'error';
 
-export async function shareVideoFile(video: VideoRow): Promise<ShareOutcome> {
+export type ShareOptions = {
+  /** Title shown in the system share sheet (UI string owned by the caller). */
+  dialogTitle?: string;
+};
+
+export async function shareVideoFile(
+  video: VideoRow,
+  options: ShareOptions = {},
+): Promise<ShareOutcome> {
+  const dialogTitle = options.dialogTitle ?? 'share';
   try {
     if (!(await Sharing.isAvailableAsync())) {
       return 'unavailable';
@@ -37,7 +46,7 @@ export async function shareVideoFile(video: VideoRow): Promise<ShareOutcome> {
     const mimeType = mimeForFilename(video.filename);
 
     try {
-      await Sharing.shareAsync(localUri, { mimeType, dialogTitle: 'مشاركة' });
+      await Sharing.shareAsync(localUri, { mimeType, dialogTitle });
       return 'ok';
     } catch {
       // FileProvider cannot expose that path -> copy to cache and share the copy.
@@ -48,7 +57,7 @@ export async function shareVideoFile(video: VideoRow): Promise<ShareOutcome> {
       const copy = new File(cacheDir, `${Date.now()}-${video.filename}`);
       new File(localUri).copy(copy);
       try {
-        await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle: 'مشاركة' });
+        await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });
         return 'ok';
       } finally {
         try {

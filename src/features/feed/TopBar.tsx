@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
@@ -6,6 +7,12 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
 /**
  * Top bar: folder-name pill (left in screen space), speed chip + mute at the
  * right (plan 6.2). Speed chip shows the rate only when it is not 1x.
+ *
+ * `direction: 'ltr'` keeps the physical order (pill left, controls right) even
+ * under the RTL locale — plan 6.2 demands "left to right in screen space",
+ * while flexDirection 'row' would flip on Arabic devices (manifest has
+ * android:supportsRtl="true"). Arabic text inside the pill still renders RTL
+ * (per-paragraph bidi), only the container order is pinned.
  */
 type TopBarProps = {
   folderName: string | null;
@@ -22,11 +29,12 @@ export function TopBar({
   onSpeedPress,
   onMutePress,
 }: TopBarProps): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
   if (!folderName) {
     return null;
   }
   return (
-    <View style={styles.row} pointerEvents="box-none">
+    <View style={[styles.row, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
       <View style={styles.pill}>
         <Text numberOfLines={1} style={styles.pillText}>
           {folderName}
@@ -57,10 +65,19 @@ export function TopBar({
 
 const styles = StyleSheet.create({
   row: {
+    // Overlay at the TOP of the feed item. Must be absolute: it is rendered
+    // in flow after a flex:1 video view, so a static position would push the
+    // bar to the BOTTOM of the item and shrink the video (Yoga reserves the
+    // bar's height before flex-grow).
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    direction: 'ltr',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.xl,
+    paddingBottom: spacing.sm,
     gap: spacing.md,
   },
   pill: {

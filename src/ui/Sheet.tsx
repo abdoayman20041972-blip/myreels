@@ -1,12 +1,11 @@
 import { useEffect, type PropsWithChildren } from 'react';
 import { BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { absoluteFill, colors, radius } from './theme';
+import { strings } from './strings.ar';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
   onClose: () => void;
-  /** Request keyboard avoidance (comments sheet). */
-  keyboardAvoiding?: boolean;
 }>;
 
 /**
@@ -31,7 +30,11 @@ export function Sheet({ visible, onClose, children }: SheetProps): React.JSX.Ele
   return (
     <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
       <View style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="إغلاق" />
+        <Pressable
+          style={styles.backdrop}
+          onPress={onClose}
+          accessibilityLabel={strings.close}
+        />
         <View style={styles.sheet}>{children}</View>
       </View>
     </Modal>

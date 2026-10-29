@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, hitTarget, iconSize, spacing } from '@/ui/theme';
+import { colors, fonts, hitTarget, iconSize, spacing, feedLayout } from '@/ui/theme';
 import { hapticLight } from '@/ui/haptics';
 
 /**
  * Right side action column (ALWAYS on the physical right edge, bottom-aligned,
- * 20dp gap) — plan 6.1/6.2: Like, Comments (+count), Share, Clean mode, More.
+ * 20dp gap per plan 6.2) — Like, Comments (+count), Share, Clean mode, More.
  */
 type SideActionsProps = {
   liked: boolean;
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: spacing.sm,
     bottom: 120,
-    gap: spacing.sm,
+    gap: feedLayout.sideColumnGap, // plan 6.2: 20dp
     alignItems: 'center',
   },
   button: {

@@ -227,7 +227,7 @@ export function VideoItem({
     }
     const ui = useUiStore.getState();
     ui.setShareBusy(true);
-    void shareVideoFile(video).then((outcome) => {
+    void shareVideoFile(video, { dialogTitle: strings.share }).then((outcome) => {
       ui.setShareBusy(false);
       if (outcome === 'ok') {
         hapticSuccess();
