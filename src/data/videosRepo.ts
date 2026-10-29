@@ -73,7 +73,8 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
     for (const v of payload.updates) {
       await db.runAsync(
         `UPDATE videos SET
-           uri = ?, folder_id = ?, duration_ms = ?, width = ?, height = ?, file_modified_at = ?
+           uri = ?, folder_id = ?, duration_ms = ?, width = ?, height = ?, file_modified_at = ?,
+           is_missing = 0
          WHERE id = ?`,
         [v.uri, v.folder_id, v.duration_ms, v.width, v.height, v.file_modified_at, v.id],
       );
@@ -86,8 +87,16 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
 
 /**
  * Moves an old row's data (likes, comments, watch state) to a new asset id in one
- * transaction (plan 5.2 relink). Comments are moved explicitly because they cascade
- * on delete of the old row.
+ * transaction (plan 5.2 relink).
+ *
+ * FK-safe order (proven against real SQLite with PRAGMA foreign_keys=ON):
+ *   1. INSERT the new row, copying liked/watch/seen/playback state from the old row
+ *      (an in-place `UPDATE videos SET id = ...` fails with FOREIGN KEY constraint
+ *      failed whenever the old row has comments, because comments.video_id still
+ *      references the old id at statement end).
+ *   2. Re-point the comments to the new id (parent row now exists).
+ *   3. DELETE the old row (its comments were already moved, so the ON DELETE
+ *      CASCADE has nothing left to remove).
  */
 export async function relinkMove(
   db: SQLiteDatabase,
@@ -99,24 +108,33 @@ export async function relinkMove(
     if (!old) {
       return;
     }
-    const res = await db.runAsync(
-      `UPDATE videos SET id = ?, uri = ?, is_missing = 0,
-         duration_ms = ?, width = ?, height = ?, file_modified_at = ?, folder_id = ?
-       WHERE id = ?`,
+    await db.runAsync(
+      `INSERT INTO videos
+         (id, uri, filename, folder_id, duration_ms, width, height,
+          file_created_at, file_modified_at, added_to_library_at, is_missing,
+          watched_ms, is_seen, seen_at, liked, liked_at, playback_rate, category)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+              watched_ms, is_seen, seen_at, liked, liked_at, playback_rate, category
+       FROM videos WHERE id = ?`,
       [
         scan.id,
         scan.uri,
+        old.filename,
+        scan.folder_id,
         scan.duration_ms,
         scan.width,
         scan.height,
+        old.file_created_at,
         scan.file_modified_at,
-        scan.folder_id,
+        old.added_to_library_at,
         oldId,
       ],
     );
-    if (res.changes > 0) {
-      await db.runAsync(`UPDATE comments SET video_id = ? WHERE video_id = ?`, [scan.id, oldId]);
-    }
+    await db.runAsync(`UPDATE comments SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`DELETE FROM videos WHERE id = ?`, [oldId]);
   });
 }
 
