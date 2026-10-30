@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import type { VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
@@ -16,6 +16,7 @@ import {
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
+import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { isLibraryVisible } from '@/domain/visibility';
 import { strings } from '@/ui/strings.ar';
@@ -286,6 +287,37 @@ function FeedScreenInner({
           }
         }}
         onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+        onDelete={() => {
+          const v = sheetVideo;
+          if (!v) {
+            return;
+          }
+          Alert.alert(
+            strings.deleteVideoConfirmTitle,
+            `${strings.deleteVideoConfirmBody}\n${v.filename}`,
+            [
+              { text: strings.cancel, style: 'cancel' },
+              {
+                text: strings.delete,
+                style: 'destructive',
+                onPress: () => {
+                  void deleteVideosFromDevice([v.id]).then((outcome) => {
+                    const ui = useUiStore.getState();
+                    if (outcome === 'ok') {
+                      // Gone from the gallery — also leave the open queue.
+                      store.getState().removeFromQueue(v.id);
+                      ui.showToast(strings.deleteDoneToast);
+                    } else if (outcome === 'denied') {
+                      ui.showToast(strings.deleteDeniedToast);
+                    } else {
+                      ui.showToast(strings.deleteFailedToast);
+                    }
+                  });
+                },
+              },
+            ],
+          );
+        }}
         onToggleHidden={() => {
           const v = sheetVideo;
           if (!v) {

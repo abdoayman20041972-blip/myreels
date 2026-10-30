@@ -198,6 +198,12 @@ export async function setPlaybackRate(
   );
 }
 
+/** v2.2: the file was deleted from the DEVICE (manual delete or the daily
+ *  cleanup) — soft-miss the row so likes/comments/watch state survive. */
+export async function markMissing(db: SQLiteDatabase, id: string): Promise<void> {
+  await db.runAsync(`UPDATE videos SET is_missing = 1 WHERE id = ?`, [id]);
+}
+
 /** Global reset: everything unseen; likes and comments untouched (plan 5.4). */
 export async function resetWatchHistory(db: SQLiteDatabase): Promise<void> {
   await db.runAsync(`UPDATE videos SET watched_ms = 0, is_seen = 0, seen_at = NULL`);

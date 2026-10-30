@@ -70,3 +70,36 @@ export async function countsByVideo(db: SQLiteDatabase): Promise<Record<string, 
   }
   return out;
 }
+
+/** v2.2 — one comment joined with its video row (comments history screen). */
+export type CommentWithVideo = CommentRow & {
+  video_filename: string;
+  folder_id: string;
+  is_hidden: 0 | 1;
+  is_missing: 0 | 1;
+};
+
+/** ALL comments, newest first, with the video they were written on. */
+export async function listAllWithVideo(db: SQLiteDatabase): Promise<CommentWithVideo[]> {
+  const rows = await db.getAllAsync<unknown>(
+    `SELECT c.id, c.video_id, c.body, c.created_at, c.updated_at,
+            v.filename AS video_filename, v.folder_id AS folder_id,
+            v.is_hidden AS is_hidden, v.is_missing AS is_missing
+     FROM comments c JOIN videos v ON v.id = c.video_id
+     ORDER BY c.created_at DESC, c.id DESC`,
+  );
+  return rows.map((row) => {
+    const r = row as Record<string, unknown>;
+    return {
+      id: Number(r.id),
+      video_id: String(r.video_id),
+      body: String(r.body),
+      created_at: Number(r.created_at),
+      updated_at: Number(r.updated_at),
+      video_filename: String(r.video_filename),
+      folder_id: String(r.folder_id),
+      is_hidden: Number(r.is_hidden) === 1 ? 1 : 0,
+      is_missing: Number(r.is_missing) === 1 ? 1 : 0,
+    };
+  });
+}

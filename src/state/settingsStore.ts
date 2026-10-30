@@ -81,6 +81,14 @@ type SettingsState = {
   hiddenFolderVisible: boolean;
   hiddenPwSalt: string | null;
   hiddenPwHash: string | null;
+  /** v2.2: try fingerprint FIRST when opening the hidden folder
+   *  (password prompt stays as the fallback). */
+  hiddenBiometricUnlock: boolean;
+
+  // v2.2 — daily deletion
+  /** When ON: at the first app open of each day, fully-watched videos are
+   *  deleted from the DEVICE gallery (library rows survive as missing). */
+  dailyDeleteEnabled: boolean;
 
   hydrate: () => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
@@ -99,6 +107,8 @@ type SettingsState = {
   setAppLockEnabled: (on: boolean) => Promise<void>;
   setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
   setHiddenFolderVisible: (visible: boolean) => Promise<void>;
+  setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
+  setDailyDeleteEnabled: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -131,6 +141,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hiddenFolderVisible: true,
   hiddenPwSalt: null,
   hiddenPwHash: null,
+  hiddenBiometricUnlock: true,
+
+  dailyDeleteEnabled: false,
 
   hydrate: async () => {
     const db = await openDatabase();
@@ -138,7 +151,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // muted, haptics, speed, hideWatched, muteOnLaunch, appLockEnabled,
     // lockTimeoutSec, hiddenFolderVisible, hiddenPwSalt, hiddenPwHash,
     // accentColor, showActionLabels, showFolderChip, showFilename,
-    // progressThickness.
+    // progressThickness, hiddenBiometricUnlock, dailyDeleteEnabled.
     const [
       mutedRaw,
       hapticsRaw,
@@ -155,6 +168,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       folderChipRaw,
       filenameRaw,
       thicknessRaw,
+      hiddenBiometricRaw,
+      dailyDeleteRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.muted),
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
@@ -171,6 +186,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.showFolderChip),
       getSetting(db, SETTINGS_KEYS.showFilename),
       getSetting(db, SETTINGS_KEYS.progressThickness),
+      getSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock),
+      getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
     ]);
     const muteOnLaunch = muteOnLaunchRaw === '1';
     set({
@@ -191,6 +208,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       showFolderChip: folderChipRaw !== '0',
       showFilename: filenameRaw !== '0',
       progressThickness: parseThickness(thicknessRaw),
+      hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
+      dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
     });
   },
 
@@ -290,6 +309,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ hiddenFolderVisible: visible });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenFolderVisible, visible ? '1' : '0');
+  },
+
+  setHiddenBiometricUnlock: async (on) => {
+    set({ hiddenBiometricUnlock: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock, on ? '1' : '0');
+  },
+
+  setDailyDeleteEnabled: async (on) => {
+    set({ dailyDeleteEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.dailyDeleteEnabled, on ? '1' : '0');
   },
 
   setHiddenPassword: async (pw) => {

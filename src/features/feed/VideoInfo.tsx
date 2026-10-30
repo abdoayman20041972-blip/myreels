@@ -6,12 +6,20 @@ import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/them
  * v2.1 — bottom info block: folder chip ABOVE the video name, at the
  * bottom-START of the feed item (the RIGHT side under the RTL layout).
  * Both parts are individually toggleable from the settings.
+ *
+ * v2.2 — optional layout reports: VideoItem measures the block + chip
+ * heights to raise the side action rail so its last action (المزيد) meets
+ * the folder-name chip row exactly.
  */
 type VideoInfoProps = {
   folderName: string | null;
   filename: string;
   showFolderChip: boolean;
   showFilename: boolean;
+  /** Height (dp) of the whole info block. */
+  onBlockHeight?: (height: number) => void;
+  /** Height (dp) of the folder chip, or null when it is not rendered. */
+  onChipHeight?: (height: number | null) => void;
 };
 
 export function VideoInfo({
@@ -19,14 +27,24 @@ export function VideoInfo({
   filename,
   showFolderChip,
   showFilename,
+  onBlockHeight,
+  onChipHeight,
 }: VideoInfoProps): React.JSX.Element | null {
   if (!showFolderChip && !showFilename) {
     return null;
   }
+  const showChip = showFolderChip && folderName != null;
   return (
-    <View style={styles.wrap} pointerEvents="none">
+    <View
+      style={styles.wrap}
+      pointerEvents="none"
+      onLayout={onBlockHeight ? (e) => onBlockHeight(e.nativeEvent.layout.height) : undefined}
+    >
       {showFolderChip && folderName ? (
-        <View style={styles.folderChip}>
+        <View
+          style={styles.folderChip}
+          onLayout={onChipHeight ? (e) => onChipHeight(e.nativeEvent.layout.height) : undefined}
+        >
           <Icon name="folder" size={14} color={colors.text} />
           <Text numberOfLines={1} style={styles.folderText}>
             {folderName}
@@ -37,6 +55,10 @@ export function VideoInfo({
         <Text numberOfLines={2} style={styles.filename}>
           {filename}
         </Text>
+      ) : null}
+      {/* Chip absence must also be reported (e.g. folder name missing). */}
+      {!showChip && onChipHeight ? (
+        <View style={styles.chipProbe} onLayout={() => onChipHeight(null)} />
       ) : null}
     </View>
   );
@@ -50,6 +72,11 @@ const styles = StyleSheet.create({
     bottom: feedLayout.bottomBarClearance + 12,
     alignItems: 'flex-start', // start side = the RIGHT under RTL
     gap: 6,
+  },
+  /** Zero-size probe that reports "no chip" without touching render flow. */
+  chipProbe: {
+    width: 0,
+    height: 0,
   },
   folderChip: {
     flexDirection: 'row',

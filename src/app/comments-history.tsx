@@ -1,0 +1,226 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openDatabase } from '@/data/db';
+import * as commentsRepo from '@/data/commentsRepo';
+import type { CommentWithVideo } from '@/data/commentsRepo';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useUiStore } from '@/state/uiStore';
+import { Icon } from '@/ui/Icon';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+
+/**
+ * v2.2 — "تعليقاتي": every comment the user wrote, newest first, with the
+ * video it was written on (folder · filename · date). Tap a row to open that
+ * video in its feed; long-press to delete the comment.
+ *
+ * Tap guards: a comment on a missing file cannot be played, and a hidden
+ * video requires the hidden-folder session to be unlocked first.
+ */
+export default function CommentsHistoryScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [comments, setComments] = useState<CommentWithVideo[]>([]);
+  const folders = useLibraryStore((s) => s.folders);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const load = useCallback(async () => {
+    const db = await openDatabase();
+    setComments(await commentsRepo.listAllWithVideo(db));
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Return from the feed after tapping a row -> refresh (edits may have happened).
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const openVideo = (comment: CommentWithVideo) => {
+    if (comment.is_missing === 1) {
+      showToast(strings.videoGoneToast);
+      return;
+    }
+    if (comment.is_hidden === 1 && !useUiStore.getState().hiddenUnlocked) {
+      showToast(strings.hiddenLockedToast);
+      return;
+    }
+    if (comment.is_hidden === 1) {
+      router.push(`/feed/hidden?startVideoId=${comment.video_id}`);
+      return;
+    }
+    router.push(`/feed/${comment.folder_id}?startVideoId=${comment.video_id}`);
+  };
+
+  const confirmDelete = (comment: CommentWithVideo) => {
+    Alert.alert(strings.deleteCommentTitle, strings.deleteCommentBody, [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.delete,
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            const db = await openDatabase();
+            await commentsRepo.deleteComment(db, comment.id);
+            useLibraryStore.getState().bumpCommentCount(comment.video_id, -1);
+            await load();
+            showToast(strings.commentDeletedToast);
+          })();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
+      <View style={styles.headerRow}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.backButton}
+          hitSlop={10}
+          accessibilityLabel={strings.back}
+        >
+          <Icon name="chevron-back" size={28} color={colors.text} />
+        </Pressable>
+        <View style={styles.headerInfo}>
+          <Text style={styles.title} numberOfLines={1}>
+            {strings.commentsHistoryTitle}
+          </Text>
+          <Text style={styles.subtitle}>
+            {comments.length} {strings.myCommentsCountHint}
+          </Text>
+        </View>
+        <Icon name="chatbubbles-outline" size={22} color={colors.textSecondary} />
+      </View>
+
+      {comments.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <Icon name="chatbubble-ellipses-outline" size={48} color={colors.textSecondary} />
+          <Text style={styles.emptyText}>{strings.commentsHistoryEmpty}</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.listWrap}>
+          {comments.map((comment) => {
+            const folderName =
+              folders.get(comment.folder_id)?.display_name ?? comment.folder_id;
+            return (
+              <Pressable
+                key={comment.id}
+                style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                onPress={() => openVideo(comment)}
+                onLongPress={() => confirmDelete(comment)}
+                delayLongPress={350}
+                accessibilityLabel={`${strings.comment}: ${comment.body.slice(0, 40)}`}
+              >
+                <Text style={styles.body}>{comment.body}</Text>
+                <View style={styles.metaRow}>
+                  <Icon name="folder-outline" size={13} color={colors.textSecondary} />
+                  <Text style={styles.metaText} numberOfLines={1}>
+                    {folderName}
+                  </Text>
+                  <Icon name="videocam-outline" size={13} color={colors.textSecondary} />
+                  <Text style={styles.metaText} numberOfLines={1}>
+                    {comment.video_filename}
+                  </Text>
+                </View>
+                <Text style={styles.date}>{new Date(comment.created_at).toLocaleString('ar')}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  backButton: {
+    width: hitTarget,
+    height: hitTarget,
+    marginLeft: -spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xl,
+  },
+  subtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+  },
+  listWrap: {
+    padding: spacing.sm,
+    paddingBottom: spacing.xxl,
+    gap: spacing.sm,
+  },
+  row: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  rowPressed: {
+    opacity: 0.7,
+  },
+  body: {
+    color: colors.text,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: spacing.sm,
+  },
+  metaText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    flexShrink: 1,
+    marginEnd: spacing.sm,
+  },
+  date: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    marginTop: 2,
+  },
+  emptyWrap: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  emptyText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+  },
+});

@@ -21,6 +21,10 @@ export const SETTINGS_KEYS = {
   showFolderChip: 'show_folder_chip',
   showFilename: 'show_filename',
   progressThickness: 'progress_thickness',
+  // v2.2
+  hiddenBiometricUnlock: 'hidden_biometric_unlock',
+  dailyDeleteEnabled: 'daily_delete_enabled',
+  lastDailyDeleteAt: 'last_daily_delete_at',
 } as const;
 
 export async function getSetting(

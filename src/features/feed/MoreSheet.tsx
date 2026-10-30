@@ -6,8 +6,9 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
 import type { VideoRow } from '@/data/types';
 
 /**
- * More sheet: Mark as unseen, Speed shortcut, Video info, and (v2.1) move
- * to / return from the hidden folder.
+ * More sheet: Mark as unseen, Speed shortcut, Video info, (v2.1) move
+ * to / return from the hidden folder, and (v2.2) delete the file from
+ * the device.
  */
 type MoreSheetProps = {
   visible: boolean;
@@ -17,6 +18,8 @@ type MoreSheetProps = {
   onSpeed: () => void;
   /** v2.1: toggle the hidden-folder flag for this video. */
   onToggleHidden: () => void;
+  /** v2.2: delete this video's FILE from the device (confirm lives upstream). */
+  onDelete: () => void;
   onClose: () => void;
 };
 
@@ -38,6 +41,7 @@ export function MoreSheet({
   onMarkUnseen,
   onSpeed,
   onToggleHidden,
+  onDelete,
   onClose,
 }: MoreSheetProps): React.JSX.Element {
   const isHidden = video?.is_hidden === 1;
@@ -66,6 +70,16 @@ export function MoreSheet({
       >
         <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
         <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
+      </Pressable>
+      <Pressable
+        style={styles.option}
+        onPress={() => {
+          onDelete();
+        }}
+        accessibilityLabel={strings.a11yDeleteButton}
+      >
+        <Icon name="trash-outline" size={22} />
+        <Text style={styles.optionText}>{strings.deleteFromDevice}</Text>
       </Pressable>
       <Pressable
         style={styles.option}

@@ -18,11 +18,14 @@ import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { useUiStore } from '@/state/uiStore';
+import { strings } from '@/ui/strings.ar';
 import { PermissionScreen } from '@/features/onboarding/PermissionScreen';
 import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
 import { AppLockGate } from '@/features/security/AppLockGate';
 import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
+import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { startUnmuteOnVolumeChange } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 
@@ -51,6 +54,18 @@ export default function RootLayout() {
         await readVideoPermission();
         await clearShareCache();
         startSyncListeners();
+        // v2.2 — daily auto-delete of fully-watched files (opt-in setting).
+        // A short delay lets the UI settle first; the result toast then has
+        // a mounted ToastHost to appear in.
+        setTimeout(() => {
+          void runDailyCleanupIfNeeded().then((result) => {
+            if (result.ran && result.outcome === 'ok' && result.deleted > 0) {
+              useUiStore
+                .getState()
+                .showToast(`${result.deleted} ${strings.dailyDeleteDoneToast}`);
+            }
+          });
+        }, 4000);
       } catch (error) {
         if (__DEV__) {
           console.warn('[boot] failed', error);
@@ -124,6 +139,7 @@ export default function RootLayout() {
           <Stack.Screen name="folder/[id]" />
           <Stack.Screen name="feed/[scope]" />
           <Stack.Screen name="hidden" />
+          <Stack.Screen name="comments-history" />
         </Stack>
       </>
     );

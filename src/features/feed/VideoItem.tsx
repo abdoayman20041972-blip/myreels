@@ -24,7 +24,7 @@ import { Icon } from '@/ui/Icon';
 import { BottomScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill, feedLayout } from '@/ui/theme';
 
 /**
  * One feed item. Player policy (plan 6.2): only the active item plays; the next
@@ -74,6 +74,10 @@ export function VideoItem({
   const [ready, setReady] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [trackSize, setTrackSize] = useState<{ width: number; height: number } | null>(null);
+  // v2.2 — bottom info block metrics (block + folder chip heights) used to
+  // raise the side action rail so «المزيد» meets the folder-name row.
+  const [infoBlockH, setInfoBlockH] = useState(0);
+  const [infoChipH, setInfoChipH] = useState<number | null>(null);
   // Phase 6 — playback-power gesture indicators: the temporary hold rate
   // label (null = not holding) and the live seek preview.
   const [holdLabel, setHoldLabel] = useState<string | null>(null);
@@ -299,6 +303,21 @@ export function VideoItem({
     return width > height;
   }, [video, trackSize]);
 
+  // v2.2 — the action rail's bottom edge: with the folder chip visible it is
+  // raised so the last label (المزيد) shares the chip's text baseline; with
+  // filename only, it meets the filename row; with no info block it keeps
+  // the old clearance.
+  const actionsBottom = useMemo(() => {
+    const base = feedLayout.bottomBarClearance + 12; // VideoInfo wrap bottom
+    if (cleanMode || hasError || (!showFolderChip && !showFilename)) {
+      return base;
+    }
+    if (showFolderChip && sourceLabel != null && infoChipH != null && infoBlockH > 0) {
+      return base + infoBlockH - infoChipH + feedLayout.chipBaselineFudge;
+    }
+    return base;
+  }, [cleanMode, hasError, showFolderChip, showFilename, sourceLabel, infoChipH, infoBlockH]);
+
   const handleShare = useCallback(() => {
     if (!video) {
       return;
@@ -432,6 +451,8 @@ export function VideoItem({
             filename={video.filename}
             showFolderChip={showFolderChip}
             showFilename={showFilename}
+            onBlockHeight={setInfoBlockH}
+            onChipHeight={setInfoChipH}
           />
         </>
       ) : null}
@@ -501,6 +522,7 @@ export function VideoItem({
               <SideActions
                 liked={video.liked === 1}
                 commentCount={commentCount}
+                bottomOffset={actionsBottom}
                 onLike={() => void useLibraryStore.getState().toggleLike(videoId)}
                 onComments={() => useUiStore.getState().openSheet('comments', videoId)}
                 onShare={handleShare}

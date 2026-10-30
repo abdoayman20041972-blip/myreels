@@ -32,8 +32,9 @@ jest.mock('../ui/Icon', () => ({
 }));
 
 jest.mock('../data/db', () => ({
-  openDatabase: jest.fn(async () => ({ __fakeDb: true })),
-  getDb: jest.fn(async () => ({ __fakeDb: true })),
+  // getFirstAsync: the v2.2 settings screen reads the last daily-delete date.
+  openDatabase: jest.fn(async () => ({ __fakeDb: true, getFirstAsync: jest.fn(async () => undefined) })),
+  getDb: jest.fn(async () => ({ __fakeDb: true, getFirstAsync: jest.fn(async () => undefined) })),
   resetDatabaseSingleton: jest.fn(),
 }));
 

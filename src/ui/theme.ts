@@ -71,6 +71,12 @@ export const feedLayout = {
   bottomBarClearance: 40,
   /** v2.1: width of the side action column (labels need room). */
   actionsWidth: 64,
+  /** v2.2: label box width — wider than the 64dp column so long labels
+   *  ("إخفاء الواجهة") stay on ONE line, centered under their icon. */
+  actionsLabelWidth: 128,
+  /** v2.2: the folder chip has 4dp vertical padding — the rail's last label
+   *  baseline meets the chip TEXT when shifted up by this fudge. */
+  chipBaselineFudge: 4,
 } as const;
 
 /** v2.1 accent presets — the ONLY values accentColor may take. */

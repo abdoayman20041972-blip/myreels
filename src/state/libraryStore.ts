@@ -47,6 +47,9 @@ type LibraryState = {
   resetWatchHistory: () => Promise<void>;
   /** v2.1: move a video to/from the hidden folder (write-through). */
   setVideoHidden: (videoId: string, hidden: boolean) => Promise<void>;
+  /** v2.2: files were deleted from the DEVICE — soft-miss the rows so the
+   *  feeds/folders stop showing them while likes/comments survive. */
+  markVideosMissing: (videoIds: string[]) => void;
 
   bumpCommentCount: (videoId: string, delta: number) => void;
 };
@@ -255,6 +258,20 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     await videosRepo.setHidden(db, videoId, hidden);
     const next = cloneMap(get().videos);
     next.set(videoId, { ...current, is_hidden: hidden ? 1 : 0 });
+    set({ videos: next });
+  },
+
+  markVideosMissing: (videoIds) => {
+    if (videoIds.length === 0) {
+      return;
+    }
+    const ids = new Set(videoIds);
+    const next = cloneMap(get().videos);
+    for (const [id, v] of next) {
+      if (ids.has(id) && v.is_missing === 0) {
+        next.set(id, { ...v, is_missing: 1 });
+      }
+    }
     set({ videos: next });
   },
 

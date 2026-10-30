@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { useSettingsStore, DEFAULT_SPEED_OPTIONS } from '@/state/settingsStore';
 import type { DefaultSpeed } from '@/domain/playbackRate';
@@ -11,6 +12,8 @@ import { syncLibrary } from '@/services/mediaSync';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
+import { openDatabase } from '@/data/db';
+import { SETTINGS_KEYS, getSetting } from '@/data/settingsRepo';
 import { isLibraryVisible } from '@/domain/visibility';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
@@ -74,6 +77,7 @@ function noVideoMessage(reason: NoVideoReason): string {
 
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const showToast = useUiStore((s) => s.showToast);
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
 
@@ -92,6 +96,8 @@ export default function SettingsTab() {
   const lockTimeoutSec = useSettingsStore((s) => s.lockTimeoutSec);
   const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
   const hiddenPwHash = useSettingsStore((s) => s.hiddenPwHash);
+  const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
+  const dailyDeleteEnabled = useSettingsStore((s) => s.dailyDeleteEnabled);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setMuteOnLaunch = useSettingsStore((s) => s.setMuteOnLaunch);
@@ -106,8 +112,17 @@ export default function SettingsTab() {
   const setAppLockEnabled = useSettingsStore((s) => s.setAppLockEnabled);
   const setLockTimeoutSec = useSettingsStore((s) => s.setLockTimeoutSec);
   const setHiddenFolderVisible = useSettingsStore((s) => s.setHiddenFolderVisible);
+  const setHiddenBiometricUnlock = useSettingsStore((s) => s.setHiddenBiometricUnlock);
+  const setDailyDeleteEnabled = useSettingsStore((s) => s.setDailyDeleteEnabled);
 
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
+  const commentCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const c of Object.values(s.commentCounts)) {
+      total += c;
+    }
+    return total;
+  });
   const videosCount = useLibraryStore((s) => {
     let total = 0;
     for (const v of s.videos.values()) {
@@ -144,11 +159,30 @@ export default function SettingsTab() {
   const handleRef = useRef<DownloadHandle | null>(null);
   const [options, setOptions] = useState<VideoCandidate[] | null>(null);
   const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
+  const [lastDailyDelete, setLastDailyDelete] = useState<string | null>(null);
 
   useEffect(() => {
     const v = Constants.expoConfig?.version ?? '1.0.0';
     setAboutVersion(v);
   }, []);
+
+  // v2.2 — when the daily auto-delete last ran (info row).
+  useEffect(() => {
+    void (async () => {
+      const db = await openDatabase();
+      const raw = await getSetting(db, SETTINGS_KEYS.lastDailyDeleteAt);
+      if (!raw) {
+        setLastDailyDelete(null);
+        return;
+      }
+      const [y, m, d] = raw.split('-').map(Number);
+      setLastDailyDelete(
+        Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)
+          ? new Date(y, m - 1, d).toLocaleDateString('ar')
+          : raw,
+      );
+    })();
+  }, [dailyDeleteEnabled]);
 
   const permissionLabel = !permission
     ? strings.preparing
@@ -260,6 +294,26 @@ export default function SettingsTab() {
         useLockStore.getState().setLocked(false);
       }
     }
+  };
+
+  // ── v2.2 — daily auto-delete toggle: destructive, so it needs an explicit
+  // confirmation the first time it is turned on.
+  const toggleDailyDelete = (next: boolean) => {
+    if (!next) {
+      void setDailyDeleteEnabled(false);
+      return;
+    }
+    Alert.alert(strings.dailyDeleteConfirmTitle, strings.dailyDeleteConfirmBody, [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.confirm,
+        style: 'destructive',
+        onPress: () => {
+          void setDailyDeleteEnabled(true);
+          showToast(strings.dailyDeleteOnToast);
+        },
+      },
+    ]);
   };
 
   return (
@@ -421,6 +475,16 @@ export default function SettingsTab() {
             label={strings.removePassword}
             variant="danger"
             onPress={() => setPwMode('remove')}
+          />
+        ) : null}
+        {hiddenPwHash != null ? (
+          <SettingRow
+            icon="finger-print-outline"
+            label={strings.hiddenBiometric}
+            hint={strings.hiddenBiometricHint}
+            variant="switch"
+            value={hiddenBiometricUnlock}
+            onValueChange={(next) => void setHiddenBiometricUnlock(next)}
             last
           />
         ) : null}
@@ -465,7 +529,19 @@ export default function SettingsTab() {
         ) : null}
       </SettingsSection>
 
-      {/* ── 6. تنزيل برابط ───────────────────────────────────── */}
+      {/* ── 6. تعليقاتي (v2.2) ───────────────────────────────── */}
+      <SettingsSection title={strings.myCommentsSection}>
+        <SettingRow
+          icon="chatbubbles-outline"
+          label={strings.myCommentsRow}
+          hint={`${commentCount} ${strings.myCommentsCountHint} — ${strings.myCommentsHint}`}
+          variant="action"
+          onPress={() => router.push('/comments-history')}
+          last
+        />
+      </SettingsSection>
+
+      {/* ── 7. تنزيل برابط ───────────────────────────────────── */}
       <SettingsSection title={strings.downloadSection}>
         <Text style={styles.valueSecondary}>{strings.downloadHint}</Text>
         <TextInput
@@ -518,7 +594,7 @@ export default function SettingsTab() {
         )}
       </SettingsSection>
 
-      {/* ── 7. البيانات ──────────────────────────────────────── */}
+      {/* ── 8. البيانات ──────────────────────────────────────── */}
       <SettingsSection title={strings.resetWatch}>
         <SettingRow
           icon="time-outline"
@@ -529,7 +605,25 @@ export default function SettingsTab() {
         />
       </SettingsSection>
 
-      {/* ── 8. حول ───────────────────────────────────────────── */}
+      {/* ── 9. حذف الفيديوهات (v2.2) ──────────────────────────── */}
+      <SettingsSection title={strings.deleteVideosSection}>
+        <SettingRow
+          icon="trash-outline"
+          label={strings.dailyDeleteSetting}
+          hint={strings.dailyDeleteHint}
+          variant="switch"
+          value={dailyDeleteEnabled}
+          onValueChange={toggleDailyDelete}
+        />
+        <SettingRow
+          icon="calendar-clear-outline"
+          label={strings.lastDailyDelete}
+          hint={lastDailyDelete ?? strings.never}
+          last
+        />
+      </SettingsSection>
+
+      {/* ── 10. حول ─────────────────────────────────────────── */}
       <SettingsSection title={strings.aboutSection}>
         <SettingRow
           icon="information-circle-outline"

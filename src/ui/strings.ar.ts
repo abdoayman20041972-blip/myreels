@@ -235,6 +235,38 @@ export const strings = {
   hiddenEmpty: 'لا توجد فيديوهات في المجلد الخفي',
   hiddenNote: 'الإخفاء داخل التطبيق فقط، والملفات تبقى ظاهرة في معرض الهاتف',
 
+  // Hidden-folder biometric unlock (v2.2)
+  hiddenUnlockPrompt: 'افتح المجلد الخفي',
+  hiddenBiometric: 'فتح المجلد الخفي بالبصمة',
+  hiddenBiometricHint: 'تُطلب البصمة أولًا عند فتح المجلد، وتظل كلمة السر احتياطًا',
+
+  // My comments history (v2.2)
+  myCommentsSection: 'تعليقاتي',
+  myCommentsRow: 'كل تعليقاتي',
+  myCommentsHint: 'كل تعليقاتك وعلى أي فيديو كانت',
+  myCommentsCountHint: 'تعليق',
+  commentsHistoryTitle: 'تعليقاتي',
+  commentsHistoryEmpty: 'لا توجد تعليقات بعد. اكتب ملاحظاتك من زر التعليقات في أي فيديو.',
+  videoGoneToast: 'ملف هذا الفيديو لم يعد على الجهاز',
+  hiddenLockedToast: 'افتح المجلد الخفي أولًا لتشغيل هذا الفيديو',
+  commentDeletedToast: 'تم حذف التعليق',
+
+  // Delete from device (v2.2)
+  deleteFromDevice: 'حذف من الجهاز',
+  deleteVideoConfirmTitle: 'حذف من الجهاز',
+  deleteVideoConfirmBody: 'سيُحذف ملف الفيديو نهائيًا من معرض الهاتف، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
+  deleteDoneToast: 'تم حذف الفيديو من الجهاز',
+  deleteDeniedToast: 'تم إلغاء الحذف',
+  deleteFailedToast: 'تعذر حذف الفيديو',
+  deleteVideosSection: 'حذف الفيديوهات',
+  dailyDeleteSetting: 'حذف المشاهد تلقائيًا يوميًا',
+  dailyDeleteHint: 'أول مرة تفتح التطبيق كل يوم تُحذف من معرض الهاتف الفيديوهات المكتملة مشاهدتها، ويبقى سجلها داخل التطبيق',
+  dailyDeleteConfirmTitle: 'تشغيل الحذف اليومي',
+  dailyDeleteConfirmBody: 'كل يوم، أول ما تفتح التطبيق، ستُحذف من معرض الهاتف كل الفيديوهات المكتملة مشاهدتها. الحذف نهائي ولا يمكن التراجع. هل تريد التفعيل؟',
+  dailyDeleteOnToast: 'سيبدأ الحذف اليومي من الفتح القادم',
+  lastDailyDelete: 'آخر حذف يومي',
+  dailyDeleteDoneToast: 'فيديو مشاهد — الحذف اليومي',
+
   // Permission screen
   allowVideos: 'السماح بالوصول للفيديوهات',
   permissionExplain: 'التطبيق يقرأ الفيديوهات فقط ولا يغير أو يرسل أي شيء',
@@ -255,6 +287,7 @@ export const strings = {
   a11yCleanModeButton: 'تشغيل الشاشة الخالية',
   a11yExitCleanModeButton: 'إظهار الواجهة',
   a11yMoreButton: 'خيارات إضافية',
+  a11yDeleteButton: 'حذف هذا الفيديو من الجهاز',
   a11yMuteButton: 'كتم الصوت',
   a11yUnmuteButton: 'إلغاء كتم الصوت',
   a11ySpeedChip: 'تغيير سرعة التشغيل',

@@ -14,10 +14,21 @@ import { hapticLight } from '@/ui/haptics';
  *
  * The column sits on the END side above the progress bar — the same physical
  * side as the like/share column today under the RTL layout.
+ *
+ * v2.2 — `bottomOffset` raises the whole column so its LAST action (المزيد)
+ * meets the folder-name chip row at the bottom (like Instagram, where the
+ * action column ends at the caption area). VideoItem measures the info
+ * block and passes the exact offset.
+ *
+ * v2.2 — labels are one-line, centered under their icon: the label box is
+ * wider than the 64dp column (actionsLabelWidth) so «إخفاء الواجهة» no
+ * longer wraps into two staggered lines — it stays exactly under the eye.
  */
 type SideActionsProps = {
   liked: boolean;
   commentCount: number;
+  /** Distance from the item bottom to the column's bottom edge (dp). */
+  bottomOffset: number;
   onLike: () => void;
   onComments: () => void;
   onShare: () => void;
@@ -44,7 +55,9 @@ function ActionButton({
       <View style={styles.circle}>
         <Icon name={icon} size={26} />
       </View>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {label ? (
+        <Text numberOfLines={1} style={styles.label}>{label}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -52,6 +65,7 @@ function ActionButton({
 export function SideActions({
   liked,
   commentCount,
+  bottomOffset,
   onLike,
   onComments,
   onShare,
@@ -73,7 +87,7 @@ export function SideActions({
   const likeLabel = liked ? strings.actionLiked : strings.actionLike;
 
   return (
-    <View style={styles.column}>
+    <View style={[styles.column, { bottom: bottomOffset }]}>
       <Pressable
         onPress={() => {
           hapticLight();
@@ -91,7 +105,7 @@ export function SideActions({
             />
           </Animated.View>
         </View>
-        {showLabels ? <Text style={styles.label}>{likeLabel}</Text> : null}
+        {showLabels ? <Text numberOfLines={1} style={styles.label}>{likeLabel}</Text> : null}
       </Pressable>
 
       <Pressable
@@ -107,7 +121,9 @@ export function SideActions({
             </View>
           ) : null}
         </View>
-        {showLabels ? <Text style={styles.label}>{strings.actionComments}</Text> : null}
+        {showLabels ? (
+          <Text numberOfLines={1} style={styles.label}>{strings.actionComments}</Text>
+        ) : null}
       </Pressable>
 
       <ActionButton
@@ -147,7 +163,6 @@ const styles = StyleSheet.create({
   column: {
     position: 'absolute',
     end: spacing.md,
-    bottom: feedLayout.bottomBarClearance + 24,
     gap: 14,
     alignItems: 'center',
     width: feedLayout.actionsWidth,
@@ -170,6 +185,11 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: 11,
     marginTop: 4,
+    // Wider than the 64dp column: the centered box overflows it
+    // symmetrically, so long labels stay on ONE line, exactly under the
+    // icon, instead of wrapping into two staggered lines.
+    width: feedLayout.actionsLabelWidth,
+    textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
