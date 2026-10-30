@@ -12,14 +12,15 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
+import { formatClock, formatSeekDelta, holdRate } from '@/domain/seekGestures';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
-import { hapticLight, hapticSuccess } from '@/ui/haptics';
+import { hapticLight, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
 /**
  * One feed item. Player policy (plan 6.2): only the active item plays; the next
@@ -64,6 +65,10 @@ export function VideoItem({
   const [ready, setReady] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [trackSize, setTrackSize] = useState<{ width: number; height: number } | null>(null);
+  // Phase 6 — playback-power gesture indicators: the temporary hold rate
+  // label (null = not holding) and the live seek preview.
+  const [holdLabel, setHoldLabel] = useState<string | null>(null);
+  const [seekPreview, setSeekPreview] = useState<{ fromMs: number; targetMs: number } | null>(null);
   const viewRef = useRef<VideoView | null>(null);
   const wasPlayingRef = useRef(false);
   // Phase 4 — resume long videos: latest video row for the statusChange
@@ -229,14 +234,27 @@ export function VideoItem({
     return () => clearTimeout(timer);
   }, [isActive, ready, videoId]);
 
-  // Center play icon fades in on pause, out on play.
+  // Center play icon fades in on pause, out on play. Hidden while seeking —
+  // the drag pauses the player, and a play button under the time bubble
+  // would read as "tap to resume the scrub" (Phase 6).
   useEffect(() => {
     Animated.timing(centerOpacity, {
-      toValue: isActive && !isPlaying && !hasError ? 1 : 0,
+      toValue: isActive && !isPlaying && !hasError && seekPreview == null ? 1 : 0,
       duration: 150,
       useNativeDriver: true,
     }).start();
-  }, [isActive, isPlaying, hasError, centerOpacity]);
+  }, [isActive, isPlaying, hasError, seekPreview, centerOpacity]);
+
+  // Phase 6 — leaving the active slot mid-gesture does not always deliver
+  // the gesture's terminal callback (the gesture tree is rebuilt when the
+  // handlers are swapped for null). Clear the indicators here; the playback
+  // rate self-heals because the activation effect re-applies effectiveRate.
+  useEffect(() => {
+    if (!isActive) {
+      setHoldLabel(null);
+      setSeekPreview(null);
+    }
+  }, [isActive]);
 
   useWatchTracker(video ? videoId : null, player, isActive);
 
@@ -323,6 +341,39 @@ export function VideoItem({
     [burstHeart, videoId],
   );
 
+  // Phase 6 — press-and-hold speed boost: swap the rate while the finger
+  // stays down, restore it on release. Only while actually playing (holding
+  // a paused video must not look like a promise of 2x).
+  const handleHoldStart = useCallback(() => {
+    if (!player || !isActive || hasError || !player.playing) {
+      return;
+    }
+    const rate = holdRate(effectiveRate);
+    player.playbackRate = rate;
+    setHoldLabel(`${rate}x`);
+    hapticSelect();
+  }, [player, isActive, hasError, effectiveRate]);
+
+  const handleHoldEnd = useCallback(() => {
+    setHoldLabel(null);
+    if (player && isActive) {
+      player.playbackRate = effectiveRate;
+    }
+  }, [player, isActive, effectiveRate]);
+
+  // Phase 6 — seek drag indicators (the gesture layer owns the player).
+  const handleSeekStart = useCallback((startMs: number) => {
+    setSeekPreview({ fromMs: startMs, targetMs: startMs });
+  }, []);
+
+  const handleSeekUpdate = useCallback((targetMs: number) => {
+    setSeekPreview((prev) => (prev ? { ...prev, targetMs } : prev));
+  }, []);
+
+  const handleSeekEnd = useCallback(() => {
+    setSeekPreview(null);
+  }, []);
+
   if (!video) {
     return <View style={{ height: itemHeight, backgroundColor: colors.background }} />;
   }
@@ -346,6 +397,11 @@ export function VideoItem({
           contentFit={contentFit}
           onSingleTap={togglePlayPause}
           onDoubleTap={isActive ? handleDoubleTap : null}
+          onHoldStart={isActive ? handleHoldStart : null}
+          onHoldEnd={isActive ? handleHoldEnd : null}
+          onSeekStart={isActive ? handleSeekStart : null}
+          onSeekUpdate={isActive ? handleSeekUpdate : null}
+          onSeekEnd={isActive ? handleSeekEnd : null}
           videoKey={videoId}
           viewRef={viewRef}
         />
@@ -392,6 +448,31 @@ export function VideoItem({
       >
         <Icon name="heart" size={HEART_ICON_SIZE} color={colors.accent} />
       </Animated.View>
+
+      {/* Phase 6 — hold-to-boost pill ("2x" while the finger stays down).
+          Outside the clean-mode gating for the same reason as the burst. */}
+      {holdLabel ? (
+        <View style={styles.holdWrap} pointerEvents="none">
+          <View style={styles.holdPill}>
+            <Icon name="play-forward" size={16} color={colors.accent} />
+            <Text style={styles.holdText}>{holdLabel}</Text>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Phase 6 — seek bubble: the target clock with the signed delta from
+          where the drag began. */}
+      {seekPreview ? (
+        <View style={styles.seekWrap} pointerEvents="none">
+          <View style={styles.seekBubble}>
+            <Text style={styles.seekTarget}>{formatClock(seekPreview.targetMs)}</Text>
+            <Text style={styles.seekDelta}>
+              {formatSeekDelta(seekPreview.targetMs - seekPreview.fromMs)}{' '}
+              {strings.secondsShort}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       {!cleanMode && !hasError ? (
         <>
@@ -480,6 +561,58 @@ const styles = StyleSheet.create({
     height: HEART_ICON_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  holdWrap: {
+    position: 'absolute',
+    top: '18%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  holdPill: {
+    direction: 'ltr', // keep icon-then-rate order stable under the RTL locale
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: 'rgba(18,18,20,0.75)',
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  holdText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  seekWrap: {
+    ...absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekBubble: {
+    backgroundColor: 'rgba(18,18,20,0.75)',
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+    alignItems: 'center',
+    gap: spacing.xs,
+    minWidth: 140,
+  },
+  seekTarget: {
+    direction: 'ltr', // clock digits must not reflow under the RTL locale
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.title,
+  },
+  seekDelta: {
+    direction: 'ltr', // signed number first, unit second — stable order
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
   },
   progressWrap: {
     position: 'absolute',

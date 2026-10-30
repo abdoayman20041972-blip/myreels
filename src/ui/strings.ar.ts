@@ -102,6 +102,18 @@ export const strings = {
   sortDuration: 'الأطول',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
+  // Playback gestures (Phase 6)
+  secondsShort: 'ث',
+  gesturesSection: 'الإيماءات',
+  gestureDoubleTapTitle: 'نقر مزدوج',
+  gestureDoubleTapHint: 'إعجاب بالفيديو',
+  gestureHoldTitle: 'ضغط مطوّل',
+  gestureHoldHint: 'سرعة مضاعفة مؤقتة أثناء الضغط',
+  gestureSeekTitle: 'سحب أفقي',
+  gestureSeekHint: 'تقديم أو تأخير بمقدار يتناسب مع طول الفيديو',
+  gesturePinchTitle: 'قرص بإصبعين',
+  gesturePinchHint: 'تكبير حتى 4x مع سحب للتحريك',
+
   // Folder detail
   runFolder: 'تشغيل',
 

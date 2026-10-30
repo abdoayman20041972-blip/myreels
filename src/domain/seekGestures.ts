@@ -1,0 +1,103 @@
+/**
+ * Playback power gestures (Phase 6) — PURE logic.
+ *
+ * Two gestures round out long-video support (Phase 4 made videos resume;
+ * these make them NAVIGABLE without aiming at the 3dp progress bar):
+ *
+ * 1. Press-and-hold = temporary speed boost (YouTube behavior). While the
+ *    finger stays down the video plays faster; lifting it restores the
+ *    previous rate. The boost is PROPORTIONAL (2x whatever the current
+ *    rate is) with a floor of 2x, so a 1.5x lecture surges to 3x and a
+ *    0.5x slow-mo clip still doubles to 1x->2x rather than slowing down.
+ *
+ * 2. Horizontal drag = seek. The whole screen width maps to a time span
+ *    proportional to the duration (half the video), clamped to 10s..5min:
+ *    a 20s reel gets fine 10s control, a 2h movie gets 5min per full
+ *    swipe. Bad/zero duration disables seeking entirely (never trust
+ *    missing metadata).
+ *
+ * Pure functions: no player, no store — fully unit-testable.
+ */
+
+/** Hold-boost floor: never slower than this while holding. */
+export const HOLD_RATE_MIN = 2;
+
+/** The playback rate while the finger stays pressed. */
+export function holdRate(currentRate: number): number {
+  if (!Number.isFinite(currentRate) || currentRate <= 0) {
+    return HOLD_RATE_MIN;
+  }
+  return Math.max(HOLD_RATE_MIN, currentRate * 2);
+}
+
+/** Seek span limits: full screen width maps to this much time. */
+export const SEEK_SPAN_MIN_MS = 10_000;
+export const SEEK_SPAN_MAX_MS = 300_000;
+/** Fraction of the duration a full-width drag covers. */
+export const SEEK_SPAN_FRACTION = 0.5;
+
+/**
+ * How many ms a full-screen-width horizontal drag seeks across, for a
+ * video of the given duration. 0 (seeking impossible) for bad metadata.
+ */
+export function seekSpanMs(durationMs: number): number {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    return 0;
+  }
+  const proportional = durationMs * SEEK_SPAN_FRACTION;
+  return Math.min(SEEK_SPAN_MAX_MS, Math.max(SEEK_SPAN_MIN_MS, proportional));
+}
+
+/**
+ * The absolute position (ms) a drag lands at: start plus the dragged
+ * fraction of the screen width times the span, clamped to the video.
+ * Unknown width or span -> the start (no movement).
+ */
+export function seekTargetMs(
+  startMs: number,
+  translationX: number,
+  containerWidth: number,
+  durationMs: number,
+  spanMs: number,
+): number {
+  if (!Number.isFinite(startMs) || startMs < 0) {
+    return 0;
+  }
+  if (!Number.isFinite(translationX) || !Number.isFinite(containerWidth) || containerWidth <= 0) {
+    return startMs;
+  }
+  if (!Number.isFinite(spanMs) || spanMs <= 0 || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return startMs;
+  }
+  const target = startMs + (translationX / containerWidth) * spanMs;
+  return Math.min(durationMs, Math.max(0, target));
+}
+
+/**
+ * Clock label for seek UI: m:ss under an hour, h:mm:ss above — a 2h movie
+ * must not render as "120:00". Negative/bad input clamps to 0:00.
+ */
+export function formatClock(ms: number): string {
+  const totalSeconds = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/**
+ * Signed seconds delta for the seek bubble ("+30" / "-45"), without a
+ * unit — the UI appends the localized short unit. Zero renders as "0".
+ */
+export function formatSeekDelta(deltaMs: number): string {
+  if (!Number.isFinite(deltaMs)) {
+    return '0';
+  }
+  const seconds = Math.round(Math.abs(deltaMs) / 1000);
+  if (seconds === 0) {
+    return '0';
+  }
+  return deltaMs > 0 ? `+${seconds}` : `-${seconds}`;
+}

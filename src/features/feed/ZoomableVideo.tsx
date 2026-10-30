@@ -6,6 +6,7 @@ import {
   clampTranslation,
   clampZoom,
 } from '@/domain/aspectFit';
+import { seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
 import { useFeedStore } from '@/state/feedStore';
 import { feedLayout } from '@/ui/theme';
 
@@ -22,6 +23,15 @@ import { feedLayout } from '@/ui/theme';
  * the interaction every reels app user expects, and pinch-zoom stays
  * fully available for magnification.
  *
+ * Phase 6 adds two playback-power gestures (both reported to the parent):
+ * - press-and-hold = temporary speed boost (YouTube behavior). The parent
+ *   swaps the rate; this layer only reports start/end,
+ * - horizontal drag = seek. This layer OWNS the player side (pause on
+ *   begin, live scrub while dragging, resume on end) because the span and
+ *   clamping need the container width measured here. Vertical drags are
+ *   left to the feed pager (failOffsetY), and paging is disabled while a
+ *   seek is active so a diagonal drag cannot flip the video mid-scrub.
+ *
  * The pan handler is ENABLED only while zoomed and activates on a small offset in
  * EITHER axis. A horizontal-only activation offset (the previous behavior) made
  * vertical panning of a zoomed video impossible, because a pure vertical drag
@@ -29,6 +39,16 @@ import { feedLayout } from '@/ui/theme';
  */
 const ANIM_SPEED = 180;
 const PAN_ACTIVATE_OFFSET = 8;
+const HOLD_MIN_DURATION_MS = 300;
+/** Dragging farther than this fails the hold, letting the seek take over. */
+const HOLD_MAX_DISTANCE = 15;
+const SEEK_ACTIVATE_OFFSET_X = 15;
+const SEEK_FAIL_OFFSET_Y = 20;
+/** Live-scrub commit gate: the player seeks only after the target moved
+ * this much MEDIA time since the last commit. Frame-rate independent and
+ * purely derived from the drag — slow drags seek rarely, fast drags keep
+ * the preview flowing. The final target is always committed on release. */
+const SEEK_COMMIT_DELTA_MS = 250;
 
 type ZoomableVideoProps = {
   player: VideoPlayer | null;
@@ -37,6 +57,17 @@ type ZoomableVideoProps = {
   /** Phase 5: like at the tap point (view coordinates). Called only when
    * NOT zoomed; while zoomed the double tap resets the zoom instead. */
   onDoubleTap?: ((x: number, y: number) => void) | null;
+  /** Phase 6: hold started (finger down past HOLD_MIN_DURATION_MS). */
+  onHoldStart?: (() => void) | null;
+  /** Phase 6: hold ended or was cancelled (finger lifted / dragged away /
+   * gesture destroyed). Always eventually follows a started hold. */
+  onHoldEnd?: (() => void) | null;
+  /** Phase 6: a seek drag began (player already paused by this layer). */
+  onSeekStart?: ((startMs: number) => void) | null;
+  /** Phase 6: live target while dragging (already applied to the player). */
+  onSeekUpdate?: ((targetMs: number) => void) | null;
+  /** Phase 6: drag ended — the final target was committed. */
+  onSeekEnd?: ((targetMs: number) => void) | null;
   videoKey: string;
   viewRef?: Ref<VideoView>;
   style?: StyleProp<ViewStyle>;
@@ -47,6 +78,11 @@ export function ZoomableVideo({
   contentFit,
   onSingleTap,
   onDoubleTap,
+  onHoldStart,
+  onHoldEnd,
+  onSeekStart,
+  onSeekUpdate,
+  onSeekEnd,
   videoKey,
   viewRef,
   style,
@@ -60,6 +96,18 @@ export function ZoomableVideo({
   const animRef = useRef({ zoom: 1, x: 0, y: 0 });
 
   const setScrollEnabled = useFeedStore((s) => s.setScrollEnabled);
+
+  // Phase 6 — gesture bookkeeping refs (callbacks must not fire twice or
+  // leak: onFinalize runs on BOTH normal end and cancellation, so each
+  // gesture tracks whether it actually began).
+  const holdBegunRef = useRef(false);
+  const seekBegunRef = useRef(false);
+  const seekStartMsRef = useRef(0);
+  const seekDurationMsRef = useRef(0);
+  const seekSpanRef = useRef(0);
+  const seekWasPlayingRef = useRef(false);
+  const seekLastCommitMsRef = useRef(0);
+  const seekLastTargetRef = useRef(0);
 
   const applyValues = (zoom: number, x: number, y: number) => {
     animRef.current = { zoom, x, y };
@@ -166,8 +214,93 @@ export function ZoomableVideo({
       onDoubleTap?.(event.x, event.y);
     });
 
+  // Phase 6 — press-and-hold speed boost. maxDistance lets a drag fail the
+  // hold so the seek gesture can take over.
+  const longPress = Gesture.LongPress()
+    .runOnJS(true)
+    .minDuration(HOLD_MIN_DURATION_MS)
+    .maxDistance(HOLD_MAX_DISTANCE)
+    .onStart(() => {
+      holdBegunRef.current = true;
+      onHoldStart?.();
+    })
+    .onFinalize(() => {
+      // Fires on release AND on cancellation — exactly-once cleanup.
+      if (holdBegunRef.current) {
+        holdBegunRef.current = false;
+        onHoldEnd?.();
+      }
+    });
+
+  // Phase 6 — horizontal drag to seek. Enabled only when NOT zoomed (the
+  // zoomed pan owns drags there); vertical-dominant drags fail here and fall
+  // through to the feed pager. The player is paused for the whole drag and
+  // scrubbed live (throttled), then resumed if it was playing.
+  const seek = Gesture.Pan()
+    .runOnJS(true)
+    .enabled(!isZoomed)
+    .activeOffsetX([-SEEK_ACTIVATE_OFFSET_X, SEEK_ACTIVATE_OFFSET_X])
+    .failOffsetY([-SEEK_FAIL_OFFSET_Y, SEEK_FAIL_OFFSET_Y])
+    .onStart(() => {
+      if (!player) {
+        return;
+      }
+      const durationMs =
+        Number.isFinite(player.duration) && player.duration > 0 ? player.duration * 1000 : 0;
+      const span = seekSpanMs(durationMs);
+      if (span <= 0) {
+        return; // no trustworthy duration — the drag stays a no-op
+      }
+      seekBegunRef.current = true;
+      seekStartMsRef.current = Math.max(0, player.currentTime * 1000);
+      seekDurationMsRef.current = durationMs;
+      seekSpanRef.current = span;
+      seekLastTargetRef.current = seekStartMsRef.current;
+      seekLastCommitMsRef.current = seekStartMsRef.current;
+      seekWasPlayingRef.current = player.playing;
+      player.pause(); // scrubbing is not watching — the tracker sees no time
+      setScrollEnabled(false); // a diagonal drag must not flip the video
+      onSeekStart?.(seekStartMsRef.current);
+    })
+    .onUpdate((event) => {
+      if (!seekBegunRef.current || !player) {
+        return;
+      }
+      const target = seekTargetMs(
+        seekStartMsRef.current,
+        event.translationX,
+        containerSize.width,
+        seekDurationMsRef.current,
+        seekSpanRef.current,
+      );
+      seekLastTargetRef.current = target;
+      onSeekUpdate?.(target);
+      if (Math.abs(target - seekLastCommitMsRef.current) >= SEEK_COMMIT_DELTA_MS) {
+        seekLastCommitMsRef.current = target;
+        player.currentTime = target / 1000; // live frame preview
+      }
+    })
+    .onFinalize(() => {
+      if (!seekBegunRef.current) {
+        return; // failed before activation — nothing to clean up
+      }
+      seekBegunRef.current = false;
+      if (player) {
+        player.currentTime = seekLastTargetRef.current / 1000;
+        if (seekWasPlayingRef.current) {
+          void player.play();
+        }
+      }
+      setScrollEnabled(true);
+      onSeekEnd?.(seekLastTargetRef.current);
+    });
+
   const taps = Gesture.Exclusive(doubleTap, singleTap);
-  const gesture = Gesture.Simultaneous(taps, pinch, pan);
+  // Seek and hold are mutually exclusive: dragging fails the hold and seeks;
+  // an active hold keeps its finger's drag rights (maxDistance fails it
+  // first, so in practice the seek always wins a real drag).
+  const powerGestures = Gesture.Exclusive(seek, longPress);
+  const gesture = Gesture.Simultaneous(taps, pinch, pan, powerGestures);
 
   return (
     <GestureDetector gesture={gesture}>

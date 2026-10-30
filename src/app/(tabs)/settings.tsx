@@ -214,6 +214,41 @@ export default function SettingsTab() {
         </View>
       </View>
 
+      {/* ── Gestures (Phase 6) ───────────────────────────────── */}
+      {/* Hidden interactions need a place to be discovered; these are
+          informational rows, not controls. */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{strings.gesturesSection}</Text>
+        <View style={styles.row} accessible accessibilityLabel={strings.gestureDoubleTapTitle}>
+          <Icon name="heart-outline" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{strings.gestureDoubleTapTitle}</Text>
+            <Text style={styles.rowHint}>{strings.gestureDoubleTapHint}</Text>
+          </View>
+        </View>
+        <View style={styles.row} accessible accessibilityLabel={strings.gestureHoldTitle}>
+          <Icon name="play-forward" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{strings.gestureHoldTitle}</Text>
+            <Text style={styles.rowHint}>{strings.gestureHoldHint}</Text>
+          </View>
+        </View>
+        <View style={styles.row} accessible accessibilityLabel={strings.gestureSeekTitle}>
+          <Icon name="swap-horizontal" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{strings.gestureSeekTitle}</Text>
+            <Text style={styles.rowHint}>{strings.gestureSeekHint}</Text>
+          </View>
+        </View>
+        <View style={styles.row} accessible accessibilityLabel={strings.gesturePinchTitle}>
+          <Icon name="expand" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{strings.gesturePinchTitle}</Text>
+            <Text style={styles.rowHint}>{strings.gesturePinchHint}</Text>
+          </View>
+        </View>
+      </View>
+
       {/* ── Permission ───────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.permissionSection}</Text>
