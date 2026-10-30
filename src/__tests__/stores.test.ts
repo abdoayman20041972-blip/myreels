@@ -272,3 +272,33 @@ describe('folder counts (derived)', () => {
     expect(pseudo.liked).toEqual({ total: 0, unseen: 0 });
   });
 });
+
+describe('home-tab unseen badge (Phase 3)', () => {
+  it('is undefined when there is nothing unseen', () => {
+    const { unseenBadgeLabel } = require('../state/libraryStore');
+    seedStore([
+      makeVideo({ id: 'a', is_seen: 1 }),
+      makeVideo({ id: 'b', is_seen: 0, is_missing: 1 }), // missing unseen does not count
+    ]);
+    expect(unseenBadgeLabel(useLibraryStore.getState().videos)).toBeUndefined();
+  });
+
+  it('counts unseen non-missing videos', () => {
+    const { unseenBadgeLabel } = require('../state/libraryStore');
+    seedStore([
+      makeVideo({ id: 'a', is_seen: 0 }),
+      makeVideo({ id: 'b', is_seen: 0 }),
+      makeVideo({ id: 'c', is_seen: 1 }),
+    ]);
+    expect(unseenBadgeLabel(useLibraryStore.getState().videos)).toBe('2');
+  });
+
+  it('caps at 99+ and stays a short label for huge libraries', () => {
+    const { unseenBadgeLabel } = require('../state/libraryStore');
+    const many = Array.from({ length: 500 }, (_, i) =>
+      makeVideo({ id: `v${i}`, is_seen: i % 2 === 0 ? 0 : 1 }),
+    );
+    // 250 unseen — the label must cap, not grow with the library.
+    expect(unseenBadgeLabel(new Map(many.map((v) => [v.id, v])))).toBe('99+');
+  });
+});

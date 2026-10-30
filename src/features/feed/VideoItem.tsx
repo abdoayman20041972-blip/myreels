@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, AppState, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
@@ -15,6 +15,7 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
 import { hapticSuccess } from '@/ui/haptics';
+import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
 
@@ -286,10 +287,14 @@ export function VideoItem({
         </View>
       ) : null}
 
-      {/* Center translucent play icon */}
+      {/* Center translucent play icon (Phase 3: Ionicons glyph instead of a
+          text triangle — the ▶ codepoint renders with inconsistent metrics
+          across device fonts) */}
       <Animated.View style={[styles.centerIcon, { opacity: centerOpacity }]} pointerEvents="none">
         <View style={styles.centerIconCircle}>
-          <Text style={styles.centerIconText}>▶</Text>
+          <View style={styles.centerIconGlyph}>
+            <Icon name="play" size={38} color={colors.text} />
+          </View>
         </View>
       </Animated.View>
 
@@ -312,6 +317,9 @@ export function VideoItem({
                 onShare={handleShare}
                 onCleanMode={() => useUiStore.getState().toggleCleanMode()}
                 onMore={() => useUiStore.getState().openSheet('more', videoId)}
+                onFullscreen={
+                  isLandscapeVideo ? () => void viewRef.current?.enterFullscreen() : null
+                }
               />
               <View style={styles.progressWrap} pointerEvents="box-none">
                 <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
@@ -319,19 +327,6 @@ export function VideoItem({
             </>
           ) : null}
         </>
-      ) : null}
-
-      {/* Fullscreen for landscape videos only */}
-      {isLandscapeVideo && !cleanMode && !hasError ? (
-        <Pressable
-          style={styles.fullscreenButton}
-          onPress={() => {
-            void viewRef.current?.enterFullscreen();
-          }}
-          accessibilityLabel={strings.a11yFullscreenButton}
-        >
-          <Text style={styles.fullscreenText}>{strings.fullscreen}</Text>
-        </Pressable>
       ) : null}
     </View>
   );
@@ -377,9 +372,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  centerIconText: {
-    color: colors.text,
-    fontSize: 34,
+  centerIconGlyph: {
+    // Optical centering: the play triangle's visual mass sits left of its
+    // geometric center, so it needs a small nudge to the right.
     marginLeft: 4,
   },
   progressWrap: {
@@ -388,21 +383,5 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: spacing.xs,
-  },
-  fullscreenButton: {
-    position: 'absolute',
-    left: spacing.lg,
-    bottom: 130,
-    backgroundColor: 'rgba(18,18,20,0.7)',
-    borderRadius: 10,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  fullscreenText: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
   },
 });

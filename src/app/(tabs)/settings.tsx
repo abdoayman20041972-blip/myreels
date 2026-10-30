@@ -5,6 +5,7 @@ import Constants from 'expo-constants';
 import { useSettingsStore, DEFAULT_SPEED_OPTIONS } from '@/state/settingsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { syncLibrary } from '@/services/mediaSync';
+import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
@@ -224,6 +225,9 @@ export default function SettingsTab() {
       {/* ── Library ──────────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.librarySection}</Text>
+        {/* Scan progress (Phase 3): visible for background syncs too, not
+            only for the manual rescan row below. */}
+        <SyncProgressBar />
         <View style={styles.row}>
           <Icon name="videocam-outline" size={22} color={colors.textSecondary} />
           <View style={styles.rowText}>

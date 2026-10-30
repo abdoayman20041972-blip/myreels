@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
+import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import {
   PSEUDO_ALL,
   PSEUDO_LIKED,
@@ -95,6 +96,9 @@ export default function FoldersTab() {
           </Text>
         ) : null}
       </View>
+      {/* Scan progress (Phase 3): indeterminate bar under the header; the
+          text above carries the live found-count. */}
+      <SyncProgressBar style={styles.syncBar} />
       {isEmpty ? (
         <ScrollView
           contentContainerStyle={styles.emptyWrap}
@@ -171,6 +175,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
+  },
+  syncBar: {
+    marginHorizontal: spacing.lg,
   },
   gridWrap: {
     padding: spacing.lg,

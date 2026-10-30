@@ -42,7 +42,6 @@ export const strings = {
   unmute: 'إلغاء الكتم',
   cleanMode: 'الشاشة الخالية',
   exitCleanMode: 'إظهار الواجهة',
-  fullscreen: 'ملء الشاشة',
   more: 'المزيد',
   markUnseen: 'تعليم كغير مشاهدة',
   videoInfo: 'معلومات الفيديو',

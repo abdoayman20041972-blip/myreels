@@ -7,7 +7,8 @@ import { hapticLight } from '@/ui/haptics';
 
 /**
  * Right side action column (ALWAYS on the physical right edge, bottom-aligned,
- * 20dp gap per plan 6.2) — Like, Comments (+count), Share, Clean mode, More.
+ * 20dp gap per plan 6.2) — Like, Comments (+count), Share, Fullscreen
+ * (landscape videos only), Clean mode, More.
  */
 type SideActionsProps = {
   liked: boolean;
@@ -17,6 +18,9 @@ type SideActionsProps = {
   onShare: () => void;
   onCleanMode: () => void;
   onMore: () => void;
+  /** Enter native fullscreen (Phase 3). Null/omitted hides the action —
+   * portrait videos already fill the screen, so only landscape items pass it. */
+  onFullscreen?: (() => void) | null;
 };
 
 export function SideActions({
@@ -27,6 +31,7 @@ export function SideActions({
   onShare,
   onCleanMode,
   onMore,
+  onFullscreen,
 }: SideActionsProps): React.JSX.Element {
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -72,6 +77,16 @@ export function SideActions({
       >
         <Icon name="arrow-redo-outline" size={iconSize} />
       </Pressable>
+
+      {onFullscreen ? (
+        <Pressable
+          onPress={onFullscreen}
+          style={styles.button}
+          accessibilityLabel={strings.a11yFullscreenButton}
+        >
+          <Icon name="expand" size={iconSize} />
+        </Pressable>
+      ) : null}
 
       <Pressable
         onPress={onCleanMode}

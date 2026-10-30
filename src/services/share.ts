@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
+import { sanitizeFilename } from '../domain/filename';
 
 /**
  * Share the video FILE through the Android share sheet (plan 5.10).
@@ -54,7 +55,10 @@ export async function shareVideoFile(
       if (!cacheDir.exists) {
         cacheDir.create({ idempotent: true });
       }
-      const copy = new File(cacheDir, `${Date.now()}-${video.filename}`);
+      // Phase 3: sanitize before building the cache path — a name with a
+      // separator would create unintended nested dirs and an empty name
+      // would throw. Display names elsewhere stay untouched.
+      const copy = new File(cacheDir, `${Date.now()}-${sanitizeFilename(video.filename)}`);
       new File(localUri).copy(copy);
       try {
         await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });

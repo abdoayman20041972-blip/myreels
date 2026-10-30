@@ -94,6 +94,26 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
   return { all, liked };
 }
 
+/**
+ * Home-tab badge label (Phase 3): the count of unseen, non-missing videos —
+ * the same pool the general feed draws from. Returns undefined when there is
+ * nothing to announce (no badge shown) and caps at "99+" so huge libraries
+ * do not render a badge wider than the tab itself. Independent of the
+ * hide-watched setting on purpose: the badge informs, the filter filters.
+ */
+export function unseenBadgeLabel(videos: Map<string, VideoRow>): string | undefined {
+  let unseen = 0;
+  for (const v of videos.values()) {
+    if (v.is_missing === 0 && v.is_seen === 0) {
+      unseen += 1;
+      if (unseen > 99) {
+        return '99+';
+      }
+    }
+  }
+  return unseen > 0 ? String(unseen) : undefined;
+}
+
 export const useLibraryStore = create<LibraryState>()((set, get) => ({
   hydrated: false,
   videos: new Map(),
