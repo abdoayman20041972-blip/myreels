@@ -65,6 +65,8 @@ export const strings = {
   emptyFolder: 'لا توجد فيديوهات في هذا المجلد.',
   emptyLiked: 'لم تعجب بأي فيديو بعد. اضغط على القلب في الفيد.',
   emptyUnseenFolder: 'شاهدت كل فيديوهات هذا المجلد.',
+  emptyUnseenGeneral:
+    'شاهدت كل الفيديوهات. عطّل «إخفاء المشاهدة» من الإعدادات أو أعد تعيين سجل المشاهدة.',
 
   // Comments
   deleteCommentTitle: 'حذف التعليق',
@@ -93,6 +95,15 @@ export const strings = {
 
   // Settings
   settingsTitle: 'الإعدادات',
+  playbackSection: 'التشغيل',
+  muteSetting: 'كتم الصوت',
+  muteSettingHint: 'تشغيل جميع الفيديوهات بدون صوت',
+  hapticsSetting: 'الاهتزاز',
+  hapticsSettingHint: 'اهتزاز خفيف عند الإعجاب والمشاركة والاختيار',
+  hideWatchedSetting: 'إخفاء المشاهدة',
+  hideWatchedSettingHint: 'عرض غير المشاهدة فقط في الفيد الرئيسي',
+  defaultSpeedSetting: 'السرعة الافتراضية',
+  defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
   permissionSection: 'الوصول للفيديوهات',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
   permissionLimited: 'مسموح — وصول محدد لجزء من الفيديوهات',

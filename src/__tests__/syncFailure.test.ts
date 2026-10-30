@@ -118,7 +118,12 @@ describe('expo-media-library native patch (F18)', () => {
 
   it('ships the Kotlin patch and applies it on every install', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    expect(pkg.scripts.postinstall).toBe('patch-package');
+    // postinstall must run patch-package AND the guard that fails the install
+    // when the patch silently did not apply (commit 2fe7c84).
+    expect(pkg.scripts.postinstall).toBe('patch-package && node scripts/verify-patch.js');
+
+    const verifyScript = fs.readFileSync(path.join(root, 'scripts', 'verify-patch.js'), 'utf8');
+    expect(verifyScript).toContain("includes('MyReels patch')");
 
     const patch = fs.readFileSync(
       path.join(root, 'patches', 'expo-media-library+58.0.13.patch'),

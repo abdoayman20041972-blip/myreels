@@ -26,6 +26,7 @@ function mapVideoRow(row: unknown): VideoRow {
     liked: Number(r.liked) === 1 ? 1 : 0,
     liked_at: r.liked_at == null ? null : Number(r.liked_at),
     playback_rate: Number(r.playback_rate),
+    playback_rate_custom: Number(r.playback_rate_custom) === 1 ? 1 : 0,
     category: r.category == null ? null : String(r.category),
   };
 }
@@ -112,9 +113,11 @@ export async function relinkMove(
       `INSERT INTO videos
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
-          watched_ms, is_seen, seen_at, liked, liked_at, playback_rate, category)
+          watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
+          playback_rate_custom, category)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
-              watched_ms, is_seen, seen_at, liked, liked_at, playback_rate, category
+              watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
+              playback_rate_custom, category
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -177,7 +180,12 @@ export async function setPlaybackRate(
   id: string,
   rate: number,
 ): Promise<void> {
-  await db.runAsync(`UPDATE videos SET playback_rate = ? WHERE id = ?`, [rate, id]);
+  // playback_rate_custom = 1: an explicit per-video choice — from now on this
+  // video uses its own rate even if the global default speed changes.
+  await db.runAsync(
+    `UPDATE videos SET playback_rate = ?, playback_rate_custom = 1 WHERE id = ?`,
+    [rate, id],
+  );
 }
 
 /** Global reset: everything unseen; likes and comments untouched (plan 5.4). */

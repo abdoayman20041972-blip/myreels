@@ -6,6 +6,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 export const SETTINGS_KEYS = {
   muted: 'muted',
   lastSyncAt: 'last_sync_at',
+  hapticsEnabled: 'haptics_enabled',
+  defaultSpeed: 'default_speed',
+  hideWatched: 'hide_watched',
 } as const;
 
 export async function getSetting(

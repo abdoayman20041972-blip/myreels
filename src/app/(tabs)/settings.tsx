@@ -1,22 +1,94 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
-import { useSettingsStore } from '@/state/settingsStore';
+import { useSettingsStore, DEFAULT_SPEED_OPTIONS } from '@/state/settingsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { useUiStore } from '@/state/uiStore';
+import { Icon, type IconName } from '@/ui/Icon';
 
 /**
- * Settings (plan 6.5): permission status + fix, rescan (last sync + counts),
+ * Settings (Phase 2 redesign): row-based sections with icons, switches with
+ * pressed feedback and a segmented default-speed picker. Kept behaviors:
+ * permission status + fix, rescan (last sync + counts, real failure toasts),
  * reset watch history (confirm), about. No dangerous options.
  */
+
+/** Icon + label + hint + trailing switch. */
+function SwitchRow({
+  icon,
+  label,
+  hint,
+  value,
+  onValueChange,
+}: {
+  icon: IconName;
+  label: string;
+  hint: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+}): React.JSX.Element {
+  return (
+    <View style={styles.row} accessible accessibilityLabel={label}>
+      <Icon name={icon} size={22} color={colors.textSecondary} />
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowHint}>{hint}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        trackColor={{ false: colors.disabled, true: colors.accent }}
+        thumbColor={colors.text}
+      />
+    </View>
+  );
+}
+
+/** Icon + label + optional trailing chevron; whole row is pressable. */
+function ActionRow({
+  icon,
+  label,
+  onPress,
+  danger = false,
+  disabled = false,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+}): React.JSX.Element {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.rowDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <Icon name={icon} size={22} color={danger ? colors.accent : colors.textSecondary} />
+      <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
+      <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
+    </Pressable>
+  );
+}
+
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
   const permission = useSettingsStore((s) => s.permission);
+  const muted = useSettingsStore((s) => s.muted);
+  const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
+  const hideWatched = useSettingsStore((s) => s.hideWatched);
+  const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
+  const setMuted = useSettingsStore((s) => s.setMuted);
+  const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
+  const setHideWatched = useSettingsStore((s) => s.setHideWatched);
+  const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
   const videosCount = useLibraryStore((s) => s.videos.size);
   const [rescanning, setRescanning] = useState(false);
@@ -74,61 +146,121 @@ export default function SettingsTab() {
     >
       <Text style={styles.header}>{strings.settingsTitle}</Text>
 
+      {/* ── Playback ─────────────────────────────────────────── */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>{strings.playbackSection}</Text>
+        <SwitchRow
+          icon="volume-medium"
+          label={strings.muteSetting}
+          hint={strings.muteSettingHint}
+          value={muted}
+          onValueChange={(next) => void setMuted(next)}
+        />
+        <SwitchRow
+          icon="pulse"
+          label={strings.hapticsSetting}
+          hint={strings.hapticsSettingHint}
+          value={hapticsEnabled}
+          onValueChange={(next) => void setHapticsEnabled(next)}
+        />
+        <SwitchRow
+          icon="eye-off-outline"
+          label={strings.hideWatchedSetting}
+          hint={strings.hideWatchedSettingHint}
+          value={hideWatched}
+          onValueChange={(next) => void setHideWatched(next)}
+        />
+
+        {/* Default speed: segmented chips */}
+        <View style={styles.row}>
+          <Icon name="speedometer" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{strings.defaultSpeedSetting}</Text>
+            <Text style={styles.rowHint}>{strings.defaultSpeedSettingHint}</Text>
+          </View>
+        </View>
+        <View style={styles.chipRow}>
+          {DEFAULT_SPEED_OPTIONS.map((rate) => {
+            const selected = rate === defaultSpeed;
+            return (
+              <Pressable
+                key={rate}
+                style={[styles.chip, selected && styles.chipSelected]}
+                onPress={() => void setDefaultSpeed(rate)}
+                accessibilityRole="button"
+                accessibilityLabel={`${strings.defaultSpeedSetting} ${rate}x`}
+              >
+                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{rate}x</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* ── Permission ───────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.permissionSection}</Text>
-        <Text style={styles.value}>{permissionLabel}</Text>
-        {permission && !permission.granted ? (
-          <View style={styles.rowButtons}>
-            <Pressable
-              style={styles.button}
-              onPress={() => {
-                void (async () => {
-                  await readVideoPermission();
-                })();
-              }}
-            >
-              <Text style={styles.buttonText}>{strings.fixPermission}</Text>
-            </Pressable>
-            <Pressable style={styles.button} onPress={openSystemSettings}>
-              <Text style={styles.buttonText}>{strings.openSettings}</Text>
-            </Pressable>
+        <View style={styles.row}>
+          <Icon
+            name={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
+            size={22}
+            color={colors.textSecondary}
+          />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{permissionLabel}</Text>
+            {permission?.limited ? (
+              <Text style={styles.rowHint}>{strings.expandAccess}</Text>
+            ) : null}
           </View>
-        ) : null}
-        {permission?.limited ? (
-          <Text style={styles.valueSecondary}>{strings.expandAccess}</Text>
+        </View>
+        {permission && !permission.granted ? (
+          <>
+            <ActionRow icon="refresh-outline" label={strings.fixPermission} onPress={() => void readVideoPermission()} />
+            <ActionRow icon="settings-outline" label={strings.openSettings} onPress={openSystemSettings} />
+          </>
         ) : null}
       </View>
 
+      {/* ── Library ──────────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.librarySection}</Text>
-        <Text style={styles.value}>
-          {videosCount} {strings.videosCount}
-        </Text>
-        <Text style={styles.valueSecondary}>
-          {strings.lastSync}:{' '}
-          {lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}
-        </Text>
-        <Pressable
-          style={[styles.button, rescanning && styles.buttonDisabled]}
+        <View style={styles.row}>
+          <Icon name="videocam-outline" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>
+              {videosCount} {strings.videosCount}
+            </Text>
+            <Text style={styles.rowHint}>
+              {strings.lastSync}:{' '}
+              {lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}
+            </Text>
+          </View>
+        </View>
+        <ActionRow
+          icon="sync-outline"
+          label={rescanning ? strings.rescaning : strings.rescan}
           onPress={() => void rescan()}
           disabled={rescanning}
-        >
-          <Text style={styles.buttonText}>{rescanning ? strings.rescaning : strings.rescan}</Text>
-        </Pressable>
+        />
       </View>
 
+      {/* ── Reset watch history ──────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.resetWatch}</Text>
-        <Pressable style={styles.buttonDanger} onPress={confirmReset}>
-          <Text style={styles.buttonText}>{strings.resetWatch}</Text>
-        </Pressable>
+        <ActionRow icon="time-outline" label={strings.resetWatch} onPress={confirmReset} danger />
       </View>
 
+      {/* ── About ────────────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>{strings.aboutSection}</Text>
-        <Text style={styles.value}>
-          {strings.appName} — {strings.versionLabel} {aboutVersion}
-        </Text>
+        <View style={styles.row}>
+          <Icon name="information-circle-outline" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>
+              {strings.appName} — {strings.versionLabel} {aboutVersion}
+            </Text>
+          </View>
+        </View>
       </View>
     </ScrollView>
   );
@@ -151,54 +283,81 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   sectionTitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: hitTarget,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.card,
+  },
+  rowPressed: {
+    backgroundColor: colors.elevated,
+  },
+  rowDisabled: {
+    opacity: 0.5,
+  },
+  rowText: {
+    flex: 1,
+    gap: 1,
+  },
+  rowLabel: {
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
   },
-  value: {
+  rowLabelDanger: {
+    color: colors.accent,
+  },
+  rowHint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.xs,
   },
-  valueSecondary: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-  },
-  rowButtons: {
+  chipRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
   },
-  button: {
+  chip: {
     backgroundColor: colors.elevated,
-    borderRadius: radius.card,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
+    borderRadius: radius.pill,
+    minWidth: 56,
+    minHeight: 40,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  buttonDanger: {
-    backgroundColor: colors.elevated,
-    borderRadius: radius.card,
-    paddingHorizontal: spacing.lg,
-    minHeight: 44,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
     borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  chipSelected: {
+    backgroundColor: colors.elevated,
     borderColor: colors.accent,
   },
-  buttonText: {
-    color: colors.text,
+  chipText: {
+    color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+  },
+  chipTextSelected: {
+    color: colors.accent,
+    fontFamily: fonts.bold,
   },
 });

@@ -41,19 +41,26 @@ export function seededShuffle<T>(items: T[], seed: number): T[] {
 }
 
 /**
- * buildQueue(videos, scope, seed, startVideoId?) -> array of ids.
+ * buildQueue(videos, scope, seed, startVideoId?, options?) -> array of ids.
  *
  * - general: unseen shuffled (seeded), then seen by seen_at ascending.
+ *   With options.hideWatched the seen block is dropped (unseen-only feed).
  * - folder:  unseen by file_created_at descending, then seen by seen_at ascending.
  * - liked:   liked_at descending, regardless of seen.
  * - startVideoId: moved to index 0, the rest follow the scope rule.
  * - is_missing videos are always excluded.
  */
+export type BuildQueueOptions = {
+  /** General scope only: drop already-seen videos from the queue. */
+  hideWatched?: boolean;
+};
+
 export function buildQueue(
   videos: readonly QueueVideo[],
   scope: FeedScopeType,
   seed: number,
   startVideoId?: string | null,
+  options?: BuildQueueOptions,
 ): string[] {
   const usable = videos.filter((v) => !v.isMissing);
 
@@ -67,9 +74,11 @@ export function buildQueue(
       usable.filter((v) => !v.isSeen),
       seed,
     );
-    const seen = usable
-      .filter((v) => v.isSeen)
-      .sort((a, b) => (a.seenAt ?? Number.MAX_SAFE_INTEGER) - (b.seenAt ?? Number.MAX_SAFE_INTEGER));
+    const seen = options?.hideWatched
+      ? []
+      : usable
+          .filter((v) => v.isSeen)
+          .sort((a, b) => (a.seenAt ?? Number.MAX_SAFE_INTEGER) - (b.seenAt ?? Number.MAX_SAFE_INTEGER));
     ordered = [...unseen, ...seen];
   } else {
     const unseen = usable

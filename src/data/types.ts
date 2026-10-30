@@ -27,6 +27,9 @@ export type VideoRow = {
   liked: 0 | 1;
   liked_at: number | null;
   playback_rate: number;
+  /** 1 = the user picked this video's speed explicitly (follows its own rate,
+   *  not the global default speed). Added in DB v2. */
+  playback_rate_custom: 0 | 1;
   category: string | null; // reserved for future AI classification
 };
 

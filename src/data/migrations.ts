@@ -2,9 +2,9 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 /**
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
- * Fresh DB reaches v1; re-running is idempotent.
+ * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 1;
+export const CURRENT_DB_VERSION = 2;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -50,6 +50,19 @@ const MIGRATION_V1_STATEMENTS: readonly string[] = [
   )`,
 ];
 
+/** v2 (Phase 2 settings): per-video "user picked a speed" flag.
+ *
+ * A global default speed setting was added; a video follows it until the user
+ * picks a speed for that video explicitly (then playback_rate_custom = 1).
+ * The UPDATE back-fills the flag for existing installs so previously
+ * customized rates (anything != 1.0) keep playing as the user set them
+ * instead of jumping to the new global default.
+ */
+const MIGRATION_V2_STATEMENTS: readonly string[] = [
+  `ALTER TABLE videos ADD COLUMN playback_rate_custom INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE videos SET playback_rate_custom = 1 WHERE playback_rate <> 1.0`,
+];
+
 /** Applies all pending migrations. Idempotent. */
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -59,8 +72,16 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     for (const statement of MIGRATION_V1_STATEMENTS) {
       await db.execAsync(statement);
     }
-    await db.execAsync(`PRAGMA user_version = ${CURRENT_DB_VERSION}`);
-    version = CURRENT_DB_VERSION;
+    await db.execAsync(`PRAGMA user_version = 1`);
+    version = 1;
+  }
+
+  if (version < 2) {
+    for (const statement of MIGRATION_V2_STATEMENTS) {
+      await db.execAsync(statement);
+    }
+    await db.execAsync(`PRAGMA user_version = 2`);
+    version = 2;
   }
 
   if (version > CURRENT_DB_VERSION) {
@@ -69,4 +90,4 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   }
 }
 
-export { MIGRATION_V1_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS };

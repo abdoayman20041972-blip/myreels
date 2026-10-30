@@ -15,7 +15,9 @@ import {
   type FeedStore,
 } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
+import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, colors } from '@/ui/theme';
@@ -79,6 +81,8 @@ function FeedScreenInner({
   const cleanMode = useUiStore((s) => s.cleanMode);
   const activeSheet = useUiStore((s) => s.activeSheet);
   const sheetVideoId = useUiStore((s) => s.sheetVideoId);
+  const hideWatched = useSettingsStore((s) => s.hideWatched);
+  const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const wasPlayingBeforeSheetRef = useRef(false);
   const wasPlayingBeforeBlurRef = useRef(false);
 
@@ -160,6 +164,18 @@ function FeedScreenInner({
     }
   }, [lastSyncAt, store]);
 
+  // The queue is frozen per session, but a hide-watched toggle is an explicit
+  // request to change what the feed contains — rebuild the GENERAL feed when
+  // it flips (folder/liked feeds are unaffected by the setting).
+  const hideWatchedRef = useRef(hideWatched);
+  useEffect(() => {
+    const changed = hideWatchedRef.current !== hideWatched;
+    hideWatchedRef.current = hideWatched;
+    if (changed && scope === 'general') {
+      store.getState().rebuild();
+    }
+  }, [hideWatched, scope, store]);
+
   // Opening a sheet pauses the video; closing resumes only if it was playing.
   useEffect(() => {
     const player = playersRef.current.get(activeIndex) ?? null;
@@ -180,16 +196,29 @@ function FeedScreenInner({
   const sheetFolderName = useLibraryStore((s) =>
     sheetVideo ? (s.folders.get(sheetVideo.folder_id)?.display_name ?? null) : null,
   );
+  const libraryHasVideos = useLibraryStore((s) => {
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0) {
+        return true;
+      }
+    }
+    return false;
+  });
 
-  const emptyMessage = useMemo(
-    () =>
-      scope === 'liked'
-        ? strings.emptyLiked
-        : scope === 'folder'
-          ? strings.emptyFolder
-          : strings.emptyGeneral,
-    [scope],
-  );
+  const emptyMessage = useMemo(() => {
+    if (scope === 'liked') {
+      return strings.emptyLiked;
+    }
+    if (scope === 'folder') {
+      return strings.emptyFolder;
+    }
+    // General + hide-watched + everything seen: point at the setting instead
+    // of the misleading "allow access / rescan" message.
+    if (hideWatched && libraryHasVideos) {
+      return strings.emptyUnseenGeneral;
+    }
+    return strings.emptyGeneral;
+  }, [scope, hideWatched, libraryHasVideos]);
 
   if (!hydrated) {
     return (
@@ -228,7 +257,15 @@ function FeedScreenInner({
 
       <SpeedSheet
         visible={activeSheet === 'speed'}
-        currentRate={sheetVideo?.playback_rate ?? 1}
+        currentRate={
+          sheetVideo
+            ? effectivePlaybackRate(
+                sheetVideo.playback_rate,
+                sheetVideo.playback_rate_custom,
+                defaultSpeed,
+              )
+            : 1
+        }
         onClose={() => useUiStore.getState().closeSheet()}
         onSelect={(rate) => {
           if (sheetVideoId) {

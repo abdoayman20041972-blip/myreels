@@ -3,6 +3,7 @@ import { create, useStore } from 'zustand';
 import type { VideoRow } from '../data/types';
 import { buildQueue, insertIntoQueue, type FeedScopeType, type QueueVideo } from '../domain/feedOrder';
 import { useLibraryStore } from './libraryStore';
+import { useSettingsStore } from './settingsStore';
 
 /**
  * Feed store — the queue is an array of video IDS frozen when a feed opens
@@ -99,7 +100,9 @@ export function createFeedStore() {
         }
       }
       const seed = Date.now();
-      const queue = buildQueue(queueVideos, scope, seed, startVideoId);
+      const queue = buildQueue(queueVideos, scope, seed, startVideoId, {
+        hideWatched: useSettingsStore.getState().hideWatched,
+      });
       const startIndex = startVideoId ? Math.max(0, queue.indexOf(startVideoId)) : 0;
       set({
         scope,

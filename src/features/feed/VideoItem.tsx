@@ -9,6 +9,7 @@ import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
 import { decideResizeMode } from '@/domain/aspectFit';
+import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -47,6 +48,7 @@ export function VideoItem({
   const video = useLibraryStore((s) => s.videos.get(videoId));
   const commentCount = useLibraryStore((s) => s.commentCounts[videoId] ?? 0);
   const muted = useSettingsStore((s) => s.muted);
+  const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const cleanMode = useUiStore((s) => s.cleanMode);
   const window = useWindowDimensions();
 
@@ -112,27 +114,31 @@ export function VideoItem({
   }, [videoId]);
 
   // Active playback control: apply rate + mute, play/pause.
+  // Rate = the video's own pick if customized, else the global default speed.
+  const effectiveRate = useMemo(
+    () => (video ? effectivePlaybackRate(video.playback_rate, video.playback_rate_custom, defaultSpeed) : 1),
+    [video, defaultSpeed],
+  );
   useEffect(() => {
     if (!player || !video) {
       return;
     }
     if (isActive) {
-      player.playbackRate = video.playback_rate;
+      player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
       void player.play();
     } else {
       player.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, player, videoId]);
+  }, [isActive, player, videoId, effectiveRate]);
 
-  // Live updates: speed per video + global mute (plan 5.8/5.9).
+  // Live updates: speed (per video or global default) + global mute (plan 5.8/5.9).
   useEffect(() => {
-    if (player && isActive && video) {
-      player.playbackRate = video.playback_rate;
+    if (player && isActive) {
+      player.playbackRate = effectiveRate;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [player, isActive, video?.playback_rate]);
+  }, [player, isActive, effectiveRate]);
 
   useEffect(() => {
     if (player && isActive) {
@@ -291,7 +297,7 @@ export function VideoItem({
         <>
           <TopBar
             folderName={sourceLabel}
-            playbackRate={video.playback_rate}
+            playbackRate={effectiveRate}
             muted={muted}
             onSpeedPress={() => useUiStore.getState().openSheet('speed', videoId)}
             onMutePress={() => void useSettingsStore.getState().setMuted(!muted)}

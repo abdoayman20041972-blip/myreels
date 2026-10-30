@@ -195,7 +195,8 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     const db = await openDatabase();
     await videosRepo.setPlaybackRate(db, videoId, rate);
     const next = cloneMap(get().videos);
-    next.set(videoId, { ...current, playback_rate: rate });
+    // An explicit pick marks the video as customized (follows its own rate).
+    next.set(videoId, { ...current, playback_rate: rate, playback_rate_custom: 1 });
     set({ videos: next });
   },
 

@@ -76,6 +76,7 @@ function makeVideo(id: string, overrides: Partial<VideoRow> = {}): VideoRow {
     liked: 0,
     liked_at: null,
     playback_rate: 1,
+    playback_rate_custom: 0,
     category: null,
     ...overrides,
   };

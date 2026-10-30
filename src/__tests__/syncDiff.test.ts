@@ -47,6 +47,7 @@ function row(overrides: Partial<VideoRow> & { id: string }): VideoRow {
     liked: 0,
     liked_at: null,
     playback_rate: 1,
+    playback_rate_custom: 0,
     category: null,
     ...overrides,
   };

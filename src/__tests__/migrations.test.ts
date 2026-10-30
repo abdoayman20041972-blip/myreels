@@ -1,5 +1,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { MIGRATION_V1_STATEMENTS, CURRENT_DB_VERSION, runMigrations } from '../data/migrations';
+import {
+  MIGRATION_V1_STATEMENTS,
+  MIGRATION_V2_STATEMENTS,
+  CURRENT_DB_VERSION,
+  runMigrations,
+} from '../data/migrations';
 
 function makeDb(initialVersion: number): {
   db: SQLiteDatabase;
@@ -22,17 +27,33 @@ function makeDb(initialVersion: number): {
 }
 
 describe('migrations', () => {
-  it('fresh DB reaches v1 with all statements applied', async () => {
+  it('fresh DB reaches the latest version with all statements applied', async () => {
     const { db, executed } = makeDb(0);
     await runMigrations(db);
     expect(executed).toContain(`PRAGMA user_version = ${CURRENT_DB_VERSION}`);
     for (const statement of MIGRATION_V1_STATEMENTS) {
       expect(executed).toContain(statement);
     }
+    for (const statement of MIGRATION_V2_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
   });
 
-  it('re-running on v1 is idempotent (no statements executed)', async () => {
+  it('v1 DB upgrades to v2 (custom-speed flag column + back-fill)', async () => {
     const { db, executed } = makeDb(1);
+    await runMigrations(db);
+    // v1 statements are NOT re-run (IF NOT EXISTS would mask a regression)
+    for (const statement of MIGRATION_V1_STATEMENTS) {
+      expect(executed).not.toContain(statement);
+    }
+    for (const statement of MIGRATION_V2_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    expect(executed).toContain(`PRAGMA user_version = 2`);
+  });
+
+  it('re-running on the latest version is idempotent (no statements executed)', async () => {
+    const { db, executed } = makeDb(CURRENT_DB_VERSION);
     await runMigrations(db);
     expect(executed).toHaveLength(0);
   });

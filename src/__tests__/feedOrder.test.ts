@@ -101,6 +101,54 @@ describe('buildQueue.isMissing', () => {
   });
 });
 
+describe('buildQueue.hideWatched (Phase 2)', () => {
+  it('general drops the seen block when hideWatched is on', () => {
+    const videos = [
+      video({ id: 'seen1', isSeen: true, seenAt: 500 }),
+      video({ id: 'unseen1' }),
+      video({ id: 'seen2', isSeen: true, seenAt: 100 }),
+    ];
+    const queue = buildQueue(videos, 'general', SEED, null, { hideWatched: true });
+    expect(queue).toEqual(['unseen1']);
+  });
+
+  it('general keeps seen videos by default (backward compatible)', () => {
+    const videos = [
+      video({ id: 'seen1', isSeen: true, seenAt: 500 }),
+      video({ id: 'unseen1' }),
+    ];
+    const queue = buildQueue(videos, 'general', SEED, null, { hideWatched: false });
+    expect(queue).toHaveLength(2);
+    expect(queue[0]).toBe('unseen1');
+  });
+
+  it('folder scope is unaffected by hideWatched', () => {
+    const videos = [
+      video({ id: 'new1', fileCreatedAt: 300 }),
+      video({ id: 'old-seen', isSeen: true, seenAt: 10, fileCreatedAt: 1 }),
+    ];
+    const queue = buildQueue(videos, 'folder', SEED, null, { hideWatched: true });
+    expect(queue).toEqual(['new1', 'old-seen']);
+  });
+
+  it('liked scope is unaffected by hideWatched', () => {
+    const videos = [
+      video({ id: 'l1', liked: true, likedAt: 100, isSeen: true, seenAt: 1 }),
+      video({ id: 'l2', liked: true, likedAt: 300 }),
+    ];
+    const queue = buildQueue(videos, 'liked', SEED, null, { hideWatched: true });
+    expect(queue).toEqual(['l2', 'l1']);
+  });
+
+  it('hide-watched general feed with everything seen is empty (empty-state case)', () => {
+    const videos = [
+      video({ id: 'a', isSeen: true, seenAt: 2 }),
+      video({ id: 'b', isSeen: true, seenAt: 1 }),
+    ];
+    expect(buildQueue(videos, 'general', SEED, null, { hideWatched: true })).toEqual([]);
+  });
+});
+
 describe('frozen queue', () => {
   it('the returned ids are a snapshot unaffected by later seen changes', () => {
     const videos = [video({ id: 'a' }), video({ id: 'b' })];

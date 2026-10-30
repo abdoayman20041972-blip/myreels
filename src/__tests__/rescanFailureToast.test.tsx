@@ -25,6 +25,12 @@ jest.mock('expo-constants', () => ({
   default: { expoConfig: { version: '1.0.0' } },
 }));
 
+// The redesigned settings screen renders vector icons; mock the icon module
+// (same pattern as feedScreen.test.tsx) so expo-font/expo-asset never load.
+jest.mock('../ui/Icon', () => ({
+  Icon: () => null,
+}));
+
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fakeDb: true })),
   getDb: jest.fn(async () => ({ __fakeDb: true })),

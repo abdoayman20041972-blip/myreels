@@ -28,7 +28,13 @@ jest.mock('../data/videosRepo', () => ({
 }));
 
 jest.mock('../data/settingsRepo', () => ({
-  SETTINGS_KEYS: { muted: 'muted', lastSyncAt: 'last_sync_at' },
+  SETTINGS_KEYS: {
+    muted: 'muted',
+    lastSyncAt: 'last_sync_at',
+    hapticsEnabled: 'haptics_enabled',
+    defaultSpeed: 'default_speed',
+    hideWatched: 'hide_watched',
+  },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
 }));
@@ -54,6 +60,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     liked: 0,
     liked_at: null,
     playback_rate: 1,
+    playback_rate_custom: 0,
     category: null,
     ...overrides,
   };
@@ -103,10 +110,12 @@ describe('libraryStore write-through', () => {
     expect(useLibraryStore.getState().videos.get('v1')?.is_seen).toBe(1);
   });
 
-  it('setPlaybackRate writes per video', async () => {
+  it('setPlaybackRate writes per video and marks it customized', async () => {
     await useLibraryStore.getState().setPlaybackRate('v1', 1.5);
     expect(videosRepo.setPlaybackRate).toHaveBeenCalledWith(fakeDb, 'v1', 1.5);
-    expect(useLibraryStore.getState().videos.get('v1')?.playback_rate).toBe(1.5);
+    const row = useLibraryStore.getState().videos.get('v1');
+    expect(row?.playback_rate).toBe(1.5);
+    expect(row?.playback_rate_custom).toBe(1);
   });
 
   it('markUnseen resets watched/seen in DB and state', async () => {
@@ -157,6 +166,61 @@ describe('settingsStore persistence', () => {
       '1',
     );
     expect(useSettingsStore.getState().muted).toBe(true);
+  });
+
+  it('hydrate reads the Phase 2 settings (haptics/speed/hideWatched)', async () => {
+    // hydrate reads in a fixed order: muted, haptics, default speed, hide watched.
+    const getSetting = settingsRepo.getSetting as jest.Mock;
+    getSetting
+      .mockResolvedValueOnce(null) // muted -> default false
+      .mockResolvedValueOnce('0') // haptics -> off
+      .mockResolvedValueOnce('1.25') // default speed
+      .mockResolvedValueOnce('1'); // hide watched
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.muted).toBe(false);
+    expect(s.hapticsEnabled).toBe(false);
+    expect(s.defaultSpeed).toBe(1.25);
+    expect(s.hideWatched).toBe(true);
+  });
+
+  it('hydrate falls back to 1x on a corrupt stored speed', async () => {
+    const getSetting = settingsRepo.getSetting as jest.Mock;
+    getSetting
+      .mockResolvedValueOnce(null) // muted
+      .mockResolvedValueOnce(null) // haptics
+      .mockResolvedValueOnce('not-a-number') // speed
+      .mockResolvedValueOnce(null); // hide watched
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().defaultSpeed).toBe(1);
+  });
+
+  it('Phase 2 setters persist their values', async () => {
+    await useSettingsStore.getState().setHapticsEnabled(false);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'haptics_enabled',
+      '0',
+    );
+
+    await useSettingsStore.getState().setDefaultSpeed(1.5);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'default_speed',
+      '1.5',
+    );
+
+    await useSettingsStore.getState().setHideWatched(true);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'hide_watched',
+      '1',
+    );
+
+    const s = useSettingsStore.getState();
+    expect(s.hapticsEnabled).toBe(false);
+    expect(s.defaultSpeed).toBe(1.5);
+    expect(s.hideWatched).toBe(true);
   });
 });
 
