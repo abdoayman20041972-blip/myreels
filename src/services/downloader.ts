@@ -17,6 +17,7 @@ import {
 import {
   cobaltRequestBody,
   isSocialVideoHost,
+  isLoopbackServerUrl,
   mapCobaltResponse,
   normalizeCobaltServerUrl,
   type CobaltConfig,
@@ -174,7 +175,13 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
     }
     return mapCobaltResponse(json);
   } catch {
-    return { status: 'error', reason: 'cobalt-unreachable' };
+    // Nothing answered at all (refused / timeout). A loopback target means a
+    // Termux server that is simply not running — say that instead of the
+    // generic network phrasing.
+    return {
+      status: 'error',
+      reason: isLoopbackServerUrl(base) ? 'cobalt-local-down' : 'cobalt-unreachable',
+    };
   }
 }
 

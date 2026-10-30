@@ -85,6 +85,8 @@ function noVideoMessage(reason: NoVideoReason): string {
       return strings.downloadNoVideoCobaltPrivateToast;
     case 'cobalt-busy':
       return strings.downloadNoVideoCobaltBusyToast;
+    case 'cobalt-local-down':
+      return strings.downloadNoVideoCobaltLocalDownToast;
     case 'cobalt-no-video':
       return strings.downloadNoVideoCobaltNoVideoToast;
     default:

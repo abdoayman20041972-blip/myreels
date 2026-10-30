@@ -170,8 +170,8 @@ export const strings = {
   downloadNoVideoHlsAudioToast: 'الصوت في هذا البث منفصل عن الفيديو ولا يمكن دمجه، لذلك لن يُنزَّل',
   downloadNoVideoHlsUnsupportedToast: 'صيغة هذا البث غير مدعومة',
   // v2.3 — خادم cobalt (تنزيل روابط المنصات)
-  cobaltServerHint: 'لتفعيل روابط تيك توك وانستجرام ويوتيوب وغيرها: شغّل خادم cobalt خاصًا بك (استضافة مجانية تكفي) ثم ضع رابطه هنا',
-  cobaltServerPlaceholder: 'رابط خادم cobalt — https://…',
+  cobaltServerHint: 'لتفعيل روابط تيك توك وانستجرام ويوتيوب وغيرها: ضع رابط خادم cobalt خاصًا بك — استضافة سحابية، أو خادم محلي على نفس الهاتف عبر Termux (مثل 127.0.0.1:9000)',
+  cobaltServerPlaceholder: 'رابط خادم cobalt — https://… أو http://127.0.0.1:9000',
   cobaltApiKeyPlaceholder: 'مفتاح API (إن طلبه خادمك)',
   cobaltSavedToast: 'تم حفظ إعدادات خادم التنزيل',
   cobaltInvalidServerToast: 'رابط الخادم غير صالح',
@@ -182,6 +182,7 @@ export const strings = {
   downloadNoVideoCobaltUnsupportedToast: 'الخادم لا يدعم هذه المنصة أو الرابط',
   downloadNoVideoCobaltPrivateToast: 'هذا المحتوى خاص أو مقيّد بالعمر/المنطقة',
   downloadNoVideoCobaltBusyToast: 'الخادم مشغول الآن — حاول بعد قليل',
+  downloadNoVideoCobaltLocalDownToast: 'خادم cobalt المحلي لا يعمل. شغّله في Termux ثم أعد المحاولة.',
   downloadNoVideoCobaltNoVideoToast: 'لم يتمكن الخادم من جلب فيديو من هذا الرابط',
   rescanDoneToast: 'تم فحص المكتبة',
   syncFailedToast: 'تعذّر فحص المكتبة',

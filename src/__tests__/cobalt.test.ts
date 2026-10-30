@@ -1,5 +1,6 @@
 import {
   cobaltRequestBody,
+  isLoopbackServerUrl,
   isSocialVideoHost,
   mapCobaltResponse,
   normalizeCobaltServerUrl,
@@ -16,6 +17,49 @@ describe('cobalt server url normalization', () => {
   it('keeps a subpath (instances served under /api) without a trailing slash', () => {
     expect(normalizeCobaltServerUrl('https://a.com/api/')).toBe('https://a.com/api');
     expect(normalizeCobaltServerUrl('a.com/api')).toBe('https://a.com/api');
+  });
+
+  it('respects an explicit http:// even for a public host', () => {
+    expect(normalizeCobaltServerUrl('http://example.com')).toBe('http://example.com');
+    expect(normalizeCobaltServerUrl('HTTP://example.com/')).toBe('http://example.com');
+  });
+
+  it('keeps a Termux loopback URL exactly as typed', () => {
+    expect(normalizeCobaltServerUrl('http://127.0.0.1:9000')).toBe('http://127.0.0.1:9000');
+    expect(normalizeCobaltServerUrl('http://127.0.0.1:9000/')).toBe('http://127.0.0.1:9000');
+    expect(normalizeCobaltServerUrl('http://localhost:9000')).toBe('http://localhost:9000');
+  });
+
+  it('defaults to http:// for the phone itself and the local network', () => {
+    expect(normalizeCobaltServerUrl('127.0.0.1:9000')).toBe('http://127.0.0.1:9000');
+    expect(normalizeCobaltServerUrl('localhost:9000')).toBe('http://localhost:9000');
+    expect(normalizeCobaltServerUrl('localhost')).toBe('http://localhost');
+    expect(normalizeCobaltServerUrl('192.168.1.20:9000')).toBe('http://192.168.1.20:9000');
+    expect(normalizeCobaltServerUrl('10.0.0.5:9000')).toBe('http://10.0.0.5:9000');
+    expect(normalizeCobaltServerUrl('172.16.5.4:9000')).toBe('http://172.16.5.4:9000');
+    expect(normalizeCobaltServerUrl('127.0.0.1:9000/api/')).toBe('http://127.0.0.1:9000/api');
+  });
+
+  it('defaults to https:// for public hosts without a protocol', () => {
+    expect(normalizeCobaltServerUrl('example.com')).toBe('https://example.com');
+    expect(normalizeCobaltServerUrl('example.com/')).toBe('https://example.com');
+    expect(normalizeCobaltServerUrl('example.com:8080')).toBe('https://example.com:8080');
+  });
+
+  it('never mistakes public look-alikes for local addresses', () => {
+    expect(normalizeCobaltServerUrl('172.32.1.5')).toBe('https://172.32.1.5');
+    expect(normalizeCobaltServerUrl('192.169.1.1')).toBe('https://192.169.1.1');
+    expect(normalizeCobaltServerUrl('104.0.0.1')).toBe('https://104.0.0.1');
+    expect(normalizeCobaltServerUrl('localhost.example.com')).toBe('https://localhost.example.com');
+  });
+
+  it('detects which normalized URLs point back at the phone (Termux)', () => {
+    expect(isLoopbackServerUrl('http://127.0.0.1:9000')).toBe(true);
+    expect(isLoopbackServerUrl('http://localhost:9000')).toBe(true);
+    expect(isLoopbackServerUrl('http://127.8.4.3:9000')).toBe(true);
+    expect(isLoopbackServerUrl('https://my-cobalt.render.com')).toBe(false);
+    expect(isLoopbackServerUrl('http://192.168.1.20:9000')).toBe(false); // LAN ≠ the phone itself
+    expect(isLoopbackServerUrl('not a url')).toBe(false);
   });
 
   it('rejects empty input and garbage', () => {

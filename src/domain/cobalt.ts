@@ -24,6 +24,7 @@ export type CobaltReason =
   | 'cobalt-unsupported' // platform or link not supported by the server
   | 'cobalt-private' // private / age-restricted / region-locked content
   | 'cobalt-busy' // rate limited
+  | 'cobalt-local-down' // the on-phone (Termux) server is not running
   | 'cobalt-no-video'; // processed fine, nothing downloadable
 
 export type CobaltMapped =
@@ -69,16 +70,54 @@ export function isSocialVideoHost(host: string): boolean {
   return SOCIAL_HOSTS.some((s) => h === s || h.endsWith(`.${s}`));
 }
 
+/** True for loopback hosts — a cobalt server running on the phone (Termux). */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '::1' || /^127\./.test(h);
+}
+
 /**
- * Normalizes what the user typed: adds https:// when missing and strips
- * trailing slashes. Returns null when it cannot become an http(s) URL.
+ * True for RFC1918 LAN hosts (192.168.x.x / 10.x.x.x / 172.16–31.x.x) — a
+ * cobalt server on the user's own network has no TLS either.
+ */
+function isLanHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  return /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+}
+
+/**
+ * Extracts the bare host from input that has no protocol yet. IPv6 forms in
+ * brackets keep their colons; anything else loses the ":port" suffix.
+ */
+function hostWithoutPort(authority: string): string {
+  const hostPort = authority.split('@').pop() ?? authority;
+  if (hostPort.startsWith('[')) {
+    const end = hostPort.indexOf(']');
+    return end >= 0 ? hostPort.slice(1, end) : hostPort.slice(1);
+  }
+  return hostPort.split(':')[0] ?? '';
+}
+
+/**
+ * Normalizes what the user typed. An explicit http:// or https:// is always
+ * respected. Without a protocol: http:// for the phone itself (Termux) or a
+ * LAN address, https:// for everything else. Trailing slashes are stripped.
+ * Returns null when it cannot become an http(s) URL.
  */
 export function normalizeCobaltServerUrl(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) {
     return null;
   }
-  const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let withProto: string;
+  if (/^https?:\/\//i.test(trimmed)) {
+    withProto = trimmed; // the user chose a protocol — keep it as typed
+  } else {
+    const authority = trimmed.split(/[/?#]/)[0] ?? '';
+    const host = hostWithoutPort(authority);
+    const proto = isLoopbackHost(host) || isLanHost(host) ? 'http://' : 'https://';
+    withProto = proto + trimmed;
+  }
   let url: URL;
   try {
     url = new URL(withProto);
@@ -93,6 +132,15 @@ export function normalizeCobaltServerUrl(input: string): string | null {
     out += url.pathname.replace(/\/+$/, '');
   }
   return out;
+}
+
+/** True when a NORMALIZED server URL points back at the phone itself. */
+export function isLoopbackServerUrl(normalizedUrl: string): boolean {
+  try {
+    return isLoopbackHost(new URL(normalizedUrl).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** POST body for the cobalt API root: best quality, clean file names. */
