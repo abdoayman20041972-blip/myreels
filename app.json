@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "My Reels",
-    "slug": "d-v-scrolling-",
+    "slug": "my-reels-",
     "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -10,7 +10,7 @@
     "platforms": [
       "android"
     ],
-    "owner": "abdulrahman2004",
+    "owner": "glm5abdo",
     "android": {
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
@@ -66,7 +66,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "c8f89ea1-0228-4e0d-a822-3232912f7a97"
+        "projectId": "1c2f3b37-49e2-4454-b9b7-20d71f4b415f"
       }
     }
   }

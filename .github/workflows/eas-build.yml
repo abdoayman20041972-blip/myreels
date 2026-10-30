@@ -55,7 +55,7 @@ jobs:
             if [ -z "$matched" ]; then
               matched=1
               id=$(printf '%s' "$entry" | jq -r '.id')
-              page="https://expo.dev/accounts/abdulrahman2004/projects/d-v-scrolling-/builds/$id"
+              page="https://expo.dev/accounts/glm5abdo/projects/my-reels-/builds/$id"
               echo "EAS build page: $page"
               echo "EAS build page: $page" >> "$GITHUB_STEP_SUMMARY"
             fi
