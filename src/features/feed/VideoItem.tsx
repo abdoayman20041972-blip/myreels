@@ -10,6 +10,7 @@ import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { resumePositionMs } from '@/domain/resume';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -60,6 +61,12 @@ export function VideoItem({
   const [trackSize, setTrackSize] = useState<{ width: number; height: number } | null>(null);
   const viewRef = useRef<VideoView | null>(null);
   const wasPlayingRef = useRef(false);
+  // Phase 4 — resume long videos: latest video row for the statusChange
+  // listener (its effect only re-runs on [player], so a closure would go
+  // stale after a store update), and a once-per-video resume latch so the
+  // seek fires exactly on the first readyToPlay.
+  const videoRef = useRef(video);
+  const resumedRef = useRef(false);
   const centerOpacity = useRef(new Animated.Value(0)).current;
 
   const player = useVideoPlayer(
@@ -93,6 +100,25 @@ export function VideoItem({
         if (track && track.size.width > 0) {
           setTrackSize({ width: track.size.width, height: track.size.height });
         }
+        // Phase 4 — continue watching: on the FIRST ready of this video,
+        // jump to the stored position when the resume policy allows it
+        // (long video, meaningful progress, not essentially finished).
+        // Applied to preloaded neighbors too, so swiping to them starts
+        // at their saved spot. Short clips are untouched (policy gates).
+        if (!resumedRef.current) {
+          resumedRef.current = true;
+          const v = videoRef.current;
+          if (v) {
+            const actualDurationMs =
+              (Number.isFinite(player.duration) && player.duration > 0
+                ? player.duration * 1000
+                : 0) || v.duration_ms;
+            const pos = resumePositionMs(v.watched_ms, actualDurationMs, v.is_seen === 1);
+            if (pos != null && pos > 0) {
+              player.currentTime = pos / 1000;
+            }
+          }
+        }
       } else if (status === 'error') {
         setHasError(true);
         setIsPlaying(false);
@@ -107,11 +133,18 @@ export function VideoItem({
     };
   }, [player]);
 
+  // Keep the resume listener's view of the row fresh, and re-arm the
+  // once-per-video latch when the underlying video changes.
+  useEffect(() => {
+    videoRef.current = video;
+  }, [video]);
+
   // Reset per-video visual state when the underlying video changes.
   useEffect(() => {
     setHasError(false);
     setReady(false);
     setTrackSize(null);
+    resumedRef.current = false;
   }, [videoId]);
 
   // Active playback control: apply rate + mute, play/pause.

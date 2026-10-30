@@ -4,13 +4,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { useLibraryStore } from '@/state/libraryStore';
+import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
  * Folder detail (plan 6.4): header with name/counts + prominent play button
  * (starts the folder feed, unseen first), 3-column grid, segmented filter
  * الكل / غير مشاهد / المعجب بها.
+ * Phase 4: back and play use Ionicons glyphs (consistency with the feed's
+ * icon language; the old text ‹/تشغيل-only button rendered inconsistently
+ * across device fonts).
  */
 type Filter = 'all' | 'unseen' | 'liked';
 
@@ -63,8 +67,13 @@ export default function FolderDetailScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
       <View style={styles.headerRow}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel={strings.back}>
-          <Text style={styles.backText}>‹</Text>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.backButton}
+          hitSlop={10}
+          accessibilityLabel={strings.back}
+        >
+          <Icon name="chevron-back" size={28} color={colors.text} />
         </Pressable>
         <View style={styles.headerInfo}>
           <Text style={styles.title} numberOfLines={1}>
@@ -79,6 +88,7 @@ export default function FolderDetailScreen() {
           onPress={() => router.push(`/feed/${folderId}`)}
           accessibilityLabel={strings.play}
         >
+          <Icon name="play" size={18} color={colors.text} />
           <Text style={styles.playText}>{strings.play}</Text>
         </Pressable>
       </View>
@@ -133,11 +143,12 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginBottom: spacing.md,
   },
-  backText: {
-    color: colors.text,
-    fontSize: 30,
-    fontFamily: fonts.bold,
-    width: 36,
+  backButton: {
+    width: hitTarget,
+    height: hitTarget,
+    marginLeft: -spacing.md, // visually align the glyph, keep the 48dp target
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerInfo: {
     flex: 1,
@@ -153,6 +164,9 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
   },
   playButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     backgroundColor: colors.accent,
     borderRadius: radius.card,
     paddingHorizontal: spacing.xl,

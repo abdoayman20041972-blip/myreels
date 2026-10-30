@@ -92,6 +92,22 @@ export default function SettingsTab() {
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
   const videosCount = useLibraryStore((s) => s.videos.size);
+  const watchStats = useLibraryStore((s) => {
+    let watched = 0;
+    let liked = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 1) {
+        continue;
+      }
+      if (v.is_seen === 1) {
+        watched += 1;
+      }
+      if (v.liked === 1) {
+        liked += 1;
+      }
+    }
+    return `${watched} ${strings.statsWatched} · ${liked} ${strings.statsLiked}`;
+  });
   const [rescanning, setRescanning] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
   const [aboutVersion, setAboutVersion] = useState('1.0.0');
@@ -238,6 +254,13 @@ export default function SettingsTab() {
               {strings.lastSync}:{' '}
               {lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}
             </Text>
+          </View>
+        </View>
+        {/* Phase 4: watched / liked snapshot — updates live with the feed. */}
+        <View style={styles.row}>
+          <Icon name="stats-chart-outline" size={22} color={colors.textSecondary} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowLabel}>{watchStats}</Text>
           </View>
         </View>
         <ActionRow

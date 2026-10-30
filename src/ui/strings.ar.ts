@@ -112,6 +112,8 @@ export const strings = {
   librarySection: 'المكتبة',
   lastSync: 'آخر فحص',
   never: 'لم يتم بعد',
+  statsWatched: 'مشاهدة',
+  statsLiked: 'إعجاب',
   resetWatch: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmTitle: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmBody:
