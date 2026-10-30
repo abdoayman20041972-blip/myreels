@@ -2,7 +2,7 @@
  * All user-facing strings (Arabic). No hard-coded text in components (plan 6.1).
  */
 export const strings = {
-  appName: 'مشغلي',
+  appName: 'My Reels',
 
   // Tabs
   tabHome: 'الرئيسية',

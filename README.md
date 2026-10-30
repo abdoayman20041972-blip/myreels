@@ -1,4 +1,4 @@
-# MyReels (مشغلي)
+# My Reels
 
 A personal, offline, read-only Android app that plays your phone gallery videos in a
 TikTok-style vertical feed. Arabic UI, dark theme, portrait only.
