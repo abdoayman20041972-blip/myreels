@@ -35,3 +35,53 @@ jobs:
 
       - name: Build Android APK (preview profile)
         run: eas build --platform android --profile preview --non-interactive --no-wait
+
+      - name: Wait for the EAS build and record the APK URL
+        run: |
+          echo "Waiting for the EAS build of ${GITHUB_SHA:0:7} to finish (poll every 60s, up to 5h)."
+          matched=""
+          for i in $(seq 1 300); do
+            json=$(eas build:list --platform android --limit 3 --json --non-interactive 2>/dev/null || echo '[]')
+            entry=$(printf '%s' "$json" | jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.gitCommitHash == $sha)][0] // empty')
+            if [ -z "$entry" ]; then
+              if [ "$i" -le 10 ]; then
+                echo "Build for this commit not visible yet (attempt $i/10)..."
+                sleep 60
+                continue
+              fi
+              echo "ERROR: no EAS build found for commit $GITHUB_SHA" >&2
+              exit 1
+            fi
+            if [ -z "$matched" ]; then
+              matched=1
+              id=$(printf '%s' "$entry" | jq -r '.id')
+              page="https://expo.dev/accounts/abdulrahman2004/projects/d-v-scrolling-/builds/$id"
+              echo "EAS build page: $page"
+              echo "EAS build page: $page" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            status=$(printf '%s' "$entry" | jq -r '.status')
+            case "$status" in
+              FINISHED)
+                url=$(printf '%s' "$entry" | jq -r '.artifacts.buildUrl // empty')
+                if [ -n "$url" ]; then
+                  echo "APK_URL: $url"
+                  version=$(printf '%s' "$entry" | jq -r '.appVersion')
+                  {
+                    echo "### APK v$version ready"
+                    echo ""
+                    echo "Download: $url"
+                  } >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+                echo "ERROR: build FINISHED but no artifact URL was returned" >&2
+                exit 1
+                ;;
+              ERRORED | FAILED | CANCELED)
+                echo "ERROR: EAS build ended with status $status" >&2
+                exit 1
+                ;;
+            esac
+            sleep 60
+          done
+          echo "ERROR: timed out after 5h waiting for the EAS build" >&2
+          exit 1
