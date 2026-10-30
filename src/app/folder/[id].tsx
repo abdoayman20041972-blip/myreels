@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
+import { nextSortMode, sortVideos, type SortMode } from '@/domain/videoSort';
+import type { VideoRow } from '@/data/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
@@ -15,8 +17,17 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  * Phase 4: back and play use Ionicons glyphs (consistency with the feed's
  * icon language; the old text ‹/تشغيل-only button rendered inconsistently
  * across device fonts).
+ * Phase 5: sort chip cycling الأحدث ← الأقدم ← الاسم ← الأطول ('newest'
+ * reproduces the previous hard-wired file_created_at desc exactly).
  */
 type Filter = 'all' | 'unseen' | 'liked';
+
+const SORT_LABELS: Record<SortMode, string> = {
+  newest: strings.sortNewest,
+  oldest: strings.sortOldest,
+  name: strings.sortName,
+  duration: strings.sortDuration,
+};
 
 export default function FolderDetailScreen() {
   const router = useRouter();
@@ -28,25 +39,25 @@ export default function FolderDetailScreen() {
   const folders = useLibraryStore((s) => s.folders);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const [filter, setFilter] = useState<Filter>('all');
+  const [sort, setSort] = useState<SortMode>('newest');
 
   const folder = folders.get(folderId);
 
   const folderVideos = useMemo(() => {
-    const list: import('@/data/types').VideoRow[] = [];
+    const list: VideoRow[] = [];
     for (const v of videos.values()) {
       if (v.folder_id === folderId && v.is_missing === 0) {
         list.push(v);
       }
     }
-    list.sort((a, b) => b.file_created_at - a.file_created_at);
+    let filtered: VideoRow[] = list;
     if (filter === 'unseen') {
-      return list.filter((v) => v.is_seen === 0);
+      filtered = list.filter((v) => v.is_seen === 0);
+    } else if (filter === 'liked') {
+      filtered = list.filter((v) => v.liked === 1);
     }
-    if (filter === 'liked') {
-      return list.filter((v) => v.liked === 1);
-    }
-    return list;
-  }, [videos, folderId, filter]);
+    return sortVideos(filtered, sort);
+  }, [videos, folderId, filter, sort]);
 
   const counts = useMemo(() => {
     let total = 0;
@@ -114,6 +125,17 @@ export default function FolderDetailScreen() {
             </Text>
           </Pressable>
         ))}
+        {/* Phase 5 — sort chip: one tap cycles to the next mode; the label
+            always shows the CURRENT mode. Wraps to its own line on narrow
+            screens (filterRow has flexWrap). */}
+        <Pressable
+          style={[styles.filterChip, styles.sortChip]}
+          onPress={() => setSort((mode) => nextSortMode(mode))}
+          accessibilityLabel={strings.a11ySortButton}
+        >
+          <Icon name="swap-vertical" size={14} color={colors.textSecondary} />
+          <Text style={styles.filterText}>{SORT_LABELS[sort]}</Text>
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.gridWrap}>
@@ -180,6 +202,7 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
@@ -192,6 +215,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  sortChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   filterChipActive: {
     backgroundColor: colors.elevated,

@@ -1,8 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
+import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import {
   PSEUDO_ALL,
@@ -12,23 +21,34 @@ import {
   useLibraryStore,
 } from '@/state/libraryStore';
 import { syncLibrary } from '@/services/mediaSync';
+import { matchesQuery } from '@/domain/search';
+import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
-import { colors, fonts, fontSizes, spacing } from '@/ui/theme';
+import { Icon } from '@/ui/Icon';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * Folders screen (plan 6.3): grid of folder cards, first two pseudo-folders
  * (all videos + liked), sorted by unseen count desc then name. Pull-to-refresh
  * triggers a rescan. Empty library state with a rescan button.
+ *
+ * Phase 5: library search — a query replaces the folder grid with a video grid
+ * of filename matches (Arabic-normalized: tashkeel/tatweel/case/whitespace).
+ * Tapping a result opens that video inside its own folder's feed, so the
+ * queue has full context (neighbors from the same folder) and never depends
+ * on the hide-watched filter the general feed applies.
  */
 export default function FoldersTab() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const videos = useLibraryStore((s) => s.videos);
   const folders = useLibraryStore((s) => s.folders);
+  const commentCounts = useLibraryStore((s) => s.commentCounts);
   const syncing = useLibraryStore((s) => s.syncing);
   const syncProgress = useLibraryStore((s) => s.syncProgress);
   const [rescanning, setRescanning] = useState(false);
+  const [query, setQuery] = useState('');
   const showToast = useUiStore((s) => s.showToast);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
@@ -84,7 +104,31 @@ export default function FoldersTab() {
     }
   }, [showToast]);
 
+  // Phase 5 — search results (null = no query, folder grid is the default view).
+  const searchResults = useMemo(() => {
+    const q = query.trim();
+    if (!q) {
+      return null;
+    }
+    const list: VideoRow[] = [];
+    for (const v of videos.values()) {
+      if (v.is_missing === 0 && matchesQuery(v.filename, q)) {
+        list.push(v);
+      }
+    }
+    list.sort((a, b) => b.file_created_at - a.file_created_at);
+    return list;
+  }, [videos, query]);
+
   const isEmpty = videos.size === 0;
+
+  const refreshControl = (
+    <RefreshControl
+      refreshing={rescanning}
+      onRefresh={() => void rescan()}
+      tintColor={colors.textSecondary}
+    />
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
@@ -99,16 +143,61 @@ export default function FoldersTab() {
       {/* Scan progress (Phase 3): indeterminate bar under the header; the
           text above carries the live found-count. */}
       <SyncProgressBar style={styles.syncBar} />
-      {isEmpty ? (
+
+      {/* Phase 5 — library search bar */}
+      <View style={styles.searchRow}>
+        <View style={styles.searchBar}>
+          <Icon name="search" size={18} color={colors.textSecondary} />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={strings.searchPlaceholder}
+            placeholderTextColor={colors.textSecondary}
+            autoCorrect={false}
+            returnKeyType="search"
+            accessibilityLabel={strings.searchPlaceholder}
+          />
+          {query.length > 0 ? (
+            <Pressable
+              onPress={() => setQuery('')}
+              hitSlop={10}
+              accessibilityLabel={strings.a11yClearSearch}
+            >
+              <Icon name="close" size={18} color={colors.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {searchResults ? (
+        <ScrollView
+          contentContainerStyle={styles.gridWrap}
+          refreshControl={refreshControl}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={styles.resultsTitle}>
+            {strings.searchResults} · {searchResults.length} {strings.videosCount}
+          </Text>
+          {searchResults.length === 0 ? (
+            <Text style={styles.searchEmpty}>{strings.searchEmpty}</Text>
+          ) : (
+            <VideoGrid
+              videos={searchResults}
+              commentCounts={commentCounts}
+              onVideoPress={(videoId) => {
+                // Open inside the video's own folder feed (full context,
+                // immune to the general feed's hide-watched filter).
+                const folderId = videos.get(videoId)?.folder_id ?? 'unsorted';
+                router.push(`/feed/${folderId}?startVideoId=${videoId}`);
+              }}
+            />
+          )}
+        </ScrollView>
+      ) : isEmpty ? (
         <ScrollView
           contentContainerStyle={styles.emptyWrap}
-          refreshControl={
-            <RefreshControl
-              refreshing={rescanning}
-              onRefresh={() => void rescan()}
-              tintColor={colors.textSecondary}
-            />
-          }
+          refreshControl={refreshControl}
         >
           <Text style={styles.emptyTitle}>{strings.emptyLibrary}</Text>
           <Text style={styles.emptyBody}>{strings.emptyLibraryHint}</Text>
@@ -119,13 +208,7 @@ export default function FoldersTab() {
       ) : (
         <ScrollView
           contentContainerStyle={styles.gridWrap}
-          refreshControl={
-            <RefreshControl
-              refreshing={rescanning}
-              onRefresh={() => void rescan()}
-              tintColor={colors.textSecondary}
-            />
-          }
+          refreshControl={refreshControl}
         >
           <View style={styles.grid}>
             {visibleFolders.map((entry) => (
@@ -178,6 +261,41 @@ const styles = StyleSheet.create({
   },
   syncBar: {
     marginHorizontal: spacing.lg,
+  },
+  searchRow: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    minHeight: 48,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    paddingVertical: 0, // Android: vertically center inside the pill
+  },
+  resultsTitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    marginBottom: spacing.sm,
+  },
+  searchEmpty: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+    marginTop: spacing.xxl,
   },
   gridWrap: {
     padding: spacing.lg,

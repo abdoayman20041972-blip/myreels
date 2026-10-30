@@ -89,6 +89,19 @@ export const strings = {
   unseenDot: 'غير مشاهد',
   likedBadge: 'معجب به',
 
+  // Search (Phase 5)
+  searchPlaceholder: 'بحث في الفيديوهات',
+  searchResults: 'النتائج',
+  searchEmpty: 'لا توجد نتائج مطابقة',
+  a11yClearSearch: 'مسح البحث',
+
+  // Sort (Phase 5)
+  sortNewest: 'الأحدث',
+  sortOldest: 'الأقدم',
+  sortName: 'الاسم',
+  sortDuration: 'الأطول',
+  a11ySortButton: 'تغيير ترتيب الفيديوهات',
+
   // Folder detail
   runFolder: 'تشغيل',
 

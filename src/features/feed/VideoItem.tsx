@@ -10,12 +10,13 @@ import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
-import { hapticSuccess } from '@/ui/haptics';
+import { hapticLight, hapticSuccess } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
@@ -27,6 +28,10 @@ import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
  */
 const SKELETON_DELAY_MS = 400;
 const KEEP_AWAKE_TAG = 'feed-active';
+
+/** Phase 5 — double-tap like burst: icon size and its centering offset. */
+const HEART_ICON_SIZE = 84;
+const HEART_OFFSET = -HEART_ICON_SIZE / 2;
 
 export type VideoItemProps = {
   videoId: string;
@@ -68,6 +73,11 @@ export function VideoItem({
   const videoRef = useRef(video);
   const resumedRef = useRef(false);
   const centerOpacity = useRef(new Animated.Value(0)).current;
+  // Phase 5 — double-tap-to-like burst (position + scale + fade).
+  const heartX = useRef(new Animated.Value(0)).current;
+  const heartY = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(0.3)).current;
+  const heartOpacity = useRef(new Animated.Value(0)).current;
 
   const player = useVideoPlayer(
     video ? { uri: video.uri } : null,
@@ -145,7 +155,8 @@ export function VideoItem({
     setReady(false);
     setTrackSize(null);
     resumedRef.current = false;
-  }, [videoId]);
+    heartOpacity.setValue(0); // Phase 5: never leak a burst into the next video
+  }, [videoId, heartOpacity]);
 
   // Active playback control: apply rate + mute, play/pause.
   // Rate = the video's own pick if customized, else the global default speed.
@@ -278,6 +289,40 @@ export function VideoItem({
     });
   }, [video]);
 
+  // Phase 5 — double-tap-to-like: a big accent heart bursts at the finger.
+  // Repeated taps on an already-liked video replay the burst WITHOUT
+  // unliking (likedAfterDoubleTap); only the heart button can unlike.
+  const burstHeart = useCallback(
+    (x: number, y: number) => {
+      heartX.setValue(x + HEART_OFFSET);
+      heartY.setValue(y + HEART_OFFSET);
+      heartScale.setValue(0.3);
+      heartOpacity.setValue(0);
+      Animated.sequence([
+        Animated.parallel([
+          Animated.spring(heartScale, { toValue: 1.15, friction: 5, useNativeDriver: true }),
+          Animated.timing(heartOpacity, { toValue: 1, duration: 90, useNativeDriver: true }),
+        ]),
+        Animated.timing(heartScale, { toValue: 1, duration: 90, useNativeDriver: true }),
+        Animated.delay(340),
+        Animated.timing(heartOpacity, { toValue: 0, duration: 240, useNativeDriver: true }),
+      ]).start();
+    },
+    [heartX, heartY, heartScale, heartOpacity],
+  );
+
+  const handleDoubleTap = useCallback(
+    (x: number, y: number) => {
+      burstHeart(x, y);
+      hapticLight();
+      const v = videoRef.current;
+      if (v && v.liked !== likedAfterDoubleTap(v.liked)) {
+        void useLibraryStore.getState().toggleLike(videoId);
+      }
+    },
+    [burstHeart, videoId],
+  );
+
   if (!video) {
     return <View style={{ height: itemHeight, backgroundColor: colors.background }} />;
   }
@@ -300,6 +345,7 @@ export function VideoItem({
           player={player}
           contentFit={contentFit}
           onSingleTap={togglePlayPause}
+          onDoubleTap={isActive ? handleDoubleTap : null}
           videoKey={videoId}
           viewRef={viewRef}
         />
@@ -329,6 +375,22 @@ export function VideoItem({
             <Icon name="play" size={38} color={colors.text} />
           </View>
         </View>
+      </Animated.View>
+
+      {/* Phase 5 — double-tap like burst. Deliberately OUTSIDE the clean-mode
+          gating: the gesture lives on the video surface (always active), so
+          its feedback must be visible in clean mode too. */}
+      <Animated.View
+        style={[
+          styles.heartBurst,
+          {
+            opacity: heartOpacity,
+            transform: [{ translateX: heartX }, { translateY: heartY }, { scale: heartScale }],
+          },
+        ]}
+        pointerEvents="none"
+      >
+        <Icon name="heart" size={HEART_ICON_SIZE} color={colors.accent} />
       </Animated.View>
 
       {!cleanMode && !hasError ? (
@@ -409,6 +471,15 @@ const styles = StyleSheet.create({
     // Optical centering: the play triangle's visual mass sits left of its
     // geometric center, so it needs a small nudge to the right.
     marginLeft: 4,
+  },
+  heartBurst: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: HEART_ICON_SIZE,
+    height: HEART_ICON_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   progressWrap: {
     position: 'absolute',

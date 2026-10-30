@@ -5,17 +5,22 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   clampTranslation,
   clampZoom,
-  focusTranslation,
 } from '@/domain/aspectFit';
 import { useFeedStore } from '@/state/feedStore';
 import { feedLayout } from '@/ui/theme';
 
 /**
  * Zoomable video surface (plan 5.11 / 6.2):
- * - single tap = play/pause (parent), double tap = zoom toggle 1x <-> 2.5x at tap point,
+ * - single tap = play/pause (parent),
+ * - double tap = LIKE at the tap point (Phase 5, parent) — when zoomed,
+ *   double tap instead resets the zoom to 1x,
  * - pinch 1x-4x, pan only when zoom > 1 with edge clamping (both axes),
  * - while zoom > 1, vertical feed paging is disabled,
  * - zoom resets on video change.
+ *
+ * Phase 5 changed the double-tap gesture from zoom-toggle to like: it is
+ * the interaction every reels app user expects, and pinch-zoom stays
+ * fully available for magnification.
  *
  * The pan handler is ENABLED only while zoomed and activates on a small offset in
  * EITHER axis. A horizontal-only activation offset (the previous behavior) made
@@ -29,6 +34,9 @@ type ZoomableVideoProps = {
   player: VideoPlayer | null;
   contentFit: 'cover' | 'contain';
   onSingleTap: () => void;
+  /** Phase 5: like at the tap point (view coordinates). Called only when
+   * NOT zoomed; while zoomed the double tap resets the zoom instead. */
+  onDoubleTap?: ((x: number, y: number) => void) | null;
   videoKey: string;
   viewRef?: Ref<VideoView>;
   style?: StyleProp<ViewStyle>;
@@ -38,6 +46,7 @@ export function ZoomableVideo({
   player,
   contentFit,
   onSingleTap,
+  onDoubleTap,
   videoKey,
   viewRef,
   style,
@@ -153,23 +162,8 @@ export function ZoomableVideo({
         resetZoom();
         return;
       }
-      const zoom = clampZoom(2.5);
-      const focus = focusTranslation(
-        event.x,
-        event.y,
-        containerSize.width,
-        containerSize.height,
-        zoom,
-      );
-      Animated.parallel([
-        Animated.timing(scale, { toValue: zoom, duration: ANIM_SPEED, useNativeDriver: true }),
-        Animated.timing(translateX, { toValue: focus.x, duration: ANIM_SPEED, useNativeDriver: true }),
-        Animated.timing(translateY, { toValue: focus.y, duration: ANIM_SPEED, useNativeDriver: true }),
-      ]).start(() => {
-        applyValues(zoom, focus.x, focus.y);
-        baseRef.current = { zoom, x: focus.x, y: focus.y };
-      });
-      setScrollEnabled(false);
+      // Phase 5: like at the tap point instead of toggling zoom.
+      onDoubleTap?.(event.x, event.y);
     });
 
   const taps = Gesture.Exclusive(doubleTap, singleTap);

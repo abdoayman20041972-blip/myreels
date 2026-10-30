@@ -1,0 +1,76 @@
+import { SORT_MODES, nextSortMode, sortVideos, type SortMode } from '../domain/videoSort';
+
+/**
+ * Phase 5 — folder-detail sorting. 'newest' must reproduce the previous
+ * hard-wired behavior (file_created_at desc) exactly; every mode must be
+ * deterministic (tie-breaks) and side-effect free (input not mutated).
+ */
+
+type Item = { id: string; filename: string; file_created_at: number; duration_ms: number };
+
+const ITEMS: Item[] = [
+  { id: 'a', filename: 'بندق.mp4', file_created_at: 1000, duration_ms: 30_000 },
+  { id: 'b', filename: 'أحمد.mp4', file_created_at: 3000, duration_ms: 10_000 },
+  { id: 'c', filename: 'تامر.mp4', file_created_at: 2000, duration_ms: 50_000 },
+];
+
+const ids = (list: Item[]) => list.map((v) => v.id).join(',');
+
+describe('sortVideos', () => {
+  it('newest = file_created_at desc (previous default, unchanged)', () => {
+    expect(ids(sortVideos(ITEMS, 'newest'))).toBe('b,c,a');
+  });
+
+  it('oldest = file_created_at asc', () => {
+    expect(ids(sortVideos(ITEMS, 'oldest'))).toBe('a,c,b');
+  });
+
+  it('name = Arabic-locale filename asc', () => {
+    expect(ids(sortVideos(ITEMS, 'name'))).toBe('b,a,c');
+  });
+
+  it('duration = longest first', () => {
+    expect(ids(sortVideos(ITEMS, 'duration'))).toBe('c,a,b');
+  });
+
+  it('breaks same-timestamp ties by filename so the grid never shuffles', () => {
+    const burst: Item[] = [
+      { id: 'x2', filename: 'second.mp4', file_created_at: 500, duration_ms: 1 },
+      { id: 'x1', filename: 'first.mp4', file_created_at: 500, duration_ms: 1 },
+    ];
+    expect(ids(sortVideos(burst, 'newest'))).toBe('x1,x2');
+    expect(ids(sortVideos(burst, 'oldest'))).toBe('x1,x2');
+  });
+
+  it('sorts numerically ("2" before "10") in name mode', () => {
+    const eps: Item[] = [
+      { id: 'e10', filename: 'الحلقة 10.mp4', file_created_at: 1, duration_ms: 1 },
+      { id: 'e2', filename: 'الحلقة 2.mp4', file_created_at: 1, duration_ms: 1 },
+    ];
+    expect(ids(sortVideos(eps, 'name'))).toBe('e2,e10');
+  });
+
+  it('never mutates the input array', () => {
+    const input = [...ITEMS];
+    sortVideos(input, 'duration');
+    expect(input).toEqual(ITEMS);
+  });
+
+  it('handles an empty list in every mode', () => {
+    for (const mode of SORT_MODES) {
+      expect(sortVideos([], mode)).toEqual([]);
+    }
+  });
+});
+
+describe('nextSortMode', () => {
+  it('cycles through all modes and wraps around', () => {
+    const seen: SortMode[] = [];
+    let mode: SortMode = 'newest';
+    for (let i = 0; i <= SORT_MODES.length; i += 1) {
+      seen.push(mode);
+      mode = nextSortMode(mode);
+    }
+    expect(seen).toEqual([...SORT_MODES, 'newest']);
+  });
+});

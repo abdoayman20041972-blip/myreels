@@ -4,12 +4,16 @@ import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
+import { watchedFraction } from '@/domain/watchedProgress';
 import type { VideoRow } from '@/data/types';
 
 /**
  * 3-column video grid with lazy disk-cached thumbnails (plan 6.4).
  * Overlays: duration (bottom-left), heart if liked, accent dot if unseen,
  * note icon if it has comments. Tap opens the feed at that video.
+ * Phase 5: a thin accent progress bar at the bottom edge shows how far a
+ * partially-watched video got — the visual counterpart of Phase 4's resume
+ * (a half-watched movie now looks half-watched in the grid).
  */
 
 type VideoGridProps = {
@@ -49,6 +53,12 @@ function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, 
     return `${m}:${String(s).padStart(2, '0')}`;
   }, [video.duration_ms]);
 
+  // Phase 5 — watched-progress fraction (null = no bar).
+  const progress = useMemo(
+    () => watchedFraction(video.watched_ms, video.duration_ms),
+    [video.watched_ms, video.duration_ms],
+  );
+
   return (
     <View style={styles.cell}>
       {state.uri ? (
@@ -68,6 +78,11 @@ function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, 
       {(counts[video.id] ?? 0) > 0 ? (
         <View style={styles.noteBadge}>
           <Icon name="document-text" size={13} color={colors.text} />
+        </View>
+      ) : null}
+      {progress != null ? (
+        <View style={styles.progressTrack} pointerEvents="none">
+          <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
         </View>
       ) : null}
     </View>
@@ -150,5 +165,17 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.xs,
     left: spacing.xs,
+  },
+  progressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: colors.accent,
   },
 });
