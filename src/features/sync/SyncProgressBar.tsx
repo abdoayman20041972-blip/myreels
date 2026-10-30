@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useAccent } from '@/ui/useAccent';
 import { colors } from '@/ui/theme';
 
 /**
@@ -22,6 +23,7 @@ type SyncProgressBarProps = {
 };
 
 export function SyncProgressBar({ style }: SyncProgressBarProps): React.JSX.Element | null {
+  const accent = useAccent();
   const syncing = useLibraryStore((s) => s.syncing);
   const [trackWidth, setTrackWidth] = useState(0);
   const progress = useRef(new Animated.Value(0)).current;
@@ -60,7 +62,7 @@ export function SyncProgressBar({ style }: SyncProgressBarProps): React.JSX.Elem
       <Animated.View
         style={[
           styles.segment,
-          { width: segmentWidth },
+          { width: segmentWidth, backgroundColor: accent },
           {
             transform: [
               {
@@ -88,6 +90,5 @@ const styles = StyleSheet.create({
   segment: {
     height: '100%',
     borderRadius: 2,
-    backgroundColor: colors.accent,
   },
 });

@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { hapticSelect } from '@/ui/haptics';
 
@@ -23,6 +24,7 @@ export function SpeedSheet({
   onSelect,
   onClose,
 }: SpeedSheetProps): React.JSX.Element {
+  const accent = useAccent();
   return (
     <Sheet visible={visible} onClose={onClose}>
       <SheetHandle />
@@ -33,17 +35,17 @@ export function SpeedSheet({
           return (
             <Pressable
               key={rate}
-              style={[styles.option, selected && styles.optionSelected]}
+              style={[styles.option, selected && styles.optionSelected, selected && { borderColor: accent }]}
               onPress={() => {
                 hapticSelect();
                 onSelect(rate);
               }}
               accessibilityLabel={`${strings.speed} ${rate}x`}
             >
-              <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+              <Text style={[styles.optionText, selected && styles.optionTextSelected, selected && { color: accent }]}>
                 {rate}x
               </Text>
-              {selected ? <Icon name="checkmark" size={20} color={colors.accent} /> : null}
+              {selected ? <Icon name="checkmark" size={20} color={accent} /> : null}
             </Pressable>
           );
         })}
@@ -77,7 +79,6 @@ const styles = StyleSheet.create({
   optionSelected: {
     backgroundColor: colors.elevated,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.accent,
   },
   optionText: {
     color: colors.text,
@@ -85,7 +86,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
   },
   optionTextSelected: {
-    color: colors.accent,
     fontFamily: fonts.bold,
   },
 });

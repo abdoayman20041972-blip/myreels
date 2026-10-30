@@ -21,6 +21,9 @@ export type VideoRow = {
   file_modified_at: number | null;
   added_to_library_at: number;
   is_missing: 0 | 1;
+  /** v2.1: 1 = moved to the hidden folder (presentation only; folder_id
+   *  and all state are untouched). DB v3. */
+  is_hidden: 0 | 1;
   watched_ms: number;
   is_seen: 0 | 1;
   seen_at: number | null;

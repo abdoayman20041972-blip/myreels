@@ -1,15 +1,25 @@
 import { create } from 'zustand';
 import { openDatabase } from '../data/db';
-import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
+import {
+  SETTINGS_KEYS,
+  deleteSetting,
+  getSetting,
+  setSetting,
+} from '../data/settingsRepo';
 import {
   DEFAULT_SPEED_OPTIONS,
   isDefaultSpeedOption,
   type DefaultSpeed,
 } from '../domain/playbackRate';
+import { ACCENT_PRESETS } from '../ui/theme';
+import { hashPassword, newSalt, verifyPassword } from '../services/hiddenFolder';
 
 /**
  * Global settings (Phase 2): mute, haptics, default speed and hide-watched are
  * persisted in the DB; the permission snapshot is memory-only.
+ *
+ * v2.1 adds: mute-on-launch, appearance (accent + feed overlays), progress
+ * thickness, app lock + timeout, and the hidden-folder password (salt + hash).
  */
 export type PermissionSnapshot = {
   granted: boolean;
@@ -17,6 +27,30 @@ export type PermissionSnapshot = {
   canAskAgain: boolean;
   checkedAt: number;
 };
+
+export const DEFAULT_ACCENT = ACCENT_PRESETS[0];
+
+/** The only thicknesses the progress bar may take (dp). */
+export const PROGRESS_THICKNESSES = [2, 3, 4] as const;
+export type ProgressThickness = (typeof PROGRESS_THICKNESSES)[number];
+
+/** Lock timeout choices (seconds); 0 = lock immediately. */
+export const LOCK_TIMEOUTS = [0, 30, 60, 300] as const;
+export type LockTimeout = (typeof LOCK_TIMEOUTS)[number];
+
+function isAccentPreset(v: string): boolean {
+  return (ACCENT_PRESETS as readonly string[]).includes(v);
+}
+
+function parseThickness(raw: string | null): ProgressThickness {
+  const n = Number(raw);
+  return (PROGRESS_THICKNESSES as readonly number[]).includes(n) ? (n as ProgressThickness) : 3;
+}
+
+function parseLockTimeout(raw: string | null): LockTimeout {
+  const n = Number(raw);
+  return (LOCK_TIMEOUTS as readonly number[]).includes(n) ? (n as LockTimeout) : 0;
+}
 
 type SettingsState = {
   hydrated: boolean;
@@ -29,12 +63,46 @@ type SettingsState = {
   /** General feed shows only unseen videos (Phase 2). */
   hideWatched: boolean;
   permission: PermissionSnapshot | null;
+
+  // v2.1 — playback
+  /** Every launch starts muted until the user changes the volume (v2.1). */
+  muteOnLaunch: boolean;
+
+  // v2.1 — appearance
+  accentColor: string;
+  showActionLabels: boolean;
+  showFolderChip: boolean;
+  showFilename: boolean;
+  progressThickness: ProgressThickness;
+
+  // v2.1 — privacy & security
+  appLockEnabled: boolean;
+  lockTimeoutSec: LockTimeout;
+  hiddenFolderVisible: boolean;
+  hiddenPwSalt: string | null;
+  hiddenPwHash: string | null;
+
   hydrate: () => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
   setHapticsEnabled: (enabled: boolean) => Promise<void>;
   setDefaultSpeed: (rate: DefaultSpeed) => Promise<void>;
   setHideWatched: (hide: boolean) => Promise<void>;
   setPermission: (p: Omit<PermissionSnapshot, 'checkedAt'> | null) => void;
+
+  setMuteOnLaunch: (on: boolean) => Promise<void>;
+  setAccentColor: (hex: string) => Promise<void>;
+  setShowActionLabels: (on: boolean) => Promise<void>;
+  setShowFolderChip: (on: boolean) => Promise<void>;
+  setShowFilename: (on: boolean) => Promise<void>;
+  setProgressThickness: (t: ProgressThickness) => Promise<void>;
+
+  setAppLockEnabled: (on: boolean) => Promise<void>;
+  setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
+  setHiddenFolderVisible: (visible: boolean) => Promise<void>;
+
+  setHiddenPassword: (pw: string) => Promise<void>;
+  clearHiddenPassword: () => Promise<void>;
+  verifyHiddenPassword: (pw: string) => Promise<boolean>;
 };
 
 /** Parses a stored speed; falls back to 1x unless it is a selectable value. */
@@ -43,7 +111,7 @@ function parseSpeed(raw: string | null): DefaultSpeed {
   return raw != null && isDefaultSpeedOption(parsed) ? parsed : 1;
 }
 
-export const useSettingsStore = create<SettingsState>()((set) => ({
+export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hydrated: false,
   muted: false, // default: sound ON
   hapticsEnabled: true, // default: haptics ON
@@ -51,21 +119,78 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
   hideWatched: false,
   permission: null,
 
+  muteOnLaunch: false,
+  accentColor: DEFAULT_ACCENT,
+  showActionLabels: true,
+  showFolderChip: true,
+  showFilename: true,
+  progressThickness: 3,
+
+  appLockEnabled: false,
+  lockTimeoutSec: 0,
+  hiddenFolderVisible: true,
+  hiddenPwSalt: null,
+  hiddenPwHash: null,
+
   hydrate: async () => {
     const db = await openDatabase();
-    // Deterministic order (muted, haptics, speed, hideWatched) — tests rely on it.
-    const [mutedRaw, hapticsRaw, speedRaw, hideRaw] = await Promise.all([
+    // Deterministic order — tests rely on it:
+    // muted, haptics, speed, hideWatched, muteOnLaunch, appLockEnabled,
+    // lockTimeoutSec, hiddenFolderVisible, hiddenPwSalt, hiddenPwHash,
+    // accentColor, showActionLabels, showFolderChip, showFilename,
+    // progressThickness.
+    const [
+      mutedRaw,
+      hapticsRaw,
+      speedRaw,
+      hideRaw,
+      muteOnLaunchRaw,
+      appLockRaw,
+      lockTimeoutRaw,
+      hiddenVisibleRaw,
+      pwSaltRaw,
+      pwHashRaw,
+      accentRaw,
+      actionLabelsRaw,
+      folderChipRaw,
+      filenameRaw,
+      thicknessRaw,
+    ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.muted),
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
       getSetting(db, SETTINGS_KEYS.hideWatched),
+      getSetting(db, SETTINGS_KEYS.muteOnLaunch),
+      getSetting(db, SETTINGS_KEYS.appLockEnabled),
+      getSetting(db, SETTINGS_KEYS.lockTimeoutSec),
+      getSetting(db, SETTINGS_KEYS.hiddenFolderVisible),
+      getSetting(db, SETTINGS_KEYS.hiddenPwSalt),
+      getSetting(db, SETTINGS_KEYS.hiddenPwHash),
+      getSetting(db, SETTINGS_KEYS.accentColor),
+      getSetting(db, SETTINGS_KEYS.showActionLabels),
+      getSetting(db, SETTINGS_KEYS.showFolderChip),
+      getSetting(db, SETTINGS_KEYS.showFilename),
+      getSetting(db, SETTINGS_KEYS.progressThickness),
     ]);
+    const muteOnLaunch = muteOnLaunchRaw === '1';
     set({
       hydrated: true,
-      muted: mutedRaw === '1',
+      // muteOnLaunch forces muted for THIS session only (never persisted here).
+      muted: muteOnLaunch ? true : mutedRaw === '1',
       hapticsEnabled: hapticsRaw !== '0',
       defaultSpeed: parseSpeed(speedRaw),
       hideWatched: hideRaw === '1',
+      muteOnLaunch,
+      appLockEnabled: appLockRaw === '1',
+      lockTimeoutSec: parseLockTimeout(lockTimeoutRaw),
+      hiddenFolderVisible: hiddenVisibleRaw !== '0', // default ON when key missing
+      hiddenPwSalt: pwSaltRaw || null,
+      hiddenPwHash: pwHashRaw || null,
+      accentColor: accentRaw != null && isAccentPreset(accentRaw) ? accentRaw : DEFAULT_ACCENT,
+      showActionLabels: actionLabelsRaw !== '0', // default ON when key missing
+      showFolderChip: folderChipRaw !== '0',
+      showFilename: filenameRaw !== '0',
+      progressThickness: parseThickness(thicknessRaw),
     });
   },
 
@@ -103,7 +228,103 @@ export const useSettingsStore = create<SettingsState>()((set) => ({
     }
     set({ permission: { ...p, checkedAt: Date.now() } });
   },
+
+  setMuteOnLaunch: async (on) => {
+    set({ muteOnLaunch: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.muteOnLaunch, on ? '1' : '0');
+  },
+
+  setAccentColor: async (hex) => {
+    if (!isAccentPreset(hex)) {
+      return; // only preset values are accepted
+    }
+    set({ accentColor: hex });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.accentColor, hex);
+  },
+
+  setShowActionLabels: async (on) => {
+    set({ showActionLabels: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.showActionLabels, on ? '1' : '0');
+  },
+
+  setShowFolderChip: async (on) => {
+    set({ showFolderChip: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.showFolderChip, on ? '1' : '0');
+  },
+
+  setShowFilename: async (on) => {
+    set({ showFilename: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.showFilename, on ? '1' : '0');
+  },
+
+  setProgressThickness: async (t) => {
+    if (!(PROGRESS_THICKNESSES as readonly number[]).includes(t)) {
+      return;
+    }
+    set({ progressThickness: t });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.progressThickness, String(t));
+  },
+
+  setAppLockEnabled: async (on) => {
+    set({ appLockEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockEnabled, on ? '1' : '0');
+  },
+
+  setLockTimeoutSec: async (sec) => {
+    if (!(LOCK_TIMEOUTS as readonly number[]).includes(sec)) {
+      return;
+    }
+    set({ lockTimeoutSec: sec });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.lockTimeoutSec, String(sec));
+  },
+
+  setHiddenFolderVisible: async (visible) => {
+    set({ hiddenFolderVisible: visible });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.hiddenFolderVisible, visible ? '1' : '0');
+  },
+
+  setHiddenPassword: async (pw) => {
+    const trimmed = pw.trim();
+    if (trimmed.length < 4) {
+      return; // minimum length enforced here too, not only in the UI
+    }
+    const salt = await newSalt();
+    const hash = await hashPassword(trimmed, salt);
+    set({ hiddenPwSalt: salt, hiddenPwHash: hash });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
+    await setSetting(db, SETTINGS_KEYS.hiddenPwHash, hash);
+  },
+
+  clearHiddenPassword: async () => {
+    set({ hiddenPwSalt: null, hiddenPwHash: null });
+    const db = await openDatabase();
+    await deleteSetting(db, SETTINGS_KEYS.hiddenPwSalt);
+    await deleteSetting(db, SETTINGS_KEYS.hiddenPwHash);
+  },
+
+  verifyHiddenPassword: async (pw) => {
+    const { hiddenPwSalt, hiddenPwHash } = get();
+    if (hiddenPwSalt == null || hiddenPwHash == null) {
+      return false;
+    }
+    return verifyPassword(pw, hiddenPwSalt, hiddenPwHash);
+  },
 }));
+
+/** Derived: a hidden-folder password exists. */
+export function hiddenHasPassword(s: Pick<SettingsState, 'hiddenPwHash'>): boolean {
+  return s.hiddenPwHash != null;
+}
 
 export const settingsStore = {
   getState: useSettingsStore.getState,

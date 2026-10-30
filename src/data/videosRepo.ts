@@ -20,6 +20,7 @@ function mapVideoRow(row: unknown): VideoRow {
     file_modified_at: r.file_modified_at == null ? null : Number(r.file_modified_at),
     added_to_library_at: Number(r.added_to_library_at),
     is_missing: Number(r.is_missing) === 1 ? 1 : 0,
+    is_hidden: Number(r.is_hidden) === 1 ? 1 : 0,
     watched_ms: Number(r.watched_ms),
     is_seen: Number(r.is_seen) === 1 ? 1 : 0,
     seen_at: r.seen_at == null ? null : Number(r.seen_at),
@@ -114,10 +115,10 @@ export async function relinkMove(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, category)
+          playback_rate_custom, is_hidden, category)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, category
+              playback_rate_custom, is_hidden, category
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -173,6 +174,15 @@ export async function setLiked(
     likedAt,
     id,
   ]);
+}
+
+/** v2.1: moves a video to/from the hidden folder (flag, not a folder move). */
+export async function setHidden(
+  db: SQLiteDatabase,
+  id: string,
+  hidden: boolean,
+): Promise<void> {
+  await db.runAsync(`UPDATE videos SET is_hidden = ? WHERE id = ?`, [hidden ? 1 : 0, id]);
 }
 
 export async function setPlaybackRate(

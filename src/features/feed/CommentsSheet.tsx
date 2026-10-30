@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,8 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { useAccent } from '@/ui/useAccent';
+import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { openDatabase } from '@/data/db';
 import * as commentsRepo from '@/data/commentsRepo';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -24,6 +24,11 @@ const MAX_COMMENT_LENGTH = 2000;
 /**
  * Comments sheet (plan 5.7): list oldest-first with Arabic dates, add / edit /
  * delete (confirm), 2000-char limit, input stays visible with the keyboard.
+ *
+ * v2.1: KeyboardAvoidingView (unreliable for a Modal under Android
+ * edge-to-edge) was replaced by the self-correcting useKeyboardLift — it
+ * measures the real overlap, so it never double-lifts when the window
+ * already resized.
  */
 type CommentsSheetProps = {
   visible: boolean;
@@ -41,6 +46,9 @@ export function CommentsSheet({
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
+  const accent = useAccent();
+  const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  const lift = useKeyboardLift(wrapRef, visible, 20);
 
   const load = useCallback(async () => {
     if (!videoId) {
@@ -123,13 +131,13 @@ export function CommentsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'android' ? 'height' : 'padding'}
-        style={styles.flex}
-      >
+      <View ref={wrapRef} style={[styles.flex, { paddingBottom: lift }]}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
-        <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          style={[styles.list, lift > 0 && styles.listCompact]}
+          keyboardShouldPersistTaps="handled"
+        >
           {comments.length === 0 ? (
             <Text style={styles.empty}>{strings.commentHint}</Text>
           ) : (
@@ -161,7 +169,11 @@ export function CommentsSheet({
             textAlignVertical="top"
           />
           <Pressable
-            style={[styles.sendButton, (!draft.trim() || draft.trim().length > MAX_COMMENT_LENGTH) && styles.sendDisabled]}
+            style={[
+              styles.sendButton,
+              (!draft.trim() || draft.trim().length > MAX_COMMENT_LENGTH) && styles.sendDisabled,
+              { backgroundColor: draft.trim() ? accent : colors.disabled },
+            ]}
             onPress={() => void submit()}
             disabled={!draft.trim()}
             accessibilityLabel={strings.send}
@@ -180,7 +192,7 @@ export function CommentsSheet({
             <Text style={styles.cancelEditText}>{strings.cancel}</Text>
           </Pressable>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
     </Sheet>
   );
 }
@@ -201,6 +213,10 @@ const styles = StyleSheet.create({
     maxHeight: 380,
     paddingHorizontal: spacing.lg,
     flexGrow: 0,
+  },
+  listCompact: {
+    // While the keyboard is up, keep the title + list visible above the input.
+    maxHeight: 180,
   },
   empty: {
     color: colors.textSecondary,
@@ -251,7 +267,6 @@ const styles = StyleSheet.create({
     width: hitTarget,
     height: hitTarget,
     borderRadius: radius.card,
-    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },

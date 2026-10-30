@@ -4,10 +4,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { nextSortMode, sortVideos, type SortMode } from '@/domain/videoSort';
+import { isLibraryVisible } from '@/domain/visibility';
 import type { VideoRow } from '@/data/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -32,6 +34,7 @@ const SORT_LABELS: Record<SortMode, string> = {
 export default function FolderDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const accent = useAccent();
   const params = useLocalSearchParams<{ id: string }>();
   const folderId = params.id ?? '';
 
@@ -46,7 +49,7 @@ export default function FolderDetailScreen() {
   const folderVideos = useMemo(() => {
     const list: VideoRow[] = [];
     for (const v of videos.values()) {
-      if (v.folder_id === folderId && v.is_missing === 0) {
+      if (v.folder_id === folderId && isLibraryVisible(v)) {
         list.push(v);
       }
     }
@@ -63,7 +66,7 @@ export default function FolderDetailScreen() {
     let total = 0;
     let unseen = 0;
     for (const v of videos.values()) {
-      if (v.folder_id === folderId && v.is_missing === 0) {
+      if (v.folder_id === folderId && isLibraryVisible(v)) {
         total += 1;
         if (v.is_seen === 0) {
           unseen += 1;
@@ -95,7 +98,7 @@ export default function FolderDetailScreen() {
           </Text>
         </View>
         <Pressable
-          style={styles.playButton}
+          style={[styles.playButton, { backgroundColor: accent }]}
           onPress={() => router.push(`/feed/${folderId}`)}
           accessibilityLabel={strings.play}
         >
@@ -114,7 +117,7 @@ export default function FolderDetailScreen() {
         ).map(([key, label]) => (
           <Pressable
             key={key}
-            style={[styles.filterChip, filter === key && styles.filterChipActive]}
+            style={[styles.filterChip, filter === key && styles.filterChipActive, filter === key && { borderColor: accent }]}
             onPress={() => setFilter(key)}
             accessibilityLabel={label}
           >
@@ -189,7 +192,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.accent,
     borderRadius: radius.card,
     paddingHorizontal: spacing.xl,
     minHeight: 48,
@@ -223,7 +225,6 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     backgroundColor: colors.elevated,
-    borderColor: colors.accent,
   },
   filterText: {
     color: colors.textSecondary,

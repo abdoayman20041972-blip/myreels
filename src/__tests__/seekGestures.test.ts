@@ -4,6 +4,7 @@ import {
   SEEK_SPAN_MIN_MS,
   formatClock,
   formatSeekDelta,
+  fractionFromX,
   holdRate,
   seekSpanMs,
   seekTargetMs,
@@ -89,6 +90,50 @@ describe('seekTargetMs', () => {
   it('treats a bad start as the beginning', () => {
     expect(seekTargetMs(Number.NaN, 200, WIDTH, DURATION, SPAN)).toBe(0);
     expect(seekTargetMs(-50, 200, WIDTH, DURATION, SPAN)).toBe(0);
+  });
+
+  // v2.1 — RTL: swipe toward the physical LEFT (negative translationX)
+  // seeks FORWARD; swipe RIGHT seeks BACKWARD.
+  it('rtl=true: dragging left (−width/2) moves +span/2', () => {
+    expect(seekTargetMs(0, -WIDTH / 2, WIDTH, 60_000, 60_000, true)).toBe(30_000);
+  });
+
+  it('rtl=true: dragging right (+width/2) moves −span/2', () => {
+    expect(seekTargetMs(40_000, WIDTH / 2, WIDTH, 60_000, 60_000, true)).toBe(10_000);
+  });
+
+  it('rtl=true: still clamps at 0 and at the duration', () => {
+    expect(seekTargetMs(10_000, WIDTH / 2, WIDTH, 60_000, 60_000, true)).toBe(0);
+    expect(seekTargetMs(50_000, -WIDTH / 2, WIDTH, 60_000, 60_000, true)).toBe(60_000);
+  });
+});
+
+describe('fractionFromX (v2.1 RTL progress mapping)', () => {
+  it('rtl=true: the right edge is 0, the left edge is 1', () => {
+    expect(fractionFromX(0, 400, true)).toBe(1);
+    expect(fractionFromX(400, 400, true)).toBe(0);
+  });
+
+  it('rtl=true: mid-point maps to 0.5', () => {
+    expect(fractionFromX(200, 400, true)).toBe(0.5);
+  });
+
+  it('rtl=false (LTR): the left edge is 0, the right edge is 1', () => {
+    expect(fractionFromX(100, 400, false)).toBe(0.25);
+    expect(fractionFromX(0, 400, false)).toBe(0);
+    expect(fractionFromX(400, 400, false)).toBe(1);
+  });
+
+  it('clamps out-of-range x into 0..1', () => {
+    expect(fractionFromX(-50, 400, true)).toBe(1);
+    expect(fractionFromX(999, 400, true)).toBe(0);
+  });
+
+  it('bad input -> 0 (never seeks on garbage)', () => {
+    expect(fractionFromX(Number.NaN, 400, true)).toBe(0);
+    expect(fractionFromX(100, 0, true)).toBe(0);
+    expect(fractionFromX(100, -5, true)).toBe(0);
+    expect(fractionFromX(Number.NaN, Number.NaN, false)).toBe(0);
   });
 });
 

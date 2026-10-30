@@ -67,4 +67,33 @@ export const feedLayout = {
   sideColumnGap: 20,
   maxMountedPlayers: 3,
   tapDoubleWindowMs: 220,
+  /** v2.1: space reserved at the bottom of a feed item for the progress bar. */
+  bottomBarClearance: 40,
+  /** v2.1: width of the side action column (labels need room). */
+  actionsWidth: 64,
 } as const;
+
+/** v2.1 accent presets — the ONLY values accentColor may take. */
+export const ACCENT_PRESETS = [
+  '#FF3B5C', // red (default)
+  '#A855F7', // purple
+  '#3B82F6', // blue
+  '#10B981', // green
+  '#F59E0B', // amber
+  '#EC4899', // pink
+] as const;
+
+export type AccentPreset = (typeof ACCENT_PRESETS)[number];
+
+/** hex (#RRGGBB) -> rgba(r, g, b, a). Falls back to the input on a bad hex. */
+export function withAlpha(hex: string, a: number): string {
+  const match = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!match) {
+    return hex;
+  }
+  const n = Number.parseInt(match[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}

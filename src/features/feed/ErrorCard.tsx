@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
 /**
@@ -12,6 +13,7 @@ type ErrorCardProps = {
 };
 
 export function ErrorCard({ onSkip, onRetry }: ErrorCardProps): React.JSX.Element {
+  const accent = useAccent();
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{strings.playError}</Text>
@@ -19,7 +21,7 @@ export function ErrorCard({ onSkip, onRetry }: ErrorCardProps): React.JSX.Elemen
         <Pressable style={styles.secondaryButton} onPress={onSkip} accessibilityLabel={strings.skip}>
           <Text style={styles.secondaryText}>{strings.skip}</Text>
         </Pressable>
-        <Pressable style={styles.primaryButton} onPress={onRetry} accessibilityLabel={strings.retry}>
+        <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onRetry} accessibilityLabel={strings.retry}>
           <Text style={styles.primaryText}>{strings.retry}</Text>
         </Pressable>
       </View>
@@ -54,7 +56,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryButton: {
-    backgroundColor: colors.accent,
     borderRadius: radius.card,
     paddingHorizontal: spacing.xl,
     minHeight: 48,

@@ -41,6 +41,7 @@ function row(overrides: Partial<VideoRow> & { id: string }): VideoRow {
     file_modified_at: 1000,
     added_to_library_at: 900,
     is_missing: 0,
+    is_hidden: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,
@@ -130,7 +131,8 @@ describe('syncDiff.planSync — relink', () => {
     // Same filename + duration + dimensions, new asset id.
     const plan = planSync(
       collect(entry({ id: 'asset-new', uri: 'content://media/asset-new', filename: 'clip.mp4' })),
-      [row({ id: 'asset-old', uri: 'content://media/asset-old', filename: 'clip.mp4', is_missing: 1, liked: 1, watched_ms: 5000 })],
+      [row({ id: 'asset-old', uri: 'content://media/asset-old', filename: 'clip.mp4', is_missing: 1,
+    is_hidden: 0, liked: 1, watched_ms: 5000 })],
     );
     expect(plan.relinks).toEqual([
       { oldId: 'asset-old', scan: expect.objectContaining({ id: 'asset-new' }) },

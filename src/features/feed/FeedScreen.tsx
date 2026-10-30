@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, Platform } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import * as NavigationBar from 'expo-navigation-bar';
 import type { VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
@@ -18,6 +17,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { isLibraryVisible } from '@/domain/visibility';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, colors } from '@/ui/theme';
@@ -28,9 +28,12 @@ import { absoluteFill, colors } from '@/ui/theme';
  * via context; ALL consumers (useFeedStore/useFeedStoreInstance) must live in
  * FeedScreenInner or deeper — a React context provider rendered by a
  * component applies to its children, never to the component itself.
- * FeedScreenInner owns: the screen-local player registry, immersive
- * navigation bar, sheets, share overlay, sheet-open and
- * focus/blur pause/resume of the active player.
+ * FeedScreenInner owns: the screen-local player registry, sheets, share
+ * overlay, sheet-open and focus/blur pause/resume of the active player.
+ *
+ * v2.1: the immersive navigation-bar hiding was REMOVED (it changed the
+ * bottom safe-area inset and made the tab bar jump); the tab bar now has a
+ * fixed inset-aware height instead (see (tabs)/_layout.tsx).
  *
  * The home-tab feed stays mounted while other screens are shown on top, so it
  * must pause when it loses focus (tab switch or a pushed route) and resume only
@@ -43,9 +46,6 @@ export type FeedScreenProps = {
   startVideoId?: string | null;
   canGoBack?: boolean;
 };
-
-/** How many feed screens are currently focused (0 -> restore the system nav bar). */
-let focusedFeedScreens = 0;
 
 export function FeedScreen(props: FeedScreenProps): React.JSX.Element {
   // Per-screen feed store (queue frozen for THIS screen's session). Rendering
@@ -115,10 +115,6 @@ function FeedScreenInner({
   // resume only if it was playing before. Keep-awake follows playback state.
   useFocusEffect(
     useCallback(() => {
-      if (Platform.OS === 'android') {
-        focusedFeedScreens += 1;
-        NavigationBar.setVisibilityAsync('hidden').catch(() => {});
-      }
       const store2 = store;
       if (wasPlayingBeforeBlurRef.current) {
         wasPlayingBeforeBlurRef.current = false;
@@ -128,12 +124,6 @@ function FeedScreenInner({
         }
       }
       return () => {
-        if (Platform.OS === 'android') {
-          focusedFeedScreens -= 1;
-          if (focusedFeedScreens === 0) {
-            NavigationBar.setVisibilityAsync('visible').catch(() => {});
-          }
-        }
         const player = playersRef.current.get(store2.getState().activeIndex);
         wasPlayingBeforeBlurRef.current = player?.playing ?? false;
         player?.pause();
@@ -198,7 +188,7 @@ function FeedScreenInner({
   );
   const libraryHasVideos = useLibraryStore((s) => {
     for (const v of s.videos.values()) {
-      if (v.is_missing === 0) {
+      if (isLibraryVisible(v)) {
         return true;
       }
     }
@@ -211,6 +201,9 @@ function FeedScreenInner({
     }
     if (scope === 'folder') {
       return strings.emptyFolder;
+    }
+    if (scope === 'hidden') {
+      return strings.hiddenEmpty;
     }
     // General + hide-watched + everything seen: point at the setting instead
     // of the misleading "allow access / rescan" message.
@@ -293,6 +286,25 @@ function FeedScreenInner({
           }
         }}
         onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+        onToggleHidden={() => {
+          const v = sheetVideo;
+          if (!v) {
+            return;
+          }
+          const willHide = v.is_hidden === 0;
+          const id = v.id;
+          void useLibraryStore.getState().setVideoHidden(id, willHide).then(() => {
+            // Drop it from the open queue when it no longer belongs to this
+            // scope; the user lands on the next video.
+            const currentScope = store.getState().scope;
+            if ((currentScope === 'hidden') !== willHide) {
+              store.getState().removeFromQueue(id);
+            }
+            useUiStore
+              .getState()
+              .showToast(willHide ? strings.movedToHiddenToast : strings.unhiddenToast);
+          });
+        }}
       />
     </View>
   );

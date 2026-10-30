@@ -4,8 +4,9 @@
 
 import * as videosRepo from '../data/videosRepo';
 import * as settingsRepo from '../data/settingsRepo';
-import { useLibraryStore } from '../state/libraryStore';
+import { useLibraryStore, computeHiddenCount } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
+import { createFeedStore } from '../state/feedStore';
 import { useUiStore } from '../state/uiStore';
 import type { VideoRow } from '../data/types';
 
@@ -23,6 +24,7 @@ jest.mock('../data/videosRepo', () => ({
   markUnseen: jest.fn(async () => {}),
   setLiked: jest.fn(async () => {}),
   setPlaybackRate: jest.fn(async () => {}),
+  setHidden: jest.fn(async () => {}),
   resetWatchHistory: jest.fn(async () => {}),
   getAllVideos: jest.fn(async () => []),
 }));
@@ -34,9 +36,21 @@ jest.mock('../data/settingsRepo', () => ({
     hapticsEnabled: 'haptics_enabled',
     defaultSpeed: 'default_speed',
     hideWatched: 'hide_watched',
+    muteOnLaunch: 'mute_on_launch',
+    appLockEnabled: 'app_lock_enabled',
+    lockTimeoutSec: 'lock_timeout_sec',
+    hiddenFolderVisible: 'hidden_folder_visible',
+    hiddenPwSalt: 'hidden_pw_salt',
+    hiddenPwHash: 'hidden_pw_hash',
+    accentColor: 'accent_color',
+    showActionLabels: 'show_action_labels',
+    showFolderChip: 'show_folder_chip',
+    showFilename: 'show_filename',
+    progressThickness: 'progress_thickness',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
+  deleteSetting: jest.fn(async () => {}),
 }));
 
 const fakeDb = { __fake: true } as unknown as never;
@@ -54,6 +68,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     file_modified_at: 100,
     added_to_library_at: 100,
     is_missing: 0,
+    is_hidden: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,
@@ -145,15 +160,22 @@ describe('libraryStore write-through', () => {
 });
 
 describe('settingsStore persistence', () => {
+  /** Key-based getSetting mock — order-independent (hydrate reads 15 keys). */
+  function mockSettings(map: Record<string, string | null>): void {
+    (settingsRepo.getSetting as jest.Mock).mockImplementation(
+      async (_db: unknown, key: string) => map[key] ?? null,
+    );
+  }
+
   it('hydrate reads muted=false by default', async () => {
-    (settingsRepo.getSetting as jest.Mock).mockResolvedValueOnce(null);
+    mockSettings({});
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().muted).toBe(false);
     expect(useSettingsStore.getState().hydrated).toBe(true);
   });
 
   it('hydrate reads muted=true from DB', async () => {
-    (settingsRepo.getSetting as jest.Mock).mockResolvedValueOnce('1');
+    mockSettings({ muted: '1' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().muted).toBe(true);
   });
@@ -169,13 +191,7 @@ describe('settingsStore persistence', () => {
   });
 
   it('hydrate reads the Phase 2 settings (haptics/speed/hideWatched)', async () => {
-    // hydrate reads in a fixed order: muted, haptics, default speed, hide watched.
-    const getSetting = settingsRepo.getSetting as jest.Mock;
-    getSetting
-      .mockResolvedValueOnce(null) // muted -> default false
-      .mockResolvedValueOnce('0') // haptics -> off
-      .mockResolvedValueOnce('1.25') // default speed
-      .mockResolvedValueOnce('1'); // hide watched
+    mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1' });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
     expect(s.muted).toBe(false);
@@ -185,12 +201,7 @@ describe('settingsStore persistence', () => {
   });
 
   it('hydrate falls back to 1x on a corrupt stored speed', async () => {
-    const getSetting = settingsRepo.getSetting as jest.Mock;
-    getSetting
-      .mockResolvedValueOnce(null) // muted
-      .mockResolvedValueOnce(null) // haptics
-      .mockResolvedValueOnce('not-a-number') // speed
-      .mockResolvedValueOnce(null); // hide watched
+    mockSettings({ default_speed: 'not-a-number' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().defaultSpeed).toBe(1);
   });
@@ -221,6 +232,129 @@ describe('settingsStore persistence', () => {
     expect(s.hapticsEnabled).toBe(false);
     expect(s.defaultSpeed).toBe(1.5);
     expect(s.hideWatched).toBe(true);
+  });
+});
+
+describe('settingsStore v2.1 fields', () => {
+  function mockSettings(map: Record<string, string | null>): void {
+    (settingsRepo.getSetting as jest.Mock).mockImplementation(
+      async (_db: unknown, key: string) => map[key] ?? null,
+    );
+  }
+
+  it('hydrate defaults: everything off/default except the ON-by-default toggles', async () => {
+    mockSettings({});
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.muteOnLaunch).toBe(false);
+    expect(s.accentColor).toBe('#FF3B5C');
+    expect(s.showActionLabels).toBe(true);
+    expect(s.showFolderChip).toBe(true);
+    expect(s.showFilename).toBe(true);
+    expect(s.progressThickness).toBe(3);
+    expect(s.appLockEnabled).toBe(false);
+    expect(s.lockTimeoutSec).toBe(0);
+    expect(s.hiddenFolderVisible).toBe(true);
+    expect(s.hiddenPwSalt).toBeNull();
+    expect(s.hiddenPwHash).toBeNull();
+  });
+
+  it('muteOnLaunch=ON forces muted for the session WITHOUT persisting it', async () => {
+    mockSettings({ mute_on_launch: '1' });
+    (settingsRepo.setSetting as jest.Mock).mockClear();
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().muted).toBe(true);
+    // The forced mute must not be written back to the DB.
+    expect(settingsRepo.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('accentColor is validated against the presets', async () => {
+    mockSettings({ accent_color: '#123456' }); // not a preset -> default
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().accentColor).toBe('#FF3B5C');
+
+    mockSettings({ accent_color: '#A855F7' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().accentColor).toBe('#A855F7');
+  });
+
+  it('bad thickness/timeout values fall back to 3dp / immediate', async () => {
+    mockSettings({ progress_thickness: '7', lock_timeout_sec: '999' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().progressThickness).toBe(3);
+    expect(useSettingsStore.getState().lockTimeoutSec).toBe(0);
+  });
+
+  it('v2.1 setters persist their values', async () => {
+    await useSettingsStore.getState().setMuteOnLaunch(true);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'mute_on_launch',
+      '1',
+    );
+
+    await useSettingsStore.getState().setAccentColor('#10B981');
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'accent_color',
+      '#10B981',
+    );
+
+    await useSettingsStore.getState().setProgressThickness(4);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'progress_thickness',
+      '4',
+    );
+
+    await useSettingsStore.getState().setLockTimeoutSec(60);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'lock_timeout_sec',
+      '60',
+    );
+
+    await useSettingsStore.getState().setAppLockEnabled(true);
+    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'app_lock_enabled',
+      '1',
+    );
+
+    // A non-preset accent is rejected outright.
+    await useSettingsStore.getState().setAccentColor('#000000');
+    expect(useSettingsStore.getState().accentColor).toBe('#10B981');
+  });
+
+  it('hidden password: set -> verify -> clear, with a minimum length', async () => {
+    (settingsRepo.setSetting as jest.Mock).mockClear();
+    await useSettingsStore.getState().setHiddenPassword('123'); // too short -> no-op
+    expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
+    expect(settingsRepo.setSetting).not.toHaveBeenCalled();
+
+    await useSettingsStore.getState().setHiddenPassword('1234');
+    const s = useSettingsStore.getState();
+    expect(s.hiddenPwSalt).toBeTruthy();
+    expect(s.hiddenPwHash).toBeTruthy();
+    expect(settingsRepo.setSetting).toHaveBeenCalledWith(
+      expect.anything(),
+      'hidden_pw_salt',
+      s.hiddenPwSalt,
+    );
+
+    await expect(useSettingsStore.getState().verifyHiddenPassword('1234')).resolves.toBe(true);
+    await expect(useSettingsStore.getState().verifyHiddenPassword('9999')).resolves.toBe(false);
+
+    await useSettingsStore.getState().clearHiddenPassword();
+    expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
+    expect(settingsRepo.deleteSetting).toHaveBeenCalledWith(
+      expect.anything(),
+      'hidden_pw_salt',
+    );
+    expect(settingsRepo.deleteSetting).toHaveBeenCalledWith(
+      expect.anything(),
+      'hidden_pw_hash',
+    );
   });
 });
 
@@ -300,5 +434,96 @@ describe('home-tab unseen badge (Phase 3)', () => {
     );
     // 250 unseen — the label must cap, not grow with the library.
     expect(unseenBadgeLabel(new Map(many.map((v) => [v.id, v])))).toBe('99+');
+  });
+});
+
+describe('hidden folder (v2.1)', () => {
+  it('setVideoHidden writes through and back', async () => {
+    seedStore([makeVideo()]);
+    await useLibraryStore.getState().setVideoHidden('v1', true);
+    expect(videosRepo.setHidden).toHaveBeenCalledWith(fakeDb, 'v1', true);
+    expect(useLibraryStore.getState().videos.get('v1')?.is_hidden).toBe(1);
+
+    await useLibraryStore.getState().setVideoHidden('v1', false);
+    expect(videosRepo.setHidden).toHaveBeenLastCalledWith(fakeDb, 'v1', false);
+    expect(useLibraryStore.getState().videos.get('v1')?.is_hidden).toBe(0);
+  });
+
+  it('setVideoHidden is a no-op for unknown ids and same-state writes', async () => {
+    seedStore([makeVideo()]);
+    await useLibraryStore.getState().setVideoHidden('nope', true);
+    expect(videosRepo.setHidden).not.toHaveBeenCalled();
+
+    await useLibraryStore.getState().setVideoHidden('v1', false); // already 0
+    expect(videosRepo.setHidden).not.toHaveBeenCalled();
+  });
+
+  it('hidden videos leave the folder counts, pseudo counts and badge', () => {
+    const { unseenBadgeLabel, computeFolderCounts, computePseudoCounts } =
+      require('../state/libraryStore');
+    seedStore([
+      makeVideo({ id: 'vis', is_seen: 0 }),
+      makeVideo({ id: 'hid', is_seen: 0, is_hidden: 1 }),
+      makeVideo({ id: 'gone', is_seen: 0, is_missing: 1 }),
+    ]);
+    expect(computeFolderCounts(useLibraryStore.getState().videos)['f1']).toEqual({
+      total: 1,
+      unseen: 1,
+    });
+    expect(computePseudoCounts(useLibraryStore.getState().videos).all).toEqual({
+      total: 1,
+      unseen: 1,
+    });
+    expect(unseenBadgeLabel(useLibraryStore.getState().videos)).toBe('1');
+    expect(computeHiddenCount(useLibraryStore.getState().videos)).toBe(1);
+  });
+
+  it('uiStore hiddenUnlocked toggles', () => {
+    useUiStore.getState().setHiddenUnlocked(true);
+    expect(useUiStore.getState().hiddenUnlocked).toBe(true);
+    useUiStore.getState().setHiddenUnlocked(false);
+    expect(useUiStore.getState().hiddenUnlocked).toBe(false);
+  });
+});
+
+describe('feedStore hidden scope + removeFromQueue (v2.1)', () => {
+  it('the hidden feed contains ONLY hidden videos; others exclude them', () => {
+    seedStore([
+      makeVideo({ id: 'vis1' }),
+      makeVideo({ id: 'hid1', is_hidden: 1 }),
+      makeVideo({ id: 'hid2', is_hidden: 1 }),
+    ]);
+    const store = createFeedStore();
+    store.getState().openFeed({ scope: 'hidden' });
+    expect([...store.getState().queue].sort()).toEqual(['hid1', 'hid2']);
+
+    store.getState().openFeed({ scope: 'general' });
+    expect(store.getState().queue).toEqual(['vis1']);
+
+    store.getState().openFeed({ scope: 'liked' });
+    expect(store.getState().queue).toEqual([]);
+  });
+
+  it('removeFromQueue drops the id and keeps the user on a sane index', () => {
+    const store = createFeedStore();
+    store.getState().openFeed({ scope: 'hidden' });
+    store.getState().setActiveIndex(1); // standing on hid? — set explicitly below
+    store.setState({ queue: ['a', 'b', 'c', 'd'], activeIndex: 1 });
+
+    store.getState().removeFromQueue('c'); // after the active one
+    expect(store.getState().queue).toEqual(['a', 'b', 'd']);
+    expect(store.getState().activeIndex).toBe(1);
+
+    store.getState().removeFromQueue('a'); // before the active one
+    expect(store.getState().queue).toEqual(['b', 'd']);
+    expect(store.getState().activeIndex).toBe(0); // same video ('b') stays active
+
+    store.getState().setActiveIndex(1); // on 'd'
+    store.getState().removeFromQueue('d'); // the active video itself
+    expect(store.getState().queue).toEqual(['b']);
+    expect(store.getState().activeIndex).toBe(0); // clamped
+
+    store.getState().removeFromQueue('zzz'); // unknown id — no-op
+    expect(store.getState().queue).toEqual(['b']);
   });
 });

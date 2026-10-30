@@ -6,7 +6,7 @@ import {
   clampTranslation,
   clampZoom,
 } from '@/domain/aspectFit';
-import { seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
+import { SEEK_RTL, seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
 import { useFeedStore } from '@/state/feedStore';
 import { feedLayout } from '@/ui/theme';
 
@@ -26,11 +26,13 @@ import { feedLayout } from '@/ui/theme';
  * Phase 6 adds two playback-power gestures (both reported to the parent):
  * - press-and-hold = temporary speed boost (YouTube behavior). The parent
  *   swaps the rate; this layer only reports start/end,
- * - horizontal drag = seek. This layer OWNS the player side (pause on
- *   begin, live scrub while dragging, resume on end) because the span and
- *   clamping need the container width measured here. Vertical drags are
- *   left to the feed pager (failOffsetY), and paging is disabled while a
- *   seek is active so a diagonal drag cannot flip the video mid-scrub.
+ * - horizontal drag = seek (RTL: dragging toward the physical LEFT seeks
+ *   FORWARD — passed to seekTargetMs as SEEK_RTL). This layer OWNS the player
+ *   side (pause on begin, live scrub while dragging, resume on end) because
+ *   the span and clamping need the container width measured here. Vertical
+ *   drags are left to the feed pager (failOffsetY), and paging is disabled
+ *   while a seek is active so a diagonal drag cannot flip the video
+ *   mid-scrub.
  *
  * The pan handler is ENABLED only while zoomed and activates on a small offset in
  * EITHER axis. A horizontal-only activation offset (the previous behavior) made
@@ -272,6 +274,7 @@ export function ZoomableVideo({
         containerSize.width,
         seekDurationMsRef.current,
         seekSpanRef.current,
+        SEEK_RTL,
       );
       seekLastTargetRef.current = target;
       onSeekUpdate?.(target);

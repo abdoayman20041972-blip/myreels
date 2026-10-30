@@ -2,20 +2,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
- * Top bar: folder-name pill (left in screen space), speed chip + mute at the
- * right (plan 6.2). Speed chip shows the rate only when it is not 1x.
+ * Top bar (v2.1 redesign): ONLY the speed chip (when ≠ 1x) and the mute
+ * button, as 40dp translucent circles/pills at the physical top-RIGHT of the
+ * feed item. The folder name moved to the bottom info block (VideoInfo).
  *
- * `direction: 'ltr'` keeps the physical order (pill left, controls right) even
- * under the RTL locale — plan 6.2 demands "left to right in screen space",
- * while flexDirection 'row' would flip on Arabic devices (manifest has
- * android:supportsRtl="true"). Arabic text inside the pill still renders RTL
- * (per-paragraph bidi), only the container order is pinned.
+ * `direction: 'ltr'` + `justifyContent: 'flex-end'` pins the controls to the
+ * physical right edge even under the RTL locale.
  */
 type TopBarProps = {
-  folderName: string | null;
   playbackRate: number;
   muted: boolean;
   onSpeedPress: () => void;
@@ -23,23 +20,17 @@ type TopBarProps = {
 };
 
 export function TopBar({
-  folderName,
   playbackRate,
   muted,
   onSpeedPress,
   onMutePress,
-}: TopBarProps): React.JSX.Element | null {
+}: TopBarProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  if (!folderName) {
-    return null;
-  }
   return (
-    <View style={[styles.row, { paddingTop: insets.top + spacing.sm }]} pointerEvents="box-none">
-      <View style={styles.pill}>
-        <Text numberOfLines={1} style={styles.pillText}>
-          {folderName}
-        </Text>
-      </View>
+    <View
+      style={[styles.row, { paddingTop: insets.top + spacing.sm }]}
+      pointerEvents="box-none"
+    >
       <View style={styles.actions} pointerEvents="box-none">
         {playbackRate !== 1 ? (
           <Pressable
@@ -54,9 +45,10 @@ export function TopBar({
         <Pressable
           onPress={onMutePress}
           style={styles.iconButton}
+          hitSlop={6}
           accessibilityLabel={muted ? strings.a11yUnmuteButton : strings.a11yMuteButton}
         >
-          <Icon name={muted ? 'volume-mute' : 'volume-high'} size={24} />
+          <Icon name={muted ? 'volume-mute' : 'volume-high'} size={22} />
         </Pressable>
       </View>
     </View>
@@ -65,34 +57,16 @@ export function TopBar({
 
 const styles = StyleSheet.create({
   row: {
-    // Overlay at the TOP of the feed item. Must be absolute: it is rendered
-    // in flow after a flex:1 video view, so a static position would push the
-    // bar to the BOTTOM of the item and shrink the video (Yoga reserves the
-    // bar's height before flex-grow).
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    direction: 'ltr',
+    direction: 'ltr', // physical top-right regardless of the RTL locale
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
-    gap: spacing.md,
-  },
-  pill: {
-    flexShrink: 1,
-    backgroundColor: 'rgba(18,18,20,0.65)',
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  pillText: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
   },
   actions: {
     flexDirection: 'row',
@@ -100,23 +74,30 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   chip: {
-    backgroundColor: 'rgba(28,28,31,0.8)',
+    backgroundColor: 'rgba(0,0,0,0.35)',
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
-    minHeight: 32,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   chipText: {
+    direction: 'ltr',
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.sm,
   },
   iconButton: {
-    width: hitTarget,
-    height: hitTarget,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.35)',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
 });

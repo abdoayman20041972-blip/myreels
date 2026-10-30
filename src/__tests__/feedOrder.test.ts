@@ -8,6 +8,7 @@ import {
 function video(overrides: Partial<QueueVideo> & { id: string }): QueueVideo {
   return {
     isMissing: false,
+    isHidden: false,
     isSeen: false,
     liked: false,
     likedAt: null,
@@ -98,6 +99,40 @@ describe('buildQueue.isMissing', () => {
     const videos = [video({ id: 'ok' }), video({ id: 'gone', isMissing: true })];
     const queue = buildQueue(videos, 'general', SEED);
     expect(queue).toEqual(['ok']);
+  });
+});
+
+describe('buildQueue.isHidden (v2.1)', () => {
+  it('excludes hidden videos from the general scope', () => {
+    const videos = [video({ id: 'ok' }), video({ id: 'hid', isHidden: true })];
+    expect(buildQueue(videos, 'general', SEED)).toEqual(['ok']);
+  });
+
+  it('excludes hidden videos from the folder and liked scopes', () => {
+    const videos = [
+      video({ id: 'ok', liked: true, likedAt: 10 }),
+      video({ id: 'hid', isHidden: true, liked: true, likedAt: 20 }),
+    ];
+    expect(buildQueue(videos, 'folder', SEED)).toEqual(['ok']);
+    expect(buildQueue(videos, 'liked', SEED)).toEqual(['ok']);
+  });
+
+  it('the hidden scope returns ONLY hidden videos, folder ordering (unseen newest first)', () => {
+    const videos = [
+      video({ id: 'vis1', fileCreatedAt: 900 }),
+      video({ id: 'hid-seen', isHidden: true, isSeen: true, seenAt: 5, fileCreatedAt: 1 }),
+      video({ id: 'hid-new2', isHidden: true, fileCreatedAt: 300 }),
+      video({ id: 'hid-new1', isHidden: true, fileCreatedAt: 400 }),
+      video({ id: 'hid-missing', isHidden: true, isMissing: true }),
+    ];
+    expect(buildQueue(videos, 'hidden', SEED)).toEqual(['hid-new1', 'hid-new2', 'hid-seen']);
+  });
+
+  it('hidden videos stay hidden under hideWatched and startVideoId still works', () => {
+    const videos = [video({ id: 'hid', isHidden: true })];
+    expect(buildQueue(videos, 'hidden', SEED, 'hid')).toEqual(['hid']);
+    const visible = [video({ id: 'a', isHidden: true }), video({ id: 'b' })];
+    expect(buildQueue(visible, 'general', SEED, null, { hideWatched: true })).toEqual(['b']);
   });
 });
 

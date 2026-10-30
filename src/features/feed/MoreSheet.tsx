@@ -6,7 +6,8 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
 import type { VideoRow } from '@/data/types';
 
 /**
- * More sheet (plan 6.6): Mark as unseen, Video info, Speed shortcut.
+ * More sheet: Mark as unseen, Speed shortcut, Video info, and (v2.1) move
+ * to / return from the hidden folder.
  */
 type MoreSheetProps = {
   visible: boolean;
@@ -14,6 +15,8 @@ type MoreSheetProps = {
   folderName: string | null;
   onMarkUnseen: () => void;
   onSpeed: () => void;
+  /** v2.1: toggle the hidden-folder flag for this video. */
+  onToggleHidden: () => void;
   onClose: () => void;
 };
 
@@ -34,8 +37,10 @@ export function MoreSheet({
   folderName,
   onMarkUnseen,
   onSpeed,
+  onToggleHidden,
   onClose,
 }: MoreSheetProps): React.JSX.Element {
+  const isHidden = video?.is_hidden === 1;
   return (
     <Sheet visible={visible} onClose={onClose}>
       <SheetHandle />
@@ -50,6 +55,17 @@ export function MoreSheet({
       >
         <Icon name="refresh" size={22} />
         <Text style={styles.optionText}>{strings.markUnseen}</Text>
+      </Pressable>
+      <Pressable
+        style={styles.option}
+        onPress={() => {
+          onToggleHidden();
+          onClose();
+        }}
+        accessibilityLabel={isHidden ? strings.unhide : strings.moveToHidden}
+      >
+        <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
+        <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
       </Pressable>
       <Pressable
         style={styles.option}

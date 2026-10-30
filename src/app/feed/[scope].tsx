@@ -4,7 +4,8 @@ import type { FeedScope } from '@/state/feedStore';
 
 /**
  * Scoped feed route (plan 3): /feed/[scope] where scope is
- * 'liked' or a folder id, with optional startVideoId (from a grid tap).
+ * 'liked', 'hidden' (v2.1) or a folder id, with optional startVideoId
+ * (from a grid tap).
  */
 function useScopeParams(): {
   scope: FeedScope;
@@ -21,6 +22,9 @@ function useScopeParams(): {
   }
   if (raw === 'general') {
     return { scope: 'general', folderId: null, startVideoId: startVideoId ?? null };
+  }
+  if (raw === 'hidden') {
+    return { scope: 'hidden', folderId: null, startVideoId: startVideoId ?? null };
   }
   return { scope: 'folder', folderId: raw, startVideoId: startVideoId ?? null };
 }

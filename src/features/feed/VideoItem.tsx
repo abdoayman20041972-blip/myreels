@@ -5,6 +5,7 @@ import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
 import { TopBar } from './TopBar';
 import { SideActions } from './SideActions';
+import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
@@ -14,12 +15,15 @@ import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { formatClock, formatSeekDelta, holdRate } from '@/domain/seekGestures';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
 import { hapticLight, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
+import { BottomScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
 /**
@@ -57,7 +61,12 @@ export function VideoItem({
   const commentCount = useLibraryStore((s) => s.commentCounts[videoId] ?? 0);
   const muted = useSettingsStore((s) => s.muted);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
+  const showFolderChip = useSettingsStore((s) => s.showFolderChip);
+  const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
+  // v2.1: nothing plays or sounds while the app lock overlay is up.
+  const locked = useLockStore((s) => s.locked);
+  const accent = useAccent();
   const window = useWindowDimensions();
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -173,7 +182,7 @@ export function VideoItem({
     if (!player || !video) {
       return;
     }
-    if (isActive) {
+    if (isActive && !locked) {
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
       void player.play();
@@ -181,7 +190,7 @@ export function VideoItem({
       player.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, player, videoId, effectiveRate]);
+  }, [isActive, locked, player, videoId, effectiveRate]);
 
   // Live updates: speed (per video or global default) + global mute (plan 5.8/5.9).
   useEffect(() => {
@@ -413,13 +422,18 @@ export function VideoItem({
         </View>
       ) : null}
 
-      {/* Bottom gradient + caption */}
+      {/* v2.1 — bottom scrim + info block (folder chip above the video name).
+          Replaces the old bare filename caption. */}
       {!cleanMode && !hasError ? (
-        <View style={styles.captionWrap} pointerEvents="none">
-          <Text style={styles.caption} numberOfLines={1}>
-            {video.filename}
-          </Text>
-        </View>
+        <>
+          <BottomScrim />
+          <VideoInfo
+            folderName={sourceLabel}
+            filename={video.filename}
+            showFolderChip={showFolderChip}
+            showFilename={showFilename}
+          />
+        </>
       ) : null}
 
       {/* Center translucent play icon (Phase 3: Ionicons glyph instead of a
@@ -446,7 +460,7 @@ export function VideoItem({
         ]}
         pointerEvents="none"
       >
-        <Icon name="heart" size={HEART_ICON_SIZE} color={colors.accent} />
+        <Icon name="heart" size={HEART_ICON_SIZE} color={accent} />
       </Animated.View>
 
       {/* Phase 6 — hold-to-boost pill ("2x" while the finger stays down).
@@ -454,7 +468,7 @@ export function VideoItem({
       {holdLabel ? (
         <View style={styles.holdWrap} pointerEvents="none">
           <View style={styles.holdPill}>
-            <Icon name="play-forward" size={16} color={colors.accent} />
+            <Icon name="play-forward" size={16} color={accent} />
             <Text style={styles.holdText}>{holdLabel}</Text>
           </View>
         </View>
@@ -477,7 +491,6 @@ export function VideoItem({
       {!cleanMode && !hasError ? (
         <>
           <TopBar
-            folderName={sourceLabel}
             playbackRate={effectiveRate}
             muted={muted}
             onSpeedPress={() => useUiStore.getState().openSheet('speed', videoId)}
@@ -518,22 +531,6 @@ const styles = StyleSheet.create({
     ...absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  captionWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 96,
-    bottom: 96,
-    paddingTop: 40,
-    paddingHorizontal: spacing.lg,
-  },
-  caption: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
-    textShadowColor: 'rgba(0,0,0,0.9)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
   },
   centerIcon: {
     ...absoluteFill,
@@ -619,6 +616,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingBottom: 8,
   },
 });

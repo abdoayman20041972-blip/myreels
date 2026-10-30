@@ -51,6 +51,8 @@ type FeedState = {
   setActiveIndex: (index: number) => void;
   setScrollEnabled: (enabled: boolean) => void;
   insertNewVideos: (videoIds: string[]) => void;
+  /** v2.1: drop a video from the open queue (moved to/from the hidden folder). */
+  removeFromQueue: (videoId: string) => void;
   rebuild: () => void;
   reset: () => void;
 };
@@ -59,6 +61,7 @@ function toQueueVideo(v: VideoRow): QueueVideo {
   return {
     id: v.id,
     isMissing: v.is_missing === 1,
+    isHidden: v.is_hidden === 1,
     isSeen: v.is_seen === 1,
     liked: v.liked === 1,
     likedAt: v.liked_at,
@@ -67,9 +70,16 @@ function toQueueVideo(v: VideoRow): QueueVideo {
   };
 }
 
-/** Videos matching the open scope (new arrivals from sync). */
+/** Videos matching the open scope (new arrivals from sync). v2.1: hidden
+ *  videos only enter the 'hidden' feed; every other scope excludes them. */
 function matchesScope(v: VideoRow, scope: FeedScope, folderId: string | null): boolean {
   if (v.is_missing === 1) {
+    return false;
+  }
+  if (scope === 'hidden') {
+    return v.is_hidden === 1;
+  }
+  if (v.is_hidden === 1) {
     return false;
   }
   if (scope === 'general') {
@@ -95,7 +105,7 @@ export function createFeedStore() {
       const videos = useLibraryStore.getState().videos;
       const queueVideos: QueueVideo[] = [];
       for (const v of videos.values()) {
-        if (scope === 'general' || scope === 'liked' || v.folder_id === folderId) {
+        if (matchesScope(v, scope, folderId)) {
           queueVideos.push(toQueueVideo(v));
         }
       }
@@ -145,6 +155,26 @@ export function createFeedStore() {
       }
       const next = insertIntoQueue(queue, matching, activeIndex);
       set({ queue: next });
+    },
+
+    removeFromQueue: (videoId) => {
+      const { queue, activeIndex } = get();
+      const index = queue.indexOf(videoId);
+      if (index === -1) {
+        return;
+      }
+      const next = queue.filter((id) => id !== videoId);
+      let nextActive = activeIndex;
+      if (index < activeIndex) {
+        // A later video slid into this slot's place: shift back so the SAME
+        // video stays active.
+        nextActive = activeIndex - 1;
+      } else if (index === activeIndex) {
+        // The active video itself was removed: land on the next one (which
+        // now occupies this index), clamped to the end of the queue.
+        nextActive = Math.min(activeIndex, Math.max(0, next.length - 1));
+      }
+      set({ queue: next, activeIndex: nextActive });
     },
 
     rebuild: () => {

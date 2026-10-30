@@ -16,11 +16,14 @@ import { ToastHost } from '@/ui/Toast';
 import { colors } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { PermissionScreen } from '@/features/onboarding/PermissionScreen';
 import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
+import { AppLockGate } from '@/features/security/AppLockGate';
 import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
+import { startUnmuteOnVolumeChange } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -41,6 +44,9 @@ export default function RootLayout() {
       try {
         await openDatabase();
         await useSettingsStore.getState().hydrate();
+        // v2.1 — decide the cold-start lock BEFORE any content renders, so
+        // nothing flashes behind the gate.
+        useLockStore.getState().setLocked(useSettingsStore.getState().appLockEnabled);
         await useLibraryStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
@@ -76,6 +82,16 @@ export default function RootLayout() {
   }, [booted, fontsLoaded]);
 
   const showApp = booted && permission?.granted === true;
+  const muteOnLaunch = useSettingsStore((s) => s.muteOnLaunch);
+
+  // v2.1 — "start muted until I change the volume": the first real hardware
+  // volume change releases the forced launch-mute (once per launch).
+  useEffect(() => {
+    if (!showApp || !muteOnLaunch) {
+      return undefined;
+    }
+    return startUnmuteOnVolumeChange();
+  }, [showApp, muteOnLaunch]);
 
   const renderContent = useCallback(() => {
     if (!booted || !fontsLoaded) {
@@ -107,6 +123,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="folder/[id]" />
           <Stack.Screen name="feed/[scope]" />
+          <Stack.Screen name="hidden" />
         </Stack>
       </>
     );
@@ -118,6 +135,7 @@ export default function RootLayout() {
         <ErrorBoundary>
           <StatusBar style="light" />
           {renderContent()}
+          <AppLockGate />
           <ToastHost />
         </ErrorBoundary>
       </SafeAreaProvider>

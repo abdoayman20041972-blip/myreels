@@ -2,11 +2,13 @@
  * Feed queue building (plan 5.5) — PURE logic.
  */
 
-export type FeedScopeType = 'general' | 'folder' | 'liked';
+export type FeedScopeType = 'general' | 'folder' | 'liked' | 'hidden';
 
 export type QueueVideo = {
   id: string;
   isMissing: boolean;
+  /** v2.1: lives in the hidden folder (is_hidden = 1). */
+  isHidden: boolean;
   isSeen: boolean;
   liked: boolean;
   likedAt: number | null;
@@ -47,8 +49,11 @@ export function seededShuffle<T>(items: T[], seed: number): T[] {
  *   With options.hideWatched the seen block is dropped (unseen-only feed).
  * - folder:  unseen by file_created_at descending, then seen by seen_at ascending.
  * - liked:   liked_at descending, regardless of seen.
+ * - hidden:  only is_hidden videos, same ordering as the folder branch
+ *            (unseen newest first, then seen).
  * - startVideoId: moved to index 0, the rest follow the scope rule.
  * - is_missing videos are always excluded.
+ * - is_hidden videos are excluded from every scope except 'hidden' (v2.1).
  */
 export type BuildQueueOptions = {
   /** General scope only: drop already-seen videos from the queue. */
@@ -62,7 +67,9 @@ export function buildQueue(
   startVideoId?: string | null,
   options?: BuildQueueOptions,
 ): string[] {
-  const usable = videos.filter((v) => !v.isMissing);
+  const usable = videos.filter(
+    (v) => !v.isMissing && (scope === 'hidden' ? v.isHidden : !v.isHidden),
+  );
 
   let ordered: QueueVideo[];
   if (scope === 'liked') {

@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import {
   MIGRATION_V1_STATEMENTS,
   MIGRATION_V2_STATEMENTS,
+  MIGRATION_V3_STATEMENTS,
   CURRENT_DB_VERSION,
   runMigrations,
 } from '../data/migrations';
@@ -37,6 +38,9 @@ describe('migrations', () => {
     for (const statement of MIGRATION_V2_STATEMENTS) {
       expect(executed).toContain(statement);
     }
+    for (const statement of MIGRATION_V3_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
   });
 
   it('v1 DB upgrades to v2 (custom-speed flag column + back-fill)', async () => {
@@ -50,6 +54,21 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     expect(executed).toContain(`PRAGMA user_version = 2`);
+  });
+
+  it('v2 DB upgrades to v3 (hidden-folder flag column + index)', async () => {
+    const { db, executed } = makeDb(2);
+    await runMigrations(db);
+    for (const statement of MIGRATION_V1_STATEMENTS) {
+      expect(executed).not.toContain(statement);
+    }
+    for (const statement of MIGRATION_V2_STATEMENTS) {
+      expect(executed).not.toContain(statement);
+    }
+    for (const statement of MIGRATION_V3_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    expect(executed).toContain(`PRAGMA user_version = 3`);
   });
 
   it('re-running on the latest version is idempotent (no statements executed)', async () => {

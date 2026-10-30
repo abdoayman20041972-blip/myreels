@@ -6,6 +6,7 @@ import * as foldersRepo from '../data/foldersRepo';
 import * as commentsRepo from '../data/commentsRepo';
 import type { FolderRow, VideoRow } from '../data/types';
 import { isSeen as domainIsSeen, stepWatch } from '../domain/seenRules';
+import { isLibraryVisible } from '../domain/visibility';
 
 /**
  * Library store — in-memory mirror of the DB (Map by id).
@@ -44,6 +45,8 @@ type LibraryState = {
   setPlaybackRate: (videoId: string, rate: number) => Promise<void>;
   markUnseen: (videoId: string) => Promise<void>;
   resetWatchHistory: () => Promise<void>;
+  /** v2.1: move a video to/from the hidden folder (write-through). */
+  setVideoHidden: (videoId: string, hidden: boolean) => Promise<void>;
 
   bumpCommentCount: (videoId: string, delta: number) => void;
 };
@@ -52,11 +55,11 @@ function cloneMap<K, V>(map: Map<K, V>): Map<K, V> {
   return new Map(map);
 }
 
-/** Derived counts per folder (non-missing videos only). */
+/** Derived counts per folder (visible videos only — v2.1: hidden excluded). */
 export function computeFolderCounts(videos: Map<string, VideoRow>): Record<string, FolderCounts> {
   const counts: Record<string, FolderCounts> = {};
   for (const v of videos.values()) {
-    if (v.is_missing === 1) {
+    if (!isLibraryVisible(v)) {
       continue;
     }
     const entry = counts[v.folder_id] ?? { total: 0, unseen: 0 };
@@ -69,7 +72,7 @@ export function computeFolderCounts(videos: Map<string, VideoRow>): Record<strin
   return counts;
 }
 
-/** Counts for the two pseudo folders. */
+/** Counts for the two pseudo folders (v2.1: hidden excluded). */
 export function computePseudoCounts(videos: Map<string, VideoRow>): {
   all: FolderCounts;
   liked: FolderCounts;
@@ -77,7 +80,7 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
   let all = { total: 0, unseen: 0 };
   let liked = { total: 0, unseen: 0 };
   for (const v of videos.values()) {
-    if (v.is_missing === 1) {
+    if (!isLibraryVisible(v)) {
       continue;
     }
     all.total += 1;
@@ -94,6 +97,17 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
   return { all, liked };
 }
 
+/** v2.1: count of videos currently in the hidden folder. */
+export function computeHiddenCount(videos: Map<string, VideoRow>): number {
+  let total = 0;
+  for (const v of videos.values()) {
+    if (v.is_missing === 0 && v.is_hidden === 1) {
+      total += 1;
+    }
+  }
+  return total;
+}
+
 /**
  * Home-tab badge label (Phase 3): the count of unseen, non-missing videos —
  * the same pool the general feed draws from. Returns undefined when there is
@@ -104,7 +118,7 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
 export function unseenBadgeLabel(videos: Map<string, VideoRow>): string | undefined {
   let unseen = 0;
   for (const v of videos.values()) {
-    if (v.is_missing === 0 && v.is_seen === 0) {
+    if (isLibraryVisible(v) && v.is_seen === 0) {
       unseen += 1;
       if (unseen > 99) {
         return '99+';
@@ -229,6 +243,18 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     await videosRepo.markUnseen(db, videoId);
     const next = cloneMap(get().videos);
     next.set(videoId, { ...current, is_seen: 0, watched_ms: 0, seen_at: null });
+    set({ videos: next });
+  },
+
+  setVideoHidden: async (videoId, hidden) => {
+    const current = get().videos.get(videoId);
+    if (!current || current.is_hidden === (hidden ? 1 : 0)) {
+      return;
+    }
+    const db = await openDatabase();
+    await videosRepo.setHidden(db, videoId, hidden);
+    const next = cloneMap(get().videos);
+    next.set(videoId, { ...current, is_hidden: hidden ? 1 : 0 });
     set({ videos: next });
   },
 

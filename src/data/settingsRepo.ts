@@ -9,6 +9,18 @@ export const SETTINGS_KEYS = {
   hapticsEnabled: 'haptics_enabled',
   defaultSpeed: 'default_speed',
   hideWatched: 'hide_watched',
+  // v2.1
+  muteOnLaunch: 'mute_on_launch',
+  appLockEnabled: 'app_lock_enabled',
+  lockTimeoutSec: 'lock_timeout_sec',
+  hiddenFolderVisible: 'hidden_folder_visible',
+  hiddenPwSalt: 'hidden_pw_salt',
+  hiddenPwHash: 'hidden_pw_hash',
+  accentColor: 'accent_color',
+  showActionLabels: 'show_action_labels',
+  showFolderChip: 'show_folder_chip',
+  showFilename: 'show_filename',
+  progressThickness: 'progress_thickness',
 } as const;
 
 export async function getSetting(
@@ -28,4 +40,9 @@ export async function setSetting(db: SQLiteDatabase, key: string, value: string)
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     [key, value],
   );
+}
+
+/** v2.1: removes a key entirely (password teardown). */
+export async function deleteSetting(db: SQLiteDatabase, key: string): Promise<void> {
+  await db.runAsync('DELETE FROM settings WHERE key = ?', [key]);
 }

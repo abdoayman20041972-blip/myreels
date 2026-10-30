@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
@@ -20,12 +21,15 @@ type VideoGridProps = {
   videos: VideoRow[];
   commentCounts: Record<string, number>;
   onVideoPress: (videoId: string) => void;
+  /** v2.1: long-press (hidden folder: unhide action). */
+  onVideoLongPress?: ((videoId: string) => void) | null;
 };
 
 type ThumbState = { uri: string | null; failed: boolean };
 
 function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, number> }) {
   const [state, setState] = useState<ThumbState>({ uri: null, failed: false });
+  const accent = useAccent();
 
   useEffect(() => {
     let cancelled = false;
@@ -71,10 +75,10 @@ function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, 
       <Text style={styles.duration}>{durationLabel}</Text>
       {video.liked === 1 ? (
         <View style={styles.heartBadge}>
-          <Icon name="heart" size={13} color={colors.accent} />
+          <Icon name="heart" size={13} color={accent} />
         </View>
       ) : null}
-      {video.is_seen === 0 ? <View style={styles.unseenDot} /> : null}
+      {video.is_seen === 0 ? <View style={[styles.unseenDot, { backgroundColor: accent }]} /> : null}
       {(counts[video.id] ?? 0) > 0 ? (
         <View style={styles.noteBadge}>
           <Icon name="document-text" size={13} color={colors.text} />
@@ -82,7 +86,9 @@ function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, 
       ) : null}
       {progress != null ? (
         <View style={styles.progressTrack} pointerEvents="none">
-          <View style={[styles.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+          <View
+            style={[styles.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: accent }]}
+          />
         </View>
       ) : null}
     </View>
@@ -93,6 +99,7 @@ export function VideoGrid({
   videos,
   commentCounts,
   onVideoPress,
+  onVideoLongPress,
 }: VideoGridProps): React.JSX.Element {
   return (
     <View style={styles.grid}>
@@ -101,6 +108,8 @@ export function VideoGrid({
           key={video.id}
           style={styles.cellWrap}
           onPress={() => onVideoPress(video.id)}
+          onLongPress={onVideoLongPress ? () => onVideoLongPress(video.id) : undefined}
+          delayLongPress={350}
           accessibilityLabel={video.filename}
         >
           <ThumbCell video={video} counts={commentCounts} />
@@ -159,7 +168,6 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.accent,
   },
   noteBadge: {
     position: 'absolute',
@@ -176,6 +184,5 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: colors.accent,
   },
 });

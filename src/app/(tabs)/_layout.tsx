@@ -1,18 +1,21 @@
 import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tabs } from 'expo-router';
 import { Icon, type IconName } from '@/ui/Icon';
 import { unseenBadgeLabel, useLibraryStore } from '@/state/libraryStore';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes } from '@/ui/theme';
 
 /**
- * Tab bar (plan 6.3). The home tab carries a badge with the unseen-video
- * count (Phase 3) — the same pool the general feed draws from. It updates
- * live: watching a video to the end, marking one unseen, resetting the
- * watch history or a background sync all replace the videos map, which
- * this layout subscribes to.
+ * Tab bar (v2.1): FIXED, inset-aware height (58 + bottom inset) so it never
+ * changes size or position between tabs — the Reels tab used to hide the
+ * system navigation bar, which changed the bottom inset and made the bar
+ * visibly jump. The active tint and the unseen badge follow the accent color.
  */
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
   const badge = unseenBadgeLabel(videos);
 
@@ -20,11 +23,14 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.text,
+        tabBarActiveTintColor: accent,
         tabBarInactiveTintColor: colors.textSecondary,
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
+          height: 58 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + 6,
         },
         tabBarLabelStyle: {
           fontFamily: fonts.semiBold,
@@ -38,7 +44,15 @@ export default function TabsLayout() {
         options={{
           title: strings.tabHome,
           tabBarIcon: ({ color, size }) => <Icon name={'play-circle' as IconName} color={color} size={size} />,
-          ...(badge ? { tabBarBadge: badge, tabBarBadgeStyle: styles.badge } : {}),
+          ...(badge
+            ? {
+                tabBarBadge: badge,
+                tabBarBadgeStyle: [
+                  styles.badge,
+                  { backgroundColor: accent },
+                ],
+              }
+            : {}),
         }}
       />
       <Tabs.Screen
@@ -61,7 +75,6 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   badge: {
-    backgroundColor: colors.accent,
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: 10,

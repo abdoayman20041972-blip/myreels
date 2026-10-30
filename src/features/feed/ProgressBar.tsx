@@ -2,11 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
+import { PROGRESS_RTL, fractionFromX } from '@/domain/seekGestures';
+import { useSettingsStore } from '@/state/settingsStore';
+import { useAccent } from '@/ui/useAccent';
 import { colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
 
 /**
- * Thin progress bar (3dp, 12dp when touched), draggable to seek with a time
- * label (mm:ss / mm:ss) while dragging (plan 6.2).
+ * Thin draggable progress bar (v2.1 redesign):
+ * - ALWAYS right-to-left (Arabic UI) — the track pins direction: 'rtl' so it
+ *   no longer depends on the device locale, and the physical gesture x is
+ *   mapped through fractionFromX(x, width, PROGRESS_RTL): the RIGHT edge is
+ *   0% (start), the LEFT edge is 100% (end).
+ * - thickness comes from the progressThickness setting (2/3/4dp); touching
+ *   grows it to 12dp for aiming.
+ * - time label while dragging keeps LTR digit order.
+ * - fill color follows the user's accent color.
  */
 function formatTime(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -25,6 +35,8 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   const [touching, setTouching] = useState(false);
   const [dragFraction, setDragFraction] = useState(0);
   const widthRef = useRef(0);
+  const thickness = useSettingsStore((s) => s.progressThickness);
+  const accent = useAccent();
   const height = useRef(new Animated.Value(feedLayout.progressBarHeight)).current;
 
   useEffect(() => {
@@ -42,11 +54,11 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
 
   useEffect(() => {
     Animated.timing(height, {
-      toValue: touching ? feedLayout.progressBarHeightActive : feedLayout.progressBarHeight,
+      toValue: touching ? feedLayout.progressBarHeightActive : thickness,
       duration: 120,
       useNativeDriver: false,
     }).start();
-  }, [touching, height]);
+  }, [touching, thickness, height]);
 
   const durationMs = (player?.duration ?? 0) * 1000 || fallbackDurationMs;
   const shownFraction = touching ? dragFraction : progress;
@@ -61,12 +73,11 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
       if (widthRef.current <= 0) {
         return;
       }
-      const fraction = Math.min(1, Math.max(0, event.x / widthRef.current));
-      setDragFraction(fraction);
+      setDragFraction(fractionFromX(event.x, widthRef.current, PROGRESS_RTL));
     })
     .onEnd((event) => {
       if (widthRef.current > 0 && player) {
-        const fraction = Math.min(1, Math.max(0, event.x / widthRef.current));
+        const fraction = fractionFromX(event.x, widthRef.current, PROGRESS_RTL);
         const duration = player.duration;
         if (duration > 0) {
           player.currentTime = fraction * duration;
@@ -85,13 +96,18 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
       ) : null}
       <GestureDetector gesture={pan}>
         <Animated.View
-          style={[styles.hitArea]}
+          style={styles.hitArea}
           onLayout={(e) => {
             widthRef.current = e.nativeEvent.layout.width;
           }}
         >
           <Animated.View style={[styles.track, { height }]}>
-            <View style={[styles.fill, { width: `${Math.round(shownFraction * 100)}%` }]} />
+            <View
+              style={[
+                styles.fill,
+                { width: `${Math.round(shownFraction * 1000) / 10}%`, backgroundColor: accent },
+              ]}
+            />
           </Animated.View>
         </Animated.View>
       </GestureDetector>
@@ -104,6 +120,7 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   timeLabel: {
+    direction: 'ltr', // clock digits must not reflow under the RTL locale
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
@@ -114,16 +131,19 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   hitArea: {
-    minHeight: 24,
+    minHeight: 28, // v2.1: generous touch area above the thin bar
     justifyContent: 'flex-end',
   },
   track: {
+    // Pin the bar right-to-left regardless of the device locale (Arabic UI):
+    // the fill (first child) starts at the RIGHT edge and grows leftward.
+    direction: 'rtl',
+    flexDirection: 'row',
     backgroundColor: 'rgba(255,255,255,0.25)',
     borderRadius: 2,
     overflow: 'hidden',
   },
   fill: {
     height: '100%',
-    backgroundColor: colors.accent,
   },
 });

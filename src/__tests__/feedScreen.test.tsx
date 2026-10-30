@@ -33,9 +33,8 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (_effect: unknown) => {},
 }));
 
-jest.mock('expo-navigation-bar', () => ({
-  setVisibilityAsync: jest.fn(() => Promise.resolve()),
-}));
+// v2.1: FeedScreen no longer uses expo-navigation-bar (the immersive nav-bar
+// hiding that made the tab bar jump was removed) — no mock needed.
 
 // jest.mock factories may only reference identifiers starting with "mock";
 // that forces a lowercase name here, which react-hooks/rules-of-hooks then
@@ -70,6 +69,7 @@ function makeVideo(id: string, overrides: Partial<VideoRow> = {}): VideoRow {
     file_modified_at: null,
     added_to_library_at: 1_000,
     is_missing: 0,
+    is_hidden: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,

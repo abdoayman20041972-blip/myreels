@@ -28,7 +28,14 @@ export function Sheet({ visible, onClose, children }: SheetProps): React.JSX.Ele
   }
 
   return (
-    <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
+    <Modal
+      transparent
+      animationType="slide"
+      visible={visible}
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
       <View style={styles.root}>
         <Pressable
           style={styles.backdrop}

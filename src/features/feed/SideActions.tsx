@@ -1,14 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, hitTarget, iconSize, spacing, feedLayout } from '@/ui/theme';
+import { useSettingsStore } from '@/state/settingsStore';
+import { useAccent } from '@/ui/useAccent';
+import { colors, fonts, feedLayout, spacing } from '@/ui/theme';
 import { hapticLight } from '@/ui/haptics';
 
 /**
- * Right side action column (ALWAYS on the physical right edge, bottom-aligned,
- * 20dp gap per plan 6.2) — Like, Comments (+count), Share, Fullscreen
- * (landscape videos only), Clean mode, More.
+ * Side action column (v2.1 redesign): every action is a 44dp translucent
+ * circle with the icon and, BELOW it, a small label (Cairo semiBold 11 with
+ * a text shadow). Labels are controlled by the showActionLabels setting.
+ *
+ * The column sits on the END side above the progress bar — the same physical
+ * side as the like/share column today under the RTL layout.
  */
 type SideActionsProps = {
   liked: boolean;
@@ -18,10 +23,31 @@ type SideActionsProps = {
   onShare: () => void;
   onCleanMode: () => void;
   onMore: () => void;
-  /** Enter native fullscreen (Phase 3). Null/omitted hides the action —
-   * portrait videos already fill the screen, so only landscape items pass it. */
+  /** Enter native fullscreen. Null/omitted hides the action — portrait
+   * videos already fill the screen, so only landscape items pass it. */
   onFullscreen?: (() => void) | null;
 };
+
+function ActionButton({
+  icon,
+  label,
+  onPress,
+  a11yLabel,
+}: {
+  icon: IconName;
+  label: string | null;
+  onPress: () => void;
+  a11yLabel: string;
+}): React.JSX.Element {
+  return (
+    <Pressable onPress={onPress} style={styles.action} accessibilityLabel={a11yLabel}>
+      <View style={styles.circle}>
+        <Icon name={icon} size={26} />
+      </View>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+    </Pressable>
+  );
+}
 
 export function SideActions({
   liked,
@@ -33,6 +59,8 @@ export function SideActions({
   onMore,
   onFullscreen,
 }: SideActionsProps): React.JSX.Element {
+  const showLabels = useSettingsStore((s) => s.showActionLabels);
+  const accent = useAccent();
   const scale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -42,6 +70,8 @@ export function SideActions({
     ]).start();
   }, [liked, scale]);
 
+  const likeLabel = liked ? strings.actionLiked : strings.actionLike;
+
   return (
     <View style={styles.column}>
       <Pressable
@@ -49,60 +79,66 @@ export function SideActions({
           hapticLight();
           onLike();
         }}
-        style={styles.button}
+        style={styles.action}
         accessibilityLabel={liked ? strings.a11yUnlikeButton : strings.a11yLikeButton}
       >
-        <Animated.View style={{ transform: [{ scale }] }}>
-          <Icon
-            name={liked ? 'heart' : 'heart-outline'}
-            size={iconSize}
-            color={liked ? colors.accent : colors.text}
-          />
-        </Animated.View>
+        <View style={styles.circle}>
+          <Animated.View style={{ transform: [{ scale }] }}>
+            <Icon
+              name={liked ? 'heart' : 'heart-outline'}
+              size={26}
+              color={liked ? accent : colors.text}
+            />
+          </Animated.View>
+        </View>
+        {showLabels ? <Text style={styles.label}>{likeLabel}</Text> : null}
       </Pressable>
 
       <Pressable
         onPress={onComments}
-        style={styles.button}
+        style={styles.action}
         accessibilityLabel={strings.a11yCommentsButton}
       >
-        <Icon name="chatbubble-outline" size={iconSize} />
-        {commentCount > 0 ? <Text style={styles.count}>{commentCount}</Text> : null}
+        <View style={styles.circle}>
+          <Icon name="chatbubble-outline" size={26} />
+          {commentCount > 0 ? (
+            <View style={[styles.countBadge, { backgroundColor: accent }]}>
+              <Text style={styles.countText}>{commentCount > 99 ? '99+' : commentCount}</Text>
+            </View>
+          ) : null}
+        </View>
+        {showLabels ? <Text style={styles.label}>{strings.actionComments}</Text> : null}
       </Pressable>
 
-      <Pressable
+      <ActionButton
+        icon="arrow-redo-outline"
+        label={showLabels ? strings.actionShare : null}
         onPress={onShare}
-        style={styles.button}
-        accessibilityLabel={strings.a11yShareButton}
-      >
-        <Icon name="arrow-redo-outline" size={iconSize} />
-      </Pressable>
+        a11yLabel={strings.a11yShareButton}
+      />
 
       {onFullscreen ? (
-        <Pressable
+        <ActionButton
+          icon="expand"
+          label={showLabels ? strings.actionFullscreen : null}
           onPress={onFullscreen}
-          style={styles.button}
-          accessibilityLabel={strings.a11yFullscreenButton}
-        >
-          <Icon name="expand" size={iconSize} />
-        </Pressable>
+          a11yLabel={strings.a11yFullscreenButton}
+        />
       ) : null}
 
-      <Pressable
+      <ActionButton
+        icon="eye-off-outline"
+        label={showLabels ? strings.actionCleanMode : null}
         onPress={onCleanMode}
-        style={styles.button}
-        accessibilityLabel={strings.a11yCleanModeButton}
-      >
-        <Icon name="eye-off-outline" size={iconSize} />
-      </Pressable>
+        a11yLabel={strings.a11yCleanModeButton}
+      />
 
-      <Pressable
+      <ActionButton
+        icon="ellipsis-vertical"
+        label={showLabels ? strings.actionMore : null}
         onPress={onMore}
-        style={styles.button}
-        accessibilityLabel={strings.a11yMoreButton}
-      >
-        <Icon name="ellipsis-vertical" size={iconSize} />
-      </Pressable>
+        a11yLabel={strings.a11yMoreButton}
+      />
     </View>
   );
 }
@@ -110,24 +146,50 @@ export function SideActions({
 const styles = StyleSheet.create({
   column: {
     position: 'absolute',
-    right: spacing.sm,
-    bottom: 120,
-    gap: feedLayout.sideColumnGap, // plan 6.2: 20dp
+    end: spacing.md,
+    bottom: feedLayout.bottomBarClearance + 24,
+    gap: 14,
     alignItems: 'center',
+    width: feedLayout.actionsWidth,
   },
-  button: {
-    width: hitTarget,
-    height: hitTarget,
+  action: {
+    alignItems: 'center',
+    minHeight: 48, // whole item is the touch target
+  },
+  circle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  label: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: 11,
+    marginTop: 4,
+    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  countBadge: {
+    position: 'absolute',
+    bottom: -4,
+    end: -10,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  count: {
+  countText: {
     color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: 12,
-    marginTop: 2,
-    textShadowColor: 'rgba(0,0,0,0.8)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    lineHeight: 20,
+    textAlign: 'center',
   },
 });

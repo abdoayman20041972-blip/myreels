@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
@@ -17,6 +18,7 @@ export function PermissionScreen({
   onOpenSettings,
   denied,
 }: PermissionScreenProps): React.JSX.Element {
+  const accent = useAccent();
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{strings.appName}</Text>
@@ -25,12 +27,12 @@ export function PermissionScreen({
         <>
           <Text style={styles.deniedTitle}>{strings.permissionDeniedTitle}</Text>
           <Text style={styles.body}>{strings.permissionDeniedBody}</Text>
-          <Pressable style={styles.button} onPress={onOpenSettings}>
+          <Pressable style={[styles.button, { backgroundColor: accent }]} onPress={onOpenSettings}>
             <Text style={styles.buttonText}>{strings.openSettings}</Text>
           </Pressable>
         </>
       ) : (
-        <Pressable style={styles.button} onPress={onRequest}>
+        <Pressable style={[styles.button, { backgroundColor: accent }]} onPress={onRequest}>
           <Text style={styles.buttonText}>{strings.allowVideos}</Text>
         </Pressable>
       )}
@@ -65,7 +67,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xl,
   },
   button: {
-    backgroundColor: colors.accent,
     borderRadius: radius.card,
     paddingHorizontal: spacing.xxl,
     minHeight: 52,

@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 
 /**
- * UI-only state: clean mode, open sheet, toast, share overlay.
+ * UI-only state: clean mode, open sheet, toast, share overlay, and the
+ * hidden-folder session unlock (v2.1, memory only).
  */
 export type SheetName = 'comments' | 'speed' | 'more' | null;
 
@@ -13,6 +14,9 @@ type UiState = {
   sheetVideoId: string | null;
   toast: Toast | null;
   shareBusy: boolean;
+  /** v2.1: the hidden folder is unlocked for this session (until the app
+   *  goes to background or the hidden screen is left). Memory only. */
+  hiddenUnlocked: boolean;
 
   toggleCleanMode: () => void;
   setCleanMode: (on: boolean) => void;
@@ -21,6 +25,7 @@ type UiState = {
   showToast: (message: string) => void;
   hideToast: () => void;
   setShareBusy: (busy: boolean) => void;
+  setHiddenUnlocked: (unlocked: boolean) => void;
 };
 
 let toastCounter = 0;
@@ -31,6 +36,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   sheetVideoId: null,
   toast: null,
   shareBusy: false,
+  hiddenUnlocked: false,
 
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
@@ -45,6 +51,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   hideToast: () => set({ toast: null }),
 
   setShareBusy: (busy) => set({ shareBusy: busy }),
+
+  setHiddenUnlocked: (unlocked) => set({ hiddenUnlocked: unlocked }),
 }));
 
 export const uiStore = {

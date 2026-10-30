@@ -6,7 +6,6 @@ import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { feedLayout } from '@/ui/theme';
-import { strings } from '@/ui/strings.ar';
 
 /**
  * Vertical paging feed (plan 6.2):
@@ -40,7 +39,6 @@ export function FeedList({
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const seed = useFeedStore((s) => s.seed);
   const scrollEnabled = useFeedStore((s) => s.scrollEnabled);
-  const scope = useFeedStore((s) => s.scope);
   const foldersMap = useLibraryStore((s) => s.folders);
   const videosMap = useLibraryStore((s) => s.videos);
 
@@ -60,16 +58,15 @@ export function FeedList({
 
   const sourceLabelFor = useCallback(
     (videoId: string): string | null => {
-      if (scope === 'liked') {
-        return strings.liked;
-      }
+      // v2.1: the label now means "which folder this video is from" — the
+      // REAL folder display name, also inside the liked feed.
       const video = videosMap.get(videoId);
       if (!video) {
         return null;
       }
       return foldersMap.get(video.folder_id)?.display_name ?? null;
     },
-    [scope, foldersMap, videosMap],
+    [foldersMap, videosMap],
   );
 
   const onMomentumScrollEnd = useCallback(

@@ -13,14 +13,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
+import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
   PSEUDO_ALL,
   PSEUDO_LIKED,
   computeFolderCounts,
+  computeHiddenCount,
   computePseudoCounts,
   useLibraryStore,
 } from '@/state/libraryStore';
+import { useSettingsStore } from '@/state/settingsStore';
 import { syncLibrary } from '@/services/mediaSync';
+import { isLibraryVisible } from '@/domain/visibility';
 import { matchesQuery } from '@/domain/search';
 import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
@@ -30,8 +34,9 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * Folders screen (plan 6.3): grid of folder cards, first two pseudo-folders
- * (all videos + liked), sorted by unseen count desc then name. Pull-to-refresh
- * triggers a rescan. Empty library state with a rescan button.
+ * (all videos + liked) and — v2.1 — the hidden-folder pseudo card (shown only
+ * while the setting says so), sorted by unseen count desc then name.
+ * Pull-to-refresh triggers a rescan. Empty library state with a rescan button.
  *
  * Phase 5: library search — a query replaces the folder grid with a video grid
  * of filename matches (Arabic-normalized: tashkeel/tatweel/case/whitespace).
@@ -47,19 +52,22 @@ export default function FoldersTab() {
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const syncing = useLibraryStore((s) => s.syncing);
   const syncProgress = useLibraryStore((s) => s.syncProgress);
+  const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
+  const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
   const showToast = useUiStore((s) => s.showToast);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
   const pseudo = useMemo(() => computePseudoCounts(videos), [videos]);
+  const hiddenCount = useMemo(() => computeHiddenCount(videos), [videos]);
 
   const visibleFolders = useMemo(() => {
     const list: {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked';
+      variant: 'folder' | 'all' | 'liked' | 'hidden';
     }[] = [
       {
         id: PSEUDO_ALL,
@@ -74,9 +82,17 @@ export default function FoldersTab() {
         variant: 'liked',
       },
     ];
+    if (hiddenFolderVisible) {
+      list.push({
+        id: 'hidden',
+        title: strings.hiddenFolder,
+        counts: { total: hiddenCount, unseen: 0 },
+        variant: 'hidden',
+      });
+    }
     const real = Array.from(folders.values())
       .map((f) => ({ folder: f, counts: folderCounts[f.id] ?? { total: 0, unseen: 0 } }))
-      .filter((entry) => entry.counts.total > 0) // zero non-missing videos -> hidden
+      .filter((entry) => entry.counts.total > 0) // zero visible videos -> hidden
       .map((entry) => ({
         id: entry.folder.id,
         title: entry.folder.display_name,
@@ -90,7 +106,7 @@ export default function FoldersTab() {
       return a.title.localeCompare(b.title, 'ar');
     });
     return [...list, ...real];
-  }, [folders, folderCounts, pseudo]);
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, hiddenCount]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);
@@ -105,6 +121,7 @@ export default function FoldersTab() {
   }, [showToast]);
 
   // Phase 5 — search results (null = no query, folder grid is the default view).
+  // v2.1: hidden videos never show up in search.
   const searchResults = useMemo(() => {
     const q = query.trim();
     if (!q) {
@@ -112,7 +129,7 @@ export default function FoldersTab() {
     }
     const list: VideoRow[] = [];
     for (const v of videos.values()) {
-      if (v.is_missing === 0 && matchesQuery(v.filename, q)) {
+      if (isLibraryVisible(v) && matchesQuery(v.filename, q)) {
         list.push(v);
       }
     }
@@ -223,6 +240,8 @@ export default function FoldersTab() {
                       router.push('/');
                     } else if (entry.id === PSEUDO_LIKED) {
                       router.push('/feed/liked');
+                    } else if (entry.id === 'hidden') {
+                      openHidden();
                     } else {
                       router.push(`/folder/${entry.id}`);
                     }
@@ -233,6 +252,9 @@ export default function FoldersTab() {
           </View>
         </ScrollView>
       )}
+
+      {/* Hidden-folder password gate (from useHiddenAccess). */}
+      {hiddenPrompt}
     </View>
   );
 }

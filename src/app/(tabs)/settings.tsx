@@ -1,85 +1,57 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useSettingsStore, DEFAULT_SPEED_OPTIONS } from '@/state/settingsStore';
+import type { DefaultSpeed } from '@/domain/playbackRate';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLockStore } from '@/state/lockStore';
+import { useUiStore } from '@/state/uiStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
+import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
+import { isLibraryVisible } from '@/domain/visibility';
+import { SettingsSection } from '@/features/settings/SettingsSection';
+import { SettingRow } from '@/features/settings/SettingRow';
+import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
+import { ColorSwatches } from '@/features/settings/ColorSwatches';
+import {
+  PasswordPrompt,
+  type PasswordPromptMode,
+} from '@/features/security/PasswordPrompt';
+import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
-import { useUiStore } from '@/state/uiStore';
-import { Icon, type IconName } from '@/ui/Icon';
 import { resolveVideoOptions, startDownload, type DownloadHandle } from '@/services/downloader';
 import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
 
 /**
- * Settings (Phase 2 redesign): row-based sections with icons, switches with
- * pressed feedback and a segmented default-speed picker. Kept behaviors:
- * permission status + fix, rescan (last sync + counts, real failure toasts),
- * reset watch history (confirm), about. No dangerous options.
+ * Settings (v2.1 redesign): sectioned cards built from SettingsSection /
+ * SettingRow / SegmentedControl / ColorSwatches. Kept behaviors: permission
+ * status + fix, rescan with real failure toasts, link download, reset watch
+ * history with confirm, about. New sections: appearance & customization,
+ * privacy & security (app lock + hidden folder).
  */
 
-/** Icon + label + hint + trailing switch. */
-function SwitchRow({
-  icon,
-  label,
-  hint,
-  value,
-  onValueChange,
-}: {
-  icon: IconName;
-  label: string;
-  hint: string;
-  value: boolean;
-  onValueChange: (next: boolean) => void;
-}): React.JSX.Element {
-  return (
-    <View style={styles.row} accessible accessibilityLabel={label}>
-      <Icon name={icon} size={22} color={colors.textSecondary} />
-      <View style={styles.rowText}>
-        <Text style={styles.rowLabel}>{label}</Text>
-        <Text style={styles.rowHint}>{hint}</Text>
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ false: colors.disabled, true: colors.accent }}
-        thumbColor={colors.text}
-      />
-    </View>
-  );
-}
+/** Speed options in ONE row (fixes the old wrapping layout). */
+const SPEED_OPTIONS: readonly SegmentOption<number>[] = DEFAULT_SPEED_OPTIONS.map((rate) => ({
+  value: rate,
+  label: `${rate}x`,
+}));
 
-/** Icon + label + optional trailing chevron; whole row is pressable. */
-function ActionRow({
-  icon,
-  label,
-  onPress,
-  danger = false,
-  disabled = false,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}): React.JSX.Element {
-  return (
-    <Pressable
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.rowDisabled]}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <Icon name={icon} size={22} color={danger ? colors.accent : colors.textSecondary} />
-      <Text style={[styles.rowLabel, danger && styles.rowLabelDanger]}>{label}</Text>
-      <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
-    </Pressable>
-  );
-}
+const THICKNESS_OPTIONS: readonly SegmentOption<number>[] = [
+  { value: 2, label: strings.thin },
+  { value: 3, label: strings.normal },
+  { value: 4, label: strings.thick },
+];
+
+const LOCK_TIMEOUT_OPTIONS: readonly SegmentOption<number>[] = [
+  { value: 0, label: strings.lockImmediately },
+  { value: 30, label: strings.lock30 },
+  { value: 60, label: strings.lock1m },
+  { value: 300, label: strings.lock5m },
+];
 
 function noVideoMessage(reason: NoVideoReason): string {
   switch (reason) {
@@ -102,22 +74,54 @@ function noVideoMessage(reason: NoVideoReason): string {
 
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
+  const showToast = useUiStore((s) => s.showToast);
+  const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
+
   const permission = useSettingsStore((s) => s.permission);
   const muted = useSettingsStore((s) => s.muted);
+  const muteOnLaunch = useSettingsStore((s) => s.muteOnLaunch);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
+  const accentColor = useSettingsStore((s) => s.accentColor);
+  const showActionLabels = useSettingsStore((s) => s.showActionLabels);
+  const showFolderChip = useSettingsStore((s) => s.showFolderChip);
+  const showFilename = useSettingsStore((s) => s.showFilename);
+  const progressThickness = useSettingsStore((s) => s.progressThickness);
+  const appLockEnabled = useSettingsStore((s) => s.appLockEnabled);
+  const lockTimeoutSec = useSettingsStore((s) => s.lockTimeoutSec);
+  const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
+  const hiddenPwHash = useSettingsStore((s) => s.hiddenPwHash);
+
   const setMuted = useSettingsStore((s) => s.setMuted);
+  const setMuteOnLaunch = useSettingsStore((s) => s.setMuteOnLaunch);
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
   const setHideWatched = useSettingsStore((s) => s.setHideWatched);
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
+  const setAccentColor = useSettingsStore((s) => s.setAccentColor);
+  const setShowActionLabels = useSettingsStore((s) => s.setShowActionLabels);
+  const setShowFolderChip = useSettingsStore((s) => s.setShowFolderChip);
+  const setShowFilename = useSettingsStore((s) => s.setShowFilename);
+  const setProgressThickness = useSettingsStore((s) => s.setProgressThickness);
+  const setAppLockEnabled = useSettingsStore((s) => s.setAppLockEnabled);
+  const setLockTimeoutSec = useSettingsStore((s) => s.setLockTimeoutSec);
+  const setHiddenFolderVisible = useSettingsStore((s) => s.setHiddenFolderVisible);
+
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
-  const videosCount = useLibraryStore((s) => s.videos.size);
+  const videosCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (isLibraryVisible(v)) {
+        total += 1;
+      }
+    }
+    return total;
+  });
   const watchStats = useLibraryStore((s) => {
     let watched = 0;
     let liked = 0;
     for (const v of s.videos.values()) {
-      if (v.is_missing === 1) {
+      if (!isLibraryVisible(v)) {
         continue;
       }
       if (v.is_seen === 1) {
@@ -129,8 +133,8 @@ export default function SettingsTab() {
     }
     return `${watched} ${strings.statsWatched} · ${liked} ${strings.statsLiked}`;
   });
+
   const [rescanning, setRescanning] = useState(false);
-  const showToast = useUiStore((s) => s.showToast);
   const [aboutVersion, setAboutVersion] = useState('1.0.0');
   const [link, setLink] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
@@ -139,6 +143,7 @@ export default function SettingsTab() {
   const [progress, setProgress] = useState<number | null>(null);
   const handleRef = useRef<DownloadHandle | null>(null);
   const [options, setOptions] = useState<VideoCandidate[] | null>(null);
+  const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
 
   useEffect(() => {
     const v = Constants.expoConfig?.version ?? '1.0.0';
@@ -165,7 +170,7 @@ export default function SettingsTab() {
     } else if (outcome.reason === 'busy') {
       showToast(strings.syncBusyToast);
     }
-    // 'permission' skip: the permission card above already shows the state.
+    // 'permission' skip: the permission rows above already show the state.
   };
 
   const runDownload = async (candidate: VideoCandidate) => {
@@ -236,159 +241,232 @@ export default function SettingsTab() {
     ]);
   };
 
+  // ── App lock toggle: enabling/disabling both require a biometric proof. ──
+  const toggleAppLock = async (next: boolean) => {
+    if (next) {
+      const available = await isBiometricAvailable();
+      if (!available) {
+        showToast(strings.lockNotAvailable);
+        return;
+      }
+      const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
+      if (ok) {
+        await setAppLockEnabled(true);
+      }
+    } else {
+      const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
+      if (ok) {
+        await setAppLockEnabled(false);
+        useLockStore.getState().setLocked(false);
+      }
+    }
+  };
+
   return (
     <ScrollView
       style={styles.root}
-      contentContainerStyle={{ paddingTop: insets.top + spacing.md, paddingBottom: spacing.xxl }}
+      contentContainerStyle={{
+        paddingTop: insets.top + 12,
+        paddingBottom: 24 + 58 + insets.bottom,
+      }}
     >
       <Text style={styles.header}>{strings.settingsTitle}</Text>
 
-      {/* ── Playback ─────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.playbackSection}</Text>
-        <SwitchRow
+      {/* ── 1. التشغيل ────────────────────────────────────────── */}
+      <SettingsSection title={strings.playbackSection}>
+        <SettingRow
           icon="volume-medium"
           label={strings.muteSetting}
           hint={strings.muteSettingHint}
+          variant="switch"
           value={muted}
           onValueChange={(next) => void setMuted(next)}
         />
-        <SwitchRow
+        <SettingRow
+          icon="volume-off-outline"
+          label={strings.muteOnLaunch}
+          hint={strings.muteOnLaunchHint}
+          variant="switch"
+          value={muteOnLaunch}
+          onValueChange={(next) => void setMuteOnLaunch(next)}
+        />
+        <SettingRow
           icon="pulse"
           label={strings.hapticsSetting}
           hint={strings.hapticsSettingHint}
+          variant="switch"
           value={hapticsEnabled}
           onValueChange={(next) => void setHapticsEnabled(next)}
         />
-        <SwitchRow
+        <SettingRow
           icon="eye-off-outline"
           label={strings.hideWatchedSetting}
           hint={strings.hideWatchedSettingHint}
+          variant="switch"
           value={hideWatched}
           onValueChange={(next) => void setHideWatched(next)}
         />
+        <SettingRow
+          icon="speedometer"
+          label={strings.defaultSpeedSetting}
+          hint={strings.defaultSpeedSettingHint}
+          variant="info"
+          last
+        />
+        <SegmentedControl options={SPEED_OPTIONS} selected={defaultSpeed} onSelect={(rate) => void setDefaultSpeed(rate as DefaultSpeed)} />
+      </SettingsSection>
 
-        {/* Default speed: segmented chips */}
-        <View style={styles.row}>
-          <Icon name="speedometer" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{strings.defaultSpeedSetting}</Text>
-            <Text style={styles.rowHint}>{strings.defaultSpeedSettingHint}</Text>
-          </View>
-        </View>
-        <View style={styles.chipRow}>
-          {DEFAULT_SPEED_OPTIONS.map((rate) => {
-            const selected = rate === defaultSpeed;
-            return (
-              <Pressable
-                key={rate}
-                style={[styles.chip, selected && styles.chipSelected]}
-                onPress={() => void setDefaultSpeed(rate)}
-                accessibilityRole="button"
-                accessibilityLabel={`${strings.defaultSpeedSetting} ${rate}x`}
-              >
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{rate}x</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      {/* ── 2. المظهر والتخصيص ───────────────────────────────── */}
+      <SettingsSection title={strings.settingsAppearance}>
+        <SettingRow icon="color-palette" label={strings.accentColor} variant="info" last />
+        <ColorSwatches selected={accentColor} onSelect={(hex) => void setAccentColor(hex)} />
+        <SettingRow
+          icon="text"
+          label={strings.showActionLabels}
+          hint={strings.showActionLabelsHint}
+          variant="switch"
+          value={showActionLabels}
+          onValueChange={(next) => void setShowActionLabels(next)}
+        />
+        <SettingRow
+          icon="folder-outline"
+          label={strings.showFolderChip}
+          hint={strings.showFolderChipHint}
+          variant="switch"
+          value={showFolderChip}
+          onValueChange={(next) => void setShowFolderChip(next)}
+        />
+        <SettingRow
+          icon="document-text-outline"
+          label={strings.showFilename}
+          hint={strings.showFilenameHint}
+          variant="switch"
+          value={showFilename}
+          onValueChange={(next) => void setShowFilename(next)}
+        />
+        <SettingRow icon="reorder-four" label={strings.progressThickness} variant="info" last />
+        <SegmentedControl
+          options={THICKNESS_OPTIONS}
+          selected={progressThickness}
+          onSelect={(t) => void setProgressThickness(t as 2 | 3 | 4)}
+        />
+      </SettingsSection>
 
-      {/* ── Gestures (Phase 6) ───────────────────────────────── */}
-      {/* Hidden interactions need a place to be discovered; these are
-          informational rows, not controls. */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.gesturesSection}</Text>
-        <View style={styles.row} accessible accessibilityLabel={strings.gestureDoubleTapTitle}>
-          <Icon name="heart-outline" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{strings.gestureDoubleTapTitle}</Text>
-            <Text style={styles.rowHint}>{strings.gestureDoubleTapHint}</Text>
-          </View>
-        </View>
-        <View style={styles.row} accessible accessibilityLabel={strings.gestureHoldTitle}>
-          <Icon name="play-forward" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{strings.gestureHoldTitle}</Text>
-            <Text style={styles.rowHint}>{strings.gestureHoldHint}</Text>
-          </View>
-        </View>
-        <View style={styles.row} accessible accessibilityLabel={strings.gestureSeekTitle}>
-          <Icon name="swap-horizontal" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{strings.gestureSeekTitle}</Text>
-            <Text style={styles.rowHint}>{strings.gestureSeekHint}</Text>
-          </View>
-        </View>
-        <View style={styles.row} accessible accessibilityLabel={strings.gesturePinchTitle}>
-          <Icon name="expand" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{strings.gesturePinchTitle}</Text>
-            <Text style={styles.rowHint}>{strings.gesturePinchHint}</Text>
-          </View>
-        </View>
-      </View>
+      {/* ── 3. الإيماءات (info card) ──────────────────────────── */}
+      <SettingsSection title={strings.gesturesSection}>
+        <SettingRow
+          icon="heart-outline"
+          label={strings.gestureDoubleTapTitle}
+          hint={strings.gestureDoubleTapHint}
+        />
+        <SettingRow icon="play-forward" label={strings.gestureHoldTitle} hint={strings.gestureHoldHint} />
+        <SettingRow icon="swap-horizontal" label={strings.gestureSeekTitle} hint={strings.gestureSeekHint} />
+        <SettingRow icon="expand" label={strings.gesturePinchTitle} hint={strings.gesturePinchHint} last />
+      </SettingsSection>
 
-      {/* ── Permission ───────────────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.permissionSection}</Text>
-        <View style={styles.row}>
-          <Icon
-            name={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
-            size={22}
-            color={colors.textSecondary}
-          />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{permissionLabel}</Text>
-            {permission?.limited ? (
-              <Text style={styles.rowHint}>{strings.expandAccess}</Text>
-            ) : null}
-          </View>
-        </View>
-        {permission && !permission.granted ? (
-          <>
-            <ActionRow icon="refresh-outline" label={strings.fixPermission} onPress={() => void readVideoPermission()} />
-            <ActionRow icon="settings-outline" label={strings.openSettings} onPress={openSystemSettings} />
-          </>
+      {/* ── 4. الخصوصية والأمان ───────────────────────────────── */}
+      <SettingsSection title={strings.privacySecurity}>
+        <SettingRow
+          icon="lock-closed-outline"
+          label={strings.appLock}
+          hint={strings.appLockHint}
+          variant="switch"
+          value={appLockEnabled}
+          onValueChange={(next) => void toggleAppLock(next)}
+        />
+        {appLockEnabled ? (
+          <SettingRow icon="timer-outline" label={strings.lockTimeout} variant="info" last />
         ) : null}
-      </View>
+        {appLockEnabled ? (
+          <SegmentedControl
+            options={LOCK_TIMEOUT_OPTIONS}
+            selected={lockTimeoutSec}
+            onSelect={(sec) => void setLockTimeoutSec(sec as 0 | 30 | 60 | 300)}
+          />
+        ) : null}
+        <SettingRow
+          icon="eye-off"
+          label={strings.showHiddenInFolders}
+          hint={strings.hiddenNote}
+          variant="switch"
+          value={hiddenFolderVisible}
+          onValueChange={(next) => void setHiddenFolderVisible(next)}
+        />
+        <SettingRow
+          icon="lock-closed"
+          label={strings.openHiddenFolder}
+          variant="action"
+          onPress={openHidden}
+        />
+        {hiddenPwHash == null ? (
+          <SettingRow
+            icon="key-outline"
+            label={strings.setPassword}
+            variant="action"
+            onPress={() => setPwMode('set')}
+            last
+          />
+        ) : (
+          <SettingRow
+            icon="key-outline"
+            label={strings.hiddenPassword}
+            variant="action"
+            onPress={() => setPwMode('change')}
+            last
+          />
+        )}
+        {hiddenPwHash != null ? (
+          <SettingRow
+            icon="close-circle-outline"
+            label={strings.removePassword}
+            variant="danger"
+            onPress={() => setPwMode('remove')}
+            last
+          />
+        ) : null}
+      </SettingsSection>
 
-      {/* ── Library ──────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.librarySection}</Text>
-        {/* Scan progress (Phase 3): visible for background syncs too, not
-            only for the manual rescan row below. */}
+      {/* ── 5. المكتبة (count, scan, stats, permission) ───────── */}
+      <SettingsSection title={strings.librarySection}>
         <SyncProgressBar />
-        <View style={styles.row}>
-          <Icon name="videocam-outline" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>
-              {videosCount} {strings.videosCount}
-            </Text>
-            <Text style={styles.rowHint}>
-              {strings.lastSync}:{' '}
-              {lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}
-            </Text>
-          </View>
-        </View>
-        {/* Phase 4: watched / liked snapshot — updates live with the feed. */}
-        <View style={styles.row}>
-          <Icon name="stats-chart-outline" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>{watchStats}</Text>
-          </View>
-        </View>
-        <ActionRow
+        <SettingRow
+          icon="videocam-outline"
+          label={`${videosCount} ${strings.videosCount}`}
+          hint={`${strings.lastSync}: ${lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}`}
+        />
+        <SettingRow icon="stats-chart-outline" label={watchStats} />
+        <SettingRow
           icon="sync-outline"
           label={rescanning ? strings.rescaning : strings.rescan}
+          variant="action"
           onPress={() => void rescan()}
-          disabled={rescanning}
         />
-      </View>
+        <SettingRow
+          icon={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
+          label={permissionLabel}
+          hint={permission?.limited ? strings.expandAccess : undefined}
+        />
+        {permission && !permission.granted ? (
+          <SettingRow
+            icon="refresh-outline"
+            label={strings.fixPermission}
+            variant="action"
+            onPress={() => void readVideoPermission()}
+          />
+        ) : null}
+        {permission && !permission.granted ? (
+          <SettingRow
+            icon="settings-outline"
+            label={strings.openSettings}
+            variant="action"
+            onPress={openSystemSettings}
+            last
+          />
+        ) : null}
+      </SettingsSection>
 
-      {/* ── Download by link ────────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.downloadSection}</Text>
+      {/* ── 6. تنزيل برابط ───────────────────────────────────── */}
+      <SettingsSection title={strings.downloadSection}>
         <Text style={styles.valueSecondary}>{strings.downloadHint}</Text>
         <TextInput
           style={styles.input}
@@ -438,26 +516,42 @@ export default function SettingsTab() {
             <Text style={styles.buttonText}>{analyzing ? strings.downloadAnalyzing : strings.downloadButton}</Text>
           </Pressable>
         )}
-      </View>
+      </SettingsSection>
 
-      {/* ── Reset watch history ──────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.resetWatch}</Text>
-        <ActionRow icon="time-outline" label={strings.resetWatch} onPress={confirmReset} danger />
-      </View>
+      {/* ── 7. البيانات ──────────────────────────────────────── */}
+      <SettingsSection title={strings.resetWatch}>
+        <SettingRow
+          icon="time-outline"
+          label={strings.resetWatch}
+          variant="danger"
+          onPress={confirmReset}
+          last
+        />
+      </SettingsSection>
 
-      {/* ── About ────────────────────────────────────────────── */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{strings.aboutSection}</Text>
-        <View style={styles.row}>
-          <Icon name="information-circle-outline" size={22} color={colors.textSecondary} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowLabel}>
-              {strings.appName} — {strings.versionLabel} {aboutVersion}
-            </Text>
-          </View>
-        </View>
-      </View>
+      {/* ── 8. حول ───────────────────────────────────────────── */}
+      <SettingsSection title={strings.aboutSection}>
+        <SettingRow
+          icon="information-circle-outline"
+          label={`${strings.appName} — ${strings.versionLabel} ${aboutVersion}`}
+          last
+        />
+      </SettingsSection>
+
+      {/* Hidden-folder password flows (set / change / remove). */}
+      <PasswordPrompt
+        visible={pwMode != null}
+        mode={pwMode ?? 'set'}
+        onClose={() => setPwMode(null)}
+        onDone={(ok) => {
+          setPwMode(null);
+          if (ok) {
+            showToast(strings.confirm);
+          }
+        }}
+      />
+      {/* Hidden-folder gate prompt (open via useHiddenAccess). */}
+      {hiddenPrompt}
     </ScrollView>
   );
 }
@@ -470,91 +564,9 @@ const styles = StyleSheet.create({
   header: {
     color: colors.text,
     fontFamily: fonts.bold,
-    fontSize: fontSizes.title,
+    fontSize: 28,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
-  },
-  section: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    padding: spacing.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  sectionTitle: {
-    color: colors.textSecondary,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    paddingHorizontal: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    minHeight: hitTarget,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.card,
-  },
-  rowPressed: {
-    backgroundColor: colors.elevated,
-  },
-  rowDisabled: {
-    opacity: 0.5,
-  },
-  rowText: {
-    flex: 1,
-    gap: 1,
-  },
-  rowLabel: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.md,
-  },
-  rowLabelDanger: {
-    color: colors.accent,
-  },
-  rowHint: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.xs,
-    paddingBottom: spacing.sm,
-  },
-  chip: {
-    backgroundColor: colors.elevated,
-    borderRadius: radius.pill,
-    minWidth: 56,
-    minHeight: 40,
-    paddingHorizontal: spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  chipSelected: {
-    backgroundColor: colors.elevated,
-    borderColor: colors.accent,
-  },
-  chipText: {
-    color: colors.textSecondary,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
-  },
-  chipTextSelected: {
-    color: colors.accent,
-    fontFamily: fonts.bold,
   },
   value: {
     color: colors.text,
@@ -567,7 +579,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     paddingHorizontal: spacing.sm,
-    marginBottom: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   input: {
     backgroundColor: colors.elevated,
@@ -579,11 +591,13 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
     paddingHorizontal: spacing.md,
     minHeight: 44,
+    marginHorizontal: spacing.sm,
     textAlign: 'left',
     writingDirection: 'ltr',
   },
   qualityList: {
     gap: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   button: {
     backgroundColor: colors.elevated,
@@ -592,6 +606,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
+    marginHorizontal: spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },

@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
@@ -11,10 +12,11 @@ type EndOfFeedCardProps = {
 };
 
 export function EndOfFeedCard({ onStartOver, onBack }: EndOfFeedCardProps): React.JSX.Element {
+  const accent = useAccent();
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{strings.endOfFeed}</Text>
-      <Pressable style={styles.primaryButton} onPress={onStartOver} accessibilityLabel={strings.startOver}>
+      <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onStartOver} accessibilityLabel={strings.startOver}>
         <Text style={styles.primaryText}>{strings.startOver}</Text>
       </Pressable>
       <Pressable style={styles.secondaryButton} onPress={onBack} accessibilityLabel={strings.back}>
@@ -40,7 +42,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   primaryButton: {
-    backgroundColor: colors.accent,
     borderRadius: radius.card,
     paddingHorizontal: spacing.xxl,
     minHeight: 48,
