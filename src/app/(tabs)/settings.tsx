@@ -27,6 +27,7 @@ import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { resolveVideoOptions, startDownload, type DownloadHandle } from '@/services/downloader';
+import { normalizeCobaltServerUrl } from '@/domain/cobalt';
 import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
 
 /**
@@ -70,6 +71,22 @@ function noVideoMessage(reason: NoVideoReason): string {
       return strings.downloadNoVideoHlsAudioToast;
     case 'hls-unsupported':
       return strings.downloadNoVideoHlsUnsupportedToast;
+    case 'cobalt-unreachable':
+      return strings.downloadNoVideoCobaltUnreachableToast;
+    case 'cobalt-invalid':
+      return strings.downloadNoVideoCobaltInvalidToast;
+    case 'cobalt-auth':
+      return strings.downloadNoVideoCobaltAuthToast;
+    case 'cobalt-turnstile':
+      return strings.downloadNoVideoCobaltTurnstileToast;
+    case 'cobalt-unsupported':
+      return strings.downloadNoVideoCobaltUnsupportedToast;
+    case 'cobalt-private':
+      return strings.downloadNoVideoCobaltPrivateToast;
+    case 'cobalt-busy':
+      return strings.downloadNoVideoCobaltBusyToast;
+    case 'cobalt-no-video':
+      return strings.downloadNoVideoCobaltNoVideoToast;
     default:
       return strings.downloadNoVideoUnknownToast;
   }
@@ -98,6 +115,8 @@ export default function SettingsTab() {
   const hiddenPwHash = useSettingsStore((s) => s.hiddenPwHash);
   const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
   const dailyDeleteEnabled = useSettingsStore((s) => s.dailyDeleteEnabled);
+  const cobaltServerUrl = useSettingsStore((s) => s.cobaltServerUrl);
+  const cobaltApiKey = useSettingsStore((s) => s.cobaltApiKey);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setMuteOnLaunch = useSettingsStore((s) => s.setMuteOnLaunch);
@@ -114,6 +133,8 @@ export default function SettingsTab() {
   const setHiddenFolderVisible = useSettingsStore((s) => s.setHiddenFolderVisible);
   const setHiddenBiometricUnlock = useSettingsStore((s) => s.setHiddenBiometricUnlock);
   const setDailyDeleteEnabled = useSettingsStore((s) => s.setDailyDeleteEnabled);
+  const setCobaltServer = useSettingsStore((s) => s.setCobaltServer);
+  const setCobaltApiKey = useSettingsStore((s) => s.setCobaltApiKey);
 
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
   const commentCount = useLibraryStore((s) => {
@@ -160,6 +181,41 @@ export default function SettingsTab() {
   const [options, setOptions] = useState<VideoCandidate[] | null>(null);
   const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
   const [lastDailyDelete, setLastDailyDelete] = useState<string | null>(null);
+  // v2.3 — cobalt server drafts: typed locally, committed on blur so we do
+  // not hit the DB on every keystroke. Re-synced with the store via React's
+  // documented "adjust state during render" pattern (hydration, commits).
+  const [serverDraft, setServerDraft] = useState(cobaltServerUrl);
+  const [keyDraft, setKeyDraft] = useState(cobaltApiKey);
+  const [syncedServer, setSyncedServer] = useState(cobaltServerUrl);
+  if (syncedServer !== cobaltServerUrl) {
+    setSyncedServer(cobaltServerUrl);
+    setServerDraft(cobaltServerUrl);
+  }
+  const [syncedKey, setSyncedKey] = useState(cobaltApiKey);
+  if (syncedKey !== cobaltApiKey) {
+    setSyncedKey(cobaltApiKey);
+    setKeyDraft(cobaltApiKey);
+  }
+
+  const commitServer = async () => {
+    const raw = serverDraft.trim();
+    if (!raw) {
+      await setCobaltServer('');
+      return;
+    }
+    const normalized = normalizeCobaltServerUrl(raw);
+    if (!normalized) {
+      showToast(strings.cobaltInvalidServerToast);
+      return; // keep the draft so the user can fix the typo
+    }
+    setServerDraft(normalized);
+    await setCobaltServer(normalized);
+    showToast(strings.cobaltSavedToast);
+  };
+
+  const commitKey = async () => {
+    await setCobaltApiKey(keyDraft);
+  };
 
   useEffect(() => {
     const v = Constants.expoConfig?.version ?? '1.0.0';
@@ -235,7 +291,12 @@ export default function SettingsTab() {
 
   const onDownloadPress = async () => {
     setAnalyzing(true);
-    const outcome = await resolveVideoOptions(link);
+    // v2.3 — pass the configured cobalt server (if any) to the resolver.
+    const s = useSettingsStore.getState();
+    const cobalt = s.cobaltServerUrl
+      ? { serverUrl: s.cobaltServerUrl, apiKey: s.cobaltApiKey || undefined }
+      : undefined;
+    const outcome = await resolveVideoOptions(link, cobalt);
     setAnalyzing(false);
     switch (outcome.status) {
       case 'ok':
@@ -592,6 +653,32 @@ export default function SettingsTab() {
             <Text style={styles.buttonText}>{analyzing ? strings.downloadAnalyzing : strings.downloadButton}</Text>
           </Pressable>
         )}
+
+        {/* v2.3 — self-hosted cobalt server: unlocks TikTok/Instagram/X/… links. */}
+        <Text style={styles.valueSecondary}>{strings.cobaltServerHint}</Text>
+        <TextInput
+          style={styles.input}
+          value={serverDraft}
+          onChangeText={setServerDraft}
+          onEndEditing={() => void commitServer()}
+          placeholder={strings.cobaltServerPlaceholder}
+          placeholderTextColor={colors.disabled}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          accessibilityLabel={strings.cobaltServerPlaceholder}
+        />
+        <TextInput
+          style={[styles.input, styles.inputGap]}
+          value={keyDraft}
+          onChangeText={setKeyDraft}
+          onEndEditing={() => void commitKey()}
+          placeholder={strings.cobaltApiKeyPlaceholder}
+          placeholderTextColor={colors.disabled}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel={strings.cobaltApiKeyPlaceholder}
+        />
       </SettingsSection>
 
       {/* ── 8. البيانات ──────────────────────────────────────── */}
@@ -688,6 +775,9 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.sm,
     textAlign: 'left',
     writingDirection: 'ltr',
+  },
+  inputGap: {
+    marginTop: spacing.sm,
   },
   qualityList: {
     gap: spacing.sm,

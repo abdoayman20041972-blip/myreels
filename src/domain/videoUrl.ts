@@ -4,6 +4,8 @@
  * <video> / <source> tags). No network access here, so it is unit-testable.
  */
 
+import type { CobaltReason } from './cobalt';
+
 export const ORIGINAL_LABEL = 'الأصلية';
 const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp'];
 const UNSUPPORTED_EXTENSIONS = ['mpd'];
@@ -18,6 +20,9 @@ export type VideoCandidate = {
   height: number | null;
   /** 'hls' = an .m3u8 playlist that must be expanded/downloaded segment by segment. */
   kind: 'file' | 'hls';
+  /** v2.3: preferred file name from the cobalt server ("clip.mp4"); when
+   *  present it is used for the saved asset instead of the URL's last segment. */
+  filename?: string;
 };
 
 export type NoVideoReason =
@@ -27,7 +32,8 @@ export type NoVideoReason =
   | 'hls-encrypted'
   | 'hls-live'
   | 'hls-separate-audio'
-  | 'hls-unsupported';
+  | 'hls-unsupported'
+  | CobaltReason; // v2.3: why the self-hosted cobalt server could not help
 
 export function isHlsUrl(url: URL): boolean {
   return extensionOf(url) === 'm3u8';
@@ -264,4 +270,20 @@ export function filenameFromUrl(url: URL, fallbackExt = 'mp4'): string {
     .replace(/^_+|_+$/g, '')
     .slice(0, 60);
   return `${base || 'video'}-${Date.now()}.${ext ?? fallbackExt}`;
+}
+
+/**
+ * v2.3 — same treatment for a preferred full file name coming from the cobalt
+ * server ("some clip.mp4"): sanitize the base, keep a known video extension
+ * (mp4 otherwise) and stamp it so repeated downloads never collide.
+ */
+export function uniqueFilenameFromName(name: string): string {
+  const dot = name.lastIndexOf('.');
+  const rawExt = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  const ext = VIDEO_EXTENSIONS.includes(rawExt) ? rawExt : 'mp4';
+  const base = (dot > 0 ? name.slice(0, dot) : name)
+    .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  return `${base || 'video'}-${Date.now()}.${ext}`;
 }

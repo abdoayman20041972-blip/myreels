@@ -25,6 +25,9 @@ export const SETTINGS_KEYS = {
   hiddenBiometricUnlock: 'hidden_biometric_unlock',
   dailyDeleteEnabled: 'daily_delete_enabled',
   lastDailyDeleteAt: 'last_daily_delete_at',
+  // v2.3
+  cobaltServerUrl: 'cobalt_server_url',
+  cobaltApiKey: 'cobalt_api_key',
 } as const;
 
 export async function getSetting(

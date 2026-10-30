@@ -13,6 +13,7 @@ import {
 } from '../domain/playbackRate';
 import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPassword, newSalt, verifyPassword } from '../services/hiddenFolder';
+import { normalizeCobaltServerUrl } from '../domain/cobalt';
 
 /**
  * Global settings (Phase 2): mute, haptics, default speed and hide-watched are
@@ -90,6 +91,13 @@ type SettingsState = {
    *  deleted from the DEVICE gallery (library rows survive as missing). */
   dailyDeleteEnabled: boolean;
 
+  // v2.3 — download server
+  /** Root URL of the user's self-hosted cobalt server ('' = the feature is
+   *  off and download-by-link works exactly as before). */
+  cobaltServerUrl: string;
+  /** Optional API key, for instances that require one. */
+  cobaltApiKey: string;
+
   hydrate: () => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
   setHapticsEnabled: (enabled: boolean) => Promise<void>;
@@ -109,6 +117,10 @@ type SettingsState = {
   setHiddenFolderVisible: (visible: boolean) => Promise<void>;
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
+
+  /** Normalizes then persists; an empty string clears the server. */
+  setCobaltServer: (url: string) => Promise<void>;
+  setCobaltApiKey: (key: string) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -145,13 +157,17 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   dailyDeleteEnabled: false,
 
+  cobaltServerUrl: '',
+  cobaltApiKey: '',
+
   hydrate: async () => {
     const db = await openDatabase();
     // Deterministic order — tests rely on it:
     // muted, haptics, speed, hideWatched, muteOnLaunch, appLockEnabled,
     // lockTimeoutSec, hiddenFolderVisible, hiddenPwSalt, hiddenPwHash,
     // accentColor, showActionLabels, showFolderChip, showFilename,
-    // progressThickness, hiddenBiometricUnlock, dailyDeleteEnabled.
+    // progressThickness, hiddenBiometricUnlock, dailyDeleteEnabled,
+    // cobaltServerUrl, cobaltApiKey.
     const [
       mutedRaw,
       hapticsRaw,
@@ -170,6 +186,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       thicknessRaw,
       hiddenBiometricRaw,
       dailyDeleteRaw,
+      cobaltServerRaw,
+      cobaltKeyRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.muted),
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
@@ -188,6 +206,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.progressThickness),
       getSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock),
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
+      getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
+      getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
     const muteOnLaunch = muteOnLaunchRaw === '1';
     set({
@@ -210,6 +230,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       progressThickness: parseThickness(thicknessRaw),
       hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
+      // v2.3 — stored already normalized; a corrupt value is dropped.
+      cobaltServerUrl: (cobaltServerRaw && normalizeCobaltServerUrl(cobaltServerRaw)) || '',
+      cobaltApiKey: cobaltKeyRaw || '',
     });
   },
 
@@ -321,6 +344,28 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ dailyDeleteEnabled: on });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.dailyDeleteEnabled, on ? '1' : '0');
+  },
+
+  setCobaltServer: async (url) => {
+    const normalized = normalizeCobaltServerUrl(url) ?? '';
+    set({ cobaltServerUrl: normalized });
+    const db = await openDatabase();
+    if (normalized) {
+      await setSetting(db, SETTINGS_KEYS.cobaltServerUrl, normalized);
+    } else {
+      await deleteSetting(db, SETTINGS_KEYS.cobaltServerUrl);
+    }
+  },
+
+  setCobaltApiKey: async (key) => {
+    const trimmed = key.trim();
+    set({ cobaltApiKey: trimmed });
+    const db = await openDatabase();
+    if (trimmed) {
+      await setSetting(db, SETTINGS_KEYS.cobaltApiKey, trimmed);
+    } else {
+      await deleteSetting(db, SETTINGS_KEYS.cobaltApiKey);
+    }
   },
 
   setHiddenPassword: async (pw) => {

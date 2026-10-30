@@ -9,18 +9,33 @@ import {
   isHlsUrl,
   parseHttpUrl,
   qualityLabel,
+  uniqueFilenameFromName,
   videoExtensionOf,
   type NoVideoReason,
   type VideoCandidate,
 } from '../domain/videoUrl';
+import {
+  cobaltRequestBody,
+  isSocialVideoHost,
+  mapCobaltResponse,
+  normalizeCobaltServerUrl,
+  type CobaltConfig,
+  type CobaltMapped,
+} from '../domain/cobalt';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
 import { syncLibrary } from './mediaSync';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
- * Download by link. Works only with direct video files and with pages that
- * publish their own video URLs in their HTML. It does not bypass protections.
+ * Download by link (v2.3). Three resolution layers, best first:
+ * 1. Direct video files and unencrypted HLS playlists.
+ * 2. Pages that publish their own video URLs (Open Graph / <video> / JSON-LD).
+ * 3. The user's self-hosted cobalt server, when configured in settings —
+ *    that is what unlocks TikTok, Instagram, X, YouTube, Facebook and the
+ *    rest of the JavaScript-built platforms. Social links go to cobalt FIRST
+ *    (local parsing is useless there); every other link only falls back to it
+ *    when the page itself published nothing.
  */
 
 export type ResolveOutcome =
@@ -105,7 +120,65 @@ async function finishResolve(found: VideoCandidate[], html: string | null): Prom
   return { status: 'no-video', reason: reason ?? (html ? detectNoVideoReason(html) : 'unknown') };
 }
 
-export async function resolveVideoOptions(input: string): Promise<ResolveOutcome> {
+/** Layers 1+2: everything the app can resolve on its own, no server needed. */
+async function resolveLocally(parsed: URL): Promise<ResolveOutcome> {
+  if (isHlsUrl(parsed)) {
+    return await finishResolve([{ url: parsed.toString(), label: ORIGINAL_LABEL, height: null, kind: 'hls' }], null);
+  }
+  if (videoExtensionOf(parsed)) {
+    return { status: 'ok', candidates: single(parsed.toString()) };
+  }
+  const res = await fetchWithTimeout(parsed.toString());
+  const type = res.headers.get('content-type') ?? '';
+  if (type.startsWith('video/')) {
+    return { status: 'ok', candidates: single(parsed.toString()) };
+  }
+  if (!type.includes('text/html') && !type.includes('application/xhtml')) {
+    return { status: 'no-video', reason: 'unknown' };
+  }
+  if (Number(res.headers.get('content-length') ?? 0) > MAX_HTML_BYTES) {
+    return { status: 'no-video', reason: 'unknown' };
+  }
+  const html = await res.text();
+  const found = extractVideoCandidatesFromHtml(html, res.url || parsed.toString());
+  return await finishResolve(found, html);
+}
+
+/** Layer 3: ask the user's self-hosted cobalt server to resolve the link. */
+async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<CobaltMapped> {
+  const base = normalizeCobaltServerUrl(cfg.serverUrl);
+  if (!base) {
+    return { status: 'error', reason: 'cobalt-invalid' };
+  }
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    };
+    if (cfg.apiKey?.trim()) {
+      headers['Api-Key'] = cfg.apiKey.trim();
+    }
+    const res = await fetchWithTimeout(`${base}/`, 20_000, undefined, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(cobaltRequestBody(link)),
+    });
+    const text = await res.text();
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Not JSON at all: a dead proxy answers 5xx HTML, a wrong URL answers
+      // 4xx HTML — both mean "this is not a working cobalt endpoint".
+      return { status: 'error', reason: res.ok ? 'cobalt-invalid' : 'cobalt-unreachable' };
+    }
+    return mapCobaltResponse(json);
+  } catch {
+    return { status: 'error', reason: 'cobalt-unreachable' };
+  }
+}
+
+export async function resolveVideoOptions(input: string, cobalt?: CobaltConfig): Promise<ResolveOutcome> {
   const parsed = parseHttpUrl(input);
   if (!parsed) {
     return { status: 'invalid-url' };
@@ -115,26 +188,39 @@ export async function resolveVideoOptions(input: string): Promise<ResolveOutcome
     if (!perm.granted) {
       return { status: 'no-permission' };
     }
-    if (isHlsUrl(parsed)) {
-      return await finishResolve([{ url: parsed.toString(), label: ORIGINAL_LABEL, height: null, kind: 'hls' }], null);
+    const link = parsed.toString();
+    const cfg = cobalt && cobalt.serverUrl.trim() ? cobalt : null;
+
+    // Social platforms build their players with JavaScript — the cobalt server
+    // is the only layer that can see through them, so it goes first.
+    if (cfg && isSocialVideoHost(parsed.hostname)) {
+      const viaServer = await resolveViaCobalt(link, cfg);
+      if (viaServer.status === 'ok') {
+        return { status: 'ok', candidates: viaServer.candidates };
+      }
+      const local = await resolveLocally(parsed);
+      if (local.status === 'ok') {
+        return local;
+      }
+      // Both failed: the server's reason is the more specific one for socials.
+      return local.status === 'no-video' ? { status: 'no-video', reason: viaServer.reason } : local;
     }
-    if (videoExtensionOf(parsed)) {
-      return { status: 'ok', candidates: single(parsed.toString()) };
+
+    const local = await resolveLocally(parsed);
+    if (local.status !== 'no-video' || !cfg) {
+      return local;
     }
-    const res = await fetchWithTimeout(parsed.toString());
-    const type = res.headers.get('content-type') ?? '';
-    if (type.startsWith('video/')) {
-      return { status: 'ok', candidates: single(parsed.toString()) };
+    // The page published nothing downloadable — give the cobalt server a
+    // chance before giving up, and let its specific reason replace a generic
+    // "unknown" (e.g. private content, rate limit, bad API key).
+    const viaServer = await resolveViaCobalt(link, cfg);
+    if (viaServer.status === 'ok') {
+      return { status: 'ok', candidates: viaServer.candidates };
     }
-    if (!type.includes('text/html') && !type.includes('application/xhtml')) {
-      return { status: 'no-video', reason: 'unknown' };
+    if (local.reason === 'unknown' && viaServer.reason !== 'cobalt-no-video') {
+      return { status: 'no-video', reason: viaServer.reason };
     }
-    if (Number(res.headers.get('content-length') ?? 0) > MAX_HTML_BYTES) {
-      return { status: 'no-video', reason: 'unknown' };
-    }
-    const html = await res.text();
-    const found = extractVideoCandidatesFromHtml(html, res.url || parsed.toString());
-    return await finishResolve(found, html);
+    return local;
   } catch (error) {
     const err = toError(error);
     logFailure(err);
@@ -146,7 +232,8 @@ export async function resolveVideoOptions(input: string): Promise<ResolveOutcome
  * Starts a cancellable download with progress. `onProgress` gets a ratio in
  * [0, 1], or null when the server does not report the total size.
  */
-function startFileDownload(url: string, onProgress?: (ratio: number | null) => void): DownloadHandle {
+function startFileDownload(candidate: VideoCandidate, onProgress?: (ratio: number | null) => void): DownloadHandle {
+  const url = candidate.url;
   let cancelled = false;
   let resumable: LegacyFS.DownloadResumable | null = null;
 
@@ -159,7 +246,10 @@ function startFileDownload(url: string, onProgress?: (ratio: number | null) => v
       }
       const dir = `${LegacyFS.cacheDirectory ?? ''}myreels-downloads/`;
       await LegacyFS.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
-      const filename = filenameFromUrl(new URL(url));
+      // v2.3: the cobalt server knows the real name (tunnel URLs do not).
+      const filename = candidate.filename
+        ? uniqueFilenameFromName(candidate.filename)
+        : filenameFromUrl(new URL(url));
       tempUri = `${dir}${filename}`;
       resumable = LegacyFS.createDownloadResumable(
         url,
@@ -254,5 +344,5 @@ function startHlsDownload(mediaUrl: string, onProgress?: (ratio: number | null) 
 export function startDownload(candidate: VideoCandidate, onProgress?: (ratio: number | null) => void): DownloadHandle {
   return candidate.kind === 'hls'
     ? startHlsDownload(candidate.url, onProgress)
-    : startFileDownload(candidate.url, onProgress);
+    : startFileDownload(candidate, onProgress);
 }
