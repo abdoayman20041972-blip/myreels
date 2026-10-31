@@ -3,6 +3,7 @@ import { ActivityIndicator, Animated, StyleSheet, Text, View, useWindowDimension
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
+import { SeekBubble } from './SeekBubble';
 import { TopBar } from './TopBar';
 import { SideActions } from './SideActions';
 import { VideoInfo } from './VideoInfo';
@@ -14,8 +15,9 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
-import { formatClock, formatSeekDelta, holdRate } from '@/domain/seekGestures';
+import { holdRate } from '@/domain/seekGestures';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -86,10 +88,12 @@ export function VideoItem({
   // raise the side action rail so «المزيد» meets the folder-name row.
   const [infoBlockH, setInfoBlockH] = useState(0);
   const [infoChipH, setInfoChipH] = useState<number | null>(null);
-  // Phase 6 — playback-power gesture indicators: the temporary hold rate
-  // label (null = not holding) and the live seek preview.
+  // Phase 6 — the temporary hold rate label (null = not holding). The seek
+  // bubble moved to the isolated overlay store + SeekBubble leaf (v3.3).
   const [holdLabel, setHoldLabel] = useState<string | null>(null);
-  const [seekPreview, setSeekPreview] = useState<{ fromMs: number; targetMs: number } | null>(null);
+  // v3.3 — "is a seek drag active" bit for the center play icon; flips only
+  // on show/hide transitions, not on every preview update.
+  const isSeeking = useGestureOverlayStore((s) => s.seek != null);
   const viewRef = useRef<VideoView | null>(null);
   // Phase 4 — resume long videos: latest video row for the statusChange
   // listener (its effect only re-runs on [player], so a closure would go
@@ -278,11 +282,11 @@ export function VideoItem({
   // would read as "tap to resume the scrub" (Phase 6).
   useEffect(() => {
     Animated.timing(centerOpacity, {
-      toValue: isActive && !isPlaying && !hasError && seekPreview == null ? 1 : 0,
+      toValue: isActive && !isPlaying && !hasError && !isSeeking ? 1 : 0,
       duration: 150,
       useNativeDriver: true,
     }).start();
-  }, [isActive, isPlaying, hasError, seekPreview, centerOpacity]);
+  }, [isActive, isPlaying, hasError, isSeeking, centerOpacity]);
 
   // Phase 6 — leaving the active slot mid-gesture does not always deliver
   // the gesture's terminal callback (the gesture tree is rebuilt when the
@@ -291,7 +295,7 @@ export function VideoItem({
   useEffect(() => {
     if (!isActive) {
       setHoldLabel(null);
-      setSeekPreview(null);
+      useGestureOverlayStore.getState().setSeek(null);
     }
   }, [isActive]);
 
@@ -417,17 +421,21 @@ export function VideoItem({
     }
   }, [player, isActive, effectiveRate]);
 
-  // Phase 6 — seek drag indicators (the gesture layer owns the player).
+  // Phase 6 — seek drag indicators (the gesture layer owns the player; the
+  // v3.3 isolated overlay store owns the bubble — item never re-renders).
   const handleSeekStart = useCallback((startMs: number) => {
-    setSeekPreview({ fromMs: startMs, targetMs: startMs });
+    useGestureOverlayStore.getState().setSeek({ fromMs: startMs, targetMs: startMs });
   }, []);
 
   const handleSeekUpdate = useCallback((targetMs: number) => {
-    setSeekPreview((prev) => (prev ? { ...prev, targetMs } : prev));
+    const state = useGestureOverlayStore.getState();
+    if (state.seek) {
+      state.setSeek({ fromMs: state.seek.fromMs, targetMs });
+    }
   }, []);
 
   const handleSeekEnd = useCallback(() => {
-    setSeekPreview(null);
+    useGestureOverlayStore.getState().setSeek(null);
   }, []);
 
   if (!video) {
@@ -526,19 +534,9 @@ export function VideoItem({
         </View>
       ) : null}
 
-      {/* Phase 6 — seek bubble: the target clock with the signed delta from
-          where the drag began. */}
-      {seekPreview ? (
-        <View style={styles.seekWrap} pointerEvents="none">
-          <View style={styles.seekBubble}>
-            <Text style={styles.seekTarget}>{formatClock(seekPreview.targetMs)}</Text>
-            <Text style={styles.seekDelta}>
-              {formatSeekDelta(seekPreview.targetMs - seekPreview.fromMs)}{' '}
-              {strings.secondsShort}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+      {/* v3.3 — seek bubble as an isolated leaf: mid-drag updates re-render
+          ONLY this bubble, never the item. */}
+      <SeekBubble />
 
       {!cleanMode && !hasError ? (
         <>
@@ -635,34 +633,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
-  },
-  seekWrap: {
-    ...absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  seekBubble: {
-    backgroundColor: 'rgba(18,18,20,0.75)',
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.xs,
-    minWidth: 140,
-  },
-  seekTarget: {
-    direction: 'ltr', // clock digits must not reflow under the RTL locale
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.title,
-  },
-  seekDelta: {
-    direction: 'ltr', // signed number first, unit second — stable order
-    color: colors.textSecondary,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
   },
   progressWrap: {
     position: 'absolute',

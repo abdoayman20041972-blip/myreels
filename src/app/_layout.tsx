@@ -28,6 +28,7 @@ import { startSyncListeners } from '@/services/mediaSync';
 import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
+import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 
@@ -93,6 +94,12 @@ export default function RootLayout() {
             }
           });
         }, 11000);
+        // v3.3 — sweep private-area files NO row references (crashed ops,
+        // rolled-back hides): pure sandbox cleanup, silent, no dialog, with
+        // a 60 s grace window so in-flight writes are never touched.
+        setTimeout(() => {
+          void sweepOrphanPrivateFiles();
+        }, 16000);
       } catch (error) {
         if (__DEV__) {
           console.warn('[boot] failed', error);

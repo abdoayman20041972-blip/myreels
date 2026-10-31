@@ -46,6 +46,15 @@ export function privateDir(area: PrivateArea): Directory {
   return dir;
 }
 
+/**
+ * The private directory for an area WITHOUT creating it — for read-only
+ * sweeps that must not materialize empty folders for areas never used.
+ */
+export function privateDirIfExisting(area: PrivateArea): Directory | null {
+  const dir = new Directory(Paths.document, areaDirName(area));
+  return dir.exists ? dir : null;
+}
+
 /** 'clip.mp4' -> 'clip (2).mp4' -> … until nothing on disk collides. */
 export function uniqueNameIn(dir: Directory, filename: string): string {
   let safe = sanitizeFilename(filename, `video-${Date.now()}`);
