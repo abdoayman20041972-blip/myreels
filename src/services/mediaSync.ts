@@ -5,10 +5,17 @@ import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
 import { SETTINGS_KEYS, setSetting } from '../data/settingsRepo';
 import type { VideoRow, VideoScanInput } from '../data/types';
-import { UNSORTED_DISPLAY_NAME, UNSORTED_FOLDER_ID, mapAlbumTitleToDisplayName } from '../domain/folderMapping';
+import {
+  DOWNLOADS_DISPLAY_NAME,
+  DOWNLOADS_FOLDER_ID,
+  UNSORTED_DISPLAY_NAME,
+  UNSORTED_FOLDER_ID,
+  mapAlbumTitleToDisplayName,
+} from '../domain/folderMapping';
 import { planSync, type CollectedEntry } from '../domain/syncDiff';
 import { libraryStore } from '../state/libraryStore';
 import { hasVideoPermission } from './permissions';
+import { privateFileExists } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
@@ -128,9 +135,28 @@ async function collectAssets(
 async function runSync(onProgress?: (found: number) => void): Promise<SyncResult> {
   const db = await openDatabase();
   const collected = await collectAssets(onProgress);
-  const existing = await videosRepo.getAllVideos(db);
+  const allRows = await videosRepo.getAllVideos(db);
+  // v2.4: private rows (link downloads + the hidden vault) live in the app
+  // sandbox — the MediaStore scan can never see them, so they MUST stay out
+  // of the diff or they would all be flagged missing on every sync.
+  const existing = allRows.filter((v) => v.storage === 'gallery');
 
-  // Folders: one per album + unsorted. A video belongs to exactly ONE folder.
+  // Their missing state comes from the DISK instead: a vanished file flags
+  // the row, a reappearing file (or a stale flag from a race) clears it.
+  for (const row of allRows) {
+    if (row.storage !== 'private') {
+      continue;
+    }
+    const exists = privateFileExists(row.uri);
+    if (!exists && row.is_missing === 0) {
+      await videosRepo.setMissingState(db, row.id, true);
+    } else if (exists && row.is_missing === 1) {
+      await videosRepo.setMissingState(db, row.id, false);
+    }
+  }
+
+  // Folders: one per album + unsorted + the private downloads folder. A
+  // video belongs to exactly ONE folder.
   const folderInputs: foldersRepo.FolderInput[] = [];
   const seenAlbumIds = new Set<string>();
   for (const entry of collected.values()) {
@@ -148,6 +174,12 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
     id: UNSORTED_FOLDER_ID,
     album_title: 'Unsorted',
     display_name: UNSORTED_DISPLAY_NAME,
+    created_at: Date.now(),
+  });
+  folderInputs.push({
+    id: DOWNLOADS_FOLDER_ID,
+    album_title: 'Downloads',
+    display_name: DOWNLOADS_DISPLAY_NAME,
     created_at: Date.now(),
   });
 

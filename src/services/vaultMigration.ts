@@ -1,0 +1,122 @@
+import { openDatabase } from '../data/db';
+import * as videosRepo from '../data/videosRepo';
+import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
+import { libraryStore } from '../state/libraryStore';
+import {
+  copyGalleryFileToVault,
+  deleteFromGallery,
+  deletePrivateFile,
+} from './privateStore';
+import { hasVideoPermission } from './permissions';
+import { appendErrorLog } from '../ui/errorLog';
+
+/**
+ * v2.4 — one-time migration of PRE-EXISTING hidden videos into the vault.
+ *
+ * Before v2.4 "hidden" was only a presentation flag: the file stayed in the
+ * phone gallery where every other app could see it. This migration turns old
+ * hidden rows into REAL hidden ones: copy every file into the vault, flip the
+ * rows to private, then delete the gallery originals with ONE system dialog
+ * (Android 13+ asks once for the whole batch). A denied dialog rolls the whole
+ * batch back and the app waits 3 days before asking again.
+ */
+
+const RETRY_AFTER_DENY_MS = 3 * 24 * 60 * 60 * 1000;
+
+export type VaultMigrationResult = {
+  ran: boolean;
+  moved: number;
+  denied: boolean;
+};
+
+export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResult> {
+  const none: VaultMigrationResult = { ran: false, moved: 0, denied: false };
+  const db = await openDatabase();
+
+  const rows = (await videosRepo.getAllVideos(db)).filter(
+    (v) => v.storage === 'gallery' && v.is_hidden === 1 && v.is_missing === 0,
+  );
+  if (rows.length === 0) {
+    return none;
+  }
+
+  const lastDeny = await getSetting(db, SETTINGS_KEYS.vaultMigrationDeniedAt);
+  if (lastDeny && Date.now() - Number(lastDeny) < RETRY_AFTER_DENY_MS) {
+    return none;
+  }
+  if (!(await hasVideoPermission())) {
+    return none;
+  }
+
+  // Pass 1 — copy every file into the vault and flip its row. A row that
+  // fails to copy stays a gallery row (nothing is lost, we just skip it).
+  const succeeded: {
+    id: string;
+    oldUri: string;
+    oldFilename: string;
+    copy: { uri: string; filename: string };
+  }[] = [];
+  for (const row of rows) {
+    try {
+      const copy = await copyGalleryFileToVault(row.id, row.filename);
+      await videosRepo.convertToPrivate(db, row.id, {
+        uri: copy.uri,
+        filename: copy.filename,
+        hidden: true,
+      });
+      succeeded.push({
+        id: row.id,
+        oldUri: row.uri,
+        oldFilename: row.filename,
+        copy,
+      });
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      appendErrorLog({
+        message: `[vaultMigration] copy failed for ${row.id}: ${err.message}`,
+        at: Date.now(),
+      });
+    }
+  }
+  if (succeeded.length === 0) {
+    return { ran: false, moved: 0, denied: false };
+  }
+
+  // Pass 2 — remove the gallery originals. One call = one system dialog on
+  // Android 13+. A denial rolls EVERYTHING back.
+  try {
+    await deleteFromGallery(succeeded.map((s) => s.id));
+  } catch {
+    await setSetting(db, SETTINGS_KEYS.vaultMigrationDeniedAt, String(Date.now()));
+    for (const s of succeeded) {
+      await videosRepo.revertToGallery(db, s.id, {
+        uri: s.oldUri,
+        filename: s.oldFilename,
+      });
+      deletePrivateFile(s.copy.uri);
+    }
+    // Restore the in-memory rows too (they were flipped by pass 1).
+    const videos = new Map(libraryStore.getState().videos);
+    const originals = new Map(rows.map((r) => [r.id, r]));
+    for (const s of succeeded) {
+      const original = originals.get(s.id);
+      if (original) {
+        videos.set(s.id, original);
+      }
+    }
+    libraryStore.setState({ videos });
+    return { ran: true, moved: 0, denied: true };
+  }
+
+  // Success — publish the new uris/filenames to the in-memory store.
+  const copies = new Map(succeeded.map((s) => [s.id, s.copy]));
+  const videos = new Map(libraryStore.getState().videos);
+  for (const [id, v] of videos) {
+    const copy = copies.get(id);
+    if (copy) {
+      videos.set(id, { ...v, uri: copy.uri, filename: copy.filename, storage: 'private' });
+    }
+  }
+  libraryStore.setState({ videos });
+  return { ran: true, moved: succeeded.length, denied: false };
+}

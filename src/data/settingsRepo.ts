@@ -28,6 +28,8 @@ export const SETTINGS_KEYS = {
   // v2.3
   cobaltServerUrl: 'cobalt_server_url',
   cobaltApiKey: 'cobalt_api_key',
+  // v2.4
+  vaultMigrationDeniedAt: 'vault_migration_denied_at',
 } as const;
 
 export async function getSetting(

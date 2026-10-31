@@ -9,11 +9,21 @@ export type FolderRow = {
   created_at: number;
 };
 
+/**
+ * v2.4 — where the FILE physically lives.
+ * - 'gallery': MediaStore asset (id = MediaLibrary asset id, uri = content://).
+ * - 'private': app-internal sandbox (uri = file:// under files/); never visible
+ *   to the gallery or any other app. Used by link downloads (files/downloads)
+ *   and the hidden vault (files/vault).
+ */
+export type VideoStorage = 'gallery' | 'private';
+
 export type VideoRow = {
-  id: string; // MediaLibrary asset id
+  id: string; // MediaLibrary asset id, or a generated id for private rows
   uri: string;
   filename: string;
   folder_id: string;
+  storage: VideoStorage;
   duration_ms: number;
   width: number | null;
   height: number | null;

@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
  * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 3;
+export const CURRENT_DB_VERSION = 4;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -74,6 +74,17 @@ const MIGRATION_V3_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_videos_hidden ON videos(is_hidden, is_missing)`,
 ];
 
+/** v4 (v2.4 private storage): where the file physically lives.
+ *
+ * 'gallery' rows mirror MediaStore; 'private' rows live in the app sandbox
+ * (link downloads + the hidden vault) and are exempt from the MediaStore diff:
+ * their missing state comes from a file-existence check instead of the scan.
+ */
+const MIGRATION_V4_STATEMENTS: readonly string[] = [
+  `ALTER TABLE videos ADD COLUMN storage TEXT NOT NULL DEFAULT 'gallery'`,
+  `CREATE INDEX IF NOT EXISTS idx_videos_storage ON videos(storage, is_missing)`,
+];
+
 /** Applies all pending migrations. Idempotent. */
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -103,10 +114,18 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     version = 3;
   }
 
+  if (version < 4) {
+    for (const statement of MIGRATION_V4_STATEMENTS) {
+      await db.execAsync(statement);
+    }
+    await db.execAsync(`PRAGMA user_version = 4`);
+    version = 4;
+  }
+
   if (version > CURRENT_DB_VERSION) {
     // DB created by a newer app build — do not attempt to downgrade.
     return;
   }
 }
 
-export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS };

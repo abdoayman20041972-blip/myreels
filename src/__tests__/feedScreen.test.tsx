@@ -62,6 +62,7 @@ function makeVideo(id: string, overrides: Partial<VideoRow> = {}): VideoRow {
     uri: `file:///mock/${id}.mp4`,
     filename: `${id}.mp4`,
     folder_id: 'f1',
+    storage: 'gallery' as const,
     duration_ms: 60_000,
     width: 1080,
     height: 1920,

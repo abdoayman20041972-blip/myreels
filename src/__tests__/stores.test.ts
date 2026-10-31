@@ -27,6 +27,52 @@ jest.mock('../data/videosRepo', () => ({
   setHidden: jest.fn(async () => {}),
   resetWatchHistory: jest.fn(async () => {}),
   getAllVideos: jest.fn(async () => []),
+  // v2.4 — private storage
+  convertToPrivate: jest.fn(async () => {}),
+  revertToGallery: jest.fn(async () => {}),
+  relinkToGallery: jest.fn(async () => {}),
+  insertPrivateVideo: jest.fn(async () => {}),
+  setMissingState: jest.fn(async () => {}),
+  backfillDuration: jest.fn(async () => {}),
+}));
+
+jest.mock('../data/foldersRepo', () => ({
+  upsertFolders: jest.fn(async () => {}),
+  getAllFolders: jest.fn(async () => []),
+}));
+
+jest.mock('expo-media-library/legacy', () => ({
+  getAlbumsAsync: jest.fn(async () => [{ id: 'album-9', title: 'Download' }]),
+}));
+
+jest.mock('../services/permissions', () => ({
+  hasVideoPermission: jest.fn(async () => true),
+}));
+
+jest.mock('../services/privateStore', () => ({
+  copyGalleryFileToVault: jest.fn(async (_id: string, filename: string) => ({
+    uri: `file://vault/${filename}`,
+    filename,
+  })),
+  moveWithinPrivate: jest.fn(async (_uri: string, filename: string) => ({
+    uri: `file://vault/${filename}`,
+    filename,
+  })),
+  deleteFromGallery: jest.fn(async () => {}),
+  deletePrivateFile: jest.fn(),
+  exportPrivateToGallery: jest.fn(async (uri: string) => ({
+    id: 'new-asset-1',
+    uri: 'content://media/new-asset-1',
+    filename: 'v1.mp4',
+    duration: 30,
+    width: 1080,
+    height: 1920,
+    creationTime: 111,
+    modificationTime: 222,
+    albumId: 'album-9',
+    localUri: uri,
+  })),
+  privateFileExists: jest.fn(() => true),
 }));
 
 jest.mock('../data/settingsRepo', () => ({
@@ -61,6 +107,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     uri: 'file://v1.mp4',
     filename: 'v1.mp4',
     folder_id: 'f1',
+    storage: 'gallery' as const,
     duration_ms: 20000,
     width: 1080,
     height: 1920,
@@ -450,25 +497,96 @@ describe('home-tab unseen badge (Phase 3)', () => {
   });
 });
 
-describe('hidden folder (v2.1)', () => {
-  it('setVideoHidden writes through and back', async () => {
-    seedStore([makeVideo()]);
-    await useLibraryStore.getState().setVideoHidden('v1', true);
-    expect(videosRepo.setHidden).toHaveBeenCalledWith(fakeDb, 'v1', true);
-    expect(useLibraryStore.getState().videos.get('v1')?.is_hidden).toBe(1);
+describe('hidden folder -> vault (v2.4: real file moves)', () => {
+  const privateStore = jest.requireMock('../services/privateStore');
 
-    await useLibraryStore.getState().setVideoHidden('v1', false);
-    expect(videosRepo.setHidden).toHaveBeenLastCalledWith(fakeDb, 'v1', false);
+  it('hides a GALLERY video: copy -> convert -> delete-from-gallery, row flips to private', async () => {
+    seedStore([makeVideo()]);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
+    expect(outcome).toBe('ok');
+    expect(privateStore.copyGalleryFileToVault).toHaveBeenCalledWith('v1', 'v1.mp4');
+    expect(videosRepo.convertToPrivate).toHaveBeenCalledWith(fakeDb, 'v1', {
+      uri: 'file://vault/v1.mp4',
+      filename: 'v1.mp4',
+      hidden: true,
+    });
+    expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['v1']);
+    const row = useLibraryStore.getState().videos.get('v1');
+    expect(row?.is_hidden).toBe(1);
+    expect(row?.storage).toBe('private');
+    expect(row?.uri).toBe('file://vault/v1.mp4');
+  });
+
+  it('rolls everything back when the system delete dialog is denied', async () => {
+    seedStore([makeVideo()]);
+    (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
+    expect(outcome).toBe('denied');
+    expect(videosRepo.revertToGallery).toHaveBeenCalledWith(fakeDb, 'v1', {
+      uri: 'file://v1.mp4',
+      filename: 'v1.mp4',
+    });
+    expect(privateStore.deletePrivateFile).toHaveBeenCalledWith('file://vault/v1.mp4');
+    const row = useLibraryStore.getState().videos.get('v1');
+    expect(row?.is_hidden).toBe(0);
+    expect(row?.storage).toBe('gallery');
+    expect(row?.uri).toBe('file://v1.mp4');
+  });
+
+  it('unhides a PRIVATE vault video by relinking it to the new gallery asset', async () => {
+    seedStore([
+      makeVideo({ storage: 'private', is_hidden: 1, uri: 'file://vault/v1.mp4' }),
+    ]);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', false);
+    expect(outcome).toBe('ok');
+    expect(videosRepo.relinkToGallery).toHaveBeenCalled();
+    expect(privateStore.deletePrivateFile).toHaveBeenCalledWith('file://vault/v1.mp4');
+    const state = useLibraryStore.getState();
+    expect(state.videos.has('v1')).toBe(false);
+    const row = state.videos.get('new-asset-1');
+    expect(row?.storage).toBe('gallery');
+    expect(row?.is_hidden).toBe(0);
+    expect(row?.folder_id).toBe('album-9');
+    expect(row?.duration_ms).toBe(30000);
+  });
+
+  it('unhides a LEGACY (pre-v2.4) gallery hidden row with a plain flag flip', async () => {
+    seedStore([makeVideo({ is_hidden: 1 })]);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', false);
+    expect(outcome).toBe('ok');
+    expect(videosRepo.setHidden).toHaveBeenCalledWith(fakeDb, 'v1', false);
     expect(useLibraryStore.getState().videos.get('v1')?.is_hidden).toBe(0);
+  });
+
+  it('hides a PRIVATE download by moving it inside the sandbox (no system dialog)', async () => {
+    seedStore([makeVideo({ storage: 'private', uri: 'file://downloads/v1.mp4' })]);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
+    expect(outcome).toBe('ok');
+    expect(privateStore.moveWithinPrivate).toHaveBeenCalledWith(
+      'file://downloads/v1.mp4',
+      'v1.mp4',
+      'vault',
+    );
+    expect(privateStore.deleteFromGallery).not.toHaveBeenCalled();
+    const row = useLibraryStore.getState().videos.get('v1');
+    expect(row?.is_hidden).toBe(1);
+    expect(row?.uri).toBe('file://vault/v1.mp4');
+  });
+
+  it('movePrivateToGallery exports a download and relinks the row', async () => {
+    seedStore([makeVideo({ storage: 'private', uri: 'file://downloads/v1.mp4' })]);
+    const outcome = await useLibraryStore.getState().movePrivateToGallery('v1');
+    expect(outcome).toBe('ok');
+    expect(useLibraryStore.getState().videos.has('v1')).toBe(false);
+    expect(useLibraryStore.getState().videos.get('new-asset-1')?.storage).toBe('gallery');
   });
 
   it('setVideoHidden is a no-op for unknown ids and same-state writes', async () => {
     seedStore([makeVideo()]);
-    await useLibraryStore.getState().setVideoHidden('nope', true);
+    expect(await useLibraryStore.getState().setVideoHidden('nope', true)).toBe('no-op');
+    expect(await useLibraryStore.getState().setVideoHidden('v1', false)).toBe('no-op');
     expect(videosRepo.setHidden).not.toHaveBeenCalled();
-
-    await useLibraryStore.getState().setVideoHidden('v1', false); // already 0
-    expect(videosRepo.setHidden).not.toHaveBeenCalled();
+    expect(privateStore.copyGalleryFileToVault).not.toHaveBeenCalled();
   });
 
   it('hidden videos leave the folder counts, pseudo counts and badge', () => {

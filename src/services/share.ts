@@ -42,8 +42,12 @@ export async function shareVideoFile(
     if (!(await Sharing.isAvailableAsync())) {
       return 'unavailable';
     }
-    const info = await MediaLibrary.getAssetInfoAsync(video.id);
-    const localUri = info.localUri ?? video.uri;
+    // v2.4: private rows (downloads/vault) point straight at the sandbox file;
+    // gallery rows resolve through MediaStore (localUri is the readable path).
+    const localUri =
+      video.storage === 'private'
+        ? video.uri
+        : (await MediaLibrary.getAssetInfoAsync(video.id)).localUri ?? video.uri;
     const mimeType = mimeForFilename(video.filename);
 
     try {

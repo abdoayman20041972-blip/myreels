@@ -1,12 +1,23 @@
 import { create } from 'zustand';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
 import * as commentsRepo from '../data/commentsRepo';
-import type { FolderRow, VideoRow } from '../data/types';
+import type { FolderRow, VideoRow, VideoScanInput } from '../data/types';
 import { isSeen as domainIsSeen, stepWatch } from '../domain/seenRules';
 import { isLibraryVisible } from '../domain/visibility';
+import {
+  DOWNLOADS_DISPLAY_NAME,
+  DOWNLOADS_FOLDER_ID,
+  UNSORTED_DISPLAY_NAME,
+  UNSORTED_FOLDER_ID,
+  mapAlbumTitleToDisplayName,
+} from '../domain/folderMapping';
+import * as privateStore from '../services/privateStore';
+import { hasVideoPermission } from '../services/permissions';
+import { appendErrorLog } from '../ui/errorLog';
 
 /**
  * Library store — in-memory mirror of the DB (Map by id).
@@ -16,6 +27,18 @@ export type FolderCounts = { total: number; unseen: number };
 
 export const PSEUDO_ALL = 'all';
 export const PSEUDO_LIKED = 'liked';
+
+/** Outcome of a hide/unhide/export move (v2.4 — these are FILE moves now). */
+export type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
+
+/** Input for a finished link download being added to the library. */
+export type DownloadedVideoInput = {
+  uri: string;
+  filename: string;
+  durationMs: number;
+  width: number | null;
+  height: number | null;
+};
 
 // Serializes addWatchTime calls: two flushes racing each other would both read
 // the same watched_ms baseline and the later write would drop the earlier
@@ -45,8 +68,15 @@ type LibraryState = {
   setPlaybackRate: (videoId: string, rate: number) => Promise<void>;
   markUnseen: (videoId: string) => Promise<void>;
   resetWatchHistory: () => Promise<void>;
-  /** v2.1: move a video to/from the hidden folder (write-through). */
-  setVideoHidden: (videoId: string, hidden: boolean) => Promise<void>;
+  /** v2.4: REAL hide/unhide — the file physically moves between the phone
+   *  gallery and the app-private vault (see services/privateStore.ts). */
+  setVideoHidden: (videoId: string, hidden: boolean) => Promise<PrivateMoveOutcome>;
+  /** v2.4: move a private (non-hidden) download back into the phone gallery. */
+  movePrivateToGallery: (videoId: string) => Promise<PrivateMoveOutcome>;
+  /** v2.4: register a finished link download in the private downloads folder. */
+  addDownloadedVideo: (input: DownloadedVideoInput) => Promise<VideoRow | null>;
+  /** v2.4: one-shot duration back-fill for rows created without metadata. */
+  backfillDuration: (videoId: string, durationMs: number) => Promise<void>;
   /** v2.2: files were deleted from the DEVICE — soft-miss the rows so the
    *  feeds/folders stop showing them while likes/comments survive. */
   markVideosMissing: (videoIds: string[]) => void;
@@ -56,6 +86,117 @@ type LibraryState = {
 
 function cloneMap<K, V>(map: Map<K, V>): Map<K, V> {
   return new Map(map);
+}
+
+function logMoveFailure(where: string, error: unknown): void {
+  const err = error instanceof Error ? error : new Error(String(error));
+  appendErrorLog({
+    message: `[libraryStore] ${where}: ${err.message}`,
+    stack: err.stack,
+    at: Date.now(),
+  });
+}
+
+/**
+ * v2.4 — exports a private file back into the phone gallery (used by BOTH
+ * un-hiding a vault video and "save to gallery" for a download).
+ *
+ * The new MediaStore asset gets a NEW id, so the row is relinked: user state
+ * (likes/comments/watch) moves to the new id, the vault file is deleted only
+ * after everything else succeeded. The album the asset landed in decides the
+ * folder; when it cannot be resolved the row waits in 'unsorted' and the next
+ * gallery sync corrects it.
+ */
+async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
+  const { getState, setState } = libraryStore;
+  if (!(await hasVideoPermission())) {
+    return 'no-permission';
+  }
+  let asset: MediaLibrary.Asset & { albumId?: string };
+  try {
+    asset = await privateStore.exportPrivateToGallery(row.uri);
+  } catch (error) {
+    logMoveFailure('export-to-gallery', error);
+    return 'error';
+  }
+
+  let folderId = UNSORTED_FOLDER_ID;
+  const folderInputs: foldersRepo.FolderInput[] = [
+    {
+      id: UNSORTED_FOLDER_ID,
+      album_title: 'Unsorted',
+      display_name: UNSORTED_DISPLAY_NAME,
+      created_at: Date.now(),
+    },
+  ];
+  if (asset.albumId) {
+    try {
+      const albums = await MediaLibrary.getAlbumsAsync({ includeSmartAlbums: false });
+      const album = albums.find((a) => a.id === asset.albumId);
+      if (album) {
+        folderId = album.id;
+        folderInputs.push({
+          id: album.id,
+          album_title: album.title,
+          display_name: mapAlbumTitleToDisplayName(album.title),
+          created_at: Date.now(),
+        });
+      }
+    } catch {
+      /* keep unsorted — the next sync reassigns the real folder */
+    }
+  }
+
+  const scan: VideoScanInput = {
+    id: asset.id,
+    uri: asset.uri,
+    filename: row.filename, // relink semantics: the display name survives
+    folder_id: folderId,
+    duration_ms: asset.duration > 0 ? Math.round(asset.duration * 1000) : row.duration_ms,
+    width: asset.width > 0 ? asset.width : row.width,
+    height: asset.height > 0 ? asset.height : row.height,
+    file_created_at:
+      asset.creationTime > 0 ? Math.round(asset.creationTime * 1000) : row.file_created_at,
+    file_modified_at:
+      asset.modificationTime != null && asset.modificationTime > 0
+        ? Math.round(asset.modificationTime * 1000)
+        : null,
+  };
+
+  const db = await openDatabase();
+  // FK: the target folder row must exist before the relinked row references it.
+  await foldersRepo.upsertFolders(db, folderInputs);
+  await videosRepo.relinkToGallery(db, row.id, scan);
+
+  const newRow: VideoRow = {
+    ...row,
+    id: asset.id,
+    uri: asset.uri,
+    folder_id: folderId,
+    duration_ms: scan.duration_ms,
+    width: scan.width,
+    height: scan.height,
+    file_modified_at: scan.file_modified_at,
+    storage: 'gallery',
+    is_hidden: 0,
+    is_missing: 0,
+  };
+  const videos = cloneMap(getState().videos);
+  videos.delete(row.id);
+  videos.set(newRow.id, newRow);
+  const commentCounts = { ...getState().commentCounts };
+  const count = commentCounts[row.id];
+  if (count != null) {
+    commentCounts[newRow.id] = count;
+    delete commentCounts[row.id];
+  }
+  const folders = cloneMap(getState().folders);
+  for (const f of folderInputs) {
+    folders.set(f.id, { ...f });
+  }
+  setState({ videos, commentCounts, folders });
+  privateStore.deletePrivateFile(row.uri);
+  return 'ok';
 }
 
 /** Derived counts per folder (visible videos only — v2.1: hidden excluded). */
@@ -252,12 +393,171 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   setVideoHidden: async (videoId, hidden) => {
     const current = get().videos.get(videoId);
     if (!current || current.is_hidden === (hidden ? 1 : 0)) {
+      return 'no-op';
+    }
+
+    if (!hidden) {
+      // Legacy row (hidden before v2.4, vault migration not run yet): the file
+      // is still a gallery asset, so a plain flag flip is all un-hiding needs.
+      if (current.storage === 'gallery') {
+        const db = await openDatabase();
+        await videosRepo.setHidden(db, videoId, false);
+        const next = cloneMap(get().videos);
+        next.set(videoId, { ...current, is_hidden: 0 });
+        set({ videos: next });
+        return 'ok';
+      }
+      return await privateToGallery(current);
+    }
+
+    // ---- HIDE ----
+    if (current.storage === 'private') {
+      // Download -> vault: a pure in-sandbox move, no system dialog involved.
+      try {
+        const moved = await privateStore.moveWithinPrivate(
+          current.uri,
+          current.filename,
+          'vault',
+        );
+        const db = await openDatabase();
+        await videosRepo.convertToPrivate(db, videoId, {
+          uri: moved.uri,
+          filename: moved.filename,
+          hidden: true,
+        });
+        const next = cloneMap(get().videos);
+        next.set(videoId, {
+          ...current,
+          uri: moved.uri,
+          filename: moved.filename,
+          storage: 'private',
+          is_hidden: 1,
+        });
+        set({ videos: next });
+        return 'ok';
+      } catch (error) {
+        logMoveFailure('hide(private)', error);
+        return 'error';
+      }
+    }
+
+    // Gallery -> vault. COPY first (nothing is lost if any step fails), flip
+    // the row, and only then delete the gallery original — a denied system
+    // dialog rolls the whole thing back untouched.
+    let copy: { uri: string; filename: string };
+    try {
+      copy = await privateStore.copyGalleryFileToVault(videoId, current.filename);
+    } catch {
+      return 'error'; // already logged inside privateStore
+    }
+    const db = await openDatabase();
+    await videosRepo.convertToPrivate(db, videoId, {
+      uri: copy.uri,
+      filename: copy.filename,
+      hidden: true,
+    });
+    {
+      const next = cloneMap(get().videos);
+      next.set(videoId, {
+        ...current,
+        uri: copy.uri,
+        filename: copy.filename,
+        storage: 'private',
+        is_hidden: 1,
+      });
+      set({ videos: next });
+    }
+    try {
+      await privateStore.deleteFromGallery([videoId]);
+    } catch {
+      // System dialog denied/cancelled — restore everything, change nothing.
+      await videosRepo.revertToGallery(db, videoId, {
+        uri: current.uri,
+        filename: current.filename,
+      });
+      const next = cloneMap(get().videos);
+      next.set(videoId, current);
+      set({ videos: next });
+      privateStore.deletePrivateFile(copy.uri);
+      return 'denied';
+    }
+    return 'ok';
+  },
+
+  movePrivateToGallery: async (videoId) => {
+    const current = get().videos.get(videoId);
+    if (!current || current.storage !== 'private' || current.is_hidden === 1) {
+      return 'no-op';
+    }
+    return await privateToGallery(current);
+  },
+
+  addDownloadedVideo: async (input) => {
+    const db = await openDatabase();
+    const now = Date.now();
+    const id = `dl_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const folder: FolderRow = {
+      id: DOWNLOADS_FOLDER_ID,
+      album_title: 'Downloads',
+      display_name: DOWNLOADS_DISPLAY_NAME,
+      created_at: now,
+    };
+    // FK: the folder row must exist before the video row references it.
+    await foldersRepo.upsertFolders(db, [folder]);
+    await videosRepo.insertPrivateVideo(db, {
+      id,
+      uri: input.uri,
+      filename: input.filename,
+      folder_id: DOWNLOADS_FOLDER_ID,
+      duration_ms: input.durationMs,
+      width: input.width,
+      height: input.height,
+      file_created_at: now,
+      file_modified_at: now,
+    });
+    const row: VideoRow = {
+      id,
+      uri: input.uri,
+      filename: input.filename,
+      folder_id: DOWNLOADS_FOLDER_ID,
+      storage: 'private',
+      duration_ms: input.durationMs,
+      width: input.width,
+      height: input.height,
+      file_created_at: now,
+      file_modified_at: now,
+      added_to_library_at: now,
+      is_missing: 0,
+      is_hidden: 0,
+      watched_ms: 0,
+      is_seen: 0,
+      seen_at: null,
+      liked: 0,
+      liked_at: null,
+      playback_rate: 1,
+      playback_rate_custom: 0,
+      category: null,
+    };
+    const nextVideos = cloneMap(get().videos);
+    nextVideos.set(id, row);
+    const nextFolders = cloneMap(get().folders);
+    nextFolders.set(DOWNLOADS_FOLDER_ID, folder);
+    // In-memory lastSyncAt bump (NOT persisted): the open feeds diff on this
+    // timestamp to insert new arrivals, and a finished download must appear
+    // in the mounted home feed without waiting for a gallery rescan.
+    set({ videos: nextVideos, folders: nextFolders, lastSyncAt: Date.now() });
+    return row;
+  },
+
+  backfillDuration: async (videoId, durationMs) => {
+    const current = get().videos.get(videoId);
+    if (!current || current.duration_ms > 0 || durationMs <= 0) {
       return;
     }
     const db = await openDatabase();
-    await videosRepo.setHidden(db, videoId, hidden);
+    await videosRepo.backfillDuration(db, videoId, durationMs);
     const next = cloneMap(get().videos);
-    next.set(videoId, { ...current, is_hidden: hidden ? 1 : 0 });
+    next.set(videoId, { ...current, duration_ms: durationMs });
     set({ videos: next });
   },
 

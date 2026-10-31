@@ -7,8 +7,8 @@ import type { VideoRow } from '@/data/types';
 
 /**
  * More sheet: Mark as unseen, Speed shortcut, Video info, (v2.1) move
- * to / return from the hidden folder, and (v2.2) delete the file from
- * the device.
+ * to / return from the hidden folder, (v2.2) delete the file from
+ * the device, and (v2.4) "save to gallery" for app-private downloads.
  */
 type MoreSheetProps = {
   visible: boolean;
@@ -20,6 +20,8 @@ type MoreSheetProps = {
   onToggleHidden: () => void;
   /** v2.2: delete this video's FILE from the device (confirm lives upstream). */
   onDelete: () => void;
+  /** v2.4: move a private download back into the phone gallery. */
+  onExportToGallery: () => void;
   onClose: () => void;
 };
 
@@ -42,9 +44,11 @@ export function MoreSheet({
   onSpeed,
   onToggleHidden,
   onDelete,
+  onExportToGallery,
   onClose,
 }: MoreSheetProps): React.JSX.Element {
   const isHidden = video?.is_hidden === 1;
+  const isPrivateDownload = video?.storage === 'private' && video.is_hidden === 0;
   return (
     <Sheet visible={visible} onClose={onClose}>
       <SheetHandle />
@@ -71,6 +75,19 @@ export function MoreSheet({
         <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
         <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
       </Pressable>
+      {isPrivateDownload ? (
+        <Pressable
+          style={styles.option}
+          onPress={() => {
+            onExportToGallery();
+            onClose();
+          }}
+          accessibilityLabel={strings.saveToGallery}
+        >
+          <Icon name="save-outline" size={22} />
+          <Text style={styles.optionText}>{strings.saveToGallery}</Text>
+        </Pressable>
+      ) : null}
       <Pressable
         style={styles.option}
         onPress={() => {

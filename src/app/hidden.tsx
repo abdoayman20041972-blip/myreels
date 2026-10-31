@@ -72,8 +72,14 @@ export default function HiddenFolderScreen() {
       {
         text: strings.ok,
         onPress: () => {
-          void useLibraryStore.getState().setVideoHidden(videoId, false).then(() => {
-            showToast(strings.unhiddenToast);
+          void useLibraryStore.getState().setVideoHidden(videoId, false).then((outcome) => {
+            if (outcome === 'ok') {
+              showToast(strings.unhiddenToast);
+            } else if (outcome === 'no-permission') {
+              showToast(strings.unhideNoPermissionToast);
+            } else if (outcome !== 'no-op') {
+              showToast(strings.unhideFailedToast);
+            }
           });
         },
       },

@@ -26,6 +26,9 @@ export function useWatchTracker(
 
     let lastTime = player.currentTime;
     let isPlaying = player.playing;
+    // v2.4: private rows can be created without a duration (metadata probe
+    // failed) — the live player knows it, so back-fill it exactly once.
+    let durationBackfilled = player.duration > 0 && useLibraryStore.getState().videos.get(videoId)?.duration_ms !== 0;
 
     const flush = (): void => {
       const buffered = accumulatedRef.current;
@@ -36,6 +39,14 @@ export function useWatchTracker(
     };
 
     const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      if (!durationBackfilled && player.duration > 0) {
+        durationBackfilled = true;
+        if (useLibraryStore.getState().videos.get(videoId)?.duration_ms === 0) {
+          void useLibraryStore
+            .getState()
+            .backfillDuration(videoId, Math.round(player.duration * 1000));
+        }
+      }
       const deltaMs = Math.round((currentTime - lastTime) * 1000);
       lastTime = currentTime;
       if (!isPlaying || AppState.currentState !== 'active') {

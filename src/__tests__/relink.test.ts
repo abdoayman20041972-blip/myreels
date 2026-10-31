@@ -10,6 +10,7 @@ function row(overrides: Partial<VideoRow> & { id: string }): VideoRow {
     uri: 'file://old',
     filename: 'clip.mp4',
     folder_id: 'f1',
+    storage: 'gallery' as const,
     duration_ms: 30000,
     width: 1080,
     height: 1920,

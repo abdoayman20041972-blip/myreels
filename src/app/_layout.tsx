@@ -27,6 +27,7 @@ import { AppLockGate } from '@/features/security/AppLockGate';
 import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
+import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { startVolumeUnmuteListener, armUnmuteOnNextVolumeChange } from '@/services/volumeUnmute';
 import { shouldMuteOnResume } from '@/domain/resumeAudio';
 import { clearShareCache } from '@/services/share';
@@ -68,6 +69,18 @@ export default function RootLayout() {
             }
           });
         }, 4000);
+        // v2.4 — one-time move of PRE-EXISTING hidden videos into the app
+        // vault: before this version "hidden" was a UI flag and the files
+        // stayed in the phone gallery. Runs after the daily cleanup so a
+        // single system delete-dialog never stacks on top of another; a
+        // denial is remembered for 3 days before asking again.
+        setTimeout(() => {
+          void migrateHiddenToVaultIfNeeded().then((result) => {
+            if (result.moved > 0) {
+              useUiStore.getState().showToast(strings.vaultMigratedToast);
+            }
+          });
+        }, 9000);
       } catch (error) {
         if (__DEV__) {
           console.warn('[boot] failed', error);

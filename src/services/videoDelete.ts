@@ -5,32 +5,67 @@ import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { libraryStore } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { hasVideoPermission } from './permissions';
+import { deletePrivateFile } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
  * v2.2 — deleting video FILES from the device.
  *
- * Deletion policy: the FILE leaves the gallery; the library ROW survives as
+ * Deletion policy: the FILE leaves the device; the library ROW survives as
  * is_missing = 1 (the same rule sync uses for vanished files), so likes,
  * comments and watch state are never lost by a deletion.
  *
- * Android 13+ routes deleteAssetsAsync through the system confirm dialog —
- * a denial throws, which maps to the 'denied' outcome (nothing was deleted,
- * so nothing is marked missing).
+ * v2.4: PRIVATE files (downloads + vault) are deleted straight from the app
+ * sandbox — no system dialog. GALLERY files still go through
+ * deleteAssetsAsync: Android 13+ routes it through the system confirm dialog,
+ * and a denial throws, which maps to the 'denied' outcome (nothing was
+ * deleted, so nothing is marked missing).
  */
 
 export type DeleteOutcome = 'ok' | 'denied' | 'error';
 
-/** Deletes the files of the given video ids from the device gallery. */
+/** Deletes the files of the given video ids from the device. */
 export async function deleteVideosFromDevice(videoIds: string[]): Promise<DeleteOutcome> {
   if (videoIds.length === 0) {
     return 'ok';
   }
+  const videos = libraryStore.getState().videos;
+  const galleryIds: string[] = [];
+  const privateIds: string[] = [];
+  for (const id of videoIds) {
+    const v = videos.get(id);
+    if (!v) {
+      continue;
+    }
+    if (v.storage === 'private') {
+      privateIds.push(id);
+    } else {
+      galleryIds.push(id);
+    }
+  }
+
+  const db = await openDatabase();
+
+  // Private files: an in-sandbox unlink, immediate and silent.
+  for (const id of privateIds) {
+    const v = videos.get(id);
+    if (v) {
+      deletePrivateFile(v.uri);
+    }
+    await videosRepo.markMissing(db, id);
+  }
+  if (privateIds.length > 0) {
+    libraryStore.getState().markVideosMissing(privateIds);
+  }
+
+  if (galleryIds.length === 0) {
+    return 'ok';
+  }
   if (!(await hasVideoPermission())) {
-    return 'denied';
+    return privateIds.length > 0 ? 'ok' : 'denied';
   }
   try {
-    await MediaLibrary.deleteAssetsAsync(videoIds);
+    await MediaLibrary.deleteAssetsAsync(galleryIds);
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     appendErrorLog({
@@ -38,14 +73,13 @@ export async function deleteVideosFromDevice(videoIds: string[]): Promise<Delete
       stack: err.stack,
       at: Date.now(),
     });
-    // The system dialog was cancelled/denied — the files are still there.
+    // The system dialog was cancelled/denied — those files are still there.
     return 'denied';
   }
-  const db = await openDatabase();
-  for (const id of videoIds) {
+  for (const id of galleryIds) {
     await videosRepo.markMissing(db, id);
   }
-  libraryStore.getState().markVideosMissing(videoIds);
+  libraryStore.getState().markVideosMissing(galleryIds);
   return 'ok';
 }
 

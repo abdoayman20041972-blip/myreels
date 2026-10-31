@@ -366,16 +366,50 @@ function FeedScreenInner({
           }
           const willHide = v.is_hidden === 0;
           const id = v.id;
-          void useLibraryStore.getState().setVideoHidden(id, willHide).then(() => {
-            // Drop it from the open queue when it no longer belongs to this
-            // scope; the user lands on the next video.
-            const currentScope = store.getState().scope;
-            if ((currentScope === 'hidden') !== willHide) {
-              store.getState().removeFromQueue(id);
+          void useLibraryStore.getState().setVideoHidden(id, willHide).then((outcome) => {
+            if (outcome === 'no-op') {
+              return;
             }
-            useUiStore
-              .getState()
-              .showToast(willHide ? strings.movedToHiddenToast : strings.unhiddenToast);
+            if (outcome === 'ok') {
+              const ui = useUiStore.getState();
+              if (willHide) {
+                // The hidden feed is the only scope that keeps it.
+                if (store.getState().scope !== 'hidden') {
+                  store.getState().removeFromQueue(id);
+                }
+                ui.showToast(strings.movedToHiddenToast);
+              } else {
+                // Un-hide relinks the row to a NEW gallery asset id.
+                store.getState().removeFromQueue(id);
+                ui.showToast(strings.unhiddenToast);
+              }
+            } else if (outcome === 'denied') {
+              useUiStore.getState().showToast(strings.hideDeniedToast);
+            } else if (outcome === 'no-permission') {
+              useUiStore.getState().showToast(strings.unhideNoPermissionToast);
+            } else {
+              useUiStore
+                .getState()
+                .showToast(willHide ? strings.hideFailedToast : strings.unhideFailedToast);
+            }
+          });
+        }}
+        onExportToGallery={() => {
+          const v = sheetVideo;
+          if (!v) {
+            return;
+          }
+          const id = v.id;
+          void useLibraryStore.getState().movePrivateToGallery(id).then((outcome) => {
+            if (outcome === 'ok') {
+              // The row was relinked to a new gallery id — this id is stale.
+              store.getState().removeFromQueue(id);
+              useUiStore.getState().showToast(strings.saveToGalleryToast);
+            } else if (outcome === 'no-permission') {
+              useUiStore.getState().showToast(strings.saveToGalleryNoPermissionToast);
+            } else if (outcome !== 'no-op') {
+              useUiStore.getState().showToast(strings.saveToGalleryFailedToast);
+            }
           });
         }}
       />

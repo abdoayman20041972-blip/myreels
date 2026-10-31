@@ -1,5 +1,4 @@
 import * as LegacyFS from 'expo-file-system/legacy';
-import * as MediaLibrary from 'expo-media-library/legacy';
 import { parseHls } from '../domain/hls';
 import {
   ORIGINAL_LABEL,
@@ -25,7 +24,8 @@ import {
 } from '../domain/cobalt';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
-import { syncLibrary } from './mediaSync';
+import { moveIntoPrivate, probeDimensions, probeDurationMs, deletePrivateFile } from './privateStore';
+import { useLibraryStore } from '../state/libraryStore';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
@@ -37,6 +37,10 @@ import { appendErrorLog } from '../ui/errorLog';
  *    rest of the JavaScript-built platforms. Social links go to cobalt FIRST
  *    (local parsing is useless there); every other link only falls back to it
  *    when the page itself published nothing.
+ *
+ * v2.4: finished downloads move into the APP-PRIVATE storage and appear in
+ * the in-app "التنزيلات" folder — they never touch the phone gallery, so no
+ * media permission is needed to download.
  */
 
 export type ResolveOutcome =
@@ -185,16 +189,38 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
   }
 }
 
+/**
+ * v2.4 — a finished temp/cache file moves into the private downloads area,
+ * gets its metadata probed (best effort), and is registered in the library
+ * under the in-app "التنزيلات" folder.
+ */
+async function saveToPrivateDownloads(tempUri: string, preferredName: string): Promise<void> {
+  const { uri, filename } = await moveIntoPrivate(tempUri, preferredName, 'downloads');
+  try {
+    const [dims, durationMs] = await Promise.all([
+      probeDimensions(uri),
+      probeDurationMs(uri),
+    ]);
+    await useLibraryStore.getState().addDownloadedVideo({
+      uri,
+      filename,
+      durationMs,
+      width: dims.width,
+      height: dims.height,
+    });
+  } catch (error) {
+    // Registration failed — never leave an orphan file in the sandbox.
+    deletePrivateFile(uri);
+    throw error;
+  }
+}
+
 export async function resolveVideoOptions(input: string, cobalt?: CobaltConfig): Promise<ResolveOutcome> {
   const parsed = parseHttpUrl(input);
   if (!parsed) {
     return { status: 'invalid-url' };
   }
   try {
-    const perm = await MediaLibrary.requestPermissionsAsync(false, ['video']);
-    if (!perm.granted) {
-      return { status: 'no-permission' };
-    }
     const link = parsed.toString();
     const cfg = cobalt && cobalt.serverUrl.trim() ? cobalt : null;
 
@@ -247,10 +273,6 @@ function startFileDownload(candidate: VideoCandidate, onProgress?: (ratio: numbe
   const run = async (): Promise<DownloadOutcome> => {
     let tempUri: string | null = null;
     try {
-      const perm = await MediaLibrary.getPermissionsAsync(false, ['video']);
-      if (!perm.granted) {
-        return { status: 'no-permission' };
-      }
       const dir = `${LegacyFS.cacheDirectory ?? ''}myreels-downloads/`;
       await LegacyFS.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
       // v2.3: the cobalt server knows the real name (tunnel URLs do not).
@@ -278,8 +300,7 @@ function startFileDownload(candidate: VideoCandidate, onProgress?: (ratio: numbe
       if (!info.exists || info.size < MIN_VIDEO_BYTES) {
         throw new Error('invalid downloaded file (too small to be a video)');
       }
-      await MediaLibrary.createAssetAsync(result.uri);
-      void syncLibrary();
+      await saveToPrivateDownloads(result.uri, filename);
       return { status: 'ok', filename };
     } catch (error) {
       if (cancelled) {
@@ -313,11 +334,6 @@ function startHlsDownload(mediaUrl: string, onProgress?: (ratio: number | null) 
   const run = async (): Promise<DownloadOutcome> => {
     let uri: string | null = null;
     try {
-      const perm = await MediaLibrary.getPermissionsAsync(false, ['video']);
-      if (!perm.granted) {
-        job.cancel();
-        return { status: 'no-permission' };
-      }
       const res = await job.result;
       if (res.status === 'cancelled') {
         return { status: 'cancelled' };
@@ -331,8 +347,7 @@ function startHlsDownload(mediaUrl: string, onProgress?: (ratio: number | null) 
       if (!info.exists || info.size < MIN_VIDEO_BYTES) {
         throw new Error('invalid downloaded file (too small to be a video)');
       }
-      await MediaLibrary.createAssetAsync(uri);
-      void syncLibrary();
+      await saveToPrivateDownloads(uri, res.filename);
       return { status: 'ok', filename: res.filename };
     } catch (error) {
       const err = toError(error);

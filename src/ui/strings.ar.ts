@@ -149,7 +149,7 @@ export const strings = {
 
   // Download by link
   downloadSection: 'تنزيل برابط',
-  downloadHint: 'ألصق رابط فيديو مباشر أو صفحة أو بث m3u8 — وروابط تيك توك وانستجرام وغيرها تُحلّ عبر خادمك أدناه',
+  downloadHint: 'ألصق رابط فيديو مباشر أو صفحة أو بث m3u8 — وروابط تيك توك وانستجرام وغيرها تُحلّ عبر خادمك أدناه. تُحفظ التنزيلات داخل التطبيق فقط في مجلد «التنزيلات» ولا تظهر في معرض الهاتف',
   downloadPlaceholder: 'https://',
   downloadButton: 'تنزيل',
   downloadAnalyzing: 'جارٍ فحص الرابط…',
@@ -158,7 +158,7 @@ export const strings = {
   downloadCancelledToast: 'تم إلغاء التنزيل',
   downloadChooseQuality: 'اختر الجودة',
   downloadCancel: 'إلغاء',
-  downloadDoneToast: 'تم التنزيل وحُفظ في المعرض',
+  downloadDoneToast: 'تم التنزيل وحُفظ داخل التطبيق (مجلد التنزيلات)',
   downloadInvalidToast: 'الرابط غير صالح',
   downloadNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات والتخزين',
   downloadFailedToast: 'تعذّر التنزيل',
@@ -245,10 +245,22 @@ export const strings = {
   confirm: 'تأكيد',
   moveToHidden: 'نقل إلى المجلد الخفي',
   unhide: 'إظهار (إرجاع للمكتبة)',
-  movedToHiddenToast: 'تم النقل إلى المجلد الخفي',
+  movedToHiddenToast: 'تم النقل إلى المجلد الخفي — لم يعد يظهر في معرض الهاتف',
   unhiddenToast: 'تمت إعادة الفيديو إلى المكتبة',
   hiddenEmpty: 'لا توجد فيديوهات في المجلد الخفي',
-  hiddenNote: 'الإخفاء داخل التطبيق فقط، والملفات تبقى ظاهرة في معرض الهاتف',
+  hiddenNote: 'الفيديوهات هنا محفوظة داخل التطبيق فقط ولا تظهر في معرض الهاتف أو أي تطبيق آخر',
+  hideDeniedToast: 'تم إلغاء النقل — بقي الفيديو في معرض الهاتف',
+  hideFailedToast: 'تعذر نقل الفيديو إلى المجلد الخفي',
+  unhideFailedToast: 'تعذرت إعادة الفيديو إلى المعرض',
+  unhideNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
+  vaultMigratedToast: 'تم نقل الفيديوهات المخفية إلى داخل التطبيق — لم تعد تظهر في معرض الهاتف',
+
+  // Private downloads (v2.4)
+  downloadsFolder: 'التنزيلات',
+  saveToGallery: 'حفظ في المعرض',
+  saveToGalleryToast: 'تم حفظ الفيديو في معرض الهاتف',
+  saveToGalleryFailedToast: 'تعذر حفظ الفيديو في المعرض',
+  saveToGalleryNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
 
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',
@@ -269,7 +281,7 @@ export const strings = {
   // Delete from device (v2.2)
   deleteFromDevice: 'حذف من الجهاز',
   deleteVideoConfirmTitle: 'حذف من الجهاز',
-  deleteVideoConfirmBody: 'سيُحذف ملف الفيديو نهائيًا من معرض الهاتف، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
+  deleteVideoConfirmBody: 'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
   deleteDoneToast: 'تم حذف الفيديو من الجهاز',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',

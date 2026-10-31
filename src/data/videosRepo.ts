@@ -13,6 +13,7 @@ function mapVideoRow(row: unknown): VideoRow {
     uri: String(r.uri),
     filename: String(r.filename),
     folder_id: String(r.folder_id),
+    storage: r.storage === 'private' ? 'private' : 'gallery',
     duration_ms: Number(r.duration_ms),
     width: r.width == null ? null : Number(r.width),
     height: r.height == null ? null : Number(r.height),
@@ -55,8 +56,8 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
       await db.runAsync(
         `INSERT INTO videos
           (id, uri, filename, folder_id, duration_ms, width, height,
-           file_created_at, file_modified_at, added_to_library_at, is_missing)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+           file_created_at, file_modified_at, added_to_library_at, is_missing, storage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'gallery')
          ON CONFLICT(id) DO NOTHING`,
         [
           v.id,
@@ -115,10 +116,10 @@ export async function relinkMove(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, category)
+          playback_rate_custom, is_hidden, category, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, is_hidden, category
+              playback_rate_custom, is_hidden, category, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -183,6 +184,143 @@ export async function setHidden(
   hidden: boolean,
 ): Promise<void> {
   await db.runAsync(`UPDATE videos SET is_hidden = ? WHERE id = ?`, [hidden ? 1 : 0, id]);
+}
+
+/* ------------------------------------------------------------------ */
+/* v2.4 — private storage (app sandbox: link downloads + hidden vault) */
+/* ------------------------------------------------------------------ */
+
+export type PrivateInsert = {
+  id: string;
+  uri: string; // file:// uri inside the app sandbox
+  filename: string;
+  folder_id: string;
+  duration_ms: number;
+  width: number | null;
+  height: number | null;
+  file_created_at: number;
+  file_modified_at: number;
+};
+
+/** Inserts a brand-new private row (a finished link download). */
+export async function insertPrivateVideo(
+  db: SQLiteDatabase,
+  v: PrivateInsert,
+): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO videos
+       (id, uri, filename, folder_id, duration_ms, width, height,
+        file_created_at, file_modified_at, added_to_library_at, is_missing, storage)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'private')
+     ON CONFLICT(id) DO NOTHING`,
+    [
+      v.id,
+      v.uri,
+      v.filename,
+      v.folder_id,
+      v.duration_ms,
+      v.width,
+      v.height,
+      v.file_created_at,
+      v.file_modified_at,
+      Date.now(),
+    ],
+  );
+}
+
+/** A gallery file became private (hidden into the vault, or moved between
+ *  private areas): repoint the row at the sandbox file. Id stays the same so
+ *  likes/comments/watch state keep working. */
+export async function convertToPrivate(
+  db: SQLiteDatabase,
+  id: string,
+  v: { uri: string; filename: string; hidden: boolean },
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE videos SET storage = 'private', uri = ?, filename = ?, is_hidden = ? WHERE id = ?`,
+    [v.uri, v.filename, v.hidden ? 1 : 0, id],
+  );
+}
+
+/** Rollback of convertToPrivate: the row is a gallery asset again. */
+export async function revertToGallery(
+  db: SQLiteDatabase,
+  id: string,
+  v: { uri: string; filename: string },
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = 0 WHERE id = ?`,
+    [v.uri, v.filename, id],
+  );
+}
+
+/** A private file was exported back to the gallery: the new MediaStore asset
+ *  has a NEW id, so this is a relink (comments move with the row; user state
+ *  is copied; the row ends up as a normal gallery row). */
+export async function relinkToGallery(
+  db: SQLiteDatabase,
+  oldId: string,
+  scan: VideoScanInput,
+): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const old = await getVideoById(db, oldId);
+    if (!old) {
+      return;
+    }
+    await db.runAsync(
+      `INSERT INTO videos
+         (id, uri, filename, folder_id, duration_ms, width, height,
+          file_created_at, file_modified_at, added_to_library_at, is_missing,
+          watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
+          playback_rate_custom, is_hidden, category, storage)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+              watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
+              playback_rate_custom, 0, category, 'gallery'
+       FROM videos WHERE id = ?`,
+      [
+        scan.id,
+        scan.uri,
+        old.filename,
+        scan.folder_id,
+        scan.duration_ms,
+        scan.width,
+        scan.height,
+        old.file_created_at,
+        scan.file_modified_at,
+        old.added_to_library_at,
+        oldId,
+      ],
+    );
+    await db.runAsync(`UPDATE comments SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`DELETE FROM videos WHERE id = ?`, [oldId]);
+  });
+}
+
+/** Missing state for private rows (driven by file existence, not the scan). */
+export async function setMissingState(
+  db: SQLiteDatabase,
+  id: string,
+  missing: boolean,
+): Promise<void> {
+  await db.runAsync(`UPDATE videos SET is_missing = ? WHERE id = ?`, [
+    missing ? 1 : 0,
+    id,
+  ]);
+}
+
+/** One-shot metadata back-fill for private rows created without duration. */
+export async function backfillDuration(
+  db: SQLiteDatabase,
+  id: string,
+  durationMs: number,
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE videos SET duration_ms = ? WHERE id = ? AND duration_ms = 0`,
+    [durationMs, id],
+  );
 }
 
 export async function setPlaybackRate(
