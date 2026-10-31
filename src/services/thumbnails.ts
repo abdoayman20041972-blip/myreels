@@ -3,13 +3,40 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 
 /**
  * Lazy thumbnail generation with disk cache, max 2 concurrent jobs (plan 6.4).
+ *
+ * v3.0: the in-memory uri cache is capped (LRU-ish) — with thousands of
+ * videos an unbounded Map would grow forever on big library scrolls even
+ * though the cells themselves are virtualized away.
  */
 
 const MEMORY_CACHE = new Map<string, string>();
+const MEMORY_CACHE_MAX = 300;
 const INFLIGHT = new Map<string, Promise<string>>();
 const QUEUE: (() => void)[] = [];
 let activeJobs = 0;
 const MAX_CONCURRENCY = 2;
+
+/** Insert-order eviction: re-inserting a hit refreshes its recency. */
+function cachePut(key: string, value: string): void {
+  MEMORY_CACHE.delete(key);
+  MEMORY_CACHE.set(key, value);
+  if (MEMORY_CACHE.size > MEMORY_CACHE_MAX) {
+    const oldest = MEMORY_CACHE.keys().next().value;
+    if (oldest !== undefined) {
+      MEMORY_CACHE.delete(oldest);
+    }
+  }
+}
+
+function cacheGet(key: string): string | undefined {
+  const hit = MEMORY_CACHE.get(key);
+  if (hit !== undefined) {
+    // Refresh recency so recently shown cells survive eviction.
+    MEMORY_CACHE.delete(key);
+    MEMORY_CACHE.set(key, hit);
+  }
+  return hit;
+}
 
 function thumbsDir(): Directory {
   const dir = new Directory(Paths.cache, 'myreels-thumbs');
@@ -51,7 +78,7 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
  * disk when needed. The cached frame is taken at 1 second (plan 6.4).
  */
 export async function getThumbnail(videoId: string, videoUri: string): Promise<string> {
-  const cached = MEMORY_CACHE.get(videoId);
+  const cached = cacheGet(videoId);
   if (cached) {
     return cached;
   }
@@ -64,7 +91,7 @@ export async function getThumbnail(videoId: string, videoUri: string): Promise<s
     const dir = thumbsDir();
     const target = new File(dir, `${videoId}.jpg`);
     if (target.exists) {
-      MEMORY_CACHE.set(videoId, target.uri);
+      cachePut(videoId, target.uri);
       return target.uri;
     }
     try {
@@ -75,11 +102,11 @@ export async function getThumbnail(videoId: string, videoUri: string): Promise<s
       try {
         const tmp = new File(result.uri);
         tmp.move(target);
-        MEMORY_CACHE.set(videoId, target.uri);
+        cachePut(videoId, target.uri);
         return target.uri;
       } catch {
         // Move failed: use the original temp file.
-        MEMORY_CACHE.set(videoId, result.uri);
+        cachePut(videoId, result.uri);
         return result.uri;
       }
     } catch (error) {

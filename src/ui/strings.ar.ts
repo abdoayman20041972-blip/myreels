@@ -295,6 +295,10 @@ export const strings = {
   bulkRestoreFailedToast: 'تعذرت إعادة بعض الفيديوهات',
   bulkNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
 
+  // v3.0 — 20-per-batch selection cap
+  selectionLimitLabel: 'الحد %1 فيديو في المرة',
+  selectionLimitToast: 'الحد الأقصى ٢٠ فيديو في المرة — أنجز هذه المجموعة ثم حدد التالية',
+
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',
   hiddenBiometric: 'فتح المجلد الخفي بالبصمة',
@@ -338,6 +342,20 @@ export const strings = {
   preparing: 'جارٍ التهيئة…',
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
   sendErrorLog: 'إرسال سجل الأخطاء',
+
+  // v3.0 — settings sub-pages (grouped, tappable sections)
+  settingsGroupsSection: 'الأقسام',
+  dataSection: 'البيانات والحذف',
+  playbackGroupHint: 'الصوت والاهتزاز والسرعة وإخفاء المشاهدة',
+  appearanceGroupHint: 'اللون والأسماء وسُمك شريط التقدم',
+  gesturesGroupHint: 'النقر المزدوج والضغط المطوّل والسحب والقرص',
+  privacyGroupHint: 'قفل التطبيق والمجلد الخفي وكلمة السر',
+  libraryGroupHint: 'الفحص والإحصائيات وأذونات الوصول',
+  downloadGroupHint: 'روابط مباشرة وروابط المنصات عبر خادمك',
+  dataGroupHint: 'إعادة تعيين سجل المشاهدة والحذف اليومي',
+  commentsGroupHint: 'كل تعليقاتك وعلى أي فيديو كانت',
+  unknownSettingsGroup: 'قسم غير معروف',
+  backToSettings: 'العودة إلى الإعدادات',
 
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',

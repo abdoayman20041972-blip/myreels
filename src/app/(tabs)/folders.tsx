@@ -151,6 +151,17 @@ export default function FoldersTab() {
     />
   );
 
+  // v3.0 — stable handler for search-result taps (keeps grid cells memoized).
+  const openVideoInItsFolder = useCallback(
+    (videoId: string) => {
+      // Open inside the video's own folder feed (full context,
+      // immune to the general feed's hide-watched filter).
+      const folderId = videos.get(videoId)?.folder_id ?? 'unsorted';
+      router.push(`/feed/${folderId}?startVideoId=${videoId}`);
+    },
+    [videos, router],
+  );
+
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
       <View style={styles.headerRow}>
@@ -192,29 +203,26 @@ export default function FoldersTab() {
       </View>
 
       {searchResults ? (
-        <ScrollView
-          contentContainerStyle={styles.gridWrap}
-          refreshControl={refreshControl}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={styles.resultsTitle}>
+        // v3.0 — the grid virtualizes itself; the pull-to-refresh control and
+        // the keyboard-tap policy forward straight into its FlatList.
+        <>
+          <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]}>
             {strings.searchResults} · {searchResults.length} {strings.videosCount}
           </Text>
           {searchResults.length === 0 ? (
             <Text style={styles.searchEmpty}>{strings.searchEmpty}</Text>
           ) : (
             <VideoGrid
+              style={styles.gridFlex}
               videos={searchResults}
               commentCounts={commentCounts}
-              onVideoPress={(videoId) => {
-                // Open inside the video's own folder feed (full context,
-                // immune to the general feed's hide-watched filter).
-                const folderId = videos.get(videoId)?.folder_id ?? 'unsorted';
-                router.push(`/feed/${folderId}?startVideoId=${videoId}`);
-              }}
+              onVideoPress={openVideoInItsFolder}
+              contentContainerStyle={styles.gridWrap}
+              refreshControl={refreshControl}
+              keyboardShouldPersistTaps="handled"
             />
           )}
-        </ScrollView>
+        </>
       ) : isEmpty ? (
         <ScrollView
           contentContainerStyle={styles.emptyWrap}
@@ -326,6 +334,9 @@ const styles = StyleSheet.create({
   gridWrap: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
+  },
+  gridFlex: {
+    flex: 1,
   },
   grid: {
     flexDirection: 'row',

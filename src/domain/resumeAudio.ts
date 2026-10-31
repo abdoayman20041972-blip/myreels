@@ -15,12 +15,20 @@ export const RESUME_MUTE_MIN_BACKGROUND_MS = 1500;
  * True when the app was away long enough to count as a real leave, so the
  * session must come back MUTED (like a fresh launch) until the user touches
  * the volume keys.
+ *
+ * v3.0: a system dialog in flight (or just closed, grace window) also means
+ * "not really leaving" — the same rule that keeps the fingerprint off bulk
+ * moves/deletes keeps the mute-off state stable across a delete confirm.
  */
 export function shouldMuteOnResume(
   backgroundedAt: number | null,
   now: number,
   minBackgroundMs: number = RESUME_MUTE_MIN_BACKGROUND_MS,
+  lockSuppressedUntil: number = 0,
 ): boolean {
+  if (lockSuppressedUntil > 0 && now < lockSuppressedUntil) {
+    return false;
+  }
   return backgroundedAt != null && now - backgroundedAt >= minBackgroundMs;
 }
 

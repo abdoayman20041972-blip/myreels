@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { shouldLockOnResume } from '@/domain/lockLogic';
+import { isLockSuppressed, shouldLockOnResume } from '@/domain/lockLogic';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -23,6 +23,10 @@ import { absoluteFill, colors, fonts, fontSizes, radius, spacing } from '@/ui/th
  * - v2.3.2: a link download in flight SUPPRESSES re-locking — link downloads
  *   mean hopping out to copy the URL and straight back, and a fingerprint
  *   prompt on every hop was the complaint.
+ * - v3.0: a SYSTEM dialog in flight (bulk delete/export confirm on Android
+ *   13+) suppresses re-locking too, plus a 2.5s grace window after it closes
+ *   — the fingerprint is ONLY for app entry and hidden-folder entry, never
+ *   for a move/delete the user just confirmed.
  * - Hardware back is swallowed while locked.
  */
 export function AppLockGate(): React.JSX.Element | null {
@@ -39,10 +43,12 @@ export function AppLockGate(): React.JSX.Element | null {
         useUiStore.getState().setHiddenUnlocked(false);
       } else if (state === 'active') {
         const s = useSettingsStore.getState();
+        const ui = useUiStore.getState();
         if (
           s.appLockEnabled &&
           !authBusy &&
-          !useUiStore.getState().downloadActive &&
+          !ui.downloadActive &&
+          !isLockSuppressed(ui.systemDialogActive, ui.lockSuppressedUntil, Date.now()) &&
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
         ) {
           useLockStore.getState().setLocked(true);
@@ -71,7 +77,6 @@ export function AppLockGate(): React.JSX.Element | null {
     if (locked && appLockEnabled) {
       runPrompt();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked, appLockEnabled]);
 
   // Block the hardware back button while locked.

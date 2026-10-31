@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Icon } from '@/ui/Icon';
-import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
 import type { VideoRow } from '@/data/types';
@@ -19,6 +28,13 @@ import type { VideoRow } from '@/data/types';
  * unseen dot makes room for the check circle while active.
  * v2.6: app-only videos (is_private=1) carry a shield-checkmark pill at the
  * top-center — "هذا الفيديو داخل التطبيق فقط".
+ *
+ * v3.0 — PERFORMANCE REBUILD (the "selection is very slow on big folders"
+ * fix): the grid is a VIRTUALIZED FlatList now (numColumns=3, only the
+ * visible window is mounted) and every cell is React.memo'd with stable
+ * handlers, so toggling a checkmark re-renders exactly ONE cell instead of
+ * the whole library. A 10,000-video folder now costs the same as a
+ * 30-video one.
  */
 
 export type GridSelection = {
@@ -35,6 +51,11 @@ type VideoGridProps = {
   onVideoLongPress?: ((videoId: string) => void) | null;
   /** v2.5: multi-select state (optional — omitted outside selection mode). */
   selection?: GridSelection | null;
+  /** v3.0: the grid virtualizes ITSELF — these forward to the FlatList. */
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  refreshControl?: React.ReactElement | null;
+  keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+  style?: StyleProp<{ flex?: number }>;
 };
 
 type ThumbState = { uri: string | null; failed: boolean };
@@ -133,51 +154,97 @@ function ThumbCell({
   );
 }
 
+/** One grid cell: pressable wrapper + memoized thumbnail content. The memo
+ *  comparison is what makes selection cheap — only the cell whose `selected`
+ *  flip actually changed re-renders. */
+const GridCell = memo(function GridCell({
+  video,
+  counts,
+  selectable,
+  selected,
+  onPress,
+  onLongPress,
+}: {
+  video: VideoRow;
+  counts: Record<string, number>;
+  selectable: boolean;
+  selected: boolean;
+  onPress: (videoId: string) => void;
+  onLongPress?: ((videoId: string) => void) | null;
+}): React.JSX.Element {
+  return (
+    <Pressable
+      style={styles.cellWrap}
+      onPress={() => onPress(video.id)}
+      onLongPress={onLongPress ? () => onLongPress(video.id) : undefined}
+      delayLongPress={350}
+      accessibilityLabel={video.filename}
+    >
+      <ThumbCell video={video} counts={counts} selectable={selectable} selected={selected} />
+    </Pressable>
+  );
+});
+
 export function VideoGrid({
   videos,
   commentCounts,
   onVideoPress,
   onVideoLongPress,
   selection,
+  contentContainerStyle,
+  refreshControl,
+  keyboardShouldPersistTaps,
+  style,
 }: VideoGridProps): React.JSX.Element {
   const selecting = selection?.active === true;
+
+  const renderItem = useCallback(
+    ({ item }: { item: VideoRow }) => (
+      <GridCell
+        video={item}
+        counts={commentCounts}
+        selectable={selecting}
+        selected={selecting && selection ? selection.isSelected(item.id) : false}
+        onPress={selecting && selection ? selection.onToggle : onVideoPress}
+        onLongPress={onVideoLongPress}
+      />
+    ),
+    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts],
+  );
+
+  const keyExtractor = useCallback((item: VideoRow) => item.id, []);
+
   return (
-    <View style={styles.grid}>
-      {videos.map((video) => (
-        <Pressable
-          key={video.id}
-          style={styles.cellWrap}
-          onPress={
-            selecting && selection
-              ? () => selection.onToggle(video.id)
-              : () => onVideoPress(video.id)
-          }
-          onLongPress={onVideoLongPress ? () => onVideoLongPress(video.id) : undefined}
-          delayLongPress={350}
-          accessibilityLabel={video.filename}
-        >
-          <ThumbCell
-            video={video}
-            counts={commentCounts}
-            selectable={selecting}
-            selected={selecting && selection ? selection.isSelected(video.id) : false}
-          />
-        </Pressable>
-      ))}
-    </View>
+    <FlatList
+      style={style}
+      data={videos}
+      keyExtractor={keyExtractor}
+      renderItem={renderItem}
+      numColumns={3}
+      // v3.0: virtualization tuning — ~30 cells (10 rows) cover the viewport
+      // plus scroll-ahead; the rest mount as the user scrolls.
+      initialNumToRender={30}
+      maxToRenderPerBatch={15}
+      windowSize={5}
+      updateCellsBatchingPeriod={40}
+      removeClippedSubviews
+      contentContainerStyle={[styles.gridContent, contentContainerStyle]}
+      refreshControl={refreshControl ?? undefined}
+      keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+      showsVerticalScrollIndicator={false}
+    />
   );
 }
 
 const CELL_GAP = 2;
 
 const styles = StyleSheet.create({
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  gridContent: {
     marginHorizontal: -CELL_GAP / 2,
   },
   cellWrap: {
-    width: '33.3333%',
+    // In numColumns mode every column gets an equal flex share.
+    flex: 1 / 3,
     padding: CELL_GAP / 2,
   },
   cell: {

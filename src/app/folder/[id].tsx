@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -31,6 +31,11 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  * rows and marked rows: the bar is SELECTION-AWARE — "خاصة بالتطبيق" shows
  * while the batch still contains gallery rows, "للمكتبة" while it contains
  * app-only rows, hide/delete are always offered.
+ *
+ * v3.0 — PERFORMANCE: the grid virtualizes itself now (no outer ScrollView),
+ * all grid handlers are useCallback-stable so a selection toggle re-renders
+ * one cell, the batch is capped at 20 (useVideoSelection), and the busy bar
+ * shows live progress (n/20) fed by the store's onProgress callbacks.
  */
 type Filter = 'all' | 'unseen' | 'liked';
 
@@ -54,6 +59,7 @@ export default function FolderDetailScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortMode>('newest');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const showToast = useUiStore((s) => s.showToast);
   const selection = useVideoSelection();
 
@@ -93,73 +99,117 @@ export default function FolderDetailScreen() {
 
   // ---- v2.5 bulk operations ----
 
+  // The selection set only ever contains ids from THIS screen, and the cap
+  // keeps it at 20 — so reading it directly is both correct and O(batch).
   const selectedIds = useMemo(
-    () => folderVideos.filter((v) => selection.isSelected(v.id)).map((v) => v.id),
-    [folderVideos, selection],
+    () => Array.from(selection.selected),
+    [selection.selected],
   );
 
-  const confirmBulkMove = (
-    titleKey: string,
-    body: string,
-    run: () => Promise<{ moved: number; denied: boolean; failed: number; noPermission: boolean }>,
-  ) => {
-    Alert.alert(titleKey, `${body}\n\n${strings.bulkSystemDialogNote}`, [
-      { text: strings.cancel, style: 'cancel' },
-      {
-        text: strings.ok,
-        onPress: () => {
-          setBulkBusy(true);
-          void run().then((outcome) => {
-            setBulkBusy(false);
-            selection.exit();
-            if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
-              showToast(`${strings.bulkMovedToast} (${outcome.moved})`);
-            } else if (outcome.moved > 0) {
-              showToast(strings.bulkMovedPartialToast);
-            } else if (outcome.denied) {
-              showToast(strings.bulkDeniedToast);
-            } else if (outcome.noPermission) {
-              showToast(strings.bulkNoPermissionToast);
-            } else {
-              showToast(strings.bulkFailedToast);
-            }
-          });
-        },
-      },
-    ]);
-  };
+  // v3.0 — toast once when the 20-cap rejects a tap.
+  useEffect(() => {
+    if (selection.limitReached) {
+      showToast(strings.selectionLimitToast);
+      selection.clearLimitReached();
+    }
+  }, [selection.limitReached, selection.clearLimitReached, showToast]);
 
-  const bulkMakeAppOnly = () => {
-    const n = selectedIds.length;
-    confirmBulkMove(
-      strings.bulkAppOnlyTitle,
-      `${n} ${strings.videosCount} — ${strings.appOnlyNote}`,
-      () => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds),
-    );
-  };
-
-  const bulkToHidden = () => {
-    const n = selectedIds.length;
-    confirmBulkMove(
-      strings.bulkMoveHiddenTitle,
-      `${n} ${strings.videosCount} — ${strings.moveToHidden}: ${strings.hiddenNote}`,
-      () => useLibraryStore.getState().hideVideosBulk(selectedIds),
-    );
-  };
-
-  const bulkRestore = () => {
-    const n = selectedIds.length;
-    Alert.alert(
-      strings.bulkRestoreTitle,
-      `${n} ${strings.videosCount}`,
-      [
+  const confirmBulkMove = useCallback(
+    (
+      titleKey: string,
+      body: string,
+      run: (onProgress: (done: number, total: number) => void) => Promise<{
+        moved: number;
+        denied: boolean;
+        failed: number;
+        noPermission: boolean;
+      }>,
+      onDone: (outcome: {
+        moved: number;
+        denied: boolean;
+        failed: number;
+        noPermission: boolean;
+      }) => void,
+    ) => {
+      Alert.alert(titleKey, `${body}\n\n${strings.bulkSystemDialogNote}`, [
         { text: strings.cancel, style: 'cancel' },
         {
           text: strings.ok,
           onPress: () => {
             setBulkBusy(true);
-            void useLibraryStore.getState().restoreToLibraryBulk(selectedIds).then((outcome) => {
+            setBulkProgress(null);
+            void run((done, total) => setBulkProgress({ done, total })).then((outcome) => {
               setBulkBusy(false);
+              setBulkProgress(null);
+              selection.exit();
+              onDone(outcome);
+            });
+          },
+        },
+      ]);
+    },
+    [selection],
+  );
+
+  const bulkMakeAppOnly = useCallback(() => {
+    const n = selectedIds.length;
+    confirmBulkMove(
+      strings.bulkAppOnlyTitle,
+      `${n} ${strings.videosCount} — ${strings.appOnlyNote}`,
+      (onProgress) => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds, onProgress),
+      (outcome) => {
+        if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
+          showToast(`${strings.bulkMovedToast} (${outcome.moved})`);
+        } else if (outcome.moved > 0) {
+          showToast(strings.bulkMovedPartialToast);
+        } else if (outcome.denied) {
+          showToast(strings.bulkDeniedToast);
+        } else if (outcome.noPermission) {
+          showToast(strings.bulkNoPermissionToast);
+        } else {
+          showToast(strings.bulkFailedToast);
+        }
+      },
+    );
+  }, [selectedIds, confirmBulkMove, showToast]);
+
+  const bulkToHidden = useCallback(() => {
+    const n = selectedIds.length;
+    confirmBulkMove(
+      strings.bulkMoveHiddenTitle,
+      `${n} ${strings.videosCount} — ${strings.moveToHidden}: ${strings.hiddenNote}`,
+      (onProgress) => useLibraryStore.getState().hideVideosBulk(selectedIds, onProgress),
+      (outcome) => {
+        if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
+          showToast(`${strings.bulkMovedToast} (${outcome.moved})`);
+        } else if (outcome.moved > 0) {
+          showToast(strings.bulkMovedPartialToast);
+        } else if (outcome.denied) {
+          showToast(strings.bulkDeniedToast);
+        } else if (outcome.noPermission) {
+          showToast(strings.bulkNoPermissionToast);
+        } else {
+          showToast(strings.bulkFailedToast);
+        }
+      },
+    );
+  }, [selectedIds, confirmBulkMove, showToast]);
+
+  const bulkRestore = useCallback(() => {
+    const n = selectedIds.length;
+    Alert.alert(strings.bulkRestoreTitle, `${n} ${strings.videosCount}`, [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.ok,
+        onPress: () => {
+          setBulkBusy(true);
+          setBulkProgress(null);
+          void useLibraryStore
+            .getState()
+            .restoreToLibraryBulk(selectedIds, (done, total) => setBulkProgress({ done, total }))
+            .then((outcome) => {
+              setBulkBusy(false);
+              setBulkProgress(null);
               selection.exit();
               if (outcome.noPermission) {
                 showToast(strings.bulkNoPermissionToast);
@@ -169,13 +219,12 @@ export default function FolderDetailScreen() {
                 showToast(`${strings.bulkRestoreDoneToast} (${outcome.ok})`);
               }
             });
-          },
         },
-      ],
-    );
-  };
+      },
+    ]);
+  }, [selectedIds, selection, showToast]);
 
-  const bulkDelete = () => {
+  const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
     Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
       { text: strings.cancel, style: 'cancel' },
@@ -184,8 +233,12 @@ export default function FolderDetailScreen() {
         style: 'destructive',
         onPress: () => {
           setBulkBusy(true);
-          void deleteVideosFromDevice(selectedIds).then((outcome) => {
+          setBulkProgress(null);
+          void deleteVideosFromDevice(selectedIds, (done, total) =>
+            setBulkProgress({ done, total }),
+          ).then((outcome) => {
             setBulkBusy(false);
+            setBulkProgress(null);
             selection.exit();
             if (outcome === 'ok') {
               showToast(`${strings.deleteDoneToast} (${n})`);
@@ -198,14 +251,20 @@ export default function FolderDetailScreen() {
         },
       },
     ]);
-  };
+  }, [selectedIds, selection, showToast]);
 
   const selectionActions = useMemo<SelectionAction[]>(() => {
     // v2.6: one folder mixes gallery rows and app-only rows — offer each
-    // action only while the batch can still use it.
-    const selectedRows = folderVideos.filter((v) => selection.isSelected(v.id));
-    const hasGalleryRow = selectedRows.some((v) => v.storage === 'gallery');
-    const hasAppOnlyRow = selectedRows.some((v) => v.is_private === 1);
+    // action only while the batch can still use it. v3.0: O(batch) lookups
+    // against the videos Map (the batch is capped at 20).
+    const hasGalleryRow = selectedIds.some((id) => {
+      const v = videos.get(id);
+      return v != null && v.storage === 'gallery';
+    });
+    const hasAppOnlyRow = selectedIds.some((id) => {
+      const v = videos.get(id);
+      return v != null && v.is_private === 1;
+    });
     const actions: SelectionAction[] = [];
     if (hasGalleryRow) {
       actions.push({
@@ -228,10 +287,29 @@ export default function FolderDetailScreen() {
       { key: 'delete', label: strings.bulkDelete, icon: 'trash-outline', destructive: true, onPress: bulkDelete },
     );
     return actions;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [folderVideos, selection]);
+  }, [selectedIds, videos, bulkMakeAppOnly, bulkRestore, bulkToHidden, bulkDelete]);
 
-  const allSelected = selection.active && selectedIds.length === folderVideos.length;
+  const allSelected =
+    selection.active && folderVideos.length > 0 && selectedIds.length === folderVideos.length;
+
+  // v3.0 — stable grid handlers: identity changes only when the MODE flips,
+  // so a checkmark toggle re-renders exactly one memoized cell.
+  const handleVideoPress = useCallback(
+    (videoId: string) => {
+      router.push(`/feed/${folderId}?startVideoId=${videoId}`);
+    },
+    [router, folderId],
+  );
+  const handleVideoLongPress = useCallback(
+    (videoId: string) => {
+      // Enter selection ONCE; a long-press while already selecting must
+      // not reset the user's current selection.
+      if (!selection.active) {
+        selection.enter(videoId);
+      }
+    },
+    [selection],
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
@@ -250,7 +328,11 @@ export default function FolderDetailScreen() {
             <Text style={styles.title} numberOfLines={1}>
               {selection.count} {strings.selectedCountLabel}
             </Text>
-            <Text style={styles.subtitle}>{title}</Text>
+            {/* v3.0 — live cap indicator so "why can't I select more" is
+                never a mystery. */}
+            <Text style={styles.subtitle}>
+              {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
+            </Text>
           </View>
           <Pressable
             style={[styles.selectToggle, { borderColor: accent }]}
@@ -335,25 +417,21 @@ export default function FolderDetailScreen() {
         </View>
       ) : null}
 
-      <ScrollView contentContainerStyle={styles.gridWrap}>
-        {folderVideos.length === 0 ? (
-          <Text style={styles.empty}>{strings.emptyFolder}</Text>
-        ) : (
-          <VideoGrid
-            videos={folderVideos}
-            commentCounts={commentCounts}
-            onVideoPress={(videoId) => router.push(`/feed/${folderId}?startVideoId=${videoId}`)}
-            onVideoLongPress={(videoId) => {
-              // Enter selection ONCE; a long-press while already selecting must
-              // not reset the user's current selection.
-              if (!selection.active) {
-                selection.enter(videoId);
-              }
-            }}
-            selection={selection.active ? selection : null}
-          />
-        )}
-      </ScrollView>
+      {/* v3.0 — the grid virtualizes itself (FlatList inside); no outer
+          ScrollView anymore, so 10,000 videos cost like 30. */}
+      {folderVideos.length === 0 ? (
+        <Text style={styles.empty}>{strings.emptyFolder}</Text>
+      ) : (
+        <VideoGrid
+          style={styles.gridFlex}
+          videos={folderVideos}
+          commentCounts={commentCounts}
+          onVideoPress={handleVideoPress}
+          onVideoLongPress={handleVideoLongPress}
+          selection={selection.active ? selection : null}
+          contentContainerStyle={styles.gridWrap}
+        />
+      )}
 
       {/* v2.5 — bottom bulk-action bar (only while selecting). */}
       {selection.active && selection.count > 0 && !bulkBusy ? (
@@ -361,7 +439,12 @@ export default function FolderDetailScreen() {
       ) : null}
       {bulkBusy ? (
         <View style={styles.busyBar} pointerEvents="auto">
-          <Text style={styles.busyText}>{strings.preparing}</Text>
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+          <Text style={styles.busyText}>
+            {bulkProgress
+              ? `${strings.preparing} — ${bulkProgress.done} / ${bulkProgress.total}`
+              : strings.preparing}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -464,6 +547,9 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     paddingBottom: spacing.xxl,
   },
+  gridFlex: {
+    flex: 1,
+  },
   empty: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
@@ -479,8 +565,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.elevated,
     borderTopLeftRadius: radius.card,
     borderTopRightRadius: radius.card,
-    paddingVertical: spacing.lg,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
   },
   busyText: {
     color: colors.textSecondary,

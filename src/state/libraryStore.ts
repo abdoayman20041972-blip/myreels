@@ -45,6 +45,9 @@ export type BulkMoveOutcome = {
   noPermission: boolean;
 };
 
+/** v3.0 — progress reporter for bulk operations (drives the busy bar). */
+export type BulkProgress = (done: number, total: number) => void;
+
 /** v2.5 — outcome of a bulk restore to the phone gallery (unhide / private folder). */
 export type BulkRestoreOutcome = {
   ok: number;
@@ -97,14 +100,20 @@ type LibraryState = {
    *  visible in the reels. Undo = movePrivateToGallery / restoreToLibraryBulk. */
   setVideoAppOnly: (videoId: string) => Promise<PrivateMoveOutcome>;
   /** v2.5: bulk hide (gallery originals removed with ONE system dialog). */
-  hideVideosBulk: (videoIds: string[]) => Promise<BulkMoveOutcome>;
+  hideVideosBulk: (videoIds: string[], onProgress?: BulkProgress) => Promise<BulkMoveOutcome>;
   /** v2.6: bulk mark "خاص بالتطبيق" (ONE system dialog for originals); each
    *  video stays in its own folder. */
-  markVideosAppOnlyBulk: (videoIds: string[]) => Promise<BulkMoveOutcome>;
+  markVideosAppOnlyBulk: (
+    videoIds: string[],
+    onProgress?: BulkProgress,
+  ) => Promise<BulkMoveOutcome>;
   /** v2.6: bulk restore to the phone gallery — un-hides vault rows, returns
    *  app-only rows (export + relink), flips legacy hidden flags. A HIDDEN
    *  app-only row goes back to its app-only state (not to the gallery). */
-  restoreToLibraryBulk: (videoIds: string[]) => Promise<BulkRestoreOutcome>;
+  restoreToLibraryBulk: (
+    videoIds: string[],
+    onProgress?: BulkProgress,
+  ) => Promise<BulkRestoreOutcome>;
   /** v2.4: move a private (non-hidden) download back into the phone gallery. */
   movePrivateToGallery: (videoId: string) => Promise<PrivateMoveOutcome>;
   /** v2.4: register a finished link download in the private downloads folder. */
@@ -370,6 +379,7 @@ function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
 async function moveVideosToArea(
   videoIds: readonly string[],
   area: 'vault' | 'private',
+  onProgress?: BulkProgress,
 ): Promise<BulkMoveOutcome> {
   const { getState, setState } = libraryStore;
   const hidden = area === 'vault';
@@ -393,6 +403,11 @@ async function moveVideosToArea(
   }
 
   const db = await openDatabase();
+  let done = 0;
+  const report = (): void => {
+    done += 1;
+    onProgress?.(done, rows.length);
+  };
 
   const pendingUpdates = new Map<string, VideoRow>();
   const galleryCopies: {
@@ -404,6 +419,7 @@ async function moveVideosToArea(
   for (const row of rows) {
     if (isInPrivateArea(row, area)) {
       result.noOp += 1;
+      report();
       continue;
     }
     if (row.storage === 'private') {
@@ -429,6 +445,7 @@ async function moveVideosToArea(
         logMoveFailure(`move-to-${area}(sandbox)`, error);
         result.failed += 1;
       }
+      report();
       continue;
     }
     // Gallery row: copy now, delete the original after the whole batch.
@@ -453,6 +470,7 @@ async function moveVideosToArea(
       // already logged inside privateStore — the row stays a gallery row
       result.failed += 1;
     }
+    report();
   }
 
   if (galleryCopies.length > 0) {
@@ -460,24 +478,7 @@ async function moveVideosToArea(
       // No permission: roll the gallery part back, keep the sandbox moves.
       result.noPermission = true;
       result.failed += galleryCopies.length;
-      for (const g of galleryCopies) {
-        await videosRepo.revertToGallery(db, g.id, {
-          uri: g.original.uri,
-          filename: g.original.filename,
-          isHidden: g.original.is_hidden === 1,
-          folderId: g.original.folder_id,
-        });
-        privateStore.deletePrivateFile(g.copy.uri);
-        pendingUpdates.delete(g.id);
-      }
-    } else {
-      try {
-        // ONE call = ONE system dialog for the entire batch.
-        await privateStore.deleteFromGallery(galleryCopies.map((g) => g.id));
-        result.moved += galleryCopies.length;
-      } catch {
-        // Dialog denied/cancelled — roll the gallery part back untouched.
-        result.denied = true;
+      await db.withTransactionAsync(async () => {
         for (const g of galleryCopies) {
           await videosRepo.revertToGallery(db, g.id, {
             uri: g.original.uri,
@@ -488,6 +489,28 @@ async function moveVideosToArea(
           privateStore.deletePrivateFile(g.copy.uri);
           pendingUpdates.delete(g.id);
         }
+      });
+    } else {
+      try {
+        // ONE call = ONE system dialog for the entire batch. (v3.0: the dialog
+        // itself is lock-guarded inside privateStore.deleteFromGallery.)
+        await privateStore.deleteFromGallery(galleryCopies.map((g) => g.id));
+        result.moved += galleryCopies.length;
+      } catch {
+        // Dialog denied/cancelled — roll the gallery part back untouched.
+        result.denied = true;
+        await db.withTransactionAsync(async () => {
+          for (const g of galleryCopies) {
+            await videosRepo.revertToGallery(db, g.id, {
+              uri: g.original.uri,
+              filename: g.original.filename,
+              isHidden: g.original.is_hidden === 1,
+              folderId: g.original.folder_id,
+            });
+            privateStore.deletePrivateFile(g.copy.uri);
+            pendingUpdates.delete(g.id);
+          }
+        });
       }
     }
   }
@@ -679,11 +702,12 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     return bulkToSingleOutcome(bulk);
   },
 
-  hideVideosBulk: async (videoIds) => moveVideosToArea(videoIds, 'vault'),
+  hideVideosBulk: async (videoIds, onProgress) => moveVideosToArea(videoIds, 'vault', onProgress),
 
-  markVideosAppOnlyBulk: async (videoIds) => moveVideosToArea(videoIds, 'private'),
+  markVideosAppOnlyBulk: async (videoIds, onProgress) =>
+    moveVideosToArea(videoIds, 'private', onProgress),
 
-  restoreToLibraryBulk: async (videoIds) => {
+  restoreToLibraryBulk: async (videoIds, onProgress) => {
     const { getState, setState } = libraryStore;
     const result: BulkRestoreOutcome = { ok: 0, failed: 0, noPermission: false };
     if (videoIds.length === 0) {
@@ -694,18 +718,29 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     }
     const db = await openDatabase();
     const flagFlips = new Map<string, VideoRow>();
+    // v3.0: pre-resolve the batch (bounded by the 20-selection cap) so
+    // progress is reported against a stable total.
+    const rows: VideoRow[] = [];
     for (const id of videoIds) {
       const row = getState().videos.get(id);
-      if (!row || row.is_missing === 1) {
-        continue;
+      if (row && row.is_missing === 0) {
+        rows.push(row);
       }
+    }
+    let done = 0;
+    const report = (): void => {
+      done += 1;
+      onProgress?.(done, rows.length);
+    };
+    for (const row of rows) {
       // Legacy hidden row (pre-v2.4): a flag flip is enough.
       if (row.storage === 'gallery') {
         if (row.is_hidden === 1) {
-          await videosRepo.setHidden(db, id, false);
-          flagFlips.set(id, { ...row, is_hidden: 0 });
+          await videosRepo.setHidden(db, row.id, false);
+          flagFlips.set(row.id, { ...row, is_hidden: 0 });
           result.ok += 1;
         }
+        report();
         continue;
       }
       if (row.is_hidden === 1) {
@@ -719,10 +754,12 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
           result.ok += 1;
         } else if (outcome === 'no-permission') {
           result.noPermission = true;
+          report();
           break; // permission vanished mid-run — stop, report
         } else {
           result.failed += 1;
         }
+        report();
         continue;
       }
       // Non-hidden app-only row: hand the file back to the phone gallery.
@@ -732,11 +769,15 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
           result.ok += 1;
         } else if (outcome === 'no-permission') {
           result.noPermission = true;
+          report();
           break;
         } else {
           result.failed += 1;
         }
+        report();
+        continue;
       }
+      report();
     }
     if (flagFlips.size > 0) {
       const videos = cloneMap(getState().videos);

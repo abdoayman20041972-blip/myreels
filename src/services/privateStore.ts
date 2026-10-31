@@ -5,6 +5,7 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
+import { withSystemDialogGuard } from '../state/uiStore';
 
 /**
  * v2.4 — private storage ("MyReels vault").
@@ -176,19 +177,24 @@ export async function copyGalleryFileToPrivate(
   return { uri: target.uri, filename: name };
 }
 
-/** Deletes gallery assets. Throws when the system dialog is denied/cancelled. */
+/** Deletes gallery assets. Throws when the system dialog is denied/cancelled.
+ *  v3.0: guarded — the Android 13+ confirm dialog "backgrounds" the app for
+ *  a moment, which must NEVER re-engage the app lock (fingerprint only at
+ *  app entry / hidden folder entry, per the user's rule). */
 export async function deleteFromGallery(assetIds: string[]): Promise<void> {
-  await MediaLibrary.deleteAssetsAsync(assetIds);
+  await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
 }
 
 /**
  * Exports a private file back into the phone gallery. Returns the FULL asset
  * info (id, uri, duration, dimensions, album) of the newly created asset.
+ * v3.0: guarded the same way as deleteFromGallery — some OEM builds flash a
+ * system sheet during createAssetAsync, and that must not lock the app.
  */
 export async function exportPrivateToGallery(
   uri: string,
 ): Promise<MediaLibrary.Asset & { albumId?: string | null }> {
-  const asset = await MediaLibrary.createAssetAsync(uri);
+  const asset = await withSystemDialogGuard(() => MediaLibrary.createAssetAsync(uri));
   try {
     const info = await MediaLibrary.getAssetInfoAsync(asset.id);
     return info ?? asset;

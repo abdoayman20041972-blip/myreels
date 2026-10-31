@@ -21,3 +21,25 @@ export function shouldLockOnResume(
   }
   return now - backgroundedAt >= timeoutSec * 1000;
 }
+
+/**
+ * v3.0 — is lock re-engagement currently suppressed?
+ *
+ * Two independent suppressors:
+ * - a system dialog (delete/export confirm) is on screen right now, or
+ * - the grace window armed when one just closed is still running.
+ *
+ * This is what keeps the fingerprint to app ENTRY and hidden-folder ENTRY
+ * only: the brief "backgrounded" blip a system dialog causes must never
+ * count as leaving the app.
+ */
+export function isLockSuppressed(
+  systemDialogActive: boolean,
+  lockSuppressedUntil: number,
+  now: number,
+): boolean {
+  if (systemDialogActive) {
+    return true;
+  }
+  return lockSuppressedUntil > 0 && now < lockSuppressedUntil;
+}

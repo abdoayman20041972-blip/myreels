@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -27,6 +27,10 @@ import { colors, fonts, fontSizes, hitTarget, spacing } from '@/ui/theme';
  * v2.5 — MULTI-SELECT: long-press starts selection; the bar runs ONE
  * operation on the whole batch (إظهار / حذف). Un-hiding exports the files
  * back into the phone gallery; deleting removes them from the sandbox.
+ *
+ * v3.0 — same performance rebuild as the folder screen: virtualized grid,
+ * useCallback-stable handlers, the 20-selection cap with a toast, and live
+ * bulk progress in the busy bar.
  */
 export default function HiddenFolderScreen() {
   const router = useRouter();
@@ -35,6 +39,7 @@ export default function HiddenFolderScreen() {
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const showToast = useUiStore((s) => s.showToast);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const selection = useVideoSelection();
   const hiddenHasPassword = useSettingsStore((s) => s.hiddenPwHash != null);
   const hiddenUnlocked = useUiStore((s) => s.hiddenUnlocked);
@@ -72,12 +77,22 @@ export default function HiddenFolderScreen() {
 
   // ---- v2.5 bulk operations ----
 
+  // v3.0: the selection set is screen-local and capped at 20 — read it
+  // directly (O(batch), no full-list filter per toggle).
   const selectedIds = useMemo(
-    () => hiddenVideos.filter((v) => selection.isSelected(v.id)).map((v) => v.id),
-    [hiddenVideos, selection],
+    () => Array.from(selection.selected),
+    [selection.selected],
   );
 
-  const bulkUnhide = () => {
+  // v3.0 — toast once when the 20-cap rejects a tap.
+  useEffect(() => {
+    if (selection.limitReached) {
+      showToast(strings.selectionLimitToast);
+      selection.clearLimitReached();
+    }
+  }, [selection.limitReached, selection.clearLimitReached, showToast]);
+
+  const bulkUnhide = useCallback(() => {
     const n = selectedIds.length;
     Alert.alert(strings.unhide, `${n} ${strings.videosCount}`, [
       { text: strings.cancel, style: 'cancel' },
@@ -85,23 +100,28 @@ export default function HiddenFolderScreen() {
         text: strings.ok,
         onPress: () => {
           setBulkBusy(true);
-          void useLibraryStore.getState().restoreToLibraryBulk(selectedIds).then((outcome) => {
-            setBulkBusy(false);
-            selection.exit();
-            if (outcome.noPermission) {
-              showToast(strings.bulkNoPermissionToast);
-            } else if (outcome.failed > 0) {
-              showToast(strings.bulkRestoreFailedToast);
-            } else {
-              showToast(`${strings.bulkRestoreDoneToast} (${outcome.ok})`);
-            }
-          });
+          setBulkProgress(null);
+          void useLibraryStore
+            .getState()
+            .restoreToLibraryBulk(selectedIds, (done, total) => setBulkProgress({ done, total }))
+            .then((outcome) => {
+              setBulkBusy(false);
+              setBulkProgress(null);
+              selection.exit();
+              if (outcome.noPermission) {
+                showToast(strings.bulkNoPermissionToast);
+              } else if (outcome.failed > 0) {
+                showToast(strings.bulkRestoreFailedToast);
+              } else {
+                showToast(`${strings.bulkRestoreDoneToast} (${outcome.ok})`);
+              }
+            });
         },
       },
     ]);
-  };
+  }, [selectedIds, selection, showToast]);
 
-  const bulkDelete = () => {
+  const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
     Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
       { text: strings.cancel, style: 'cancel' },
@@ -110,8 +130,12 @@ export default function HiddenFolderScreen() {
         style: 'destructive',
         onPress: () => {
           setBulkBusy(true);
-          void deleteVideosFromDevice(selectedIds).then((outcome) => {
+          setBulkProgress(null);
+          void deleteVideosFromDevice(selectedIds, (done, total) =>
+            setBulkProgress({ done, total }),
+          ).then((outcome) => {
             setBulkBusy(false);
+            setBulkProgress(null);
             selection.exit();
             if (outcome === 'ok') {
               showToast(`${strings.deleteDoneToast} (${n})`);
@@ -124,18 +148,36 @@ export default function HiddenFolderScreen() {
         },
       },
     ]);
-  };
+  }, [selectedIds, selection, showToast]);
 
   const selectionActions = useMemo<SelectionAction[]>(
     () => [
       { key: 'unhide', label: strings.bulkUnhide, icon: 'lock-open-outline', onPress: bulkUnhide },
       { key: 'delete', label: strings.bulkDelete, icon: 'trash-outline', destructive: true, onPress: bulkDelete },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedIds],
+    [bulkUnhide, bulkDelete],
   );
 
-  const allSelected = selection.active && selectedIds.length === hiddenVideos.length;
+  const allSelected =
+    selection.active && hiddenVideos.length > 0 && selectedIds.length === hiddenVideos.length;
+
+  // v3.0 — stable grid handlers (identity flips only on mode change).
+  const handleVideoPress = useCallback(
+    (videoId: string) => {
+      router.push(`/feed/hidden?startVideoId=${videoId}`);
+    },
+    [router],
+  );
+  const handleVideoLongPress = useCallback(
+    (videoId: string) => {
+      // Enter selection ONCE; a long-press while already selecting must
+      // not reset the user's current selection.
+      if (!selection.active) {
+        selection.enter(videoId);
+      }
+    },
+    [selection],
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
@@ -160,7 +202,7 @@ export default function HiddenFolderScreen() {
           </Text>
           <Text style={styles.subtitle}>
             {selection.active
-              ? strings.hiddenFolder
+              ? `${strings.hiddenFolder} · ${strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}`
               : `${hiddenVideos.length} ${strings.videosCount}`}
           </Text>
         </View>
@@ -192,21 +234,16 @@ export default function HiddenFolderScreen() {
           <Text style={styles.noteText}>{strings.hiddenNote}</Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.gridWrap}>
-          <VideoGrid
-            videos={hiddenVideos}
-            commentCounts={commentCounts}
-            onVideoPress={(videoId) => router.push(`/feed/hidden?startVideoId=${videoId}`)}
-            onVideoLongPress={(videoId) => {
-              // Enter selection ONCE; a long-press while already selecting must
-              // not reset the user's current selection.
-              if (!selection.active) {
-                selection.enter(videoId);
-              }
-            }}
-            selection={selection.active ? selection : null}
-          />
-        </ScrollView>
+        // v3.0 — the grid virtualizes itself; no outer ScrollView anymore.
+        <VideoGrid
+          style={styles.gridFlex}
+          videos={hiddenVideos}
+          commentCounts={commentCounts}
+          onVideoPress={handleVideoPress}
+          onVideoLongPress={handleVideoLongPress}
+          selection={selection.active ? selection : null}
+          contentContainerStyle={styles.gridWrap}
+        />
       )}
 
       {/* v2.5 — bottom bulk-action bar (only while selecting). */}
@@ -215,7 +252,12 @@ export default function HiddenFolderScreen() {
       ) : null}
       {bulkBusy ? (
         <View style={styles.busyBar} pointerEvents="auto">
-          <Text style={styles.busyText}>{strings.preparing}</Text>
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+          <Text style={styles.busyText}>
+            {bulkProgress
+              ? `${strings.preparing} — ${bulkProgress.done} / ${bulkProgress.total}`
+              : strings.preparing}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -264,6 +306,9 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     paddingBottom: spacing.xxl,
   },
+  gridFlex: {
+    flex: 1,
+  },
   emptyWrap: {
     flexGrow: 1,
     alignItems: 'center',
@@ -290,6 +335,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: colors.elevated,
     alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.sm,
     paddingVertical: spacing.lg,
   },
   busyText: {

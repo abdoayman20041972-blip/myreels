@@ -7,36 +7,59 @@ import { useCallback, useMemo, useState } from 'react';
  * video), toggle flips one id, selectAll replaces the whole set, exit resets
  * everything. The grid consumes `active`/`isSelected`/`onToggle` via the
  * `selection` prop (VideoGrid); the screen renders its own header + bar.
+ *
+ * v3.0 — HARD CAP of 20 per batch: bulk operations move real files (copy,
+ * rename, MediaStore dialogs), and unbounded batches were the reason a
+ * "select all" on a big folder froze the UI. Toggles beyond the cap are
+ * rejected and raise `limitReached` so the screen can toast once; selectAll
+ * keeps the FIRST 20 of the given ids.
  */
+export const MAX_SELECTION = 20;
+
 export function useVideoSelection() {
   const [active, setActive] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [limitReached, setLimitReached] = useState(false);
 
   const enter = useCallback((id?: string) => {
     setActive(true);
     setSelected(id ? new Set([id]) : new Set());
+    setLimitReached(false);
   }, []);
 
   const exit = useCallback(() => {
     setActive(false);
     setSelected(new Set());
+    setLimitReached(false);
   }, []);
 
   const onToggle = useCallback((id: string) => {
     setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
+      if (prev.has(id)) {
+        setLimitReached(false);
+        const next = new Set(prev);
         next.delete(id);
-      } else {
-        next.add(id);
+        return next;
       }
+      if (prev.size >= MAX_SELECTION) {
+        // Full batch: reject the tap and tell the screen (toast once).
+        setLimitReached(true);
+        return prev;
+      }
+      setLimitReached(false);
+      const next = new Set(prev);
+      next.add(id);
       return next;
     });
   }, []);
 
   const selectAll = useCallback((ids: readonly string[]) => {
-    setSelected(new Set(ids));
+    setLimitReached(ids.length > MAX_SELECTION);
+    setSelected(new Set(ids.slice(0, MAX_SELECTION)));
   }, []);
+
+  /** Clears the limit flag after the screen showed its toast. */
+  const clearLimitReached = useCallback(() => setLimitReached(false), []);
 
   const isSelected = useCallback((id: string) => selected.has(id), [selected]);
 
@@ -45,12 +68,25 @@ export function useVideoSelection() {
       active,
       selected,
       count: selected.size,
+      maxCount: MAX_SELECTION,
+      limitReached,
       onToggle,
       enter,
       exit,
       selectAll,
       isSelected,
+      clearLimitReached,
     }),
-    [active, selected, onToggle, enter, exit, selectAll, isSelected],
+    [
+      active,
+      selected,
+      limitReached,
+      onToggle,
+      enter,
+      exit,
+      selectAll,
+      isSelected,
+      clearLimitReached,
+    ],
   );
 }

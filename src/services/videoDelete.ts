@@ -7,6 +7,7 @@ import { useSettingsStore } from '../state/settingsStore';
 import { hasVideoPermission } from './permissions';
 import { deletePrivateFile } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
+import { withSystemDialogGuard } from '../state/uiStore';
 
 /**
  * v2.2 — deleting video FILES from the device.
@@ -24,8 +25,17 @@ import { appendErrorLog } from '../ui/errorLog';
 
 export type DeleteOutcome = 'ok' | 'denied' | 'error';
 
-/** Deletes the files of the given video ids from the device. */
-export async function deleteVideosFromDevice(videoIds: string[]): Promise<DeleteOutcome> {
+/** v3.0 — progress reporter for bulk deletes (drives the busy bar). */
+export type DeleteProgress = (done: number, total: number) => void;
+
+/** Deletes the files of the given video ids from the device.
+ *  v3.0: `onProgress` reports (done, total) so the UI can show live progress;
+ *  the missing-flag writes are wrapped in ONE transaction (a 20-file batch
+ *  commits once instead of 20 times). */
+export async function deleteVideosFromDevice(
+  videoIds: string[],
+  onProgress?: DeleteProgress,
+): Promise<DeleteOutcome> {
   if (videoIds.length === 0) {
     return 'ok';
   }
@@ -45,16 +55,22 @@ export async function deleteVideosFromDevice(videoIds: string[]): Promise<Delete
   }
 
   const db = await openDatabase();
+  const total = privateIds.length + galleryIds.length;
+  let done = 0;
 
   // Private files: an in-sandbox unlink, immediate and silent.
-  for (const id of privateIds) {
-    const v = videos.get(id);
-    if (v) {
-      deletePrivateFile(v.uri);
-    }
-    await videosRepo.markMissing(db, id);
-  }
   if (privateIds.length > 0) {
+    await db.withTransactionAsync(async () => {
+      for (const id of privateIds) {
+        const v = videos.get(id);
+        if (v) {
+          deletePrivateFile(v.uri);
+        }
+        await videosRepo.markMissing(db, id);
+        done += 1;
+        onProgress?.(done, total);
+      }
+    });
     libraryStore.getState().markVideosMissing(privateIds);
   }
 
@@ -65,7 +81,9 @@ export async function deleteVideosFromDevice(videoIds: string[]): Promise<Delete
     return privateIds.length > 0 ? 'ok' : 'denied';
   }
   try {
-    await MediaLibrary.deleteAssetsAsync(galleryIds);
+    // v3.0: guarded — the system confirm dialog must never re-engage the
+    // app lock when it closes (fingerprint is app-entry / hidden-folder only).
+    await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(galleryIds));
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     appendErrorLog({
@@ -76,9 +94,13 @@ export async function deleteVideosFromDevice(videoIds: string[]): Promise<Delete
     // The system dialog was cancelled/denied — those files are still there.
     return 'denied';
   }
-  for (const id of galleryIds) {
-    await videosRepo.markMissing(db, id);
-  }
+  await db.withTransactionAsync(async () => {
+    for (const id of galleryIds) {
+      await videosRepo.markMissing(db, id);
+      done += 1;
+      onProgress?.(done, total);
+    }
+  });
   libraryStore.getState().markVideosMissing(galleryIds);
   return 'ok';
 }

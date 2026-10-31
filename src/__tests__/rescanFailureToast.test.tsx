@@ -1,5 +1,5 @@
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import SettingsTab from '../app/(tabs)/settings';
+import { LibraryGroup } from '../features/settings/groups/LibraryGroup';
 import { syncLibrary } from '../services/mediaSync';
 import { useUiStore } from '../state/uiStore';
 import { useSettingsStore } from '../state/settingsStore';
@@ -7,10 +7,13 @@ import { useLibraryStore } from '../state/libraryStore';
 import { strings } from '../ui/strings.ar';
 
 /**
- * Component regression for F18: the settings rescan button used to show
+ * Component regression for F18: the rescan button used to show
  * "تم فحص المكتبة" unconditionally — even when the scan had just failed
  * silently (0 videos + "آخر فحص: لم يتم بعد" on the device). After the fix a
  * failed scan must surface "تعذّر فحص المكتبة (<real error>)" instead.
+ *
+ * v3.0: the rescan row lives in the المكتبة settings sub-page now
+ * (LibraryGroup) — the main settings tab is just a groups index.
  */
 
 jest.mock('expo-router', () => ({
@@ -68,7 +71,7 @@ describe('settings rescan feedback (F18 regression)', () => {
       error: new Error('Missing MEDIA_LIBRARY permissions.'),
     });
 
-    const screen = await render(<SettingsTab />);
+    const screen = await render(<LibraryGroup />);
     fireEvent.press(screen.getByText(strings.rescan));
 
     await waitFor(() => {
@@ -85,7 +88,7 @@ describe('settings rescan feedback (F18 regression)', () => {
       result: { added: 3, updated: 0, missing: 0, relinked: 0 },
     });
 
-    const screen = await render(<SettingsTab />);
+    const screen = await render(<LibraryGroup />);
     fireEvent.press(screen.getByText(strings.rescan));
 
     await waitFor(() => {

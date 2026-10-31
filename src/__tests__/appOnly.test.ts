@@ -18,14 +18,20 @@ import {
 } from '../data/migrations';
 import type { VideoRow } from '../data/types';
 
-jest.mock('../data/db', () => {
-  const fakeDb = { __fake: true };
-  return {
-    openDatabase: jest.fn(async () => fakeDb),
-    getDb: jest.fn(async () => fakeDb),
-    resetDatabaseSingleton: jest.fn(),
-  };
-});
+// Shared fake db object: assertions compare it by deep equality, and since
+// v3.0 it carries a withTransactionAsync FUNCTION (bulk batches wrap their
+// writes in one tx) the factory and the assertions must reference the SAME
+// object — Jest compares functions by reference.
+const mockFakeDb = {
+  __fake: true,
+  withTransactionAsync: async (fn: () => Promise<void>) => fn(),
+};
+
+jest.mock('../data/db', () => ({
+  openDatabase: jest.fn(async () => mockFakeDb),
+  getDb: jest.fn(async () => mockFakeDb),
+  resetDatabaseSingleton: jest.fn(),
+}));
 
 jest.mock('../data/videosRepo', () => ({
   setWatchProgress: jest.fn(async () => {}),
@@ -111,7 +117,7 @@ jest.mock('../data/settingsRepo', () => ({
   deleteSetting: jest.fn(async () => {}),
 }));
 
-const fakeDb = { __fake: true } as unknown as never;
+const fakeDb = mockFakeDb as unknown as never;
 
 function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
   return {

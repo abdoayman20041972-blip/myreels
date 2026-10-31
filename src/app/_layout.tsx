@@ -29,7 +29,7 @@ import { startSyncListeners } from '@/services/mediaSync';
 import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { startVolumeUnmuteListener, armUnmuteOnNextVolumeChange } from '@/services/volumeUnmute';
-import { shouldMuteOnResume } from '@/domain/resumeAudio';
+import { shouldMuteOnResume, RESUME_MUTE_MIN_BACKGROUND_MS } from '@/domain/resumeAudio';
 import { clearShareCache } from '@/services/share';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -136,6 +136,8 @@ export default function RootLayout() {
   // sheets like the biometric prompt or the share sheet do not count) mutes
   // the session again, wherever the user lands — the Reels tab included. The
   // first volume press afterwards unmutes (armed above).
+  // v3.0 — a system delete/export dialog (or its grace window) does not
+  // count either: confirming a bulk delete must not mute a playing reel.
   const backgroundedAtRef = useRef<number | null>(null);
   useEffect(() => {
     if (!showApp) {
@@ -147,7 +149,11 @@ export default function RootLayout() {
       } else if (state === 'active' && backgroundedAtRef.current != null) {
         const away = backgroundedAtRef.current;
         backgroundedAtRef.current = null;
-        if (shouldMuteOnResume(away, Date.now())) {
+        const ui = useUiStore.getState();
+        if (
+          !ui.systemDialogActive &&
+          shouldMuteOnResume(away, Date.now(), RESUME_MUTE_MIN_BACKGROUND_MS, ui.lockSuppressedUntil)
+        ) {
           void useSettingsStore.getState().setMuted(true);
           armUnmuteOnNextVolumeChange();
         }
@@ -188,6 +194,8 @@ export default function RootLayout() {
           <Stack.Screen name="feed/[scope]" />
           <Stack.Screen name="hidden" />
           <Stack.Screen name="comments-history" />
+          {/* v3.0 — settings sub-pages (الأقسام). */}
+          <Stack.Screen name="settings/[group]" />
         </Stack>
       </>
     );
