@@ -16,11 +16,16 @@ import { hashPassword, newSalt, verifyPassword } from '../services/hiddenFolder'
 import { normalizeCobaltServerUrl } from '../domain/cobalt';
 
 /**
- * Global settings (Phase 2): mute, haptics, default speed and hide-watched are
+ * Global settings (Phase 2): haptics, default speed and hide-watched are
  * persisted in the DB; the permission snapshot is memory-only.
  *
- * v2.1 adds: mute-on-launch, appearance (accent + feed overlays), progress
- * thickness, app lock + timeout, and the hidden-folder password (salt + hash).
+ * v2.1 adds: appearance (accent + feed overlays), progress thickness, app
+ * lock + timeout, and the hidden-folder password (salt + hash).
+ *
+ * v3.1: `muted` is a SESSION-ONLY value — every process starts muted, the
+ * volume keys / the speaker button release it once, and nothing but a full
+ * app kill brings the silence back. It is never read from or written to the
+ * DB (the old `muted` / `mute_on_launch` rows are simply ignored).
  */
 export type PermissionSnapshot = {
   granted: boolean;
@@ -55,6 +60,8 @@ function parseLockTimeout(raw: string | null): LockTimeout {
 
 type SettingsState = {
   hydrated: boolean;
+  /** v3.1 — SESSION-ONLY: starts muted on every cold start; volume keys or
+   *  the speaker toggle release it; never persisted, never reset on resume. */
   muted: boolean;
   /** Haptic feedback on like/share/sheet picks (Phase 2). */
   hapticsEnabled: boolean;
@@ -64,10 +71,6 @@ type SettingsState = {
   /** General feed shows only unseen videos (Phase 2). */
   hideWatched: boolean;
   permission: PermissionSnapshot | null;
-
-  // v2.1 — playback
-  /** Every launch starts muted until the user changes the volume (v2.1). */
-  muteOnLaunch: boolean;
 
   // v2.1 — appearance
   accentColor: string;
@@ -99,13 +102,14 @@ type SettingsState = {
   cobaltApiKey: string;
 
   hydrate: () => Promise<void>;
-  setMuted: (muted: boolean) => Promise<void>;
+  /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
+   *  the only thing that returns the app to its muted cold start. */
+  setMuted: (muted: boolean) => void;
   setHapticsEnabled: (enabled: boolean) => Promise<void>;
   setDefaultSpeed: (rate: DefaultSpeed) => Promise<void>;
   setHideWatched: (hide: boolean) => Promise<void>;
   setPermission: (p: Omit<PermissionSnapshot, 'checkedAt'> | null) => void;
 
-  setMuteOnLaunch: (on: boolean) => Promise<void>;
   setAccentColor: (hex: string) => Promise<void>;
   setShowActionLabels: (on: boolean) => Promise<void>;
   setShowFolderChip: (on: boolean) => Promise<void>;
@@ -135,13 +139,14 @@ function parseSpeed(raw: string | null): DefaultSpeed {
 
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hydrated: false,
-  muted: false, // default: sound ON
+  // v3.1 — session mute: every cold start is silent until the user raises
+  // or lowers the hardware volume (or taps the speaker button).
+  muted: true,
   hapticsEnabled: true, // default: haptics ON
   defaultSpeed: 1,
   hideWatched: false,
   permission: null,
 
-  muteOnLaunch: false,
   accentColor: DEFAULT_ACCENT,
   showActionLabels: true,
   showFolderChip: true,
@@ -163,17 +168,17 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hydrate: async () => {
     const db = await openDatabase();
     // Deterministic order — tests rely on it:
-    // muted, haptics, speed, hideWatched, muteOnLaunch, appLockEnabled,
-    // lockTimeoutSec, hiddenFolderVisible, hiddenPwSalt, hiddenPwHash,
-    // accentColor, showActionLabels, showFolderChip, showFilename,
-    // progressThickness, hiddenBiometricUnlock, dailyDeleteEnabled,
-    // cobaltServerUrl, cobaltApiKey.
+    // haptics, speed, hideWatched, appLockEnabled, lockTimeoutSec,
+    // hiddenFolderVisible, hiddenPwSalt, hiddenPwHash, accentColor,
+    // showActionLabels, showFolderChip, showFilename, progressThickness,
+    // hiddenBiometricUnlock, dailyDeleteEnabled, cobaltServerUrl,
+    // cobaltApiKey.
+    // (v3.1: `muted` / `mute_on_launch` are deliberately NOT read — the mute
+    // state is a session value that always starts silent on a cold start.)
     const [
-      mutedRaw,
       hapticsRaw,
       speedRaw,
       hideRaw,
-      muteOnLaunchRaw,
       appLockRaw,
       lockTimeoutRaw,
       hiddenVisibleRaw,
@@ -189,11 +194,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       cobaltServerRaw,
       cobaltKeyRaw,
     ] = await Promise.all([
-      getSetting(db, SETTINGS_KEYS.muted),
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
       getSetting(db, SETTINGS_KEYS.hideWatched),
-      getSetting(db, SETTINGS_KEYS.muteOnLaunch),
       getSetting(db, SETTINGS_KEYS.appLockEnabled),
       getSetting(db, SETTINGS_KEYS.lockTimeoutSec),
       getSetting(db, SETTINGS_KEYS.hiddenFolderVisible),
@@ -209,18 +212,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
-    // v2.3.2 — mute-on-launch defaults ON (a missing key means "never
-    // touched" → muted cold start, per the reels-audio policy); an explicit
-    // '0' from the user is respected.
-    const muteOnLaunch = muteOnLaunchRaw !== '0';
     set({
       hydrated: true,
-      // muteOnLaunch forces muted for THIS session only (never persisted here).
-      muted: muteOnLaunch ? true : mutedRaw === '1',
       hapticsEnabled: hapticsRaw !== '0',
       defaultSpeed: parseSpeed(speedRaw),
       hideWatched: hideRaw === '1',
-      muteOnLaunch,
       appLockEnabled: appLockRaw === '1',
       lockTimeoutSec: parseLockTimeout(lockTimeoutRaw),
       hiddenFolderVisible: hiddenVisibleRaw !== '0', // default ON when key missing
@@ -239,10 +235,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     });
   },
 
-  setMuted: async (muted) => {
+  setMuted: (muted) => {
+    // v3.1 — session-only: no DB write. Survives navigation and backgrounding
+    // by design; a full process kill is the only reset.
     set({ muted });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.muted, muted ? '1' : '0');
   },
 
   setHapticsEnabled: async (enabled) => {
@@ -272,12 +268,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       return;
     }
     set({ permission: { ...p, checkedAt: Date.now() } });
-  },
-
-  setMuteOnLaunch: async (on) => {
-    set({ muteOnLaunch: on });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.muteOnLaunch, on ? '1' : '0');
   },
 
   setAccentColor: async (hex) => {

@@ -37,6 +37,26 @@ export function LibraryGroup(): React.JSX.Element {
     }
     return total;
   });
+  // v3.1 — app-only and hidden-folder counts (the settings index shows the
+  // same numbers; here they sit with the rest of the library stats).
+  const appOnlyCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0 && v.is_private === 1) {
+        total += 1;
+      }
+    }
+    return total;
+  });
+  const hiddenCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0 && v.is_hidden === 1) {
+        total += 1;
+      }
+    }
+    return total;
+  });
   const watchStats = useLibraryStore((s) => {
     let watched = 0;
     let liked = 0;
@@ -86,6 +106,16 @@ export function LibraryGroup(): React.JSX.Element {
         icon="videocam-outline"
         label={`${videosCount} ${strings.videosCount}`}
         hint={`${strings.lastSync}: ${lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}`}
+      />
+      <SettingRow
+        icon="shield-checkmark-outline"
+        label={`${appOnlyCount} ${strings.videosCount} — ${strings.appOnlyCountLabel}`}
+        hint={strings.appOnlyCountHint}
+      />
+      <SettingRow
+        icon="eye-off-outline"
+        label={`${hiddenCount} ${strings.videosCount} — ${strings.hiddenCountLabel}`}
+        hint={strings.hiddenCountHint}
       />
       <SettingRow icon="stats-chart-outline" label={watchStats} />
       <SettingRow

@@ -46,10 +46,17 @@ type FeedState = {
   startVideoId: string | null;
   /** Disabled while zoomed so panning never flips the video (plan 5.11). */
   scrollEnabled: boolean;
+  /** v3.1 — is THIS screen currently focused? The home-tab feed stays
+   *  mounted behind the Folders/Settings tabs, so its players must never
+   *  (re)start while another tab is on top — changing the default speed or
+   *  rebuilding the queue from Settings used to restart hidden audio. */
+  screenFocused: boolean;
 
   openFeed: (params: OpenFeedParams) => void;
   setActiveIndex: (index: number) => void;
   setScrollEnabled: (enabled: boolean) => void;
+  /** v3.1 — mirrors this screen's focus state (see screenFocused). */
+  setScreenFocused: (focused: boolean) => void;
   insertNewVideos: (videoIds: string[]) => void;
   /** v2.1: drop a video from the open queue (moved to/from the hidden folder). */
   removeFromQueue: (videoId: string) => void;
@@ -100,6 +107,11 @@ export function createFeedStore() {
     seed: 0,
     startVideoId: null,
     scrollEnabled: true,
+    // Optimistic default: the screen that owns this store is focused when it
+    // mounts (the focus effect confirms/clears it right away). Children mount
+    // BEFORE the parent's focus effect runs, so starting at `false` would
+    // miss the first activation.
+    screenFocused: true,
 
     openFeed: ({ scope, folderId = null, startVideoId = null }) => {
       const videos = useLibraryStore.getState().videos;
@@ -134,6 +146,12 @@ export function createFeedStore() {
     setScrollEnabled: (enabled) => {
       if (get().scrollEnabled !== enabled) {
         set({ scrollEnabled: enabled });
+      }
+    },
+
+    setScreenFocused: (focused) => {
+      if (get().screenFocused !== focused) {
+        set({ screenFocused: focused });
       }
     },
 
@@ -194,6 +212,7 @@ export function createFeedStore() {
         seed: 0,
         startVideoId: null,
         scrollEnabled: true,
+        screenFocused: true,
       });
     },
   }));

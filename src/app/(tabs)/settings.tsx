@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
+import { useLibraryStore } from '@/state/libraryStore';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, spacing } from '@/ui/theme';
 
@@ -15,11 +16,45 @@ import { colors, fonts, spacing } from '@/ui/theme';
  * so nothing is more than one tap deep and the main page fits one screen.
  *
  * Kept here: the groups index + تعليقاتي (single row) + حول (version).
+ *
+ * v3.1 — a live «إحصائيات المكتبة» block on top: total videos, app-only
+ * (خاص بالتطبيق) count and hidden-folder count, visible without digging
+ * into any sub-page. The selectors return PRIMITIVES (numbers), so the O(n)
+ * scan over a huge library re-renders nothing unless a count actually moved.
  */
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [aboutVersion, setAboutVersion] = useState('1.0.0');
+
+  // v3.1 — live library counts (missing rows are not videos anyone can watch).
+  const totalCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0) {
+        total += 1;
+      }
+    }
+    return total;
+  });
+  const appOnlyCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0 && v.is_private === 1) {
+        total += 1;
+      }
+    }
+    return total;
+  });
+  const hiddenCount = useLibraryStore((s) => {
+    let total = 0;
+    for (const v of s.videos.values()) {
+      if (v.is_missing === 0 && v.is_hidden === 1) {
+        total += 1;
+      }
+    }
+    return total;
+  });
 
   useEffect(() => {
     const v = Constants.expoConfig?.version ?? '1.0.0';
@@ -35,6 +70,26 @@ export default function SettingsTab() {
       }}
     >
       <Text style={styles.header}>{strings.settingsTitle}</Text>
+
+      {/* ── v3.1: live library counts — total / app-only / hidden folder ── */}
+      <SettingsSection title={strings.libraryStatsSection}>
+        <SettingRow
+          icon="videocam-outline"
+          label={`${totalCount} ${strings.videosCount}`}
+          hint={strings.totalVideosHint}
+        />
+        <SettingRow
+          icon="shield-checkmark-outline"
+          label={`${appOnlyCount} ${strings.videosCount} — ${strings.appOnlyCountLabel}`}
+          hint={strings.appOnlyCountHint}
+        />
+        <SettingRow
+          icon="eye-off-outline"
+          label={`${hiddenCount} ${strings.videosCount} — ${strings.hiddenCountLabel}`}
+          hint={strings.hiddenCountHint}
+          last
+        />
+      </SettingsSection>
 
       {/* ── groups index: one row per section, tap to open its sub-page ── */}
       <SettingsSection title={strings.settingsGroupsSection}>

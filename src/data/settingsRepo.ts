@@ -4,13 +4,12 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Tiny key/value settings table (plan 4).
  */
 export const SETTINGS_KEYS = {
-  muted: 'muted',
   lastSyncAt: 'last_sync_at',
   hapticsEnabled: 'haptics_enabled',
   defaultSpeed: 'default_speed',
   hideWatched: 'hide_watched',
-  // v2.1
-  muteOnLaunch: 'mute_on_launch',
+  // v2.1 (v3.1: `muted` / `mute_on_launch` removed — the mute state is a
+  // session value now; leftover rows in old installs are simply ignored)
   appLockEnabled: 'app_lock_enabled',
   lockTimeoutSec: 'lock_timeout_sec',
   hiddenFolderVisible: 'hidden_folder_visible',

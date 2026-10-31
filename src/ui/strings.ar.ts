@@ -121,7 +121,9 @@ export const strings = {
   settingsTitle: 'الإعدادات',
   playbackSection: 'التشغيل',
   muteSetting: 'كتم الصوت',
-  muteSettingHint: 'تشغيل جميع الفيديوهات بدون صوت',
+  // v3.1 — the session-mute policy hint
+  muteSessionHint:
+    'لجلسة التشغيل الحالية فقط: يبدأ التطبيق دائمًا مكتومًا — ارفع أو اخفض الصوت من أزرار الجهاز لتشغيله، ويستمر الصوت معك حتى إغلاق التطبيق نهائيًا (وليس مجرد خروجه للخلفية)',
   hapticsSetting: 'الاهتزاز',
   hapticsSettingHint: 'اهتزاز خفيف عند الإعجاب والمشاركة والاختيار',
   hideWatchedSetting: 'إخفاء المشاهدة',
@@ -139,6 +141,14 @@ export const strings = {
   never: 'لم يتم بعد',
   statsWatched: 'مشاهدة',
   statsLiked: 'إعجاب',
+  // v3.1 — library counts in Settings
+  libraryStatsSection: 'إحصائيات المكتبة',
+  totalVideosLabel: 'إجمالي الفيديوهات',
+  totalVideosHint: 'كل الفيديوهات المتوفرة داخل التطبيق',
+  appOnlyCountLabel: 'خاصة بالتطبيق',
+  appOnlyCountHint: 'فيديوهات داخل التطبيق فقط — تبقى في مجلدها ولا تظهر في معرض الهاتف',
+  hiddenCountLabel: 'المجلد المخفي',
+  hiddenCountHint: 'فيديوهات محفوظة في المجلد المخفي داخل التطبيق',
   resetWatch: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmTitle: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmBody:
@@ -211,9 +221,8 @@ export const strings = {
   normal: 'عادي',
   thick: 'سميك',
 
-  // Start muted (v2.1)
-  muteOnLaunch: 'كتم الصوت عند فتح التطبيق',
-  muteOnLaunchHint: 'يبدأ التطبيق صامتًا حتى ترفع الصوت أو تخفضه — والعودة من الخلفية تصمت أيضًا حتى تغيّر الصوت',
+  // v2.1 — (v3.1: the mute-on-launch preference was removed; the session
+  // mute policy is fixed behavior now — see muteSessionHint)
 
   // Privacy & security (v2.1)
   privacySecurity: 'الخصوصية والأمان',

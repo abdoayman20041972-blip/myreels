@@ -2,22 +2,21 @@ import { VolumeManager } from 'react-native-volume-manager';
 import { useSettingsStore } from '@/state/settingsStore';
 
 /**
- * v2.3.2 — "muted until I touch the volume".
+ * v3.1 — "raise or lower the volume to turn the sound on".
  *
- * One process-wide volume listener, started once from the root layout. It is
- * ARMED whenever the app must come back silent (cold start with
- * mute-on-launch, and every real return from the background). While armed,
- * the first genuine hardware volume change (up OR down) unmutes; the armed
- * flag then clears until the next arm. The listener itself keeps running.
+ * One process-wide volume listener, started once from the root layout. Any
+ * GENUINE hardware volume change (up OR down) while the session is muted
+ * unmutes it. That is the whole policy:
+ *
+ * - the session starts muted on every cold start,
+ * - the first volume press (either direction) releases the sound,
+ * - nothing ever re-mutes it — no background stint, no tab switch, no dialog —
+ *   only killing the app completely starts the next muted session.
+ *
+ * (The v2.3.2 arming model is gone with the resume re-mute it served.)
  */
 
-let armed = false;
 let started = false;
-
-/** Arms the "next real volume change unmutes" release. Idempotent. */
-export function armUnmuteOnNextVolumeChange(): void {
-  armed = true;
-}
 
 /**
  * Starts the process-wide volume listener (once; extra calls are no-ops).
@@ -43,11 +42,10 @@ export function startVolumeUnmuteListener(): () => void {
           base = r.volume;
           return;
         }
-        if (!armed || Math.abs(r.volume - base) < 0.001) {
-          return;
+        if (Math.abs(r.volume - base) < 0.001) {
+          return; // echo of the initial read, not a real key press
         }
         base = r.volume;
-        armed = false;
         if (useSettingsStore.getState().muted) {
           void useSettingsStore.getState().setMuted(false);
         }
@@ -61,6 +59,5 @@ export function startVolumeUnmuteListener(): () => void {
     sub?.remove();
     sub = null;
     started = false;
-    armed = false;
   };
 }

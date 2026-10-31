@@ -83,12 +83,10 @@ jest.mock('../services/privateStore', () => ({
 
 jest.mock('../data/settingsRepo', () => ({
   SETTINGS_KEYS: {
-    muted: 'muted',
     lastSyncAt: 'last_sync_at',
     hapticsEnabled: 'haptics_enabled',
     defaultSpeed: 'default_speed',
     hideWatched: 'hide_watched',
-    muteOnLaunch: 'mute_on_launch',
     appLockEnabled: 'app_lock_enabled',
     lockTimeoutSec: 'lock_timeout_sec',
     hiddenFolderVisible: 'hidden_folder_visible',
@@ -221,37 +219,38 @@ describe('settingsStore persistence', () => {
     );
   }
 
-  it('v2.3.2: hydrate with no stored keys starts muted (mute-on-launch default ON)', async () => {
+  it('v3.1: every cold start begins muted — the session-only policy', async () => {
     mockSettings({});
     await useSettingsStore.getState().hydrate();
-    // The reels-audio policy: an untouched install starts silent until the
-    // user touches the volume keys.
+    // The reels-audio policy: each process starts silent until the user
+    // raises or lowers the hardware volume (or taps the speaker button).
     expect(useSettingsStore.getState().muted).toBe(true);
     expect(useSettingsStore.getState().hydrated).toBe(true);
   });
 
-  it('hydrate reads muted=true from DB', async () => {
-    // Explicit sound-on stays sound-on when mute-on-launch was turned off.
-    mockSettings({ muted: '1', mute_on_launch: '0' });
+  it('v3.1: a legacy stored muted key is IGNORED — never read from the DB', async () => {
+    // Old installs may still carry muted=0/1 and mute_on_launch rows; the
+    // session state must not resurrect them.
+    mockSettings({ muted: '0', mute_on_launch: '0' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().muted).toBe(true);
   });
 
-  it('setMuted persists the value', async () => {
-    await useSettingsStore.getState().setMuted(true);
-    expect(settingsRepo.setSetting).toHaveBeenCalledWith(
-      expect.anything(),
-      'muted',
-      '1',
-    );
+  it('v3.1: setMuted flips the session state WITHOUT any DB write', async () => {
+    (settingsRepo.setSetting as jest.Mock).mockClear();
+    useSettingsStore.getState().setMuted(false);
+    expect(useSettingsStore.getState().muted).toBe(false);
+    useSettingsStore.getState().setMuted(true);
     expect(useSettingsStore.getState().muted).toBe(true);
+    // Session-only: nothing may be persisted.
+    expect(settingsRepo.setSetting).not.toHaveBeenCalled();
   });
 
   it('hydrate reads the Phase 2 settings (haptics/speed/hideWatched)', async () => {
-    mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1', mute_on_launch: '0' });
+    mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1' });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
-    expect(s.muted).toBe(false);
+    expect(s.muted).toBe(true); // session default — untouched by hydrate
     expect(s.hapticsEnabled).toBe(false);
     expect(s.defaultSpeed).toBe(1.25);
     expect(s.hideWatched).toBe(true);
@@ -303,8 +302,7 @@ describe('settingsStore v2.1 fields', () => {
     mockSettings({});
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
-    // v2.3.2 — mute-on-launch now defaults ON (missing key = never touched).
-    expect(s.muteOnLaunch).toBe(true);
+    // v3.1 — the session always starts muted (fixed policy, no setting).
     expect(s.muted).toBe(true);
     expect(s.accentColor).toBe('#FF3B5C');
     expect(s.showActionLabels).toBe(true);
@@ -318,20 +316,13 @@ describe('settingsStore v2.1 fields', () => {
     expect(s.hiddenPwHash).toBeNull();
   });
 
-  it('v2.3.2: an explicit mute_on_launch=0 keeps the old sound-on cold start', async () => {
-    mockSettings({ mute_on_launch: '0' });
-    await useSettingsStore.getState().hydrate();
-    const s = useSettingsStore.getState();
-    expect(s.muteOnLaunch).toBe(false);
-    expect(s.muted).toBe(false);
-  });
-
-  it('muteOnLaunch=ON forces muted for the session WITHOUT persisting it', async () => {
-    mockSettings({ mute_on_launch: '1' });
+  it('v3.1: the mute state survives hydrate untouched (no forced writes)', async () => {
+    mockSettings({});
     (settingsRepo.setSetting as jest.Mock).mockClear();
-    await useSettingsStore.getState().hydrate();
-    expect(useSettingsStore.getState().muted).toBe(true);
-    // The forced mute must not be written back to the DB.
+    useSettingsStore.getState().setMuted(false); // user unmuted mid-session…
+    await useSettingsStore.getState().hydrate(); // …then a re-hydrate must not
+    // re-mute it: backgrounding/re-entering never touches the session state.
+    expect(useSettingsStore.getState().muted).toBe(false);
     expect(settingsRepo.setSetting).not.toHaveBeenCalled();
   });
 
@@ -353,13 +344,6 @@ describe('settingsStore v2.1 fields', () => {
   });
 
   it('v2.1 setters persist their values', async () => {
-    await useSettingsStore.getState().setMuteOnLaunch(true);
-    expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
-      expect.anything(),
-      'mute_on_launch',
-      '1',
-    );
-
     await useSettingsStore.getState().setAccentColor('#10B981');
     expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
       expect.anything(),
@@ -666,5 +650,31 @@ describe('feedStore hidden scope + removeFromQueue (v2.1)', () => {
 
     store.getState().removeFromQueue('zzz'); // unknown id — no-op
     expect(store.getState().queue).toEqual(['b']);
+  });
+});
+
+describe('feedStore screenFocused (v3.1 — reels audio isolation)', () => {
+  it('defaults to focused so the first activation is not swallowed', () => {
+    const store = createFeedStore();
+    expect(store.getState().screenFocused).toBe(true);
+  });
+
+  it('blur/focus flips the flag; VideoItem refuses to start while blurred', () => {
+    const store = createFeedStore();
+    store.getState().setScreenFocused(false);
+    expect(store.getState().screenFocused).toBe(false);
+    // This is the guard VideoItem's activation effect reads via getState():
+    // while the home tab sits behind Folders/Settings no player may start.
+    expect(store.getState().screenFocused).toBe(false);
+
+    store.getState().setScreenFocused(true);
+    expect(store.getState().screenFocused).toBe(true);
+  });
+
+  it('reset() restores the optimistic focused default', () => {
+    const store = createFeedStore();
+    store.getState().setScreenFocused(false);
+    store.getState().reset();
+    expect(store.getState().screenFocused).toBe(true);
   });
 });

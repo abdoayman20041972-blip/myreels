@@ -1,32 +1,12 @@
-import {
-  RESUME_MUTE_MIN_BACKGROUND_MS,
-  shouldMuteOnResume,
-  shouldResumePlayback,
-} from '../domain/resumeAudio';
+import { shouldResumePlayback } from '../domain/resumeAudio';
 
-describe('shouldMuteOnResume (v2.3.2 — reels audio policy)', () => {
-  it('never mutes without a background stint', () => {
-    expect(shouldMuteOnResume(null, Date.now())).toBe(false);
-  });
-
-  it('does not count transient system sheets (biometric / share dialogs)', () => {
-    const at = 1_000_000;
-    expect(shouldMuteOnResume(at, at + 300)).toBe(false);
-    expect(shouldMuteOnResume(at, at + 1_499)).toBe(false);
-  });
-
-  it('mutes after a real background stint', () => {
-    const at = 1_000_000;
-    expect(shouldMuteOnResume(at, at + RESUME_MUTE_MIN_BACKGROUND_MS)).toBe(true);
-    expect(shouldMuteOnResume(at, at + 60_000)).toBe(true);
-  });
-
-  it('honors a custom threshold', () => {
-    const at = 5_000;
-    expect(shouldMuteOnResume(at, at + 2_000, 5_000)).toBe(false);
-    expect(shouldMuteOnResume(at, at + 6_000, 5_000)).toBe(true);
-  });
-});
+/**
+ * v3.1 — the resume-mute rule (shouldMuteOnResume) is GONE: the session mute
+ * state is never touched on foreground returns, so only the playback-resume
+ * rule remains testable here. The mute policy itself lives in
+ * stores.test.ts (session-only, no DB) and volumeUnmute.test.ts (volume keys
+ * release a muted session).
+ */
 
 describe('shouldResumePlayback (v2.3.2 — playback after background)', () => {
   it('resumes only when it was playing, the screen is focused and unlocked', () => {

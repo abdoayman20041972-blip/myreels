@@ -9,6 +9,7 @@ import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
+import { useFeedStoreInstance } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
@@ -68,6 +69,11 @@ export function VideoItem({
   const locked = useLockStore((s) => s.locked);
   const accent = useAccent();
   const window = useWindowDimensions();
+  // v3.1 — audio isolation: read NON-reactively (getState) at effect-run
+  // time. The activation effect below must not RE-RUN on focus changes (that
+  // would autoplay on refocus); it only needs to REFUSE to start the player
+  // when a re-run lands while another tab is on top.
+  const feedStore = useFeedStoreInstance();
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -177,6 +183,15 @@ export function VideoItem({
 
   // Active playback control: apply rate + mute, play/pause.
   // Rate = the video's own pick if customized, else the global default speed.
+  // v3.1 (audio isolation): play() is gated on the SCREEN FOCUS too — the
+  // home-tab feed stays mounted behind Folders/Settings, and a re-run of
+  // this effect while blurred (default-speed change, hide-watched rebuild,
+  // unlock transition) used to restart hidden audio. Pause stays handled by
+  // FeedScreen's blur/background logic.
+  // v3.1 (private-video hardening): `video.uri` is a dependency now — marking
+  // a video «خاص بالتطبيق» swaps content:// for a sandbox file:// uri and
+  // useVideoPlayer replaces the source; the loop/pitch/mute/rate props are
+  // re-asserted afterwards so playback continues seamlessly with sound.
   const effectiveRate = useMemo(
     () => (video ? effectivePlaybackRate(video.playback_rate, video.playback_rate_custom, defaultSpeed) : 1),
     [video, defaultSpeed],
@@ -185,7 +200,12 @@ export function VideoItem({
     if (!player || !video) {
       return;
     }
-    if (isActive && !locked) {
+    if (isActive && !locked && feedStore.getState().screenFocused) {
+      // Re-apply the creation props too: a source replace (app-only toggle)
+      // must not leave a stale loop/pitch/update-interval behind.
+      player.loop = true;
+      player.preservesPitch = true;
+      player.timeUpdateEventInterval = 0.5;
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
       void player.play();
@@ -193,7 +213,7 @@ export function VideoItem({
       player.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, locked, player, videoId, effectiveRate]);
+  }, [isActive, locked, player, videoId, video?.uri, effectiveRate]);
 
   // Live updates: speed (per video or global default) + global mute (plan 5.8/5.9).
   useEffect(() => {
@@ -202,11 +222,14 @@ export function VideoItem({
     }
   }, [player, isActive, effectiveRate]);
 
+  // Live mute updates (plan 5.8/5.9). v3.1: `video?.uri` re-asserts the
+  // session mute right after a source replace (app-only toggle), which is
+  // exactly the moment a private video's sound could otherwise slip.
   useEffect(() => {
     if (player && isActive) {
       player.muted = muted;
     }
-  }, [player, isActive, muted]);
+  }, [player, isActive, muted, video?.uri]);
 
   // Keep awake while a video plays (plan 6.1).
   useEffect(() => {

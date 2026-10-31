@@ -6,9 +6,12 @@ import { SegmentedControl, type SegmentOption } from '@/features/settings/Segmen
 import { strings } from '@/ui/strings.ar';
 
 /**
- * v3.0 — settings sub-page body: التشغيل (sound, haptics, hide-watched,
- * default speed). Extracted verbatim from the pre-v3 single-page settings so
- * behavior is unchanged; only the location moved.
+ * v3.1 — settings sub-page body: التشغيل (sound, haptics, hide-watched,
+ * default speed).
+ *
+ * The mute row is a LIVE SESSION toggle now (not a persisted preference):
+ * the app always starts muted, the volume keys / this switch release the
+ * sound once, and only a full app kill brings the silence back.
  */
 
 /** Speed options in ONE row (fixes the old wrapping layout). */
@@ -19,13 +22,11 @@ const SPEED_OPTIONS: readonly SegmentOption<number>[] = DEFAULT_SPEED_OPTIONS.ma
 
 export function PlaybackGroup(): React.JSX.Element {
   const muted = useSettingsStore((s) => s.muted);
-  const muteOnLaunch = useSettingsStore((s) => s.muteOnLaunch);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
-  const setMuteOnLaunch = useSettingsStore((s) => s.setMuteOnLaunch);
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
   const setHideWatched = useSettingsStore((s) => s.setHideWatched);
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
@@ -35,18 +36,10 @@ export function PlaybackGroup(): React.JSX.Element {
       <SettingRow
         icon="volume-medium"
         label={strings.muteSetting}
-        hint={strings.muteSettingHint}
+        hint={strings.muteSessionHint}
         variant="switch"
         value={muted}
-        onValueChange={(next) => void setMuted(next)}
-      />
-      <SettingRow
-        icon="volume-off-outline"
-        label={strings.muteOnLaunch}
-        hint={strings.muteOnLaunchHint}
-        variant="switch"
-        value={muteOnLaunch}
-        onValueChange={(next) => void setMuteOnLaunch(next)}
+        onValueChange={(next) => setMuted(next)}
       />
       <SettingRow
         icon="pulse"

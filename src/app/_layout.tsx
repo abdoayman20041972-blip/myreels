@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
@@ -28,8 +27,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
-import { startVolumeUnmuteListener, armUnmuteOnNextVolumeChange } from '@/services/volumeUnmute';
-import { shouldMuteOnResume, RESUME_MUTE_MIN_BACKGROUND_MS } from '@/domain/resumeAudio';
+import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -112,54 +110,18 @@ export default function RootLayout() {
   }, [booted, fontsLoaded]);
 
   const showApp = booted && permission?.granted === true;
-  const muteOnLaunch = useSettingsStore((s) => s.muteOnLaunch);
 
-  // v2.1/v2.3.2 — "start muted until I change the volume": the volume
-  // listener runs for the WHOLE process; it is armed at cold start (when the
-  // session starts muted) and re-armed on every real return from the
-  // background below, so the first genuine volume press (up or down)
-  // releases the forced mute.
+  // v3.1 — "start muted until I touch the volume": one process-wide volume
+  // listener for the WHOLE app life. The session starts muted on every cold
+  // start; the first genuine volume press (up or down) releases the sound,
+  // and NOTHING re-mutes it afterwards — no background stint, no tab switch,
+  // no system dialog. Only killing the app completely starts the next
+  // muted session (the state lives in memory, never in the DB).
   useEffect(() => {
     if (!showApp) {
       return undefined;
     }
     return startVolumeUnmuteListener();
-  }, [showApp]);
-
-  useEffect(() => {
-    if (showApp && muteOnLaunch && useSettingsStore.getState().muted) {
-      armUnmuteOnNextVolumeChange();
-    }
-  }, [showApp, muteOnLaunch]);
-
-  // v2.3.2 — coming back from a REAL background stint (>1.5s, so system
-  // sheets like the biometric prompt or the share sheet do not count) mutes
-  // the session again, wherever the user lands — the Reels tab included. The
-  // first volume press afterwards unmutes (armed above).
-  // v3.0 — a system delete/export dialog (or its grace window) does not
-  // count either: confirming a bulk delete must not mute a playing reel.
-  const backgroundedAtRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!showApp) {
-      return undefined;
-    }
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') {
-        backgroundedAtRef.current = Date.now();
-      } else if (state === 'active' && backgroundedAtRef.current != null) {
-        const away = backgroundedAtRef.current;
-        backgroundedAtRef.current = null;
-        const ui = useUiStore.getState();
-        if (
-          !ui.systemDialogActive &&
-          shouldMuteOnResume(away, Date.now(), RESUME_MUTE_MIN_BACKGROUND_MS, ui.lockSuppressedUntil)
-        ) {
-          void useSettingsStore.getState().setMuted(true);
-          armUnmuteOnNextVolumeChange();
-        }
-      }
-    });
-    return () => sub.remove();
   }, [showApp]);
 
   const renderContent = useCallback(() => {

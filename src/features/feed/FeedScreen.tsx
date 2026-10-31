@@ -119,9 +119,14 @@ function FeedScreenInner({
   // Pause when this screen loses focus (tab switch / route pushed on top);
   // resume only if it was playing before. Keep-awake follows playback state.
   // focusedRef feeds the background/resume policy below (v2.3.2).
+  // v3.1: the focus state is ALSO published to the per-screen store so every
+  // VideoItem can refuse to (re)start its player while another tab is on top
+  // (audio isolation — changing the default speed from Settings used to
+  // restart hidden reels audio).
   useFocusEffect(
     useCallback(() => {
       focusedRef.current = true;
+      store.getState().setScreenFocused(true);
       const store2 = store;
       if (wasPlayingBeforeBlurRef.current) {
         wasPlayingBeforeBlurRef.current = false;
@@ -132,6 +137,7 @@ function FeedScreenInner({
       }
       return () => {
         focusedRef.current = false;
+        store.getState().setScreenFocused(false);
         const player = playersRef.current.get(store2.getState().activeIndex);
         wasPlayingBeforeBlurRef.current = player?.playing ?? false;
         player?.pause();
@@ -144,7 +150,10 @@ function FeedScreenInner({
   // pauses; on return it resumes only when this screen is focused (never
   // behind the Settings/Folders tab), was actually playing before, and the
   // app lock is not up. Anything else stays paused — no stray audio from a
-  // feed the user cannot see. The root layout already re-muted the session.
+  // feed the user cannot see.
+  // v3.1 — the session mute state is NO LONGER touched here: whatever the
+  // user chose (muted / unmuted) survives every background stint and only a
+  // full app kill resets it.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       const player = playersRef.current.get(store.getState().activeIndex);
@@ -160,8 +169,9 @@ function FeedScreenInner({
       ) {
         wasPlayingBeforeBackgroundRef.current = false;
         if (player) {
-          // Apply the (possibly re-muted) state before the first frame of
-          // audio: the root layout may have just set muted=true.
+          // Apply the session mute state before the first frame of audio —
+          // v3.1: it never changes while backgrounded, but reading it here
+          // keeps the player honest after long stints.
           player.muted = useSettingsStore.getState().muted;
           void player.play();
         }
