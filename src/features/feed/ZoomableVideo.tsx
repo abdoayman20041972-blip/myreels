@@ -171,6 +171,9 @@ export function ZoomableVideo({
   // v3.2 — edge drag bookkeeping.
   const edgeStartRef = useRef({ x: 0, y: 0 });
   const edgeModeRef = useRef<EdgeMode | null>(null);
+  /** The gesture actually ACTIVATED (onFinalize also fires on failure — a
+   *  failed escape drag must never commit a stale value). */
+  const edgeBegunRef = useRef(false);
   const edgeBaseValueRef = useRef<number | null>(null);
   const edgeHeightRef = useRef(0);
   const edgeLastApplyWallMsRef = useRef(0);
@@ -426,6 +429,7 @@ export function ZoomableVideo({
       }
       edgeStartRef.current = { x: touch.x, y: touch.y };
       edgeModeRef.current = null;
+      edgeBegunRef.current = false;
       edgeBuzzedRef.current = false;
       const w = containerSize.width;
       if (touch.x < w * EDGE_ZONE_FRACTION) {
@@ -453,6 +457,7 @@ export function ZoomableVideo({
       }
     })
     .onStart(() => {
+      edgeBegunRef.current = true;
       edgeHeightRef.current = containerSize.height;
       edgeLastApplyWallMsRef.current = 0;
       edgeLastValueRef.current = edgeBaseValueRef.current ?? 0.5;
@@ -483,16 +488,19 @@ export function ZoomableVideo({
       }
     })
     .onFinalize(() => {
-      const mode = edgeModeRef.current;
-      if (mode) {
-        // Always commit the final value (the throttle may have skipped it).
-        applyEdgeValue(mode, edgeLastValueRef.current);
+      if (edgeBegunRef.current) {
+        const mode = edgeModeRef.current;
+        if (mode) {
+          // Always commit the final value (the throttle may have skipped it).
+          applyEdgeValue(mode, edgeLastValueRef.current);
+        }
+        setScrollEnabled(true);
+        edgeBegunRef.current = false;
       }
       edgeModeRef.current = null;
       edgeBaseValueRef.current = null;
       edgeFill.setValue(0);
       setEdgeMode(null);
-      setScrollEnabled(true);
     });
 
   const taps = Gesture.Exclusive(doubleTap, singleTap);
