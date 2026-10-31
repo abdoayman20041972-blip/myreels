@@ -84,3 +84,48 @@ HEVC, 4K, no-audio-track, corrupted file.
 | AC8 performance budgets | section 7 above; needs device measurement |
 | AC9 Arabic strings from strings.ar.ts | all components import `strings`; no hard-coded UI text |
 | AC10 gates + tests green | tsc 0 / eslint 0 errors / doctor 20-20 / jest 73-73 |
+
+---
+
+# v3.2.0 QC addendum — data-integrity root fixes
+
+Scope: the Google-Photos exposure (leaked gallery originals of private videos),
+the duplicate rows (one with sound / one without), the corrupted-copy playback
+crash, playback stutter, and the new edge gestures.
+
+## Static gates (v3.2.0)
+
+| Gate | Result | Notes |
+|---|---|---|
+| `npx tsc --noEmit` (strict) | ✅ PASS | zero errors |
+| ESLint (`expo lint`) | ✅ PASS | 0 errors, 108 warnings (102 pre-release baseline + 6 React-Compiler informational, same class as existing) |
+| `npx jest` | ✅ PASS | **325/325** (33 suites; +1 suite `leakScan`, +9 cases) |
+| Release APK (EAS preview) | ⏳ SCHEDULED | free-plan monthly Android quota exhausted on Oct 31; auto-retry armed for after the reset (same EAS keystore → installs over v3.1 WITHOUT data loss) |
+
+## v3.2 verification matrix (what was verified how)
+
+| Fix | Verified by |
+|---|---|
+| deleteFromGallery checks the boolean + re-queries every id (trashed = deleted) | code review; failure paths throw into existing rollback tests (`stores` bulk outcomes) |
+| Copy integrity gate (size match + duration probe, reject-before-delete) | code review; probe policy unit-reasoned (truncation always changes size) |
+| Sync leak-guard (byId + unambiguous fingerprint, downloads excluded, no duplicate inserts) | `leakScan.test.ts` — 9 cases incl. ambiguity, download exclusion, own-row exclusion |
+| Pending-delete journal + boot recovery | code review; journal written only AFTER convertToPrivate (a journaled id always has its sandbox copy) |
+| Deleting a private row also deletes its leaked original (one dialog, gallery-first) | code review; leak registry entries removed on success |
+| addWatchTime surgical update (no full Map clone per 5 s flush; seen flips publish fresh Maps) | `stores.test.ts` watch accumulate + seen-once still green |
+| Hold 200 ms / 24 px, seek throttles (80/120 ms), bufferOptions, 2-player window | typecheck + `feedScreen`/`seekGestures` suites green; device feel pending |
+| Edge gestures (left=brightness app-window, right=volume silent, unmute on raise) | typecheck + mocks; onFinalize begun-guard added after self-review (failed drags commit nothing) |
+
+## Owner device checklist for v3.2 (after install)
+
+1. Open the app, wait for the first sync — if any leaked originals exist, a
+   warning banner appears in the Folders tab: press «إصلاح الآن» once and allow
+   the single system dialog. Re-check Google Photos afterwards.
+2. Mark 2-3 videos «خاص بالتطبيق» → confirm they VANISH from Google Photos
+   (on-device view) while still playing in the app.
+3. Delete a private video from «المزيد» → confirm the file is gone from BOTH
+   the app and the gallery.
+4. Drag up/down on the LEFT screen edge (brightness) and the RIGHT edge
+   (volume); confirm the fill bar, that raising volume unmutes, and that
+   middle-of-screen swipes still flip videos.
+5. Long-press a playing video → 2x boost should kick in quickly and survive a
+   slightly trembling finger.
