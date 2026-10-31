@@ -11,7 +11,10 @@
     "preview": {
       "distribution": "internal",
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "gradleProperties": {
+          "react-native.architectures": "armeabi-v7a,arm64-v8a"
+        }
       }
     },
     "production": {
