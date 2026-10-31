@@ -8,12 +8,13 @@ import type { FolderCounts } from '@/state/libraryStore';
 /**
  * Folder card (v2.1 polish): fixed height, accent-tinted icon, unseen badge
  * on the top-START corner, 1-line title + count line. Variants: folder / all /
- * liked / hidden (the pseudo card for the hidden folder, lock icon).
+ * liked / hidden / private / downloads (v2.5 icon language for the app-only
+ * folders — shield for «الفيديوهات الخاصة», download arrow for التنزيلات).
  */
 type FolderCardProps = {
   title: string;
   counts: FolderCounts;
-  variant?: 'folder' | 'all' | 'liked' | 'hidden';
+  variant?: 'folder' | 'all' | 'liked' | 'hidden' | 'private' | 'downloads';
   onPress: () => void;
 };
 
@@ -25,7 +26,17 @@ export function FolderCard({
 }: FolderCardProps): React.JSX.Element {
   const accent = useAccent();
   const iconName =
-    variant === 'liked' ? 'heart' : variant === 'all' ? 'film' : variant === 'hidden' ? 'lock-closed' : 'folder';
+    variant === 'liked'
+      ? 'heart'
+      : variant === 'all'
+        ? 'film'
+        : variant === 'hidden'
+          ? 'lock-closed'
+          : variant === 'private'
+            ? 'shield-checkmark'
+            : variant === 'downloads'
+              ? 'download'
+              : 'folder';
   return (
     <Pressable
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}

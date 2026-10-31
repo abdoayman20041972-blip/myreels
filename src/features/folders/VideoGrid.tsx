@@ -15,7 +15,15 @@ import type { VideoRow } from '@/data/types';
  * Phase 5: a thin accent progress bar at the bottom edge shows how far a
  * partially-watched video got — the visual counterpart of Phase 4's resume
  * (a half-watched movie now looks half-watched in the grid).
+ * v2.5: `selection` turns taps into checkmarks (multi-select mode); the
+ * unseen dot makes room for the check circle while active.
  */
+
+export type GridSelection = {
+  active: boolean;
+  isSelected: (id: string) => boolean;
+  onToggle: (id: string) => void;
+};
 
 type VideoGridProps = {
   videos: VideoRow[];
@@ -23,11 +31,23 @@ type VideoGridProps = {
   onVideoPress: (videoId: string) => void;
   /** v2.1: long-press (hidden folder: unhide action). */
   onVideoLongPress?: ((videoId: string) => void) | null;
+  /** v2.5: multi-select state (optional — omitted outside selection mode). */
+  selection?: GridSelection | null;
 };
 
 type ThumbState = { uri: string | null; failed: boolean };
 
-function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, number> }) {
+function ThumbCell({
+  video,
+  counts,
+  selectable,
+  selected,
+}: {
+  video: VideoRow;
+  counts: Record<string, number>;
+  selectable: boolean;
+  selected: boolean;
+}): React.JSX.Element {
   const [state, setState] = useState<ThumbState>({ uri: null, failed: false });
   const accent = useAccent();
 
@@ -72,13 +92,24 @@ function ThumbCell({ video, counts }: { video: VideoRow; counts: Record<string, 
           {state.failed ? null : <ActivityIndicator size="small" color={colors.textSecondary} />}
         </View>
       )}
+      {selectable ? (
+        <View
+          style={[
+            styles.checkCircle,
+            selected && { backgroundColor: accent, borderColor: accent },
+          ]}
+        >
+          {selected ? <Icon name="checkmark" size={16} color={colors.text} /> : null}
+        </View>
+      ) : video.is_seen === 0 ? (
+        <View style={[styles.unseenDot, { backgroundColor: accent }]} />
+      ) : null}
       <Text style={styles.duration}>{durationLabel}</Text>
       {video.liked === 1 ? (
         <View style={styles.heartBadge}>
           <Icon name="heart" size={13} color={accent} />
         </View>
       ) : null}
-      {video.is_seen === 0 ? <View style={[styles.unseenDot, { backgroundColor: accent }]} /> : null}
       {(counts[video.id] ?? 0) > 0 ? (
         <View style={styles.noteBadge}>
           <Icon name="document-text" size={13} color={colors.text} />
@@ -100,19 +131,30 @@ export function VideoGrid({
   commentCounts,
   onVideoPress,
   onVideoLongPress,
+  selection,
 }: VideoGridProps): React.JSX.Element {
+  const selecting = selection?.active === true;
   return (
     <View style={styles.grid}>
       {videos.map((video) => (
         <Pressable
           key={video.id}
           style={styles.cellWrap}
-          onPress={() => onVideoPress(video.id)}
+          onPress={
+            selecting && selection
+              ? () => selection.onToggle(video.id)
+              : () => onVideoPress(video.id)
+          }
           onLongPress={onVideoLongPress ? () => onVideoLongPress(video.id) : undefined}
           delayLongPress={350}
           accessibilityLabel={video.filename}
         >
-          <ThumbCell video={video} counts={commentCounts} />
+          <ThumbCell
+            video={video}
+            counts={commentCounts}
+            selectable={selecting}
+            selected={selecting && selection ? selection.isSelected(video.id) : false}
+          />
         </Pressable>
       ))}
     </View>
@@ -168,6 +210,19 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  checkCircle: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.25)',
   },
   noteBadge: {
     position: 'absolute',

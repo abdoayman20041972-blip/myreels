@@ -11,6 +11,8 @@ import { isLibraryVisible } from '../domain/visibility';
 import {
   DOWNLOADS_DISPLAY_NAME,
   DOWNLOADS_FOLDER_ID,
+  PRIVATE_DISPLAY_NAME,
+  PRIVATE_FOLDER_ID,
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
   mapAlbumTitleToDisplayName,
@@ -30,6 +32,27 @@ export const PSEUDO_LIKED = 'liked';
 
 /** Outcome of a hide/unhide/export move (v2.4 — these are FILE moves now). */
 export type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
+
+/** v2.5 — outcome of a BULK move into a private area. */
+export type BulkMoveOutcome = {
+  /** rows that ended up in the target state */
+  moved: number;
+  /** the (single) system delete dialog was denied — the gallery part rolled back */
+  denied: boolean;
+  /** per-file copy/move failures */
+  failed: number;
+  /** rows already in the target state */
+  noOp: number;
+  /** media permission missing before the gallery part could run */
+  noPermission: boolean;
+};
+
+/** v2.5 — outcome of a bulk restore to the phone gallery (unhide / private folder). */
+export type BulkRestoreOutcome = {
+  ok: number;
+  failed: number;
+  noPermission: boolean;
+};
 
 /** Input for a finished link download being added to the library. */
 export type DownloadedVideoInput = {
@@ -71,6 +94,16 @@ type LibraryState = {
   /** v2.4: REAL hide/unhide — the file physically moves between the phone
    *  gallery and the app-private vault (see services/privateStore.ts). */
   setVideoHidden: (videoId: string, hidden: boolean) => Promise<PrivateMoveOutcome>;
+  /** v2.5: move a video into "الفيديوهات الخاصة" (app-only storage that KEEPS
+   *  showing in the reels feed). Out of the folder = movePrivateToGallery. */
+  setVideoPrivate: (videoId: string) => Promise<PrivateMoveOutcome>;
+  /** v2.5: bulk hide (gallery originals removed with ONE system dialog). */
+  hideVideosBulk: (videoIds: string[]) => Promise<BulkMoveOutcome>;
+  /** v2.5: bulk move into the private folder (ONE system dialog for originals). */
+  moveVideosToPrivateBulk: (videoIds: string[]) => Promise<BulkMoveOutcome>;
+  /** v2.5: bulk restore to the phone gallery — un-hides vault rows, returns
+   *  private-folder rows, flips legacy hidden flags. */
+  restoreToLibraryBulk: (videoIds: string[]) => Promise<BulkRestoreOutcome>;
   /** v2.4: move a private (non-hidden) download back into the phone gallery. */
   movePrivateToGallery: (videoId: string) => Promise<PrivateMoveOutcome>;
   /** v2.4: register a finished link download in the private downloads folder. */
@@ -252,6 +285,203 @@ export function computeHiddenCount(videos: Map<string, VideoRow>): number {
   return total;
 }
 
+/** Is this row already sitting in the given private area? (pure helper) */
+function isInPrivateArea(v: VideoRow, area: 'vault' | 'private'): boolean {
+  if (v.storage !== 'private') {
+    return false;
+  }
+  if (area === 'vault') {
+    return v.is_hidden === 1;
+  }
+  return v.is_hidden === 0 && v.folder_id === PRIVATE_FOLDER_ID;
+}
+
+/** Maps a bulk outcome onto the single-video outcome vocabulary. */
+function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
+  if (o.moved > 0) {
+    return 'ok';
+  }
+  if (o.denied) {
+    return 'denied';
+  }
+  if (o.noPermission) {
+    return 'no-permission';
+  }
+  if (o.failed > 0) {
+    return 'error';
+  }
+  return 'no-op';
+}
+
+/**
+ * v2.5 — the ONE engine behind every move into a private area (single or
+ * bulk, hide or private-folder). BULK-SAFE by construction:
+ *
+ * 1. Sandbox-internal moves (downloads/vault/private -> target) are instant
+ *    renames — no dialog — and commit one by one.
+ * 2. GALLERY rows are COPIED one by one first (a failed copy skips that row
+ *    and loses nothing), each row is flipped to private, and only THEN are the
+ *    gallery originals removed with a SINGLE deleteAssetsAsync call — ONE
+ *    system confirm dialog for the whole batch (Android 13+). A denial rolls
+ *    the gallery part completely back; the already-committed sandbox moves
+ *    stay moved.
+ *
+ * The in-memory store is published ONCE at the end, so callers never observe
+ * a half-updated Map.
+ */
+async function moveVideosToArea(
+  videoIds: readonly string[],
+  area: 'vault' | 'private',
+): Promise<BulkMoveOutcome> {
+  const { getState, setState } = libraryStore;
+  const hidden = area === 'vault';
+  const targetFolderId = area === 'private' ? PRIVATE_FOLDER_ID : undefined;
+  const result: BulkMoveOutcome = {
+    moved: 0,
+    denied: false,
+    failed: 0,
+    noOp: 0,
+    noPermission: false,
+  };
+
+  const rows: VideoRow[] = [];
+  for (const id of videoIds) {
+    const v = getState().videos.get(id);
+    if (v && v.is_missing === 0) {
+      rows.push(v);
+    }
+  }
+  if (rows.length === 0) {
+    return result;
+  }
+
+  const db = await openDatabase();
+
+  // The target folder row must exist (FK) before any row points at it.
+  if (targetFolderId) {
+    const folder: FolderRow = {
+      id: PRIVATE_FOLDER_ID,
+      album_title: 'Private',
+      display_name: PRIVATE_DISPLAY_NAME,
+      created_at: Date.now(),
+    };
+    await foldersRepo.upsertFolders(db, [folder]);
+    const folders = cloneMap(getState().folders);
+    folders.set(PRIVATE_FOLDER_ID, folder);
+    setState({ folders });
+  }
+
+  const pendingUpdates = new Map<string, VideoRow>();
+  const galleryCopies: {
+    id: string;
+    original: VideoRow;
+    copy: { uri: string; filename: string };
+  }[] = [];
+  let galleryCount = 0;
+
+  for (const row of rows) {
+    if (isInPrivateArea(row, area)) {
+      result.noOp += 1;
+      continue;
+    }
+    if (row.storage === 'private') {
+      // In-sandbox move: instant rename, no system dialog, commits now.
+      try {
+        const moved = await privateStore.moveWithinPrivate(row.uri, row.filename, area);
+        await videosRepo.convertToPrivate(db, row.id, {
+          uri: moved.uri,
+          filename: moved.filename,
+          hidden,
+          folderId: targetFolderId,
+        });
+        pendingUpdates.set(row.id, {
+          ...row,
+          uri: moved.uri,
+          filename: moved.filename,
+          storage: 'private',
+          is_hidden: hidden ? 1 : 0,
+          folder_id: targetFolderId ?? row.folder_id,
+        });
+        result.moved += 1;
+      } catch (error) {
+        logMoveFailure(`move-to-${area}(sandbox)`, error);
+        result.failed += 1;
+      }
+      continue;
+    }
+    // Gallery row: copy now, delete the original after the whole batch.
+    galleryCount += 1;
+    try {
+      const copy = await privateStore.copyGalleryFileToPrivate(row.id, row.filename, area);
+      await videosRepo.convertToPrivate(db, row.id, {
+        uri: copy.uri,
+        filename: copy.filename,
+        hidden,
+        folderId: targetFolderId,
+      });
+      galleryCopies.push({ id: row.id, original: row, copy });
+      pendingUpdates.set(row.id, {
+        ...row,
+        uri: copy.uri,
+        filename: copy.filename,
+        storage: 'private',
+        is_hidden: hidden ? 1 : 0,
+        folder_id: targetFolderId ?? row.folder_id,
+      });
+    } catch {
+      // already logged inside privateStore — the row stays a gallery row
+      result.failed += 1;
+    }
+  }
+
+  if (galleryCopies.length > 0) {
+    if (!(await hasVideoPermission())) {
+      // No permission: roll the gallery part back, keep the sandbox moves.
+      result.noPermission = true;
+      result.failed += galleryCopies.length;
+      for (const g of galleryCopies) {
+        await videosRepo.revertToGallery(db, g.id, {
+          uri: g.original.uri,
+          filename: g.original.filename,
+          isHidden: g.original.is_hidden === 1,
+          folderId: g.original.folder_id,
+        });
+        privateStore.deletePrivateFile(g.copy.uri);
+        pendingUpdates.delete(g.id);
+      }
+    } else {
+      try {
+        // ONE call = ONE system dialog for the entire batch.
+        await privateStore.deleteFromGallery(galleryCopies.map((g) => g.id));
+        result.moved += galleryCopies.length;
+      } catch {
+        // Dialog denied/cancelled — roll the gallery part back untouched.
+        result.denied = true;
+        for (const g of galleryCopies) {
+          await videosRepo.revertToGallery(db, g.id, {
+            uri: g.original.uri,
+            filename: g.original.filename,
+            isHidden: g.original.is_hidden === 1,
+            folderId: g.original.folder_id,
+          });
+          privateStore.deletePrivateFile(g.copy.uri);
+          pendingUpdates.delete(g.id);
+        }
+      }
+    }
+  }
+  void galleryCount; // (documentation only — galleryCopies drives the flow)
+
+  if (pendingUpdates.size > 0) {
+    const videos = cloneMap(getState().videos);
+    for (const [id, v] of pendingUpdates) {
+      videos.set(id, v);
+    }
+    setState({ videos });
+  }
+  return result;
+}
+
 /**
  * Home-tab badge label (Phase 3): the count of unseen, non-missing videos —
  * the same pool the general feed draws from. Returns undefined when there is
@@ -410,78 +640,72 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       return await privateToGallery(current);
     }
 
-    // ---- HIDE ----
-    if (current.storage === 'private') {
-      // Download -> vault: a pure in-sandbox move, no system dialog involved.
-      try {
-        const moved = await privateStore.moveWithinPrivate(
-          current.uri,
-          current.filename,
-          'vault',
-        );
-        const db = await openDatabase();
-        await videosRepo.convertToPrivate(db, videoId, {
-          uri: moved.uri,
-          filename: moved.filename,
-          hidden: true,
-        });
-        const next = cloneMap(get().videos);
-        next.set(videoId, {
-          ...current,
-          uri: moved.uri,
-          filename: moved.filename,
-          storage: 'private',
-          is_hidden: 1,
-        });
-        set({ videos: next });
-        return 'ok';
-      } catch (error) {
-        logMoveFailure('hide(private)', error);
-        return 'error';
-      }
-    }
+    // ---- HIDE (single) — delegated to the shared bulk engine: same safety
+    // (copy first, ONE system dialog, rollback on denial). ----
+    const bulk = await moveVideosToArea([videoId], 'vault');
+    return bulkToSingleOutcome(bulk);
+  },
 
-    // Gallery -> vault. COPY first (nothing is lost if any step fails), flip
-    // the row, and only then delete the gallery original — a denied system
-    // dialog rolls the whole thing back untouched.
-    let copy: { uri: string; filename: string };
-    try {
-      copy = await privateStore.copyGalleryFileToVault(videoId, current.filename);
-    } catch {
-      return 'error'; // already logged inside privateStore
+  setVideoPrivate: async (videoId) => {
+    const current = get().videos.get(videoId);
+    if (!current || isInPrivateArea(current, 'private')) {
+      return 'no-op';
+    }
+    const bulk = await moveVideosToArea([videoId], 'private');
+    return bulkToSingleOutcome(bulk);
+  },
+
+  hideVideosBulk: async (videoIds) => moveVideosToArea(videoIds, 'vault'),
+
+  moveVideosToPrivateBulk: async (videoIds) => moveVideosToArea(videoIds, 'private'),
+
+  restoreToLibraryBulk: async (videoIds) => {
+    const { getState, setState } = libraryStore;
+    const result: BulkRestoreOutcome = { ok: 0, failed: 0, noPermission: false };
+    if (videoIds.length === 0) {
+      return result;
+    }
+    if (!(await hasVideoPermission())) {
+      return { ...result, noPermission: true };
     }
     const db = await openDatabase();
-    await videosRepo.convertToPrivate(db, videoId, {
-      uri: copy.uri,
-      filename: copy.filename,
-      hidden: true,
-    });
-    {
-      const next = cloneMap(get().videos);
-      next.set(videoId, {
-        ...current,
-        uri: copy.uri,
-        filename: copy.filename,
-        storage: 'private',
-        is_hidden: 1,
-      });
-      set({ videos: next });
+    const flagFlips = new Map<string, VideoRow>();
+    for (const id of videoIds) {
+      const row = getState().videos.get(id);
+      if (!row || row.is_missing === 1) {
+        continue;
+      }
+      // Legacy hidden row (pre-v2.4): a flag flip is enough.
+      if (row.storage === 'gallery') {
+        if (row.is_hidden === 1) {
+          await videosRepo.setHidden(db, id, false);
+          flagFlips.set(id, { ...row, is_hidden: 0 });
+          result.ok += 1;
+        }
+        continue;
+      }
+      // Vault (hidden) or private-folder row: export the file back to the
+      // gallery. privateToGallery relinks the row to the NEW asset id itself.
+      if (row.is_hidden === 1 || row.folder_id === PRIVATE_FOLDER_ID) {
+        const outcome = await privateToGallery(row);
+        if (outcome === 'ok') {
+          result.ok += 1;
+        } else if (outcome === 'no-permission') {
+          result.noPermission = true;
+          break; // permission vanished mid-run — stop, report
+        } else {
+          result.failed += 1;
+        }
+      }
     }
-    try {
-      await privateStore.deleteFromGallery([videoId]);
-    } catch {
-      // System dialog denied/cancelled — restore everything, change nothing.
-      await videosRepo.revertToGallery(db, videoId, {
-        uri: current.uri,
-        filename: current.filename,
-      });
-      const next = cloneMap(get().videos);
-      next.set(videoId, current);
-      set({ videos: next });
-      privateStore.deletePrivateFile(copy.uri);
-      return 'denied';
+    if (flagFlips.size > 0) {
+      const videos = cloneMap(getState().videos);
+      for (const [id, v] of flagFlips) {
+        videos.set(id, v);
+      }
+      setState({ videos });
     }
-    return 'ok';
+    return result;
   },
 
   movePrivateToGallery: async (videoId) => {

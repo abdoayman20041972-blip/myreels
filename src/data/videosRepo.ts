@@ -228,29 +228,33 @@ export async function insertPrivateVideo(
   );
 }
 
-/** A gallery file became private (hidden into the vault, or moved between
- *  private areas): repoint the row at the sandbox file. Id stays the same so
- *  likes/comments/watch state keep working. */
+/** A gallery file became private (hidden into the vault, moved to the private
+ *  folder, or moved between private areas): repoint the row at the sandbox
+ *  file. Id stays the same so likes/comments/watch state keep working.
+ *  v2.5: `folderId` moves the row into the private folder ('private');
+ *  omitting it keeps the current folder (vault semantics). */
 export async function convertToPrivate(
   db: SQLiteDatabase,
   id: string,
-  v: { uri: string; filename: string; hidden: boolean },
+  v: { uri: string; filename: string; hidden: boolean; folderId?: string },
 ): Promise<void> {
   await db.runAsync(
-    `UPDATE videos SET storage = 'private', uri = ?, filename = ?, is_hidden = ? WHERE id = ?`,
-    [v.uri, v.filename, v.hidden ? 1 : 0, id],
+    `UPDATE videos SET storage = 'private', uri = ?, filename = ?, is_hidden = ?, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
+    [v.uri, v.filename, v.hidden ? 1 : 0, v.folderId ?? null, id],
   );
 }
 
-/** Rollback of convertToPrivate: the row is a gallery asset again. */
+/** Rollback of convertToPrivate: the row is a gallery asset again.
+ *  v2.5: isHidden/folderId restore the row's PRE-MOVE state (a plain
+ *  is_hidden=0 was wrong when rolling back a legacy hidden row). */
 export async function revertToGallery(
   db: SQLiteDatabase,
   id: string,
-  v: { uri: string; filename: string },
+  v: { uri: string; filename: string; isHidden?: boolean; folderId?: string },
 ): Promise<void> {
   await db.runAsync(
-    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = 0 WHERE id = ?`,
-    [v.uri, v.filename, id],
+    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = ?, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
+    [v.uri, v.filename, v.isHidden ? 1 : 0, v.folderId ?? null, id],
   );
 }
 

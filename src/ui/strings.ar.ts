@@ -262,6 +262,40 @@ export const strings = {
   saveToGalleryFailedToast: 'تعذر حفظ الفيديو في المعرض',
   saveToGalleryNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
 
+  // Private folder — «الفيديوهات الخاصة» (v2.5)
+  privateFolderName: 'الفيديوهات الخاصة',
+  moveToPrivateFolder: 'نقل إلى المجلد الخاص',
+  movedToPrivateToast: 'تم النقل إلى «الفيديوهات الخاصة» — لن يظهر في أي تطبيق آخر',
+  moveToPrivateFailedToast: 'تعذر النقل إلى المجلد الخاص',
+  moveToPrivateDeniedToast: 'تم إلغاء النقل — لم يتغير شيء',
+  backToLibrary: 'إرجاع إلى المكتبة',
+  backToLibraryToast: 'تمت إعادة الفيديو إلى مكتبة الهاتف',
+  privateFolderNote:
+    'الفيديوهات هنا محفوظة داخل التطبيق فقط وتظهر في الريلز، ولا تظهر في معرض الهاتف أو أي تطبيق آخر',
+
+  // Multi-select (v2.5)
+  selectedCountLabel: 'محدد',
+  selectAll: 'تحديد الكل',
+  clearSelection: 'مسح التحديد',
+  exitSelection: 'إنهاء التحديد',
+  bulkToPrivate: 'للخاصة',
+  bulkToHidden: 'للمخفي',
+  bulkRestore: 'للمكتبة',
+  bulkUnhide: 'إظهار',
+  bulkDelete: 'حذف',
+  bulkMovePrivateTitle: 'نقل إلى «الفيديوهات الخاصة»',
+  bulkMoveHiddenTitle: 'نقل إلى المجلد الخفي',
+  bulkRestoreTitle: 'إرجاع إلى المكتبة',
+  bulkDeleteTitle: 'حذف الفيديوهات',
+  bulkMovedToast: 'تم نقل الفيديوهات',
+  bulkMovedPartialToast: 'تم نقل بعض الفيديوهات فقط',
+  bulkDeniedToast: 'تم إلغاء العملية — لم يتغير شيء',
+  bulkFailedToast: 'تعذرت العملية',
+  bulkSystemDialogNote: 'قد تطلب أندرويد تأكيدًا واحدًا لحذف النسخ الأصلية من المعرض.',
+  bulkRestoreDoneToast: 'تمت إعادة الفيديوهات إلى المكتبة',
+  bulkRestoreFailedToast: 'تعذرت إعادة بعض الفيديوهات',
+  bulkNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
+
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',
   hiddenBiometric: 'فتح المجلد الخفي بالبصمة',

@@ -21,6 +21,7 @@ import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
+import { PRIVATE_FOLDER_ID } from '@/domain/folderMapping';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, colors } from '@/ui/theme';
@@ -394,17 +395,49 @@ function FeedScreenInner({
             }
           });
         }}
+        onMoveToPrivateFolder={() => {
+          const v = sheetVideo;
+          if (!v) {
+            return;
+          }
+          const id = v.id;
+          void useLibraryStore.getState().setVideoPrivate(id).then((outcome) => {
+            if (outcome === 'no-op') {
+              return;
+            }
+            const ui = useUiStore.getState();
+            if (outcome === 'ok') {
+              // The private folder IS library-visible: the video keeps playing
+              // in every scope (its file uri moved, the row follows along).
+              ui.showToast(strings.movedToPrivateToast);
+            } else if (outcome === 'denied') {
+              ui.showToast(strings.moveToPrivateDeniedToast);
+            } else if (outcome === 'no-permission') {
+              ui.showToast(strings.bulkNoPermissionToast);
+            } else {
+              ui.showToast(strings.moveToPrivateFailedToast);
+            }
+          });
+        }}
         onExportToGallery={() => {
           const v = sheetVideo;
           if (!v) {
             return;
           }
           const id = v.id;
+          // A private-FOLDER video is going HOME (it was never a "download");
+          // the toast must say so instead of "saved to gallery".
+          const wasInPrivateFolder =
+            v.storage === 'private' && v.is_hidden === 0 && v.folder_id === PRIVATE_FOLDER_ID;
           void useLibraryStore.getState().movePrivateToGallery(id).then((outcome) => {
             if (outcome === 'ok') {
               // The row was relinked to a new gallery id — this id is stale.
               store.getState().removeFromQueue(id);
-              useUiStore.getState().showToast(strings.saveToGalleryToast);
+              useUiStore
+                .getState()
+                .showToast(
+                  wasInPrivateFolder ? strings.backToLibraryToast : strings.saveToGalleryToast,
+                );
             } else if (outcome === 'no-permission') {
               useUiStore.getState().showToast(strings.saveToGalleryNoPermissionToast);
             } else if (outcome !== 'no-op') {

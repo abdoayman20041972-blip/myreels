@@ -3,7 +3,7 @@ import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { libraryStore } from '../state/libraryStore';
 import {
-  copyGalleryFileToVault,
+  copyGalleryFileToPrivate,
   deleteFromGallery,
   deletePrivateFile,
 } from './privateStore';
@@ -58,7 +58,7 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
   }[] = [];
   for (const row of rows) {
     try {
-      const copy = await copyGalleryFileToVault(row.id, row.filename);
+      const copy = await copyGalleryFileToPrivate(row.id, row.filename, 'vault');
       await videosRepo.convertToPrivate(db, row.id, {
         uri: copy.uri,
         filename: copy.filename,
@@ -92,6 +92,9 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
       await videosRepo.revertToGallery(db, s.id, {
         uri: s.oldUri,
         filename: s.oldFilename,
+        // The rows being migrated were is_hidden = 1 (pre-v2.4 hiding) — the
+        // rollback must keep them hidden, not silently un-hide them (v2.5 fix).
+        isHidden: true,
       });
       deletePrivateFile(s.copy.uri);
     }

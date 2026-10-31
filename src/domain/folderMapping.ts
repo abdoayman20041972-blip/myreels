@@ -51,3 +51,11 @@ export const UNSORTED_DISPLAY_NAME = 'غير مصنف';
 /** v2.4 — app-private link downloads live here (never in the phone gallery). */
 export const DOWNLOADS_FOLDER_ID = 'downloads';
 export const DOWNLOADS_DISPLAY_NAME = 'التنزيلات';
+
+/**
+ * v2.5 — "الفيديوهات الخاصة": app-internal storage (myreels-private/) whose
+ * videos DO appear in the reels feed, unlike the vault. Same privacy from
+ * OTHER apps (the file lives in the sandbox), but visible inside MyReels.
+ */
+export const PRIVATE_FOLDER_ID = 'private';
+export const PRIVATE_DISPLAY_NAME = 'الفيديوهات الخاصة';

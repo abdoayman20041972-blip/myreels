@@ -11,20 +11,28 @@ import { appendErrorLog } from '../ui/errorLog';
  *
  * Files under Paths.document are inside the app sandbox (/data/user/0/<pkg>/files):
  * invisible to the phone gallery, file managers, USB and every other app.
- * Two areas live there:
+ * Three areas live there:
  * - myreels-downloads: finished link downloads (folder "التنزيلات")
  * - myreels-vault:     hidden videos (real hiding — the gallery copy is deleted)
+ * - myreels-private:   v2.5 "الفيديوهات الخاصة" — app-only storage whose videos
+ *                      STILL appear in the reels feed (unlike the vault).
  *
  * This module is ONLY file-system + MediaLibrary plumbing; DB/store
  * orchestration lives in libraryStore / vaultMigration.
  */
 
-export type PrivateArea = 'downloads' | 'vault';
+export type PrivateArea = 'downloads' | 'vault' | 'private';
 
 const MIN_VIDEO_BYTES = 1024;
 
 function areaDirName(area: PrivateArea): string {
-  return area === 'vault' ? 'myreels-vault' : 'myreels-downloads';
+  if (area === 'vault') {
+    return 'myreels-vault';
+  }
+  if (area === 'private') {
+    return 'myreels-private';
+  }
+  return 'myreels-downloads';
 }
 
 /** The (created-on-demand) private directory for an area. */
@@ -78,7 +86,7 @@ export async function moveIntoPrivate(
   return { uri: target.uri, filename: name };
 }
 
-/** Moves a file between the two private areas (downloads <-> vault). */
+/** Moves a file between private areas (downloads <-> vault <-> private). */
 export async function moveWithinPrivate(
   uri: string,
   filename: string,
@@ -117,19 +125,20 @@ export function deletePrivateFile(uri: string): void {
 }
 
 /**
- * Copies a GALLERY asset into the vault. `getAssetInfoAsync().localUri` gives
- * the real file path behind the content:// uri (the same trick share.ts has
- * used since v2.0); the copy is the async native one so a big file never
- * blocks the JS thread. Throws when the copy cannot be produced — the caller
- * aborts the hide and nothing is lost.
+ * Copies a GALLERY asset into a private area ('vault' or 'private').
+ * `getAssetInfoAsync().localUri` gives the real file path behind the
+ * content:// uri (the same trick share.ts has used since v2.0); the copy is
+ * the async native one so a big file never blocks the JS thread. Throws when
+ * the copy cannot be produced — the caller aborts the move and nothing is lost.
  */
-export async function copyGalleryFileToVault(
+export async function copyGalleryFileToPrivate(
   assetId: string,
   filename: string,
+  area: 'vault' | 'private',
 ): Promise<{ uri: string; filename: string }> {
   const info = await MediaLibrary.getAssetInfoAsync(assetId);
   const source = info.localUri ?? info.uri;
-  const dir = privateDir('vault');
+  const dir = privateDir(area);
   const name = uniqueNameIn(dir, filename);
   const target = new File(dir, name);
   try {
@@ -141,7 +150,7 @@ export async function copyGalleryFileToVault(
     }
   } catch (error) {
     appendErrorLog({
-      message: `[privateStore] vault copy failed: ${(error as Error).message}`,
+      message: `[privateStore] ${area} copy failed: ${(error as Error).message}`,
       at: Date.now(),
     });
     try {
@@ -161,7 +170,7 @@ export async function copyGalleryFileToVault(
     } catch {
       /* best effort */
     }
-    throw new Error('vault copy is too small to be a video');
+    throw new Error(`${area} copy is too small to be a video`);
   }
   return { uri: target.uri, filename: name };
 }

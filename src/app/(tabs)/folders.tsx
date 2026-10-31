@@ -25,6 +25,7 @@ import {
 import { useSettingsStore } from '@/state/settingsStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
+import { DOWNLOADS_FOLDER_ID, PRIVATE_FOLDER_ID } from '@/domain/folderMapping';
 import { matchesQuery } from '@/domain/search';
 import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
@@ -67,7 +68,7 @@ export default function FoldersTab() {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked' | 'hidden';
+      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'private' | 'downloads';
     }[] = [
       {
         id: PSEUDO_ALL,
@@ -97,7 +98,12 @@ export default function FoldersTab() {
         id: entry.folder.id,
         title: entry.folder.display_name,
         counts: entry.counts,
-        variant: 'folder' as const,
+        variant:
+          entry.folder.id === PRIVATE_FOLDER_ID
+            ? ('private' as const)
+            : entry.folder.id === DOWNLOADS_FOLDER_ID
+              ? ('downloads' as const)
+              : ('folder' as const),
       }));
     real.sort((a, b) => {
       if (b.counts.unseen !== a.counts.unseen) {

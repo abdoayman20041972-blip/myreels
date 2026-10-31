@@ -50,12 +50,12 @@ jest.mock('../services/permissions', () => ({
 }));
 
 jest.mock('../services/privateStore', () => ({
-  copyGalleryFileToVault: jest.fn(async (_id: string, filename: string) => ({
-    uri: `file://vault/${filename}`,
+  copyGalleryFileToPrivate: jest.fn(async (_id: string, filename: string, area: string) => ({
+    uri: `file://${area}/${filename}`,
     filename,
   })),
-  moveWithinPrivate: jest.fn(async (_uri: string, filename: string) => ({
-    uri: `file://vault/${filename}`,
+  moveWithinPrivate: jest.fn(async (_uri: string, filename: string, area: string) => ({
+    uri: `file://${area}/${filename}`,
     filename,
   })),
   deleteFromGallery: jest.fn(async () => {}),
@@ -504,11 +504,12 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
     seedStore([makeVideo()]);
     const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
     expect(outcome).toBe('ok');
-    expect(privateStore.copyGalleryFileToVault).toHaveBeenCalledWith('v1', 'v1.mp4');
+    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'vault');
     expect(videosRepo.convertToPrivate).toHaveBeenCalledWith(fakeDb, 'v1', {
       uri: 'file://vault/v1.mp4',
       filename: 'v1.mp4',
       hidden: true,
+      folderId: undefined,
     });
     expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['v1']);
     const row = useLibraryStore.getState().videos.get('v1');
@@ -525,6 +526,8 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
     expect(videosRepo.revertToGallery).toHaveBeenCalledWith(fakeDb, 'v1', {
       uri: 'file://v1.mp4',
       filename: 'v1.mp4',
+      isHidden: false,
+      folderId: 'f1',
     });
     expect(privateStore.deletePrivateFile).toHaveBeenCalledWith('file://vault/v1.mp4');
     const row = useLibraryStore.getState().videos.get('v1');
@@ -586,7 +589,7 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
     expect(await useLibraryStore.getState().setVideoHidden('nope', true)).toBe('no-op');
     expect(await useLibraryStore.getState().setVideoHidden('v1', false)).toBe('no-op');
     expect(videosRepo.setHidden).not.toHaveBeenCalled();
-    expect(privateStore.copyGalleryFileToVault).not.toHaveBeenCalled();
+    expect(privateStore.copyGalleryFileToPrivate).not.toHaveBeenCalled();
   });
 
   it('hidden videos leave the folder counts, pseudo counts and badge', () => {

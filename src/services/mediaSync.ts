@@ -8,6 +8,8 @@ import type { VideoRow, VideoScanInput } from '../data/types';
 import {
   DOWNLOADS_DISPLAY_NAME,
   DOWNLOADS_FOLDER_ID,
+  PRIVATE_DISPLAY_NAME,
+  PRIVATE_FOLDER_ID,
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
   mapAlbumTitleToDisplayName,
@@ -180,6 +182,15 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
     id: DOWNLOADS_FOLDER_ID,
     album_title: 'Downloads',
     display_name: DOWNLOADS_DISPLAY_NAME,
+    created_at: Date.now(),
+  });
+  // v2.5 — "الفيديوهات الخاصة": app-only storage whose videos stay visible
+  // in the reels. Same DB treatment as downloads: the row exists so the FK
+  // holds; the videos themselves come only from explicit user moves.
+  folderInputs.push({
+    id: PRIVATE_FOLDER_ID,
+    album_title: 'Private',
+    display_name: PRIVATE_DISPLAY_NAME,
     created_at: Date.now(),
   });
 

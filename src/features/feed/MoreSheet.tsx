@@ -2,13 +2,16 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { PRIVATE_FOLDER_ID } from '@/domain/folderMapping';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import type { VideoRow } from '@/data/types';
 
 /**
  * More sheet: Mark as unseen, Speed shortcut, Video info, (v2.1) move
  * to / return from the hidden folder, (v2.2) delete the file from
- * the device, and (v2.4) "save to gallery" for app-private downloads.
+ * the device, (v2.4) "save to gallery" for app-private downloads and
+ * (v2.5) "move to the private folder" — app-only storage that keeps the
+ * video visible in the reels.
  */
 type MoreSheetProps = {
   visible: boolean;
@@ -18,6 +21,8 @@ type MoreSheetProps = {
   onSpeed: () => void;
   /** v2.1: toggle the hidden-folder flag for this video. */
   onToggleHidden: () => void;
+  /** v2.5: move this video into "الفيديوهات الخاصة". */
+  onMoveToPrivateFolder: () => void;
   /** v2.2: delete this video's FILE from the device (confirm lives upstream). */
   onDelete: () => void;
   /** v2.4: move a private download back into the phone gallery. */
@@ -43,12 +48,16 @@ export function MoreSheet({
   onMarkUnseen,
   onSpeed,
   onToggleHidden,
+  onMoveToPrivateFolder,
   onDelete,
   onExportToGallery,
   onClose,
 }: MoreSheetProps): React.JSX.Element {
   const isHidden = video?.is_hidden === 1;
+  const inPrivateFolder =
+    video?.storage === 'private' && video.is_hidden === 0 && video.folder_id === PRIVATE_FOLDER_ID;
   const isPrivateDownload = video?.storage === 'private' && video.is_hidden === 0;
+  const canMoveToPrivateFolder = video != null && !inPrivateFolder;
   return (
     <Sheet visible={visible} onClose={onClose}>
       <SheetHandle />
@@ -75,6 +84,19 @@ export function MoreSheet({
         <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
         <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
       </Pressable>
+      {canMoveToPrivateFolder ? (
+        <Pressable
+          style={styles.option}
+          onPress={() => {
+            onMoveToPrivateFolder();
+            onClose();
+          }}
+          accessibilityLabel={strings.moveToPrivateFolder}
+        >
+          <Icon name="shield-checkmark-outline" size={22} />
+          <Text style={styles.optionText}>{strings.moveToPrivateFolder}</Text>
+        </Pressable>
+      ) : null}
       {isPrivateDownload ? (
         <Pressable
           style={styles.option}
@@ -82,10 +104,12 @@ export function MoreSheet({
             onExportToGallery();
             onClose();
           }}
-          accessibilityLabel={strings.saveToGallery}
+          accessibilityLabel={inPrivateFolder ? strings.backToLibrary : strings.saveToGallery}
         >
           <Icon name="save-outline" size={22} />
-          <Text style={styles.optionText}>{strings.saveToGallery}</Text>
+          <Text style={styles.optionText}>
+            {inPrivateFolder ? strings.backToLibrary : strings.saveToGallery}
+          </Text>
         </Pressable>
       ) : null}
       <Pressable
