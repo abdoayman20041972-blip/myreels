@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import type { VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
@@ -14,10 +14,12 @@ import {
   type FeedStore,
 } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
@@ -88,6 +90,8 @@ function FeedScreenInner({
   const wasPlayingBeforeBlurRef = useRef(false);
 
   const playersRef = useRef<PlayerRegistry>(new Map());
+  const focusedRef = useRef(false);
+  const wasPlayingBeforeBackgroundRef = useRef(false);
   const registerPlayer = useCallback(
     (index: number, player: VideoPlayer | null) => {
       if (player) {
@@ -114,8 +118,10 @@ function FeedScreenInner({
 
   // Pause when this screen loses focus (tab switch / route pushed on top);
   // resume only if it was playing before. Keep-awake follows playback state.
+  // focusedRef feeds the background/resume policy below (v2.3.2).
   useFocusEffect(
     useCallback(() => {
+      focusedRef.current = true;
       const store2 = store;
       if (wasPlayingBeforeBlurRef.current) {
         wasPlayingBeforeBlurRef.current = false;
@@ -125,12 +131,47 @@ function FeedScreenInner({
         }
       }
       return () => {
+        focusedRef.current = false;
         const player = playersRef.current.get(store2.getState().activeIndex);
         wasPlayingBeforeBlurRef.current = player?.playing ?? false;
         player?.pause();
       };
     }, [store]),
   );
+
+  // v2.3.2 — background/foreground playback policy, moved here from VideoItem
+  // so the SCREEN FOCUS decides: on entering the background the active player
+  // pauses; on return it resumes only when this screen is focused (never
+  // behind the Settings/Folders tab), was actually playing before, and the
+  // app lock is not up. Anything else stays paused — no stray audio from a
+  // feed the user cannot see. The root layout already re-muted the session.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      const player = playersRef.current.get(store.getState().activeIndex);
+      if (state !== 'active') {
+        wasPlayingBeforeBackgroundRef.current = player?.playing ?? false;
+        player?.pause();
+      } else if (
+        shouldResumePlayback(
+          wasPlayingBeforeBackgroundRef.current,
+          focusedRef.current,
+          useLockStore.getState().locked,
+        )
+      ) {
+        wasPlayingBeforeBackgroundRef.current = false;
+        if (player) {
+          // Apply the (possibly re-muted) state before the first frame of
+          // audio: the root layout may have just set muted=true.
+          player.muted = useSettingsStore.getState().muted;
+          void player.play();
+        }
+      } else {
+        wasPlayingBeforeBackgroundRef.current = false;
+        player?.pause();
+      }
+    });
+    return () => sub.remove();
+  }, [store]);
 
   // Insert new videos arriving from sync while the feed is open (plan 5.5).
   // Diff after every completed sync (lastSyncAt changes), not by count: a sync

@@ -2,15 +2,33 @@ import { VolumeManager } from 'react-native-volume-manager';
 import { useSettingsStore } from '@/state/settingsStore';
 
 /**
- * v2.1 — "start muted until I change the volume".
+ * v2.3.2 — "muted until I touch the volume".
  *
- * Starts listening; returns a stop function. Unmutes ONCE per launch on the
- * first real volume change (hardware keys), so the forced launch-mute cannot
- * be defeated by OS volume notifications but a genuine user press releases it.
+ * One process-wide volume listener, started once from the root layout. It is
+ * ARMED whenever the app must come back silent (cold start with
+ * mute-on-launch, and every real return from the background). While armed,
+ * the first genuine hardware volume change (up OR down) unmutes; the armed
+ * flag then clears until the next arm. The listener itself keeps running.
  */
-export function startUnmuteOnVolumeChange(): () => void {
+
+let armed = false;
+let started = false;
+
+/** Arms the "next real volume change unmutes" release. Idempotent. */
+export function armUnmuteOnNextVolumeChange(): void {
+  armed = true;
+}
+
+/**
+ * Starts the process-wide volume listener (once; extra calls are no-ops).
+ * Returns a stop function — in practice only tests use it.
+ */
+export function startVolumeUnmuteListener(): () => void {
+  if (started) {
+    return () => {};
+  }
+  started = true;
   let stopped = false;
-  let armed = true;
   let base: number | null = null;
   let sub: { remove: () => void } | null = null;
   void (async () => {
@@ -42,5 +60,7 @@ export function startUnmuteOnVolumeChange(): () => void {
     stopped = true;
     sub?.remove();
     sub = null;
+    started = false;
+    armed = false;
   };
 }

@@ -213,7 +213,7 @@ export const strings = {
 
   // Start muted (v2.1)
   muteOnLaunch: 'كتم الصوت عند فتح التطبيق',
-  muteOnLaunchHint: 'يبدأ التطبيق صامتًا حتى ترفع الصوت أو تخفضه بنفسك',
+  muteOnLaunchHint: 'يبدأ التطبيق صامتًا حتى ترفع الصوت أو تخفضه — والعودة من الخلفية تصمت أيضًا حتى تغيّر الصوت',
 
   // Privacy & security (v2.1)
   privacySecurity: 'الخصوصية والأمان',

@@ -17,6 +17,11 @@ type UiState = {
   /** v2.1: the hidden folder is unlocked for this session (until the app
    *  goes to background or the hidden screen is left). Memory only. */
   hiddenUnlocked: boolean;
+  /** v2.3.2: a link download is in flight (analyze→fetch). While true, the
+   *  app lock must NOT engage on app resume — grabbing a link means hopping
+   *  to another app and back, and a fingerprint prompt on every hop is exactly
+   *  what the user asked us to remove. Memory only. */
+  downloadActive: boolean;
 
   toggleCleanMode: () => void;
   setCleanMode: (on: boolean) => void;
@@ -26,6 +31,7 @@ type UiState = {
   hideToast: () => void;
   setShareBusy: (busy: boolean) => void;
   setHiddenUnlocked: (unlocked: boolean) => void;
+  setDownloadActive: (active: boolean) => void;
 };
 
 let toastCounter = 0;
@@ -37,6 +43,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   toast: null,
   shareBusy: false,
   hiddenUnlocked: false,
+  downloadActive: false,
 
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
@@ -53,6 +60,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setShareBusy: (busy) => set({ shareBusy: busy }),
 
   setHiddenUnlocked: (unlocked) => set({ hiddenUnlocked: unlocked }),
+
+  setDownloadActive: (active) => set({ downloadActive: active }),
 }));
 
 export const uiStore = {

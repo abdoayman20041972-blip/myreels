@@ -167,15 +167,18 @@ describe('settingsStore persistence', () => {
     );
   }
 
-  it('hydrate reads muted=false by default', async () => {
+  it('v2.3.2: hydrate with no stored keys starts muted (mute-on-launch default ON)', async () => {
     mockSettings({});
     await useSettingsStore.getState().hydrate();
-    expect(useSettingsStore.getState().muted).toBe(false);
+    // The reels-audio policy: an untouched install starts silent until the
+    // user touches the volume keys.
+    expect(useSettingsStore.getState().muted).toBe(true);
     expect(useSettingsStore.getState().hydrated).toBe(true);
   });
 
   it('hydrate reads muted=true from DB', async () => {
-    mockSettings({ muted: '1' });
+    // Explicit sound-on stays sound-on when mute-on-launch was turned off.
+    mockSettings({ muted: '1', mute_on_launch: '0' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().muted).toBe(true);
   });
@@ -191,7 +194,7 @@ describe('settingsStore persistence', () => {
   });
 
   it('hydrate reads the Phase 2 settings (haptics/speed/hideWatched)', async () => {
-    mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1' });
+    mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1', mute_on_launch: '0' });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
     expect(s.muted).toBe(false);
@@ -246,7 +249,9 @@ describe('settingsStore v2.1 fields', () => {
     mockSettings({});
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
-    expect(s.muteOnLaunch).toBe(false);
+    // v2.3.2 — mute-on-launch now defaults ON (missing key = never touched).
+    expect(s.muteOnLaunch).toBe(true);
+    expect(s.muted).toBe(true);
     expect(s.accentColor).toBe('#FF3B5C');
     expect(s.showActionLabels).toBe(true);
     expect(s.showFolderChip).toBe(true);
@@ -257,6 +262,14 @@ describe('settingsStore v2.1 fields', () => {
     expect(s.hiddenFolderVisible).toBe(true);
     expect(s.hiddenPwSalt).toBeNull();
     expect(s.hiddenPwHash).toBeNull();
+  });
+
+  it('v2.3.2: an explicit mute_on_launch=0 keeps the old sound-on cold start', async () => {
+    mockSettings({ mute_on_launch: '0' });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.muteOnLaunch).toBe(false);
+    expect(s.muted).toBe(false);
   });
 
   it('muteOnLaunch=ON forces muted for the session WITHOUT persisting it', async () => {

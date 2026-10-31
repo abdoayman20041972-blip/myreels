@@ -269,12 +269,16 @@ export default function SettingsTab() {
     setOptions(null);
     setProgress(null);
     setDownloading(true);
+    // v2.3.2 — a download in flight suppresses the app-lock re-engaging on
+    // resume (the user hops out to grab links and straight back in).
+    useUiStore.getState().setDownloadActive(true);
     const handle = startDownload(candidate, setProgress);
     handleRef.current = handle;
     const outcome = await handle.result;
     handleRef.current = null;
     setDownloading(false);
     setProgress(null);
+    useUiStore.getState().setDownloadActive(false);
     if (outcome.status === 'ok') {
       setLink('');
       showToast(strings.downloadDoneToast);

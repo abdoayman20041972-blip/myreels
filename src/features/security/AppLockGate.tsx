@@ -20,6 +20,9 @@ import { absoluteFill, colors, fonts, fontSizes, radius, spacing } from '@/ui/th
  * - AppState: on background store the timestamp + relock the hidden-folder
  *   session; on active re-lock per the timeout policy (ignoring events while
  *   a system auth prompt is on screen).
+ * - v2.3.2: a link download in flight SUPPRESSES re-locking — link downloads
+ *   mean hopping out to copy the URL and straight back, and a fingerprint
+ *   prompt on every hop was the complaint.
  * - Hardware back is swallowed while locked.
  */
 export function AppLockGate(): React.JSX.Element | null {
@@ -39,6 +42,7 @@ export function AppLockGate(): React.JSX.Element | null {
         if (
           s.appLockEnabled &&
           !authBusy &&
+          !useUiStore.getState().downloadActive &&
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
         ) {
           useLockStore.getState().setLocked(true);

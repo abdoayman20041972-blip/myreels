@@ -209,7 +209,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
-    const muteOnLaunch = muteOnLaunchRaw === '1';
+    // v2.3.2 — mute-on-launch defaults ON (a missing key means "never
+    // touched" → muted cold start, per the reels-audio policy); an explicit
+    // '0' from the user is respected.
+    const muteOnLaunch = muteOnLaunchRaw !== '0';
     set({
       hydrated: true,
       // muteOnLaunch forces muted for THIS session only (never persisted here).

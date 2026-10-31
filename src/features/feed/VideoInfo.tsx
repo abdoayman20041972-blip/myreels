@@ -10,6 +10,9 @@ import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/them
  * v2.2 — optional layout reports: VideoItem measures the block + chip
  * heights to raise the side action rail so its last action (المزيد) meets
  * the folder-name chip row exactly.
+ *
+ * v2.3.2 — the block sits a short hop above the progress bar
+ * (feedLayout.infoBottomInset) instead of the old large clearance.
  */
 type VideoInfoProps = {
   folderName: string | null;
@@ -69,7 +72,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     start: spacing.lg,
     end: feedLayout.actionsWidth + spacing.lg,
-    bottom: feedLayout.bottomBarClearance + 12,
+    bottom: feedLayout.infoBottomInset,
     alignItems: 'flex-start', // start side = the RIGHT under RTL
     gap: 6,
   },

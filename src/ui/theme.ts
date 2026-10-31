@@ -69,6 +69,10 @@ export const feedLayout = {
   tapDoubleWindowMs: 220,
   /** v2.1: space reserved at the bottom of a feed item for the progress bar. */
   bottomBarClearance: 40,
+  /** v2.3.2: the info block's bottom edge — a short hop above the progress
+   *  bar (bar padding 8 + bar height ~3 + small gap), replacing the old
+   *  bottomBarClearance+12 which left a visibly large gap. */
+  infoBottomInset: 20,
   /** v2.1: width of the side action column (labels need room). */
   actionsWidth: 64,
   /** v2.2: label box width — wider than the 64dp column so long labels

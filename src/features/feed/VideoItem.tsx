@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
@@ -83,7 +83,6 @@ export function VideoItem({
   const [holdLabel, setHoldLabel] = useState<string | null>(null);
   const [seekPreview, setSeekPreview] = useState<{ fromMs: number; targetMs: number } | null>(null);
   const viewRef = useRef<VideoView | null>(null);
-  const wasPlayingRef = useRef(false);
   // Phase 4 — resume long videos: latest video row for the statusChange
   // listener (its effect only re-runs on [player], so a closure would go
   // stale after a store update), and a once-per-video resume latch so the
@@ -220,22 +219,9 @@ export function VideoItem({
     return undefined;
   }, [isActive, isPlaying]);
 
-  // Pause on background; resume only if it was playing (plan 6.2).
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (!player || !isActive) {
-        return;
-      }
-      if (state !== 'active') {
-        wasPlayingRef.current = player.playing;
-        player.pause();
-      } else if (wasPlayingRef.current) {
-        wasPlayingRef.current = false;
-        void player.play();
-      }
-    });
-    return () => sub.remove();
-  }, [player, isActive]);
+  // v2.3.2 — background pause/resume moved UP to FeedScreen: the screen focus
+  // decides whether playback may resume on return (never behind another tab),
+  // and the root layout re-mutes the session there.
 
   // Skeleton only if first frame takes > 400ms.
   useEffect(() => {
@@ -308,7 +294,9 @@ export function VideoItem({
   // filename only, it meets the filename row; with no info block it keeps
   // the old clearance.
   const actionsBottom = useMemo(() => {
-    const base = feedLayout.bottomBarClearance + 12; // VideoInfo wrap bottom
+    // v2.3.2 — the info block sits right above the progress bar now, so the
+    // rail's baseline tracks the block's own bottom edge (infoBottomInset).
+    const base = feedLayout.infoBottomInset;
     if (cleanMode || hasError || (!showFolderChip && !showFilename)) {
       return base;
     }
