@@ -439,6 +439,7 @@ export function VideoItem({
             filename={video.filename}
             showFolderChip={showFolderChip}
             showFilename={showFilename}
+            appOnly={video.is_private === 1}
             onBlockHeight={setInfoBlockH}
             onChipHeight={setInfoChipH}
           />

@@ -14,8 +14,9 @@ import { appendErrorLog } from '../ui/errorLog';
  * Three areas live there:
  * - myreels-downloads: finished link downloads (folder "التنزيلات")
  * - myreels-vault:     hidden videos (real hiding — the gallery copy is deleted)
- * - myreels-private:   v2.5 "الفيديوهات الخاصة" — app-only storage whose videos
- *                      STILL appear in the reels feed (unlike the vault).
+ * - myreels-private:   v2.6 "خاص بالتطبيق" videos — the file is app-only while
+ *                      the ROW keeps its original folder (badge in the UI;
+ *                      is_private=1, still visible in the reels unlike the vault)
  *
  * This module is ONLY file-system + MediaLibrary plumbing; DB/store
  * orchestration lives in libraryStore / vaultMigration.

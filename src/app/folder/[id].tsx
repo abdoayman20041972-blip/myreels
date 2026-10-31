@@ -6,7 +6,6 @@ import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { nextSortMode, sortVideos, type SortMode } from '@/domain/videoSort';
-import { PRIVATE_FOLDER_ID } from '@/domain/folderMapping';
 import { isLibraryVisible } from '@/domain/visibility';
 import type { VideoRow } from '@/data/types';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -25,10 +24,13 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  *
  * v2.5 — MULTI-SELECT: a long-press starts selection mode (the pressed video
  * is pre-selected); taps then toggle checkmarks instead of opening the feed.
- * The bar at the bottom runs ONE operation on the whole batch:
- * - normal folders (incl. التنزيلات): نقل للخاصة / نقل للمخفي / حذف
- * - «الفيديوهات الخاصة»: إرجاع للمكتبة / نقل للمخفي / حذف
- * Gallery originals are removed with a SINGLE system dialog for the batch.
+ * The bar at the bottom runs ONE operation on the whole batch, with gallery
+ * originals removed through a SINGLE system dialog.
+ *
+ * v2.6 — app-only videos stay in their folder, so ONE folder can mix gallery
+ * rows and marked rows: the bar is SELECTION-AWARE — "خاصة بالتطبيق" shows
+ * while the batch still contains gallery rows, "للمكتبة" while it contains
+ * app-only rows, hide/delete are always offered.
  */
 type Filter = 'all' | 'unseen' | 'liked';
 
@@ -56,7 +58,6 @@ export default function FolderDetailScreen() {
   const selection = useVideoSelection();
 
   const folder = folders.get(folderId);
-  const isPrivateFolder = folderId === PRIVATE_FOLDER_ID;
 
   const folderVideos = useMemo(() => {
     const list: VideoRow[] = [];
@@ -128,12 +129,12 @@ export default function FolderDetailScreen() {
     ]);
   };
 
-  const bulkToPrivate = () => {
+  const bulkMakeAppOnly = () => {
     const n = selectedIds.length;
     confirmBulkMove(
-      strings.bulkMovePrivateTitle,
-      `${n} ${strings.videosCount} — ${strings.privateFolderNote}`,
-      () => useLibraryStore.getState().moveVideosToPrivateBulk(selectedIds),
+      strings.bulkAppOnlyTitle,
+      `${n} ${strings.videosCount} — ${strings.appOnlyNote}`,
+      () => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds),
     );
   };
 
@@ -200,20 +201,35 @@ export default function FolderDetailScreen() {
   };
 
   const selectionActions = useMemo<SelectionAction[]>(() => {
-    if (isPrivateFolder) {
-      return [
-        { key: 'restore', label: strings.bulkRestore, icon: 'arrow-undo-outline', onPress: bulkRestore },
-        { key: 'hidden', label: strings.bulkToHidden, icon: 'lock-closed-outline', onPress: bulkToHidden },
-        { key: 'delete', label: strings.bulkDelete, icon: 'trash-outline', destructive: true, onPress: bulkDelete },
-      ];
+    // v2.6: one folder mixes gallery rows and app-only rows — offer each
+    // action only while the batch can still use it.
+    const selectedRows = folderVideos.filter((v) => selection.isSelected(v.id));
+    const hasGalleryRow = selectedRows.some((v) => v.storage === 'gallery');
+    const hasAppOnlyRow = selectedRows.some((v) => v.is_private === 1);
+    const actions: SelectionAction[] = [];
+    if (hasGalleryRow) {
+      actions.push({
+        key: 'appOnly',
+        label: strings.bulkToAppOnly,
+        icon: 'shield-checkmark-outline',
+        onPress: bulkMakeAppOnly,
+      });
     }
-    return [
-      { key: 'private', label: strings.bulkToPrivate, icon: 'shield-checkmark-outline', onPress: bulkToPrivate },
+    if (hasAppOnlyRow) {
+      actions.push({
+        key: 'restore',
+        label: strings.bulkRestore,
+        icon: 'arrow-undo-outline',
+        onPress: bulkRestore,
+      });
+    }
+    actions.push(
       { key: 'hidden', label: strings.bulkToHidden, icon: 'lock-closed-outline', onPress: bulkToHidden },
       { key: 'delete', label: strings.bulkDelete, icon: 'trash-outline', destructive: true, onPress: bulkDelete },
-    ];
+    );
+    return actions;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPrivateFolder, selectedIds]);
+  }, [folderVideos, selection]);
 
   const allSelected = selection.active && selectedIds.length === folderVideos.length;
 
@@ -284,10 +300,6 @@ export default function FolderDetailScreen() {
           </Pressable>
         </View>
       )}
-
-      {isPrivateFolder && !selection.active ? (
-        <Text style={styles.folderNote}>{strings.privateFolderNote}</Text>
-      ) : null}
 
       {!selection.active ? (
         <View style={styles.filterRow}>
@@ -415,14 +427,6 @@ const styles = StyleSheet.create({
   selectToggleText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
-  },
-  folderNote: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    textAlign: 'center',
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
   },
   filterRow: {
     flexDirection: 'row',

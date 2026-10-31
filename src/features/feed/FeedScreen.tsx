@@ -21,7 +21,6 @@ import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
-import { PRIVATE_FOLDER_ID } from '@/domain/folderMapping';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, colors } from '@/ui/theme';
@@ -395,27 +394,27 @@ function FeedScreenInner({
             }
           });
         }}
-        onMoveToPrivateFolder={() => {
+        onMakeAppOnly={() => {
           const v = sheetVideo;
           if (!v) {
             return;
           }
           const id = v.id;
-          void useLibraryStore.getState().setVideoPrivate(id).then((outcome) => {
+          void useLibraryStore.getState().setVideoAppOnly(id).then((outcome) => {
             if (outcome === 'no-op') {
               return;
             }
             const ui = useUiStore.getState();
             if (outcome === 'ok') {
-              // The private folder IS library-visible: the video keeps playing
-              // in every scope (its file uri moved, the row follows along).
-              ui.showToast(strings.movedToPrivateToast);
+              // The video KEEPS its folder, its id and its queue slot — only
+              // the file moved into the app sandbox (the row's uri follows).
+              ui.showToast(strings.madeAppOnlyToast);
             } else if (outcome === 'denied') {
-              ui.showToast(strings.moveToPrivateDeniedToast);
+              ui.showToast(strings.appOnlyDeniedToast);
             } else if (outcome === 'no-permission') {
               ui.showToast(strings.bulkNoPermissionToast);
             } else {
-              ui.showToast(strings.moveToPrivateFailedToast);
+              ui.showToast(strings.appOnlyFailedToast);
             }
           });
         }}
@@ -425,10 +424,9 @@ function FeedScreenInner({
             return;
           }
           const id = v.id;
-          // A private-FOLDER video is going HOME (it was never a "download");
-          // the toast must say so instead of "saved to gallery".
-          const wasInPrivateFolder =
-            v.storage === 'private' && v.is_hidden === 0 && v.folder_id === PRIVATE_FOLDER_ID;
+          // An app-only video is going HOME (back to the phone gallery); the
+          // toast must say so instead of "saved to gallery".
+          const wasAppOnly = v.storage === 'private' && v.is_hidden === 0 && v.is_private === 1;
           void useLibraryStore.getState().movePrivateToGallery(id).then((outcome) => {
             if (outcome === 'ok') {
               // The row was relinked to a new gallery id — this id is stale.
@@ -436,7 +434,7 @@ function FeedScreenInner({
               useUiStore
                 .getState()
                 .showToast(
-                  wasInPrivateFolder ? strings.backToLibraryToast : strings.saveToGalleryToast,
+                  wasAppOnly ? strings.backToLibraryToast : strings.saveToGalleryToast,
                 );
             } else if (outcome === 'no-permission') {
               useUiStore.getState().showToast(strings.saveToGalleryNoPermissionToast);

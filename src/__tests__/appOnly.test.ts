@@ -1,20 +1,21 @@
 /**
- * v2.5 — private folder («الفيديوهات الخاصة») + bulk multi-select moves.
+ * v2.6 — per-video «خاص بالتطبيق» (app-only) + bulk multi-select marks.
  *
  * Covers the shared bulk engine (moveVideosToArea) through its public store
- * actions, the one-dialog-for-the-batch gallery deletion, the rollback on
- * denial, restore-to-library and the feed visibility of private-folder rows.
+ * actions: the one-dialog-for-the-batch gallery deletion, the rollback on
+ * denial, the keep-folder_id invariant, the hide/unhide round-trip that
+ * preserves the mark, restore-to-library and the feed visibility of
+ * app-only rows (they stay in their folder).
  */
 
 import * as videosRepo from '../data/videosRepo';
-import * as foldersRepo from '../data/foldersRepo';
 import { useLibraryStore, computeFolderCounts } from '../state/libraryStore';
 import { createFeedStore } from '../state/feedStore';
 import { isLibraryVisible } from '../domain/visibility';
 import {
-  PRIVATE_DISPLAY_NAME,
-  PRIVATE_FOLDER_ID,
-} from '../domain/folderMapping';
+  MIGRATION_V5_STATEMENTS,
+  CURRENT_DB_VERSION,
+} from '../data/migrations';
 import type { VideoRow } from '../data/types';
 
 jest.mock('../data/db', () => {
@@ -127,6 +128,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     added_to_library_at: 100,
     is_missing: 0,
     is_hidden: 0,
+    is_private: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,
@@ -151,23 +153,29 @@ function seedStore(videos: VideoRow[]): void {
   jest.clearAllMocks();
 }
 
-describe('private folder constants', () => {
-  it('the folder id/display name are stable', () => {
-    expect(PRIVATE_FOLDER_ID).toBe('private');
-    expect(PRIVATE_DISPLAY_NAME).toBe('الفيديوهات الخاصة');
+describe('DB v5 migration (legacy v2.5 private-folder rows)', () => {
+  it('v5 adds the is_private column and turns old private-folder rows app-only', () => {
+    expect(CURRENT_DB_VERSION).toBe(5);
+    expect(MIGRATION_V5_STATEMENTS[0]).toBe(
+      `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
+    );
+    // Legacy rows: folder 'private' -> is_private=1 + back to a real folder id.
+    expect(MIGRATION_V5_STATEMENTS[1]).toBe(
+      `UPDATE videos SET is_private = 1, folder_id = 'unsorted' WHERE storage = 'private' AND is_hidden = 0 AND folder_id = 'private'`,
+    );
   });
 });
 
-describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
+describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
   const privateStore = jest.requireMock('../services/privateStore');
 
-  it('copies each file, flips each row and deletes the originals with ONE call', async () => {
+  it('copies each file, marks each row and deletes the originals with ONE call — folder_id NEVER changes', async () => {
     seedStore([
-      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' }),
-      makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4' }),
+      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
+      makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4', folder_id: 'cam' }),
     ]);
 
-    const outcome = await useLibraryStore.getState().moveVideosToPrivateBulk(['g1', 'g2']);
+    const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
     expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledTimes(2);
@@ -176,20 +184,27 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
     // THE core bulk promise: exactly ONE system dialog for the whole batch.
     expect(privateStore.deleteFromGallery).toHaveBeenCalledTimes(1);
     expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['g1', 'g2']);
-    // The rows point at the private folder, stay non-hidden (reels-visible).
+    // THE v2.6 promise: the rows stay in their folder, marked app-only.
     const state = useLibraryStore.getState();
     expect(state.videos.get('g1')).toMatchObject({
       storage: 'private',
       is_hidden: 0,
-      folder_id: PRIVATE_FOLDER_ID,
+      is_private: 1,
+      folder_id: 'cam',
       uri: 'file://private/g1.mp4',
     });
-    expect(state.videos.get('g2')?.folder_id).toBe(PRIVATE_FOLDER_ID);
-    // The folder row is created (FK) and published.
-    expect(foldersRepo.upsertFolders).toHaveBeenCalledWith(fakeDb, [
-      expect.objectContaining({ id: PRIVATE_FOLDER_ID, display_name: PRIVATE_DISPLAY_NAME }),
-    ]);
-    expect(state.folders.get(PRIVATE_FOLDER_ID)?.display_name).toBe(PRIVATE_DISPLAY_NAME);
+    expect(state.videos.get('g2')).toMatchObject({
+      storage: 'private',
+      is_private: 1,
+      folder_id: 'cam',
+    });
+    // The repo call carries the mark (and never a folder change).
+    expect(videosRepo.convertToPrivate).toHaveBeenCalledWith(fakeDb, 'g1', {
+      uri: 'file://private/g1.mp4',
+      filename: 'g1.mp4',
+      hidden: false,
+      appOnly: true,
+    });
   });
 
   it('a denied system dialog rolls the whole gallery part back to the original folder', async () => {
@@ -199,7 +214,7 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
     ]);
     (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
 
-    const outcome = await useLibraryStore.getState().moveVideosToPrivateBulk(['g1', 'g2']);
+    const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
     expect(outcome.denied).toBe(true);
     expect(outcome.moved).toBe(0);
@@ -222,8 +237,9 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
     expect(state.videos.get('g2')?.storage).toBe('gallery');
   });
 
-  it('a mixed batch: sandbox moves commit even when the gallery dialog is denied', async () => {
+  it('a mixed batch: a vault move commits even when the gallery dialog is denied', async () => {
     seedStore([
+      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
       makeVideo({
         id: 'd1',
         filename: 'd1.mp4',
@@ -231,11 +247,10 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
         storage: 'private',
         folder_id: 'downloads',
       }),
-      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' }),
     ]);
     (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
 
-    const outcome = await useLibraryStore.getState().moveVideosToPrivateBulk(['d1', 'g1']);
+    const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['d1', 'g1']);
 
     // The download moved (rename, no dialog); the gallery row rolled back.
     expect(outcome.moved).toBe(1);
@@ -248,22 +263,25 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
     const state = useLibraryStore.getState();
     expect(state.videos.get('d1')).toMatchObject({
       storage: 'private',
-      folder_id: PRIVATE_FOLDER_ID,
+      is_private: 1,
+      // Even a marked download keeps its التنزيلات folder.
+      folder_id: 'downloads',
       uri: 'file://private/d1.mp4',
     });
     expect(state.videos.get('g1')?.storage).toBe('gallery');
   });
 
-  it('rows already in the private folder are no-ops', async () => {
+  it('rows already marked app-only are no-ops', async () => {
     seedStore([
       makeVideo({
         id: 'p1',
         uri: 'file://private/p1.mp4',
         storage: 'private',
-        folder_id: PRIVATE_FOLDER_ID,
+        is_private: 1,
+        folder_id: 'cam',
       }),
     ]);
-    const outcome = await useLibraryStore.getState().moveVideosToPrivateBulk(['p1']);
+    const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['p1']);
     expect(outcome).toEqual({ moved: 0, denied: false, failed: 0, noOp: 1, noPermission: false });
     expect(privateStore.moveWithinPrivate).not.toHaveBeenCalled();
     expect(privateStore.deleteFromGallery).not.toHaveBeenCalled();
@@ -283,7 +301,7 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
       },
     );
 
-    const outcome = await useLibraryStore.getState().moveVideosToPrivateBulk(['bad', 'good']);
+    const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['bad', 'good']);
 
     expect(outcome.moved).toBe(1);
     expect(outcome.failed).toBe(1);
@@ -293,62 +311,120 @@ describe('moveVideosToPrivateBulk (gallery -> private folder)', () => {
   });
 });
 
-describe('setVideoPrivate (single video from the reels More sheet)', () => {
+describe('setVideoAppOnly (single video from the reels More sheet)', () => {
   const privateStore = jest.requireMock('../services/privateStore');
 
-  it('moves one gallery video and reports ok', async () => {
-    seedStore([makeVideo()]);
-    const outcome = await useLibraryStore.getState().setVideoPrivate('v1');
+  it('marks one gallery video and reports ok — same folder, new uri', async () => {
+    seedStore([makeVideo({ folder_id: 'cam' })]);
+    const outcome = await useLibraryStore.getState().setVideoAppOnly('v1');
     expect(outcome).toBe('ok');
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'private');
-    expect(useLibraryStore.getState().videos.get('v1')?.folder_id).toBe(PRIVATE_FOLDER_ID);
+    expect(useLibraryStore.getState().videos.get('v1')).toMatchObject({
+      folder_id: 'cam',
+      is_private: 1,
+      storage: 'private',
+    });
   });
 
-  it('is a no-op for a video already in the private folder', async () => {
+  it('is a no-op for an already-marked video', async () => {
     seedStore([
-      makeVideo({
-        storage: 'private',
-        folder_id: PRIVATE_FOLDER_ID,
-        uri: 'file://private/v1.mp4',
-      }),
+      makeVideo({ storage: 'private', is_private: 1, uri: 'file://private/v1.mp4' }),
     ]);
-    expect(await useLibraryStore.getState().setVideoPrivate('v1')).toBe('no-op');
+    expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('no-op');
   });
 
   it('denial maps to the denied outcome', async () => {
     seedStore([makeVideo()]);
     (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('no'));
-    expect(await useLibraryStore.getState().setVideoPrivate('v1')).toBe('denied');
+    expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('denied');
   });
 });
 
-describe('hideVideosBulk (v2.5)', () => {
+describe('hide/unhide keeps the app-only mark (vault round-trip)', () => {
   const privateStore = jest.requireMock('../services/privateStore');
 
-  it('bulk-hides with one gallery deletion call and keeps folder_id untouched', async () => {
+  it('hiding a marked video moves it to the vault WITHOUT losing the mark or folder', async () => {
     seedStore([
-      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
-      makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4', folder_id: 'cam' }),
+      makeVideo({
+        storage: 'private',
+        is_private: 1,
+        folder_id: 'cam',
+        uri: 'file://private/v1.mp4',
+      }),
     ]);
-    const outcome = await useLibraryStore.getState().hideVideosBulk(['g1', 'g2']);
-    expect(outcome.moved).toBe(2);
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledTimes(1);
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['g1', 'g2']);
-    const state = useLibraryStore.getState();
-    // Vault semantics: hidden flag on, original folder kept.
-    expect(state.videos.get('g1')).toMatchObject({ is_hidden: 1, folder_id: 'cam' });
-    expect(state.videos.get('g2')?.is_hidden).toBe(1);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
+    expect(outcome).toBe('ok');
+    expect(privateStore.moveWithinPrivate).toHaveBeenCalledWith(
+      'file://private/v1.mp4',
+      'v1.mp4',
+      'vault',
+    );
+    expect(useLibraryStore.getState().videos.get('v1')).toMatchObject({
+      storage: 'private',
+      is_hidden: 1,
+      is_private: 1,
+      folder_id: 'cam',
+      uri: 'file://vault/v1.mp4',
+    });
+  });
+
+  it('un-hiding a marked video returns it APP-ONLY (no gallery export, no dialog)', async () => {
+    seedStore([
+      makeVideo({
+        storage: 'private',
+        is_hidden: 1,
+        is_private: 1,
+        folder_id: 'cam',
+        uri: 'file://vault/v1.mp4',
+      }),
+    ]);
+    const outcome = await useLibraryStore.getState().setVideoHidden('v1', false);
+    expect(outcome).toBe('ok');
+    expect(privateStore.moveWithinPrivate).toHaveBeenCalledWith(
+      'file://vault/v1.mp4',
+      'v1.mp4',
+      'private',
+    );
+    expect(privateStore.exportPrivateToGallery).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().videos.get('v1')).toMatchObject({
+      storage: 'private',
+      is_hidden: 0,
+      is_private: 1,
+      folder_id: 'cam',
+      uri: 'file://private/v1.mp4',
+    });
+  });
+
+  it('bulk restore (hidden screen) also keeps a marked video app-only', async () => {
+    seedStore([
+      makeVideo({
+        storage: 'private',
+        is_hidden: 1,
+        is_private: 1,
+        folder_id: 'cam',
+        uri: 'file://vault/v1.mp4',
+      }),
+    ]);
+    const outcome = await useLibraryStore.getState().restoreToLibraryBulk(['v1']);
+    expect(outcome.ok).toBe(1);
+    expect(privateStore.exportPrivateToGallery).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().videos.get('v1')).toMatchObject({
+      is_hidden: 0,
+      is_private: 1,
+      folder_id: 'cam',
+    });
   });
 });
 
-describe('restoreToLibraryBulk (v2.5)', () => {
-  it('exports private-folder rows back to the gallery and relinks them', async () => {
+describe('restoreToLibraryBulk (v2.6)', () => {
+  it('exports marked rows back to the gallery and relinks them', async () => {
     seedStore([
       makeVideo({
         id: 'p1',
         uri: 'file://private/p1.mp4',
         storage: 'private',
-        folder_id: PRIVATE_FOLDER_ID,
+        is_private: 1,
+        folder_id: 'cam',
       }),
       makeVideo({
         id: 'h1',
@@ -364,8 +440,30 @@ describe('restoreToLibraryBulk (v2.5)', () => {
     // Both rows relinked to fresh gallery asset ids; the old ids are gone.
     expect(state.videos.has('p1')).toBe(false);
     expect(state.videos.has('h1')).toBe(false);
-    expect(state.videos.get('new-asset-1')).toMatchObject({ storage: 'gallery', is_hidden: 0 });
-    expect(state.videos.get('new-asset-2')).toMatchObject({ storage: 'gallery', is_hidden: 0 });
+    expect(state.videos.get('new-asset-1')).toMatchObject({
+      storage: 'gallery',
+      is_hidden: 0,
+      is_private: 0,
+    });
+    expect(state.videos.get('new-asset-2')).toMatchObject({
+      storage: 'gallery',
+      is_hidden: 0,
+      is_private: 0,
+    });
+  });
+
+  it('leaves plain downloads alone (they are restored per-video, not in bulk)', async () => {
+    seedStore([
+      makeVideo({
+        id: 'd1',
+        uri: 'file://downloads/d1.mp4',
+        storage: 'private',
+        folder_id: 'downloads',
+      }),
+    ]);
+    const outcome = await useLibraryStore.getState().restoreToLibraryBulk(['d1']);
+    expect(outcome).toEqual({ ok: 0, failed: 0, noPermission: false });
+    expect(videosRepo.relinkToGallery).not.toHaveBeenCalled();
   });
 
   it('flips legacy hidden gallery rows with a plain flag update', async () => {
@@ -377,33 +475,37 @@ describe('restoreToLibraryBulk (v2.5)', () => {
   });
 });
 
-describe('private-folder rows stay reels-visible', () => {
+describe('app-only rows stay visible in their folder', () => {
   it('isLibraryVisible keeps them, folder counts include them, feeds play them', () => {
     seedStore([
       makeVideo({
         id: 'p1',
         uri: 'file://private/p1.mp4',
         storage: 'private',
-        folder_id: PRIVATE_FOLDER_ID,
+        is_private: 1,
+        folder_id: 'cam',
       }),
       makeVideo({ id: 'hid1', is_hidden: 1, uri: 'file://vault/hid1.mp4', storage: 'private' }),
+      makeVideo({ id: 'cam2', folder_id: 'cam' }),
     ]);
 
     const p1 = useLibraryStore.getState().videos.get('p1')!;
     expect(isLibraryVisible(p1)).toBe(true);
     expect(isLibraryVisible(useLibraryStore.getState().videos.get('hid1')!)).toBe(false);
 
-    // Folder counts: the private folder owns p1.
+    // Folder counts: the marked video counts in ITS folder (not a pseudo one).
     const counts = computeFolderCounts(useLibraryStore.getState().videos);
-    expect(counts[PRIVATE_FOLDER_ID]).toEqual({ total: 1, unseen: 1 });
+    expect(counts['cam']).toEqual({ total: 2, unseen: 2 });
+    expect(counts['private']).toBeUndefined();
 
-    // The GENERAL feed (reels) plays private-folder videos, not hidden ones.
+    // The GENERAL feed (reels) plays app-only videos, not hidden ones.
     const store = createFeedStore();
     store.getState().openFeed({ scope: 'general' });
-    expect(store.getState().queue).toEqual(['p1']);
+    expect(store.getState().queue).toEqual(expect.arrayContaining(['p1', 'cam2']));
+    expect(store.getState().queue).not.toContain('hid1');
 
-    // The folder feed /feed/private works the same.
-    store.getState().openFeed({ scope: 'folder', folderId: PRIVATE_FOLDER_ID });
-    expect(store.getState().queue).toEqual(['p1']);
+    // The folder feed /feed/cam includes the marked video.
+    store.getState().openFeed({ scope: 'folder', folderId: 'cam' });
+    expect(store.getState().queue).toEqual(expect.arrayContaining(['p1', 'cam2']));
   });
 });

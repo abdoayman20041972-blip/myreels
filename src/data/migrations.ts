@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
  * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 4;
+export const CURRENT_DB_VERSION = 5;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -85,6 +85,21 @@ const MIGRATION_V4_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_videos_storage ON videos(storage, is_missing)`,
 ];
 
+/** v5 (v2.6 app-only videos): the per-video "خاص بالتطبيق" flag.
+ *
+ * v2.5 kept app-only videos in a SEPARATE pseudo folder ('private'), which
+ * overwrote their original folder_id. v2.6 removes that folder: privacy is a
+ * per-video mark instead, and the row stays in its folder (badge in the UI).
+ * The UPDATE migrates installs coming from v2.5: their private-folder rows
+ * become is_private=1. The original folder was already lost in v2.5 (the
+ * gallery original was deleted), so those rows land in 'unsorted' — the next
+ * gallery sync cannot recover the old album (the file is sandbox-only now).
+ */
+const MIGRATION_V5_STATEMENTS: readonly string[] = [
+  `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE videos SET is_private = 1, folder_id = 'unsorted' WHERE storage = 'private' AND is_hidden = 0 AND folder_id = 'private'`,
+];
+
 /** Applies all pending migrations. Idempotent. */
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -122,10 +137,18 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     version = 4;
   }
 
+  if (version < 5) {
+    for (const statement of MIGRATION_V5_STATEMENTS) {
+      await db.execAsync(statement);
+    }
+    await db.execAsync(`PRAGMA user_version = 5`);
+    version = 5;
+  }
+
   if (version > CURRENT_DB_VERSION) {
     // DB created by a newer app build — do not attempt to downgrade.
     return;
   }
 }
 
-export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS };

@@ -116,6 +116,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     added_to_library_at: 100,
     is_missing: 0,
     is_hidden: 0,
+    is_private: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,
@@ -509,7 +510,7 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
       uri: 'file://vault/v1.mp4',
       filename: 'v1.mp4',
       hidden: true,
-      folderId: undefined,
+      appOnly: false,
     });
     expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['v1']);
     const row = useLibraryStore.getState().videos.get('v1');

@@ -34,6 +34,12 @@ export type VideoRow = {
   /** v2.1: 1 = moved to the hidden folder (presentation only; folder_id
    *  and all state are untouched). DB v3. */
   is_hidden: 0 | 1;
+  /** v2.6: 1 = "خاص بالتطبيق" — the user marked this video app-only. The
+   *  FILE lives in the app sandbox (invisible to every other app) but the
+   *  row KEEPS its original folder_id and stays visible in the reels, in its
+   *  folder and in search — the opposite of is_hidden. Only ever 1 together
+   *  with storage='private' and is_hidden=0. DB v5. */
+  is_private: 0 | 1;
   watched_ms: number;
   is_seen: 0 | 1;
   seen_at: number | null;

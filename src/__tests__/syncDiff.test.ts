@@ -43,6 +43,7 @@ function row(overrides: Partial<VideoRow> & { id: string }): VideoRow {
     added_to_library_at: 900,
     is_missing: 0,
     is_hidden: 0,
+    is_private: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,

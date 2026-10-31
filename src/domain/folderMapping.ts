@@ -53,9 +53,10 @@ export const DOWNLOADS_FOLDER_ID = 'downloads';
 export const DOWNLOADS_DISPLAY_NAME = 'التنزيلات';
 
 /**
- * v2.5 — "الفيديوهات الخاصة": app-internal storage (myreels-private/) whose
- * videos DO appear in the reels feed, unlike the vault. Same privacy from
- * OTHER apps (the file lives in the sandbox), but visible inside MyReels.
+ * v2.5→v2.6 — LEGACY identifiers of the removed "الفيديوهات الخاصة" pseudo
+ * folder. Kept ONLY because DB migration v5 needs to recognize rows that were
+ * moved there by v2.5 (and tests assert them). No new code may route videos
+ * into this folder: app-only privacy is the per-video is_private mark now.
  */
 export const PRIVATE_FOLDER_ID = 'private';
 export const PRIVATE_DISPLAY_NAME = 'الفيديوهات الخاصة';

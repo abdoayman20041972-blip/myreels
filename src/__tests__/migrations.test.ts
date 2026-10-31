@@ -4,6 +4,7 @@ import {
   MIGRATION_V2_STATEMENTS,
   MIGRATION_V3_STATEMENTS,
   MIGRATION_V4_STATEMENTS,
+  MIGRATION_V5_STATEMENTS,
   CURRENT_DB_VERSION,
   runMigrations,
 } from '../data/migrations';
@@ -43,6 +44,9 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     for (const statement of MIGRATION_V4_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    for (const statement of MIGRATION_V5_STATEMENTS) {
       expect(executed).toContain(statement);
     }
   });
@@ -85,6 +89,18 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     expect(executed).toContain(`PRAGMA user_version = 4`);
+  });
+
+  it('v4 DB upgrades to v5 (app-only flag column + legacy private-folder rows)', async () => {
+    const { db, executed } = makeDb(4);
+    await runMigrations(db);
+    for (const statement of MIGRATION_V4_STATEMENTS) {
+      expect(executed).not.toContain(statement);
+    }
+    for (const statement of MIGRATION_V5_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    expect(executed).toContain(`PRAGMA user_version = 5`);
   });
 
   it('re-running on the latest version is idempotent (no statements executed)', async () => {

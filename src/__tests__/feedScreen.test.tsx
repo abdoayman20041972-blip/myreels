@@ -71,6 +71,7 @@ function makeVideo(id: string, overrides: Partial<VideoRow> = {}): VideoRow {
     added_to_library_at: 1_000,
     is_missing: 0,
     is_hidden: 0,
+    is_private: 0,
     watched_ms: 0,
     is_seen: 0,
     seen_at: null,

@@ -13,12 +13,19 @@ import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/them
  *
  * v2.3.2 — the block sits a short hop above the progress bar
  * (feedLayout.infoBottomInset) instead of the old large clearance.
+ *
+ * v2.6 — `appOnly` renders a shield-checkmark chip next to the video name:
+ * "هذا الفيديو خاص بالتطبيق" (file inside the app sandbox, invisible to
+ * every other app, still plays here). Same pill height as the folder chip,
+ * so the rail alignment reports stay valid.
  */
 type VideoInfoProps = {
   folderName: string | null;
   filename: string;
   showFolderChip: boolean;
   showFilename: boolean;
+  /** v2.6: is_private badge — rendered whenever the info block renders. */
+  appOnly?: boolean;
   /** Height (dp) of the whole info block. */
   onBlockHeight?: (height: number) => void;
   /** Height (dp) of the folder chip, or null when it is not rendered. */
@@ -30,6 +37,7 @@ export function VideoInfo({
   filename,
   showFolderChip,
   showFilename,
+  appOnly = false,
   onBlockHeight,
   onChipHeight,
 }: VideoInfoProps): React.JSX.Element | null {
@@ -43,15 +51,27 @@ export function VideoInfo({
       pointerEvents="none"
       onLayout={onBlockHeight ? (e) => onBlockHeight(e.nativeEvent.layout.height) : undefined}
     >
-      {showFolderChip && folderName ? (
-        <View
-          style={styles.folderChip}
-          onLayout={onChipHeight ? (e) => onChipHeight(e.nativeEvent.layout.height) : undefined}
-        >
-          <Icon name="folder" size={14} color={colors.text} />
-          <Text numberOfLines={1} style={styles.folderText}>
-            {folderName}
-          </Text>
+      {showChip || appOnly ? (
+        <View style={styles.chipRow}>
+          {showChip ? (
+            <View
+              style={styles.folderChip}
+              onLayout={onChipHeight ? (e) => onChipHeight(e.nativeEvent.layout.height) : undefined}
+            >
+              <Icon name="folder" size={14} color={colors.text} />
+              <Text numberOfLines={1} style={styles.folderText}>
+                {folderName}
+              </Text>
+            </View>
+          ) : null}
+          {appOnly ? (
+            <View style={styles.appOnlyChip}>
+              <Icon name="shield-checkmark" size={13} color={colors.text} />
+              <Text numberOfLines={1} style={styles.appOnlyText}>
+                خاص بالتطبيق
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
       {showFilename ? (
@@ -60,7 +80,7 @@ export function VideoInfo({
         </Text>
       ) : null}
       {/* Chip absence must also be reported (e.g. folder name missing). */}
-      {!showChip && onChipHeight ? (
+      {!showChip && !appOnly && onChipHeight ? (
         <View style={styles.chipProbe} onLayout={() => onChipHeight(null)} />
       ) : null}
     </View>
@@ -90,6 +110,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 4,
     maxWidth: '100%',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  appOnlyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+  },
+  appOnlyText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
   },
   folderText: {
     color: colors.text,

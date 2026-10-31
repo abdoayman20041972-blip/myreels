@@ -17,6 +17,8 @@ import type { VideoRow } from '@/data/types';
  * (a half-watched movie now looks half-watched in the grid).
  * v2.5: `selection` turns taps into checkmarks (multi-select mode); the
  * unseen dot makes room for the check circle while active.
+ * v2.6: app-only videos (is_private=1) carry a shield-checkmark pill at the
+ * top-center — "هذا الفيديو داخل التطبيق فقط".
  */
 
 export type GridSelection = {
@@ -103,6 +105,11 @@ function ThumbCell({
         </View>
       ) : video.is_seen === 0 ? (
         <View style={[styles.unseenDot, { backgroundColor: accent }]} />
+      ) : null}
+      {video.is_private === 1 ? (
+        <View style={styles.appOnlyPill} pointerEvents="none">
+          <Icon name="shield-checkmark" size={12} color={accent} />
+        </View>
       ) : null}
       <Text style={styles.duration}>{durationLabel}</Text>
       {video.liked === 1 ? (
@@ -223,6 +230,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  appOnlyPill: {
+    position: 'absolute',
+    top: spacing.xs,
+    left: '50%',
+    marginLeft: -11,
+    width: 22,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.25)',
   },
   noteBadge: {
     position: 'absolute',

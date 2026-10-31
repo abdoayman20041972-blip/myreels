@@ -22,6 +22,7 @@ function mapVideoRow(row: unknown): VideoRow {
     added_to_library_at: Number(r.added_to_library_at),
     is_missing: Number(r.is_missing) === 1 ? 1 : 0,
     is_hidden: Number(r.is_hidden) === 1 ? 1 : 0,
+    is_private: Number(r.is_private) === 1 ? 1 : 0,
     watched_ms: Number(r.watched_ms),
     is_seen: Number(r.is_seen) === 1 ? 1 : 0,
     seen_at: r.seen_at == null ? null : Number(r.seen_at),
@@ -116,10 +117,10 @@ export async function relinkMove(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, category, storage)
+          playback_rate_custom, is_hidden, is_private, category, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, is_hidden, category, 'gallery'
+              playback_rate_custom, is_hidden, is_private, category, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -228,32 +229,37 @@ export async function insertPrivateVideo(
   );
 }
 
-/** A gallery file became private (hidden into the vault, moved to the private
- *  folder, or moved between private areas): repoint the row at the sandbox
- *  file. Id stays the same so likes/comments/watch state keep working.
- *  v2.5: `folderId` moves the row into the private folder ('private');
- *  omitting it keeps the current folder (vault semantics). */
+/** A gallery file became private (hidden into the vault or marked
+ *  "خاص بالتطبيق"): repoint the row at the sandbox file. Id stays the same
+ *  so likes/comments/watch state keep working. The row's folder_id is NEVER
+ *  touched (v2.6: app-only videos stay in their folder).
+ *  - hidden=true: vault semantics (is_hidden=1); the is_private mark is
+ *    PRESERVED so un-hiding returns an app-only video to its app-only state.
+ *  - appOnly=true: sets is_private=1 (the v2.6 mark). */
 export async function convertToPrivate(
   db: SQLiteDatabase,
   id: string,
-  v: { uri: string; filename: string; hidden: boolean; folderId?: string },
+  v: { uri: string; filename: string; hidden: boolean; appOnly?: boolean },
 ): Promise<void> {
   await db.runAsync(
-    `UPDATE videos SET storage = 'private', uri = ?, filename = ?, is_hidden = ?, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
-    [v.uri, v.filename, v.hidden ? 1 : 0, v.folderId ?? null, id],
+    `UPDATE videos SET storage = 'private', uri = ?, filename = ?, is_hidden = ?,
+       is_private = CASE WHEN ? = 1 THEN 1 ELSE is_private END
+     WHERE id = ?`,
+    [v.uri, v.filename, v.hidden ? 1 : 0, v.appOnly === true ? 1 : 0, id],
   );
 }
 
 /** Rollback of convertToPrivate: the row is a gallery asset again.
- *  v2.5: isHidden/folderId restore the row's PRE-MOVE state (a plain
- *  is_hidden=0 was wrong when rolling back a legacy hidden row). */
+ *  isHidden/folderId restore the row's PRE-MOVE state (a plain
+ *  is_hidden=0 was wrong when rolling back a legacy hidden row); is_private
+ *  always goes back to 0 — only gallery rows are ever rolled back here. */
 export async function revertToGallery(
   db: SQLiteDatabase,
   id: string,
   v: { uri: string; filename: string; isHidden?: boolean; folderId?: string },
 ): Promise<void> {
   await db.runAsync(
-    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = ?, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
+    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = ?, is_private = 0, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
     [v.uri, v.filename, v.isHidden ? 1 : 0, v.folderId ?? null, id],
   );
 }
@@ -276,10 +282,10 @@ export async function relinkToGallery(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, category, storage)
+          playback_rate_custom, is_hidden, is_private, category, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, 0, category, 'gallery'
+              playback_rate_custom, 0, 0, category, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,

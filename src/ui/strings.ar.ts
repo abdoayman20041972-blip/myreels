@@ -262,28 +262,27 @@ export const strings = {
   saveToGalleryFailedToast: 'تعذر حفظ الفيديو في المعرض',
   saveToGalleryNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
 
-  // Private folder — «الفيديوهات الخاصة» (v2.5)
-  privateFolderName: 'الفيديوهات الخاصة',
-  moveToPrivateFolder: 'نقل إلى المجلد الخاص',
-  movedToPrivateToast: 'تم النقل إلى «الفيديوهات الخاصة» — لن يظهر في أي تطبيق آخر',
-  moveToPrivateFailedToast: 'تعذر النقل إلى المجلد الخاص',
-  moveToPrivateDeniedToast: 'تم إلغاء النقل — لم يتغير شيء',
+  // App-only videos — «خاص بالتطبيق» (v2.6)
+  makeAppOnly: 'خاص بالتطبيق',
+  madeAppOnlyToast: 'أصبح الفيديو خاصًا بالتطبيق — سيبقى في مجلده ويعمل في الريلز، ولن يظهر في معرض الهاتف أو أي تطبيق آخر',
+  appOnlyFailedToast: 'تعذر جعل الفيديو خاصًا بالتطبيق',
+  appOnlyDeniedToast: 'تم إلغاء العملية — لم يتغير شيء',
+  appOnlyNote:
+    'ستبقى الفيديوهات في مجلدها وتعمل في الريلز كالمعتاد، لكن لن تظهر في معرض الهاتف أو أي تطبيق آخر',
   backToLibrary: 'إرجاع إلى المكتبة',
   backToLibraryToast: 'تمت إعادة الفيديو إلى مكتبة الهاتف',
-  privateFolderNote:
-    'الفيديوهات هنا محفوظة داخل التطبيق فقط وتظهر في الريلز، ولا تظهر في معرض الهاتف أو أي تطبيق آخر',
 
   // Multi-select (v2.5)
   selectedCountLabel: 'محدد',
   selectAll: 'تحديد الكل',
   clearSelection: 'مسح التحديد',
   exitSelection: 'إنهاء التحديد',
-  bulkToPrivate: 'للخاصة',
+  bulkToAppOnly: 'خاص بالتطبيق',
   bulkToHidden: 'للمخفي',
   bulkRestore: 'للمكتبة',
   bulkUnhide: 'إظهار',
   bulkDelete: 'حذف',
-  bulkMovePrivateTitle: 'نقل إلى «الفيديوهات الخاصة»',
+  bulkAppOnlyTitle: 'جعل الفيديوهات خاصة بالتطبيق',
   bulkMoveHiddenTitle: 'نقل إلى المجلد الخفي',
   bulkRestoreTitle: 'إرجاع إلى المكتبة',
   bulkDeleteTitle: 'حذف الفيديوهات',

@@ -8,8 +8,6 @@ import type { VideoRow, VideoScanInput } from '../data/types';
 import {
   DOWNLOADS_DISPLAY_NAME,
   DOWNLOADS_FOLDER_ID,
-  PRIVATE_DISPLAY_NAME,
-  PRIVATE_FOLDER_ID,
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
   mapAlbumTitleToDisplayName,
@@ -184,15 +182,10 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
     display_name: DOWNLOADS_DISPLAY_NAME,
     created_at: Date.now(),
   });
-  // v2.5 — "الفيديوهات الخاصة": app-only storage whose videos stay visible
-  // in the reels. Same DB treatment as downloads: the row exists so the FK
-  // holds; the videos themselves come only from explicit user moves.
-  folderInputs.push({
-    id: PRIVATE_FOLDER_ID,
-    album_title: 'Private',
-    display_name: PRIVATE_DISPLAY_NAME,
-    created_at: Date.now(),
-  });
+  // v2.6 — NO private folder anymore: "خاص بالتطبيق" is a per-video mark
+  // (videos.is_private) and the marked rows keep their own folder_id. Old
+  // installs' rows were migrated by DB v5; the stale folders row ('private')
+  // is harmless — a folder only renders while it owns visible videos.
 
   // Pure diff (domain/syncDiff.ts): inserts / updates / soft-missing / relinks.
   const plan = planSync(collected, existing);
