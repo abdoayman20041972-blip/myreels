@@ -65,6 +65,8 @@ export function VideoItem({
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
+  // v3.2 — edge gestures (brightness / volume) toggle.
+  const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   const accent = useAccent();
@@ -109,6 +111,15 @@ export function VideoItem({
       p.muted = useSettingsStore.getState().muted;
       p.preservesPitch = true;
       p.timeUpdateEventInterval = 0.5;
+      // v3.2 — explicit buffering policy (the defaults starve high-bitrate
+      // local files while two neighbors preload): buffer a fat 30s forward
+      // window, resume after just 1.5s of buffer, and prioritize TIME over
+      // the byte-size threshold so 4K files are not throttled by their size.
+      p.bufferOptions = {
+        preferredForwardBufferDuration: 30,
+        minBufferForPlayback: 1.5,
+        prioritizeTimeOverSizeThreshold: true,
+      };
     },
   );
 
@@ -202,10 +213,16 @@ export function VideoItem({
     }
     if (isActive && !locked && feedStore.getState().screenFocused) {
       // Re-apply the creation props too: a source replace (app-only toggle)
-      // must not leave a stale loop/pitch/update-interval behind.
+      // must not leave a stale loop/pitch/update-interval/buffer policy
+      // behind.
       player.loop = true;
       player.preservesPitch = true;
       player.timeUpdateEventInterval = 0.5;
+      player.bufferOptions = {
+        preferredForwardBufferDuration: 30,
+        minBufferForPlayback: 1.5,
+        prioritizeTimeOverSizeThreshold: true,
+      };
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
       void player.play();
@@ -443,6 +460,8 @@ export function VideoItem({
           onSeekEnd={isActive ? handleSeekEnd : null}
           videoKey={videoId}
           viewRef={viewRef}
+          edgeGesturesEnabled={edgeGesturesEnabled}
+          accentColor={accent}
         />
       )}
 

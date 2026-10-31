@@ -1,6 +1,6 @@
 {
   "name": "myreels",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "main": "expo-router/entry",
   "private": true,
   "scripts": {
@@ -16,6 +16,7 @@
     "@expo-google-fonts/cairo": "^0.4.2",
     "@expo/vector-icons": "^15.1.1",
     "expo": "~58.0.21",
+    "expo-brightness": "~58.0.2",
     "expo-build-properties": "~58.0.11",
     "expo-constants": "~58.0.14",
     "expo-crypto": "~58.0.7",

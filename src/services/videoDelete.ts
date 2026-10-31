@@ -1,13 +1,12 @@
-import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
+import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
 import { libraryStore } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { hasVideoPermission } from './permissions';
-import { deletePrivateFile } from './privateStore';
+import { deleteFromGallery, deletePrivateFile } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
-import { withSystemDialogGuard } from '../state/uiStore';
 
 /**
  * v2.2 — deleting video FILES from the device.
@@ -18,9 +17,18 @@ import { withSystemDialogGuard } from '../state/uiStore';
  *
  * v2.4: PRIVATE files (downloads + vault) are deleted straight from the app
  * sandbox — no system dialog. GALLERY files still go through
- * deleteAssetsAsync: Android 13+ routes it through the system confirm dialog,
- * and a denial throws, which maps to the 'denied' outcome (nothing was
- * deleted, so nothing is marked missing).
+ * deleteFromGallery: Android 13+ routes it through the system confirm
+ * dialog, and a denial throws, which maps to the 'denied' outcome (nothing
+ * was deleted, so nothing is marked missing).
+ *
+ * v3.2 — two root fixes:
+ *  1. The gallery delete is VERIFIED now (deleteFromGallery throws unless
+ *     MediaStore confirms) — a silent `false` used to leave files alive
+ *     while the rows went missing: "deleted" videos reappearing later.
+ *  2. A PRIVATE row's ORIGINAL may still be alive in the gallery (leak
+ *     registry — a batch delete once failed silently). Deleting the video
+ *     now deletes that original too, in the SAME single system dialog, and
+ *     the gallery part runs FIRST: a denial then deletes nothing at all.
  */
 
 export type DeleteOutcome = 'ok' | 'denied' | 'error';
@@ -31,7 +39,9 @@ export type DeleteProgress = (done: number, total: number) => void;
 /** Deletes the files of the given video ids from the device.
  *  v3.0: `onProgress` reports (done, total) so the UI can show live progress;
  *  the missing-flag writes are wrapped in ONE transaction (a 20-file batch
- *  commits once instead of 20 times). */
+ *  commits once instead of 20 times).
+ *  v3.2: leaked originals of private rows are deleted in the same batch, and
+ *  the (single) system dialog runs BEFORE any file is touched. */
 export async function deleteVideosFromDevice(
   videoIds: string[],
   onProgress?: DeleteProgress,
@@ -53,55 +63,70 @@ export async function deleteVideosFromDevice(
       galleryIds.push(id);
     }
   }
-
-  const db = await openDatabase();
-  const total = privateIds.length + galleryIds.length;
-  let done = 0;
-
-  // Private files: an in-sandbox unlink, immediate and silent.
-  if (privateIds.length > 0) {
-    await db.withTransactionAsync(async () => {
-      for (const id of privateIds) {
-        const v = videos.get(id);
-        if (v) {
-          deletePrivateFile(v.uri);
-        }
-        await videosRepo.markMissing(db, id);
-        done += 1;
-        onProgress?.(done, total);
-      }
-    });
-    libraryStore.getState().markVideosMissing(privateIds);
-  }
-
-  if (galleryIds.length === 0) {
+  if (privateIds.length === 0 && galleryIds.length === 0) {
     return 'ok';
   }
-  if (!(await hasVideoPermission())) {
-    return privateIds.length > 0 ? 'ok' : 'denied';
+
+  const db = await openDatabase();
+
+  // v3.2 — leaked originals belonging to the private rows being deleted:
+  // the sandbox copy is about to go, so the exposed original must go too.
+  const leakedAssetIds: string[] = [];
+  if (privateIds.length > 0) {
+    const privateIdSet = new Set(privateIds);
+    for (const leak of await getGalleryLeaks(db)) {
+      if (privateIdSet.has(leak.videoId)) {
+        leakedAssetIds.push(leak.assetId);
+      }
+    }
   }
-  try {
-    // v3.0: guarded — the system confirm dialog must never re-engage the
-    // app lock when it closes (fingerprint is app-entry / hidden-folder only).
-    await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(galleryIds));
-  } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    appendErrorLog({
-      message: `[videoDelete] deleteAssetsAsync: ${err.message}`,
-      stack: err.stack,
-      at: Date.now(),
-    });
-    // The system dialog was cancelled/denied — those files are still there.
-    return 'denied';
+  // A leaked asset may itself own a gallery row in the DB (the duplicate
+  // row bug) — that row must go missing with everything else.
+  const leakedRowIds = leakedAssetIds.filter((assetId) => videos.has(assetId));
+
+  const galleryTargets = Array.from(new Set([...galleryIds, ...leakedAssetIds]));
+  if (galleryTargets.length > 0) {
+    if (!(await hasVideoPermission())) {
+      return 'denied';
+    }
+    try {
+      // Verified delete: refuses to resolve while any target is still alive
+      // in MediaStore (the v3.2 root fix for "deleted videos reappearing").
+      // The dialog itself is lock-guarded inside deleteFromGallery.
+      await deleteFromGallery(galleryTargets);
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      appendErrorLog({
+        message: `[videoDelete] gallery delete denied/failed: ${err.message}`,
+        stack: err.stack,
+        at: Date.now(),
+      });
+      // The system dialog was cancelled/denied — nothing was deleted.
+      return 'denied';
+    }
   }
+
+  const missingIds = [...privateIds, ...galleryIds, ...leakedRowIds];
+  const total = missingIds.length;
+  let done = 0;
   await db.withTransactionAsync(async () => {
-    for (const id of galleryIds) {
+    for (const id of missingIds) {
+      const v = videos.get(id);
+      if (v && v.storage === 'private') {
+        deletePrivateFile(v.uri);
+      }
       await videosRepo.markMissing(db, id);
       done += 1;
       onProgress?.(done, total);
     }
   });
-  libraryStore.getState().markVideosMissing(galleryIds);
+  libraryStore.getState().markVideosMissing(missingIds);
+  if (leakedAssetIds.length > 0 || privateIds.length > 0) {
+    await removeGalleryLeaks(db, {
+      assetIds: leakedAssetIds,
+      videoIds: privateIds,
+    });
+  }
   return 'ok';
 }
 

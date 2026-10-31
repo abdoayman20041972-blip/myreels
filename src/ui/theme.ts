@@ -65,7 +65,12 @@ export const feedLayout = {
   progressBarHeight: 3,
   progressBarHeightActive: 12,
   sideColumnGap: 20,
-  maxMountedPlayers: 3,
+  /** v3.2 — 3→2: the active player + ONE preloaded neighbor. Three
+   *  simultaneous ExoPlayer instances competing for decoder slots caused
+   * stutter on high-bitrate videos and memory pressure on low-RAM devices
+   * (the crash reports); two keeps instant-next-start while halving the
+   * decoder/heap footprint. */
+  maxMountedPlayers: 2,
   tapDoubleWindowMs: 220,
   /** v2.1: space reserved at the bottom of a feed item for the progress bar. */
   bottomBarClearance: 40,

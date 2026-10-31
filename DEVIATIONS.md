@@ -140,3 +140,28 @@ used. This file logs every deviation, why it was needed, and its impact.
   run the manual matrix.
 - The release APK was queued via EAS (cloud build); device installation and the
   on-device behaviors must be confirmed on hardware.
+
+## v3.2.0 — data-integrity root fixes + edge gestures
+
+25. **Gesture handlers stay on the JS thread (`runOnJS(true)`)** — the v3.2
+    plan considered migrating the hold/seek handlers to the UI thread
+    (worklets). Skipped on purpose: the handlers call `VideoPlayer` methods
+    and parent callbacks that are not worklet-safe, and the user's only test
+    rig is a physical device where a bad worklet means a native crash — the
+    exact class of bug this release removes. The responsiveness goal is met
+    differently and safely: hold trigger 300→200 ms, hold tolerance 15→24 px,
+    and wall-clock throttles (80/120 ms) on seek bubble updates and live scrub
+    commits, so the JS thread is no longer hammered per gesture frame.
+26. **Brightness edge gesture uses the APP-WINDOW brightness**
+    (`setBrightnessAsync`) — not the system brightness — so it needs NO
+    "modify system settings" permission at all (the plan assumed one would be
+    required). The window brightness applies while the app is foreground and
+    reverts when it closes, which is the standard in-player behavior.
+27. **Leak registry + pending-delete journal live in the settings table**
+    (JSON under `gallery_leak_entries` / `pending_gallery_deletes`) instead of
+    new tables — they are small, single-key, and read/written through the
+    existing settings repo; no DB version bump was needed.
+28. **`survivingAssetIds` verifies via `getAssetInfoAsync` per id** — the
+    SDK 58 legacy `getAssetsAsync` has no `ids` filter (type-checked), so the
+    post-delete verification probes each id individually (batch ≤ ~20 +
+    journal); a throw/null/`isTrashed` asset counts as deleted.

@@ -366,6 +366,24 @@ export const strings = {
   unknownSettingsGroup: 'قسم غير معروف',
   backToSettings: 'العودة إلى الإعدادات',
 
+  // v3.2 — gallery-leak banner + one-tap fix (exposed originals)
+  leakBannerText:
+    '‏%1 فيديو «خاص بالتطبيق» أو مخفي ما زالت نسخته الأصلية ظاهرة في معرض الهاتف وتطبيقات أخرى',
+  leakFixButton: 'إصلاح الآن',
+  leakFixTitle: 'إزالة النسخ المكشوفة',
+  leakFixBody:
+    'سيُحذف من معرض الهاتف النسخة الأصلية لـ %1 فيديو (النسخة الخاصة داخل التطبيق سليمة ولن تتأثر). سيطلب أندرويد تأكيدًا واحدًا. هل تريد المتابعة؟',
+  leakFixedToast: 'تمت إزالة %1 نسخة مكشوفة من المعرض',
+  leakFixDeniedToast: 'تم الإلغاء — النسخ الأصلية ما زالت في المعرض',
+  leakRecoveredToast: 'اكتمل تنظيف %1 نسخة أصلية متبقية من المعرض',
+
+  // v3.2 — edge gestures (brightness / volume)
+  edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
+  edgeGesturesHint:
+    'اسحب عموديًا عند الحافة اليسرى لتغيير الإضاءة، وعند الحافة اليمنى لتغيير الصوت — داخل التطبيق فقط',
+  a11yEdgeBrightness: 'شريط الإضاءة',
+  a11yEdgeVolume: 'شريط الصوت',
+
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',
   a11yUnlikeButton: 'إلغاء الإعجاب بهذا الفيديو',

@@ -94,6 +94,11 @@ type SettingsState = {
    *  deleted from the DEVICE gallery (library rows survive as missing). */
   dailyDeleteEnabled: boolean;
 
+  // v3.2 — edge gestures (brightness / volume)
+  /** When ON: a vertical drag on the LEFT screen edge adjusts the app-window
+   *  brightness, on the RIGHT edge the media volume. Default ON. */
+  edgeGesturesEnabled: boolean;
+
   // v2.3 — download server
   /** Root URL of the user's self-hosted cobalt server ('' = the feature is
    *  off and download-by-link works exactly as before). */
@@ -121,6 +126,7 @@ type SettingsState = {
   setHiddenFolderVisible: (visible: boolean) => Promise<void>;
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
+  setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
 
   /** Normalizes then persists; an empty string clears the server. */
   setCobaltServer: (url: string) => Promise<void>;
@@ -162,6 +168,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   dailyDeleteEnabled: false,
 
+  edgeGesturesEnabled: true,
+
   cobaltServerUrl: '',
   cobaltApiKey: '',
 
@@ -191,6 +199,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       thicknessRaw,
       hiddenBiometricRaw,
       dailyDeleteRaw,
+      edgeGesturesRaw,
       cobaltServerRaw,
       cobaltKeyRaw,
     ] = await Promise.all([
@@ -209,6 +218,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.progressThickness),
       getSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock),
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
+      getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
@@ -229,6 +239,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       progressThickness: parseThickness(thicknessRaw),
       hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
+      edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       // v2.3 — stored already normalized; a corrupt value is dropped.
       cobaltServerUrl: (cobaltServerRaw && normalizeCobaltServerUrl(cobaltServerRaw)) || '',
       cobaltApiKey: cobaltKeyRaw || '',
@@ -337,6 +348,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ dailyDeleteEnabled: on });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.dailyDeleteEnabled, on ? '1' : '0');
+  },
+
+  setEdgeGesturesEnabled: async (on) => {
+    set({ edgeGesturesEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.edgeGesturesEnabled, on ? '1' : '0');
   },
 
   setCobaltServer: async (url) => {

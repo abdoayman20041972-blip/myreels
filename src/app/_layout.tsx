@@ -27,6 +27,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
+import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 
@@ -67,18 +68,31 @@ export default function RootLayout() {
             }
           });
         }, 4000);
+        // v3.2 — finish any INTERRUPTED batch delete: rows already private
+        // whose gallery originals may still be alive (the process died while
+        // the system confirm dialog was up). One guarded dialog at most; a
+        // denial retries on the next boot.
+        setTimeout(() => {
+          void recoverPendingGalleryDeletes().then((cleaned) => {
+            if (cleaned > 0) {
+              useUiStore
+                .getState()
+                .showToast(strings.leakRecoveredToast.replace('%1', String(cleaned)));
+            }
+          });
+        }, 6000);
         // v2.4 — one-time move of PRE-EXISTING hidden videos into the app
         // vault: before this version "hidden" was a UI flag and the files
-        // stayed in the phone gallery. Runs after the daily cleanup so a
-        // single system delete-dialog never stacks on top of another; a
-        // denial is remembered for 3 days before asking again.
+        // stayed in the phone gallery. Runs after the recovery so a single
+        // system delete-dialog never stacks on top of another; a denial is
+        // remembered for 3 days before asking again.
         setTimeout(() => {
           void migrateHiddenToVaultIfNeeded().then((result) => {
             if (result.moved > 0) {
               useUiStore.getState().showToast(strings.vaultMigratedToast);
             }
           });
-        }, 9000);
+        }, 11000);
       } catch (error) {
         if (__DEV__) {
           console.warn('[boot] failed', error);

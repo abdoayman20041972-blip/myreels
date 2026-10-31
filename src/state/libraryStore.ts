@@ -16,6 +16,7 @@ import {
   mapAlbumTitleToDisplayName,
 } from '../domain/folderMapping';
 import * as privateStore from '../services/privateStore';
+import { journalPendingDeletes, removePendingDeletes } from '../services/deleteRecovery';
 import { hasVideoPermission } from '../services/permissions';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -68,7 +69,6 @@ export type DownloadedVideoInput = {
 // the same watched_ms baseline and the later write would drop the earlier
 // delta (read-modify-write without a queue).
 let watchTimeQueue: Promise<void> = Promise.resolve();
-
 type LibraryState = {
   hydrated: boolean;
   videos: Map<string, VideoRow>;
@@ -457,6 +457,20 @@ async function moveVideosToArea(
         hidden,
         appOnly: area === 'private',
       });
+      // v3.2 — journal AFTER the row is private (a journaled id always has
+      // its sandbox copy): if the process dies during the batch delete
+      // below — the system dialog "backgrounds" the app, Android may kill
+      // it — boot recovery finishes the delete instead of leaving the
+      // original exposed forever.
+      await journalPendingDeletes([
+        {
+          id: row.id,
+          uri: row.uri,
+          filename: row.filename,
+          folderId: row.folder_id,
+          isHidden: row.is_hidden === 1,
+        },
+      ]);
       galleryCopies.push({ id: row.id, original: row, copy });
       pendingUpdates.set(row.id, {
         ...row,
@@ -478,6 +492,7 @@ async function moveVideosToArea(
       // No permission: roll the gallery part back, keep the sandbox moves.
       result.noPermission = true;
       result.failed += galleryCopies.length;
+      await removePendingDeletes(galleryCopies.map((g) => g.id));
       await db.withTransactionAsync(async () => {
         for (const g of galleryCopies) {
           await videosRepo.revertToGallery(db, g.id, {
@@ -493,12 +508,17 @@ async function moveVideosToArea(
     } else {
       try {
         // ONE call = ONE system dialog for the entire batch. (v3.0: the dialog
-        // itself is lock-guarded inside privateStore.deleteFromGallery.)
+        // itself is lock-guarded inside privateStore.deleteFromGallery;
+        // v3.2: the call now also VERIFIES the deletion happened — a `false`
+        // resolution or a surviving asset throws and rolls the batch back.)
         await privateStore.deleteFromGallery(galleryCopies.map((g) => g.id));
+        await removePendingDeletes(galleryCopies.map((g) => g.id));
         result.moved += galleryCopies.length;
       } catch {
-        // Dialog denied/cancelled — roll the gallery part back untouched.
+        // Dialog denied/cancelled/failed — roll the gallery part back
+        // untouched and un-journal the batch.
         result.denied = true;
+        await removePendingDeletes(galleryCopies.map((g) => g.id));
         await db.withTransactionAsync(async () => {
           for (const g of galleryCopies) {
             await videosRepo.revertToGallery(db, g.id, {
@@ -609,15 +629,34 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       const db = await openDatabase();
       await videosRepo.setWatchProgress(db, videoId, step.watchedMs, newSeen === 1);
 
-      const next = cloneMap(get().videos);
+      // v3.2 — SURGICAL store update. The old code cloned the WHOLE videos
+      // Map every flush (every 5 s of playback), which re-rendered every
+      // component selecting `s.videos` (folders tab + every mounted feed)
+      // mid-playback — a real stutter source on large libraries.
+      //
+      // Mutating the row inside the SAME Map reference and passing that same
+      // reference to set() means: subscribers of `s.videos` see an identical
+      // reference and skip rendering, while subscribers of
+      // `s.videos.get(thisVideo)` re-render exactly when this row changes.
+      // A seen FLIP still publishes a NEW Map (rare event) so derived
+      // collections (folder unseen counts) refresh immediately.
+      const seenFlipped = current.is_seen === 0 && newSeen === 1;
+      const live = get().videos;
+      const base = live.get(videoId) ?? current;
       const updated: VideoRow = {
-        ...current,
+        ...base,
         watched_ms: step.watchedMs,
         is_seen: newSeen,
-        seen_at: newSeen === 1 ? (current.seen_at ?? Date.now()) : current.seen_at,
+        seen_at: newSeen === 1 ? (base.seen_at ?? current.seen_at ?? Date.now()) : base.seen_at,
       };
-      next.set(videoId, updated);
-      set({ videos: next });
+      if (seenFlipped) {
+        const next = new Map(live);
+        next.set(videoId, updated);
+        set({ videos: next });
+      } else {
+        live.set(videoId, updated);
+        set({ videos: live });
+      }
     };
     watchTimeQueue = watchTimeQueue.then(run, run);
     return watchTimeQueue;

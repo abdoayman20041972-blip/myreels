@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
+import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
   PSEUDO_ALL,
@@ -175,6 +176,10 @@ export default function FoldersTab() {
       {/* Scan progress (Phase 3): indeterminate bar under the header; the
           text above carries the live found-count. */}
       <SyncProgressBar style={styles.syncBar} />
+
+      {/* v3.2 — gallery-leak warning + one-tap fix (exposed originals of
+          private videos that an older build failed to delete). */}
+      <LeakBanner />
 
       {/* Phase 5 — library search bar */}
       <View style={styles.searchRow}>

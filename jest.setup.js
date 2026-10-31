@@ -19,5 +19,12 @@ jest.mock('react-native-volume-manager', () => ({
   VolumeManager: {
     getVolume: jest.fn(async () => ({ volume: 0.5 })),
     addVolumeListener: jest.fn(() => ({ remove: jest.fn() })),
+    setVolume: jest.fn(async () => {}),
   },
+}));
+
+jest.mock('expo-brightness', () => ({
+  getBrightnessAsync: jest.fn(async () => 0.5),
+  getSystemBrightnessAsync: jest.fn(async () => 0.5),
+  setBrightnessAsync: jest.fn(async () => {}),
 }));

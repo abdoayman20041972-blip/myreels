@@ -13,7 +13,10 @@ import {
   mapAlbumTitleToDisplayName,
 } from '../domain/folderMapping';
 import { planSync, type CollectedEntry } from '../domain/syncDiff';
+import { dropLeakedInserts, findLeakedOriginals } from '../domain/leakScan';
+import type { FingerprintAsset } from '../domain/relink';
 import { libraryStore } from '../state/libraryStore';
+import { useLeakStore } from '../state/leakStore';
 import { hasVideoPermission } from './permissions';
 import { privateFileExists } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
@@ -190,15 +193,38 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   // Pure diff (domain/syncDiff.ts): inserts / updates / soft-missing / relinks.
   const plan = planSync(collected, existing);
 
+  // v3.2 — LEAK GUARD (root fix for the Google-Photos exposure): a live
+  // gallery asset that is the ORIGINAL of a private row (the batch delete
+  // silently failed / the process died during the system dialog) must
+  // (a) NEVER be inserted as an independent row — that is exactly how the
+  // "duplicate video, one with sound one without" bug was born — and
+  // (b) be reported, so the Folders banner can offer the one-tap fix that
+  // deletes the exposed originals.
+  const collectedFingerprints = new Map<string, FingerprintAsset>();
+  for (const [assetId, entry] of collected) {
+    collectedFingerprints.set(assetId, {
+      filename: entry.scan.filename,
+      durationMs: entry.scan.duration_ms,
+      width: entry.scan.width,
+      height: entry.scan.height,
+    });
+  }
+  const leaks = findLeakedOriginals(collectedFingerprints, allRows);
+  const inserts = dropLeakedInserts(plan.inserts, leaks);
+
   await foldersRepo.upsertFolders(db, folderInputs);
   await videosRepo.applySync(db, {
-    inserts: plan.inserts,
+    inserts,
     updates: plan.updates,
     missingIds: plan.missingIds,
   });
   for (const { oldId, scan } of plan.relinks) {
     await videosRepo.relinkMove(db, oldId, scan);
   }
+
+  // Persist + publish the leak registry (replace semantics — the fresh scan
+  // is the truth; a fixed leak simply stops being found).
+  await useLeakStore.getState().setLeaks(leaks);
 
   // Reload everything (<= 1000 rows) and publish to the store once.
   const [allVideos, allFolders] = await Promise.all([
@@ -212,7 +238,7 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   libraryStore.getState().setLastSyncAt(now);
 
   return {
-    added: plan.inserts.length,
+    added: inserts.length,
     updated: plan.updates.length,
     missing: plan.missingIds.length,
     relinked: plan.relinks.length,

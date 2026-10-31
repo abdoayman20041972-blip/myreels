@@ -24,11 +24,17 @@ export const SETTINGS_KEYS = {
   hiddenBiometricUnlock: 'hidden_biometric_unlock',
   dailyDeleteEnabled: 'daily_delete_enabled',
   lastDailyDeleteAt: 'last_daily_delete_at',
+  // v3.2 — edge gestures (brightness / volume)
+  edgeGesturesEnabled: 'edge_gestures_enabled',
   // v2.3
   cobaltServerUrl: 'cobalt_server_url',
   cobaltApiKey: 'cobalt_api_key',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
+  // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery
+  // originals whose rows were already flipped to private; boot recovery
+  // finishes their delete if the process died during the system dialog.
+  pendingGalleryDeletes: 'pending_gallery_deletes',
 } as const;
 
 export async function getSetting(

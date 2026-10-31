@@ -7,6 +7,7 @@ import {
   deleteFromGallery,
   deletePrivateFile,
 } from './privateStore';
+import { journalPendingDeletes, removePendingDeletes } from './deleteRecovery';
 import { hasVideoPermission } from './permissions';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -64,6 +65,18 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
         filename: copy.filename,
         hidden: true,
       });
+      // v3.2 — journal AFTER the row is private: a process death during the
+      // batch delete below must not leave the originals exposed forever;
+      // boot recovery finishes them (the sandbox copies exist by then).
+      await journalPendingDeletes([
+        {
+          id: row.id,
+          uri: row.uri,
+          filename: row.filename,
+          folderId: row.folder_id,
+          isHidden: true,
+        },
+      ]);
       succeeded.push({
         id: row.id,
         oldUri: row.uri,
@@ -83,11 +96,14 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
   }
 
   // Pass 2 — remove the gallery originals. One call = one system dialog on
-  // Android 13+. A denial rolls EVERYTHING back.
+  // Android 13+; the call is VERIFIED now (a silent `false`/surviving asset
+  // throws). A denial rolls EVERYTHING back.
   try {
     await deleteFromGallery(succeeded.map((s) => s.id));
+    await removePendingDeletes(succeeded.map((s) => s.id));
   } catch {
     await setSetting(db, SETTINGS_KEYS.vaultMigrationDeniedAt, String(Date.now()));
+    await removePendingDeletes(succeeded.map((s) => s.id));
     for (const s of succeeded) {
       await videosRepo.revertToGallery(db, s.id, {
         uri: s.oldUri,

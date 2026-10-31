@@ -127,11 +127,58 @@ export function deletePrivateFile(uri: string): void {
 }
 
 /**
+ * v3.2 — integrity gate for a private copy. The gallery ORIGINAL is only
+ * deleted after this function returns, so a truncated/partial copy used to
+ * become the app's ONLY copy: sound track lost, moov index cut, ExoPlayer
+ * stuttering or native-crashing the whole app (the exact "duplicate without
+ * sound" + "video that exits the app" symptoms).
+ *
+ * Accepts a copy only when at least one strong signal confirms it is whole:
+ *  1. byte size identical to the source (a file copy is exact — truncation
+ *     always changes the size), or
+ *  2. probed duration within tolerance of the MediaStore duration.
+ * When NOTHING can be verified (no source size AND probe failed) on a video
+ * long enough to matter, the copy is rejected — the row stays a gallery row
+ * and nothing is lost.
+ */
+async function verifyCopyIntegrity(
+  source: string,
+  target: File,
+  expectedDurationSec: number,
+): Promise<{ ok: boolean; reason?: string }> {
+  let sourceBytes: number | null = null;
+  try {
+    if (source.startsWith('file:')) {
+      sourceBytes = new File(source).size;
+    }
+  } catch {
+    sourceBytes = null; // content:// or vanished — size unverifiable
+  }
+  if (sourceBytes != null && sourceBytes > 0 && target.size !== sourceBytes) {
+    return { ok: false, reason: `size mismatch (copy ${target.size}, source ${sourceBytes})` };
+  }
+  const expectedMs = Math.round((expectedDurationSec || 0) * 1000);
+  const probeMs = await probeDurationMs(target.uri);
+  if (probeMs > 0 && expectedMs > 0) {
+    const tolerance = Math.max(2000, expectedMs * 0.1);
+    if (Math.abs(probeMs - expectedMs) > tolerance) {
+      return { ok: false, reason: `duration mismatch (copy ${probeMs}ms, source ${expectedMs}ms)` };
+    }
+    return { ok: true };
+  }
+  if (probeMs === 0 && sourceBytes == null && expectedMs > 3000) {
+    return { ok: false, reason: 'unverifiable copy (no size, no duration)' };
+  }
+  return { ok: true };
+}
+
+/**
  * Copies a GALLERY asset into a private area ('vault' or 'private').
  * `getAssetInfoAsync().localUri` gives the real file path behind the
  * content:// uri (the same trick share.ts has used since v2.0); the copy is
  * the async native one so a big file never blocks the JS thread. Throws when
- * the copy cannot be produced — the caller aborts the move and nothing is lost.
+ * the copy cannot be produced or fails the v3.2 integrity gate — the caller
+ * aborts the move and nothing is lost.
  */
 export async function copyGalleryFileToPrivate(
   assetId: string,
@@ -164,7 +211,11 @@ export async function copyGalleryFileToPrivate(
     }
     throw error instanceof Error ? error : new Error(String(error));
   }
-  if (!target.exists || target.size < MIN_VIDEO_BYTES) {
+  const rejectCopy = (reason: string): never => {
+    appendErrorLog({
+      message: `[privateStore] ${area} copy rejected: ${reason}`,
+      at: Date.now(),
+    });
     try {
       if (target.exists) {
         target.delete();
@@ -172,17 +223,82 @@ export async function copyGalleryFileToPrivate(
     } catch {
       /* best effort */
     }
-    throw new Error(`${area} copy is too small to be a video`);
+    throw new Error(`${area} copy rejected: ${reason}`);
+  };
+  if (!target.exists || target.size < MIN_VIDEO_BYTES) {
+    rejectCopy('too small to be a video');
+  }
+  const verified = await verifyCopyIntegrity(source, target, info.duration ?? 0);
+  if (!verified.ok) {
+    rejectCopy(verified.reason ?? 'integrity check failed');
   }
   return { uri: target.uri, filename: name };
 }
 
-/** Deletes gallery assets. Throws when the system dialog is denied/cancelled.
- *  v3.0: guarded — the Android 13+ confirm dialog "backgrounds" the app for
- *  a moment, which must NEVER re-engage the app lock (fingerprint only at
- *  app entry / hidden folder entry, per the user's rule). */
+/**
+ * Deletes gallery assets and REFUSES to believe it succeeded until
+ * MediaStore confirms. Throws when:
+ *  - the system dialog was denied/cancelled, or
+ *  - deleteAssetsAsync resolved `false` (some OEM builds do this instead of
+ *    throwing on partial failures), or
+ *  - a post-delete re-query still finds any of the ids alive and un-trashed.
+ *
+ *  v3.2 — this is the ROOT fix for the Google-Photos leak: the caller flips
+ *  DB rows to `private` BEFORE this call, so a silently-ignored failure used
+ *  to leave the gallery ORIGINAL alive (visible to every app) while the app
+ *  displayed its sandbox copy as "خاص بالتطبيق". A throw now rolls the whole
+ *  gallery part back.
+ *
+ *  v3.0 note kept: guarded — the Android 13+ confirm dialog "backgrounds" the
+ *  app for a moment, which must NEVER re-engage the app lock.
+ */
 export async function deleteFromGallery(assetIds: string[]): Promise<void> {
-  await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
+  if (assetIds.length === 0) {
+    return;
+  }
+  const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
+  if (ok === false) {
+    appendErrorLog({
+      message: '[privateStore] deleteAssetsAsync returned false (batch silently failed)',
+      at: Date.now(),
+    });
+    throw new Error('gallery delete failed (deleteAssetsAsync returned false)');
+  }
+  const survivors = await survivingAssetIds(assetIds);
+  if (survivors.length > 0) {
+    appendErrorLog({
+      message: `[privateStore] delete incomplete: ${survivors.length}/${assetIds.length} still in MediaStore`,
+      at: Date.now(),
+    });
+    throw new Error(`gallery delete incomplete (${survivors.length} of ${assetIds.length} survived)`);
+  }
+}
+
+/** Ids of `assetIds` that still exist in MediaStore and are NOT trashed.
+ *  Android 13+ routes approved deletions through the trash — a trashed asset
+ *  is gone from every gallery app, so it counts as deleted. A failed probe
+ *  (throw / null) counts as gone too, so a flaky query can never roll back a
+ *  real delete; the sync leak-guard catches any true survivor later. */
+export async function survivingAssetIds(assetIds: string[]): Promise<string[]> {
+  if (assetIds.length === 0) {
+    return [];
+  }
+  const results = await Promise.all(
+    assetIds.map(async (id): Promise<string | null> => {
+      try {
+        const info = await MediaLibrary.getAssetInfoAsync(id, {
+          shouldDownloadFromNetwork: false,
+        });
+        if (info && (info as MediaLibrary.Asset & { isTrashed?: boolean }).isTrashed !== true) {
+          return id;
+        }
+        return null;
+      } catch {
+        return null; // asset gone (or unreadable) — treat as deleted
+      }
+    }),
+  );
+  return results.filter((id): id is string => id != null);
 }
 
 /**
