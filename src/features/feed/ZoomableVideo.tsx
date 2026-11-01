@@ -63,10 +63,12 @@ import { colors, feedLayout } from '@/ui/theme';
  */
 const ANIM_SPEED = 180;
 const PAN_ACTIVATE_OFFSET = 8;
-/** v3.2 — 200 ms: the 2x boost engages noticeably faster; 24 px: finger
- *  tremor no longer cancels it before it starts. */
+/** v3.2 — 200 ms: the 2x boost engages noticeably faster. v3.4 — 45 px:
+ *  a resting finger always survives (micro-drift + scroll-induced relative
+ *  motion no longer cancel the hold before it starts); a REAL horizontal
+ *  drag still exceeds it, so the seek gesture keeps winning drags. */
 const HOLD_MIN_DURATION_MS = 200;
-const HOLD_MAX_DISTANCE = 24;
+const HOLD_MAX_DISTANCE = 45;
 const SEEK_ACTIVATE_OFFSET_X = 15;
 const SEEK_FAIL_OFFSET_Y = 20;
 /** Live-scrub commit gates: the player seeks only after the target moved
@@ -285,14 +287,27 @@ export function ZoomableVideo({
       onDoubleTap?.(event.x, event.y);
     });
 
-  // Phase 6 — press-and-hold speed boost. maxDistance lets a drag fail the
-  // hold so the seek gesture can take over (v3.2: 24 px — tremor tolerance).
+  // Phase 6 — press-and-hold speed boost. v3.4 fixes that made the hold
+  // fire reliably on hardware:
+  // - maxDistance 45 (was 24): micro-drift no longer fails the hold,
+  // - shouldCancelWhenOutside(false): a drift past the view edge mid-hold
+  //   no longer cancels it,
+  // - the feed scroll is FROZEN for the whole hold, so a post-activation
+  //   drift can never page the video away mid-boost,
+  // - mutual exclusion with the edge drags via plain refs (both gestures
+  //   run on the JS thread): an active hold fails a rising edge drag and
+  //   an active edge drag blocks the hold from starting.
   const longPress = Gesture.LongPress()
     .runOnJS(true)
     .minDuration(HOLD_MIN_DURATION_MS)
     .maxDistance(HOLD_MAX_DISTANCE)
+    .shouldCancelWhenOutside(false)
     .onStart(() => {
+      if (edgeBegunRef.current) {
+        return; // an edge drag owns this touch
+      }
       holdBegunRef.current = true;
+      setScrollEnabled(false);
       onHoldStart?.();
     })
     .onFinalize(() => {
@@ -301,6 +316,7 @@ export function ZoomableVideo({
         holdBegunRef.current = false;
         onHoldEnd?.();
       }
+      setScrollEnabled(true);
     });
 
   // Phase 6 — horizontal drag to seek. Enabled only when NOT zoomed (the
@@ -444,6 +460,10 @@ export function ZoomableVideo({
       const mode = edgeModeRef.current;
       const touch = event.allTouches[0];
       if (!mode || !touch) {
+        return;
+      }
+      if (holdBegunRef.current) {
+        stateManager.fail(); // a hold owns this touch — never double-activate
         return;
       }
       const dx = touch.x - edgeStartRef.current.x;

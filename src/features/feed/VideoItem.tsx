@@ -296,6 +296,9 @@ export function VideoItem({
     if (!isActive) {
       setHoldLabel(null);
       useGestureOverlayStore.getState().setSeek(null);
+      // v3.4 — a hold or edge drag that never delivered its terminal
+      // callback must not leave the feed scroll frozen either.
+      useFeedStoreInstance().getState().setScrollEnabled(true);
     }
   }, [isActive]);
 
