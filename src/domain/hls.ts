@@ -4,7 +4,7 @@
  * so the caller can tell the user exactly why a stream cannot be downloaded.
  */
 
-export type HlsVariant = {
+type HlsVariant = {
   url: string;
   height: number | null;
   bandwidth: number | null;
@@ -12,9 +12,9 @@ export type HlsVariant = {
   separateAudio: boolean;
 };
 
-export type HlsMaster = { kind: 'master'; variants: HlsVariant[] };
+type HlsMaster = { kind: 'master'; variants: HlsVariant[] };
 
-export type HlsMedia = {
+type HlsMedia = {
   kind: 'media';
   segments: string[];
   initSegment: string | null;
@@ -26,7 +26,7 @@ export type HlsMedia = {
   container: 'ts' | 'fmp4';
 };
 
-export type HlsPlaylist = HlsMaster | HlsMedia;
+type HlsPlaylist = HlsMaster | HlsMedia;
 
 export function parseAttributes(input: string): Record<string, string> {
   const out: Record<string, string> = {};

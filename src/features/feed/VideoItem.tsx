@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
@@ -25,7 +25,7 @@ import { Icon } from '@/ui/Icon';
 import { BottomScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill, feedLayout } from '@/ui/theme';
+import { colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
 
 /**
  * One feed item. Player policy (plan 6.2): only the active item plays; the next
@@ -39,7 +39,7 @@ const KEEP_AWAKE_TAG = 'feed-active';
 const HEART_ICON_SIZE = 84;
 const HEART_OFFSET = -HEART_ICON_SIZE / 2;
 
-export type VideoItemProps = {
+type VideoItemProps = {
   videoId: string;
   isActive: boolean;
   itemHeight: number;
@@ -49,7 +49,14 @@ export type VideoItemProps = {
   index: number;
 };
 
-export function VideoItem({
+/**
+ * v4.0 — memo: when the pager flips the active index, only the items whose
+ * `isActive` actually changed re-render; the far neighbor (same videoId,
+ * same callbacks) skips a full player-surface reconciliation for free.
+ * Store-driven updates still re-render normally — zustand hooks bypass
+ * props equality.
+ */
+export const VideoItem = memo(function VideoItem({
   videoId,
   isActive,
   itemHeight,
@@ -519,7 +526,7 @@ export function VideoItem({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   item: {

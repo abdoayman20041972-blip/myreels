@@ -19,7 +19,7 @@ export type QueueVideo = {
 /**
  * Deterministic PRNG (mulberry32) for the seeded shuffle.
  */
-export function mulberry32(seed: number): () => number {
+function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a |= 0;
@@ -31,7 +31,7 @@ export function mulberry32(seed: number): () => number {
 }
 
 /** In-place seeded Fisher-Yates shuffle; returns the same array. */
-export function seededShuffle<T>(items: T[], seed: number): T[] {
+function seededShuffle<T>(items: T[], seed: number): T[] {
   const rand = mulberry32(seed);
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -55,7 +55,7 @@ export function seededShuffle<T>(items: T[], seed: number): T[] {
  * - is_missing videos are always excluded.
  * - is_hidden videos are excluded from every scope except 'hidden' (v2.1).
  */
-export type BuildQueueOptions = {
+type BuildQueueOptions = {
   /** General scope only: drop already-seen videos from the queue. */
   hideWatched?: boolean;
 };

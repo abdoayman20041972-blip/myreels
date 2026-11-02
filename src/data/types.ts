@@ -16,7 +16,7 @@ export type FolderRow = {
  *   to the gallery or any other app. Used by link downloads (files/downloads)
  *   and the hidden vault (files/vault).
  */
-export type VideoStorage = 'gallery' | 'private';
+type VideoStorage = 'gallery' | 'private';
 
 export type VideoRow = {
   id: string; // MediaLibrary asset id, or a generated id for private rows

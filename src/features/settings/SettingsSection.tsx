@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, spacing } from '@/ui/theme';
 
 /**
  * v2.1 — settings section: small title ABOVE the card (not inside it),

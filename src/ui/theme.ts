@@ -49,9 +49,6 @@ export const fontSizes = {
 /** Minimum touch target in dp. */
 export const hitTarget = 48;
 
-/** Default icon size in the feed side column / top bar. */
-export const iconSize = 30;
-
 /** Overlay fill helper (RN 0.88 types dropped absoluteFillObject). */
 export const absoluteFill = {
   position: 'absolute' as const,
@@ -97,8 +94,6 @@ export const ACCENT_PRESETS = [
   '#F59E0B', // amber
   '#EC4899', // pink
 ] as const;
-
-export type AccentPreset = (typeof ACCENT_PRESETS)[number];
 
 /** hex (#RRGGBB) -> rgba(r, g, b, a). Falls back to the input on a bad hex. */
 export function withAlpha(hex: string, a: number): string {

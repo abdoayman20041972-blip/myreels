@@ -2,11 +2,10 @@
  * Aspect/resize + zoom decisions (plan 5.11) — PURE logic.
  */
 
-export type ResizeMode = 'cover' | 'contain';
+type ResizeMode = 'cover' | 'contain';
 
-export const MIN_ZOOM = 1;
-export const MAX_ZOOM = 4;
-export const DOUBLE_TAP_ZOOM = 2.5;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
 
 /** Applies rotation metadata (90/270 swaps width/height). */
 export function applyRotation(

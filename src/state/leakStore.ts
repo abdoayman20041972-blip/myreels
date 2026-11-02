@@ -15,7 +15,7 @@ import { appendErrorLog } from '../ui/errorLog';
  * dialog for the whole batch).
  */
 
-export type LeakFixOutcome =
+type LeakFixOutcome =
   | { status: 'ok'; fixed: number }
   | { status: 'denied' }
   | { status: 'no-permission' }

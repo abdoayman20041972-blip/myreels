@@ -43,7 +43,7 @@ import { absoluteFill, colors } from '@/ui/theme';
  * if it was playing — otherwise two players could be audible at once (plan 6.2:
  * only the active item plays).
  */
-export type FeedScreenProps = {
+type FeedScreenProps = {
   scope: FeedScope;
   folderId?: string | null;
   startVideoId?: string | null;

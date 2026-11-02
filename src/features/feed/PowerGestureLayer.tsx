@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import type { VideoPlayer } from 'expo-video';
 import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler';
+import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import { VolumeManager } from 'react-native-volume-manager';
 import {
   getBrightnessAsync,
@@ -56,6 +57,26 @@ import type { PlayerRegistry } from './FeedList';
  * Tap windows: the item-level single tap must give up BEFORE the hold can
  * fire (ZoomableVideo taps use maxDuration 220 < HOLD 270), otherwise a
  * 250 ms press would both flash the boost and toggle play/pause.
+ *
+ * v4.0 — SCROLL FIRST. The v3.6 layer still taxed every swipe:
+ *
+ * 1. THE ZONES WERE HUGE. 22% per side = 44% of the screen width: nearly
+ *    half of all vertical swipes started inside a slider zone and got
+ *    hijacked by brightness/volume instead of paging the feed. The zones
+ *    are now a thin strip (8% of the width, capped at 34 dp) — the middle
+ *    84%+ of the screen scrolls perfectly, the sliders stay one deliberate
+ *    edge drag away (the classic MX/VLC convention).
+ *
+ * 2. THE ZONE DECISION RAN ON THE JS THREAD. The edge Pan used
+ *    manualActivation + runOnJS(true): the pager natively WAITS for it
+ *    (waitFor), and the fail/activate decision had to round-trip to JS —
+ *    so EVERY touch in the feed (even dead-center) delayed the scroll
+ *    start by a JS hop, worse while video re-renders kept JS busy. The
+ *    touch bookkeeping now runs as WORKLETS on the UI thread: a
+ *    middle-zone touch fails in the SAME FRAME, natively, and the pager
+ *    starts scrolling with zero added latency. Only the effects (overlay
+ *    state, store, volume/brightness writes) hop to JS via runOnJS, and
+ *    only once a drag has actually activated.
  */
 
 /** Hold: YouTube-like press-and-hold boost. 270 ms — after the tap window. */
@@ -70,11 +91,12 @@ const SEEK_COMMIT_DELTA_MS = 250;
 const SEEK_COMMIT_WALL_MIN_MS = 120;
 const SEEK_UPDATE_INTERVAL_MS = 80;
 
-/** Edge-drag zones and dynamics (as in v3.2). */
-const EDGE_ZONE_FRACTION = 0.22;
+/** v4.0 — the edge zones are a THIN strip now (see the header): 8% of the
+ * width, never wider than 34 dp. Scrolling owns the rest of the screen. */
+const EDGE_ZONE_FRACTION = 0.08;
+const EDGE_ZONE_MAX_DP = 34;
 const EDGE_ACTIVATION_DY = 12;
-/** v3.6: 24→18 — with the pager natively waiting, this only decides how
- * soon a horizontal drag at the edge is released to the seek gesture. */
+/** How soon a horizontal drag at the edge is released to the seek gesture. */
 const EDGE_HORIZONTAL_ESCAPE = 18;
 const EDGE_APPLY_INTERVAL_MS = 70;
 /** Never fully black — 2% keeps the UI visible at "zero" brightness. */
@@ -85,7 +107,7 @@ function nowMs(): number {
   return Date.now();
 }
 
-export type EdgeMode = 'brightness' | 'volume';
+type EdgeMode = 'brightness' | 'volume';
 
 type PowerGestureLayerProps = {
   /** The screen-local player registry (FeedScreen owns it). */
@@ -102,7 +124,6 @@ export function PowerGestureLayer({
 }: PowerGestureLayerProps): React.JSX.Element {
   const store = useFeedStoreInstance();
   const activeIndex = useFeedStore((s) => s.activeIndex);
-  const queue = useFeedStore((s) => s.queue);
   const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
   const locked = useLockStore((s) => s.locked);
   const accent = useAccent();
@@ -110,6 +131,21 @@ export function PowerGestureLayer({
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [edgeMode, setEdgeMode] = useState<EdgeMode | null>(null);
   const edgeFill = useRef(new Animated.Value(0)).current;
+
+  // v4.0 — the cross-gesture flags mirrored into shared values so the
+  // UI-thread edge worklet can see them (the seek/hold callbacks below run
+  // on JS and also write these; plain refs are invisible to worklets).
+  const holdActiveSv = useSharedValue(false);
+  const seekActiveSv = useSharedValue(false);
+  const edgeStartXSv = useSharedValue(0);
+  const edgeStartYSv = useSharedValue(0);
+  /** 0 = none, 1 = brightness, 2 = volume (worklet-readable). */
+  const edgeModeSv = useSharedValue(0);
+  /** Worklet-side latch: 1 once activate() has been issued — touch events
+   * keep flowing after ACTIVATE and the state manager must not be poked
+   * again (defensive; native ignores redundant transitions, this makes the
+   * intent explicit and free). */
+  const edgeActivatedSv = useSharedValue(false);
 
   const getActivePlayer = useCallback((): VideoPlayer | null => {
     return players.get(store.getState().activeIndex) ?? null;
@@ -141,7 +177,6 @@ export function PowerGestureLayer({
   const seekLastTargetRef = useRef(0);
   const seekLastUpdateWallMsRef = useRef(0);
 
-  const edgeStartRef = useRef({ x: 0, y: 0 });
   const edgeModeRef = useRef<EdgeMode | null>(null);
   const edgeBegunRef = useRef(false);
   const edgeBaseValueRef = useRef<number | null>(null);
@@ -157,9 +192,11 @@ export function PowerGestureLayer({
     useGestureOverlayStore.getState().setSeek(null);
     useGestureOverlayStore.getState().setHold(null);
     holdBegunRef.current = false;
+    holdActiveSv.value = false;
     seekBegunRef.current = false;
+    seekActiveSv.value = false;
     store.getState().setScrollEnabled(true);
-  }, [activeIndex, store]);
+  }, [activeIndex, store, holdActiveSv, seekActiveSv]);
 
   // ---- hold-to-boost ----
   const longPress = useMemo(
@@ -182,6 +219,7 @@ export function PowerGestureLayer({
           player.playbackRate = rate;
           useGestureOverlayStore.getState().setHold(rate);
           holdBegunRef.current = true;
+          holdActiveSv.value = true; // visible to the edge worklet
           store.getState().setScrollEnabled(false);
           hapticSelect();
         })
@@ -189,6 +227,7 @@ export function PowerGestureLayer({
           // Fires on release AND cancellation — exactly-once cleanup.
           if (holdBegunRef.current) {
             holdBegunRef.current = false;
+            holdActiveSv.value = false;
             useGestureOverlayStore.getState().setHold(null);
             const player = getActivePlayer();
             if (player) {
@@ -199,7 +238,7 @@ export function PowerGestureLayer({
             store.getState().setScrollEnabled(true);
           }
         }),
-    [getActivePlayer, activeEffectiveRate, locked, store],
+    [getActivePlayer, activeEffectiveRate, locked, store, holdActiveSv],
   );
 
   // ---- horizontal seek (RTL: toward the physical LEFT seeks FORWARD) ----
@@ -224,6 +263,7 @@ export function PowerGestureLayer({
             return; // no trustworthy duration — the drag stays a no-op
           }
           seekBegunRef.current = true;
+          seekActiveSv.value = true; // visible to the edge worklet
           seekStartMsRef.current = Math.max(0, player.currentTime * 1000);
           seekDurationMsRef.current = durationMs;
           seekSpanRef.current = span;
@@ -279,6 +319,7 @@ export function PowerGestureLayer({
             return; // failed before activation — nothing to clean up
           }
           seekBegunRef.current = false;
+          seekActiveSv.value = false;
           const player = getActivePlayer();
           if (player) {
             player.currentTime = seekLastTargetRef.current / 1000;
@@ -289,7 +330,7 @@ export function PowerGestureLayer({
           store.getState().setScrollEnabled(true);
           useGestureOverlayStore.getState().setSeek(null);
         }),
-    [getActivePlayer, store, containerSize.width],
+    [getActivePlayer, store, containerSize.width, seekActiveSv],
   );
 
   // ---- edge drag: brightness (left) / volume (right) ----
@@ -324,113 +365,158 @@ export function PowerGestureLayer({
     }
   }, []);
 
-  const edgeDrag = useMemo(
-    () =>
+  // v4.0 — the JS-side effects of the edge drag, invoked from the UI-thread
+  // worklet via runOnJS. Stable callbacks only; the worklet never rebuilds
+  // because of them.
+  const onEdgeActivated = useCallback(
+    (modeNumber: number) => {
+      const mode: EdgeMode | null = modeNumber === 1 ? 'brightness' : modeNumber === 2 ? 'volume' : null;
+      if (!mode) {
+        return;
+      }
+      edgeModeRef.current = mode;
+      edgeBegunRef.current = true;
+      edgeHeightRef.current = containerSize.height;
+      edgeLastApplyWallMsRef.current = 0;
+      edgeLastValueRef.current = edgeBaseValueRef.current ?? 0.5;
+      setEdgeMode(mode);
+      store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
+      void readEdgeBase(mode);
+    },
+    [containerSize.height, readEdgeBase, store],
+  );
+
+  const onEdgeMove = useCallback(
+    (translationY: number) => {
+      const mode = edgeModeRef.current;
+      if (!mode || edgeBaseValueRef.current == null || edgeHeightRef.current <= 0) {
+        return; // base not loaded yet — this drag stays visual-only
+      }
+      // Full-height drag = full 0..1 range; dragging UP increases.
+      const delta = -translationY / edgeHeightRef.current;
+      const min = mode === 'brightness' ? BRIGHTNESS_MIN : 0;
+      const value = Math.min(1, Math.max(min, edgeBaseValueRef.current + delta));
+      edgeLastValueRef.current = value;
+      edgeFill.setValue(value);
+      const atExtreme = value <= min + 0.001 || value >= 0.999;
+      if (atExtreme && !edgeBuzzedRef.current) {
+        edgeBuzzedRef.current = true;
+        hapticSelect();
+      }
+      const now = nowMs();
+      if (now - edgeLastApplyWallMsRef.current >= EDGE_APPLY_INTERVAL_MS) {
+        edgeLastApplyWallMsRef.current = now;
+        applyEdgeValue(mode, value);
+      }
+    },
+    [applyEdgeValue, edgeFill],
+  );
+
+  const onEdgeFinalized = useCallback(() => {
+    if (edgeBegunRef.current) {
+      const mode = edgeModeRef.current;
+      if (mode) {
+        // Always commit the final value (the throttle may have skipped it).
+        applyEdgeValue(mode, edgeLastValueRef.current);
+      }
+      store.getState().setScrollEnabled(true);
+      edgeBegunRef.current = false;
+    }
+    edgeModeRef.current = null;
+    edgeBaseValueRef.current = null;
+    edgeFill.setValue(0);
+    setEdgeMode(null);
+  }, [applyEdgeValue, edgeFill, store]);
+
+  // v4.0 — the zone/activation decisions run as WORKLETS on the UI thread
+  // (no runOnJS on this gesture!). The pager natively waits for this gesture,
+  // so a same-frame native fail() is what keeps the scroll latency at zero.
+  // The width/zone are captured as plain numbers — the gesture is rebuilt
+  // whenever containerSize changes, so the worklet always sees fresh values.
+  const edgeDrag = useMemo(() => {
+    const width = containerSize.width;
+    const zone = width > 0 ? Math.min(width * EDGE_ZONE_FRACTION, EDGE_ZONE_MAX_DP) : 0;
+    return (
       Gesture.Pan()
-        .runOnJS(true)
         .enabled(edgeGesturesEnabled)
         .manualActivation(true)
         .withRef(edgeRef as { current: GestureType | undefined })
         .onTouchesDown((event, stateManager) => {
           const touch = event.allTouches[0];
-          if (!touch || containerSize.width <= 0) {
+          if (!touch || width <= 0) {
             stateManager.fail();
             return;
           }
-          edgeStartRef.current = { x: touch.x, y: touch.y };
-          edgeModeRef.current = null;
-          edgeBegunRef.current = false;
-          edgeBuzzedRef.current = false;
-          if (holdBegunRef.current || seekBegunRef.current) {
-            stateManager.fail(); // another power gesture owns this touch
-            return;
+          edgeStartXSv.value = touch.x;
+          edgeStartYSv.value = touch.y;
+          edgeActivatedSv.value = false;
+          let mode = 0;
+          if (touch.x < zone) {
+            mode = 1; // brightness — physical left edge
+          } else if (touch.x > width - zone) {
+            mode = 2; // volume — physical right edge
           }
-          const w = containerSize.width;
-          if (touch.x < w * EDGE_ZONE_FRACTION) {
-            edgeModeRef.current = 'brightness';
-          } else if (touch.x > w * (1 - EDGE_ZONE_FRACTION)) {
-            edgeModeRef.current = 'volume';
-          } else {
-            stateManager.fail(); // middle zone — the feed pager owns this touch
+          edgeModeSv.value = mode;
+          if (mode === 0 || holdActiveSv.value || seekActiveSv.value) {
+            stateManager.fail(); // middle zone or another power gesture owns this touch
           }
         })
         .onTouchesMove((event, stateManager) => {
-          const mode = edgeModeRef.current;
+          if (edgeActivatedSv.value) {
+            return; // already ACTIVE — the drag's effects run via onUpdate
+          }
+          const mode = edgeModeSv.value;
           const touch = event.allTouches[0];
           if (!mode || !touch) {
             return;
           }
-          if (holdBegunRef.current || seekBegunRef.current) {
+          if (holdActiveSv.value || seekActiveSv.value) {
             stateManager.fail();
             return;
           }
-          const dx = touch.x - edgeStartRef.current.x;
-          const dy = touch.y - edgeStartRef.current.y;
+          const dx = touch.x - edgeStartXSv.value;
+          const dy = touch.y - edgeStartYSv.value;
           if (Math.abs(dx) > EDGE_HORIZONTAL_ESCAPE && Math.abs(dx) > Math.abs(dy)) {
             stateManager.fail(); // a horizontal drag — the seek gesture owns it
             return;
           }
           if (Math.abs(dy) >= EDGE_ACTIVATION_DY) {
+            edgeActivatedSv.value = true;
             stateManager.activate();
           }
         })
         .onStart(() => {
-          edgeBegunRef.current = true;
-          edgeHeightRef.current = containerSize.height;
-          edgeLastApplyWallMsRef.current = 0;
-          edgeLastValueRef.current = edgeBaseValueRef.current ?? 0.5;
-          setEdgeMode(edgeModeRef.current);
-          store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
-          void readEdgeBase(edgeModeRef.current ?? 'volume');
+          runOnJS(onEdgeActivated)(edgeModeSv.value);
         })
         .onUpdate((event) => {
-          const mode = edgeModeRef.current;
-          if (!mode || edgeBaseValueRef.current == null || edgeHeightRef.current <= 0) {
-            return; // base not loaded yet — this drag stays visual-only
-          }
-          // Full-height drag = full 0..1 range; dragging UP increases.
-          const delta = -event.translationY / edgeHeightRef.current;
-          const min = mode === 'brightness' ? BRIGHTNESS_MIN : 0;
-          const value = Math.min(1, Math.max(min, edgeBaseValueRef.current + delta));
-          edgeLastValueRef.current = value;
-          edgeFill.setValue(value);
-          const atExtreme = value <= min + 0.001 || value >= 0.999;
-          if (atExtreme && !edgeBuzzedRef.current) {
-            edgeBuzzedRef.current = true;
-            hapticSelect();
-          }
-          const now = nowMs();
-          if (now - edgeLastApplyWallMsRef.current >= EDGE_APPLY_INTERVAL_MS) {
-            edgeLastApplyWallMsRef.current = now;
-            applyEdgeValue(mode, value);
-          }
+          runOnJS(onEdgeMove)(event.translationY);
         })
         .onFinalize(() => {
-          if (edgeBegunRef.current) {
-            const mode = edgeModeRef.current;
-            if (mode) {
-              // Always commit the final value (the throttle may have skipped it).
-              applyEdgeValue(mode, edgeLastValueRef.current);
-            }
-            store.getState().setScrollEnabled(true);
-            edgeBegunRef.current = false;
-          }
-          edgeModeRef.current = null;
-          edgeBaseValueRef.current = null;
-          edgeFill.setValue(0);
-          setEdgeMode(null);
-        }),
-    [edgeRef, edgeGesturesEnabled, containerSize.width, containerSize.height, store, readEdgeBase, applyEdgeValue, edgeFill],
-  );
+          runOnJS(onEdgeFinalized)();
+        })
+    );
+  }, [
+    edgeRef,
+    edgeGesturesEnabled,
+    containerSize.width,
+    onEdgeActivated,
+    onEdgeMove,
+    onEdgeFinalized,
+    edgeStartXSv,
+    edgeStartYSv,
+    edgeModeSv,
+    edgeActivatedSv,
+    holdActiveSv,
+    seekActiveSv,
+  ]);
 
   // Drags are mutually exclusive: whichever activates first owns the touch
   // (EDGE first — the pager natively waits for it, and a middle-zone touch
-  // fails it instantly so the seek keeps today's feel). The hold lives OUT
-  // of this chain (see the header) and cross-blocks via refs only.
+  // fails it natively in the same frame so the seek keeps today's feel).
+  // The hold lives OUT of this chain (see the header) and cross-blocks via
+  // refs/shared values only.
   const drags = useMemo(() => Gesture.Exclusive(edgeDrag, seek), [edgeDrag, seek]);
   const gesture = useMemo(() => Gesture.Simultaneous(drags, longPress), [drags, longPress]);
-
-  void queue; // activeEffectiveRate reads the store imperatively
 
   return (
     <GestureDetector gesture={gesture}>

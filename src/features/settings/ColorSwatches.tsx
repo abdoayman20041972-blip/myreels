@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { ACCENT_PRESETS } from '@/ui/theme';
 

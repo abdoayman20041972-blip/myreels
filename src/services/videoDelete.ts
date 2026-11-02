@@ -31,10 +31,10 @@ import { appendErrorLog } from '../ui/errorLog';
  *     the gallery part runs FIRST: a denial then deletes nothing at all.
  */
 
-export type DeleteOutcome = 'ok' | 'denied' | 'error';
+type DeleteOutcome = 'ok' | 'denied' | 'error';
 
 /** v3.0 — progress reporter for bulk deletes (drives the busy bar). */
-export type DeleteProgress = (done: number, total: number) => void;
+type DeleteProgress = (done: number, total: number) => void;
 
 /** Deletes the files of the given video ids from the device.
  *  v3.0: `onProgress` reports (done, total) so the UI can show live progress;
@@ -131,12 +131,12 @@ export async function deleteVideosFromDevice(
 }
 
 /** Local-calendar day key, e.g. "2026-1-30" — "daily" means a NEW day key. */
-export function dayKey(ts: number = Date.now()): string {
+function dayKey(ts: number = Date.now()): string {
   const d = new Date(ts);
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
 
-export type DailyCleanupResult = {
+type DailyCleanupResult = {
   ran: boolean;
   deleted: number;
   outcome: DeleteOutcome | 'off' | 'already-done' | 'no-videos';

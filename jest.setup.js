@@ -28,3 +28,16 @@ jest.mock('expo-brightness', () => ({
   getSystemBrightnessAsync: jest.fn(async () => 0.5),
   setBrightnessAsync: jest.fn(async () => {}),
 }));
+
+/* v4.0 — reanimated 4.7's real module throws at import time under jest
+ * (initializeReanimatedModule -> JSReanimated.setCSSEventHandler). The app
+ * only uses runOnJS + useSharedValue from it (the PowerGestureLayer worklets),
+ * so this hermetic stub is all the tests need. RNGH wraps its own reanimated
+ * require in try/catch and tolerates the stub (setGestureState fallback). */
+jest.mock('react-native-reanimated', () => ({
+  runOnJS: (fn: unknown) => fn,
+  useSharedValue: (init: unknown) => ({ value: init }),
+  // RNGH's v3 detector reads Reanimated.default.createAnimatedComponent at
+  // module scope; an identity wrapper keeps the native detector usable.
+  default: { createAnimatedComponent: (component: unknown) => component },
+}));

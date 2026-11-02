@@ -1,6 +1,6 @@
 {
   "name": "myreels",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "main": "expo-router/entry",
   "private": true,
   "scripts": {

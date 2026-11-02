@@ -27,7 +27,7 @@ import { appendErrorLog } from '../ui/errorLog';
  * schedules exactly one follow-up run.
  */
 
-export type SyncResult = {
+type SyncResult = {
   added: number;
   updated: number;
   missing: number;
@@ -39,7 +39,7 @@ export type SyncResult = {
  * the scan failed silently (finding F18 — 0 videos + "last scan: never" while
  * the release build swallowed the thrown error).
  */
-export type SyncOutcome =
+type SyncOutcome =
   | { status: 'ok'; result: SyncResult }
   | { status: 'skipped'; reason: 'permission' | 'busy' }
   | { status: 'failed'; error: Error };
@@ -245,7 +245,7 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   };
 }
 
-export type SyncOptions = {
+type SyncOptions = {
   manual?: boolean;
   onProgress?: (found: number) => void;
 };

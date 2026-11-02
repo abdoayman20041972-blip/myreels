@@ -37,7 +37,7 @@ import type { VideoRow } from '@/data/types';
  * 30-video one.
  */
 
-export type GridSelection = {
+type GridSelection = {
   active: boolean;
   isSelected: (id: string) => boolean;
   onToggle: (id: string) => void;

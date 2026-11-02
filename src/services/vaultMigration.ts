@@ -24,7 +24,7 @@ import { appendErrorLog } from '../ui/errorLog';
 
 const RETRY_AFTER_DENY_MS = 3 * 24 * 60 * 60 * 1000;
 
-export type VaultMigrationResult = {
+type VaultMigrationResult = {
   ran: boolean;
   moved: number;
   denied: boolean;

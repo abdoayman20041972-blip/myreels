@@ -5,7 +5,7 @@ import { settingsStore } from '../state/settingsStore';
 /**
  * Video-only permissions (plan 5.1). Read-only: the app never writes media.
  */
-export type VideoPermissionState = {
+type VideoPermissionState = {
   granted: boolean;
   limited: boolean;
   canAskAgain: boolean;

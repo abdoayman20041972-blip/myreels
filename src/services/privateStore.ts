@@ -38,7 +38,7 @@ function areaDirName(area: PrivateArea): string {
 }
 
 /** The (created-on-demand) private directory for an area. */
-export function privateDir(area: PrivateArea): Directory {
+function privateDir(area: PrivateArea): Directory {
   const dir = new Directory(Paths.document, areaDirName(area));
   if (!dir.exists) {
     dir.create({ idempotent: true });
@@ -56,7 +56,7 @@ export function privateDirIfExisting(area: PrivateArea): Directory | null {
 }
 
 /** 'clip.mp4' -> 'clip (2).mp4' -> … until nothing on disk collides. */
-export function uniqueNameIn(dir: Directory, filename: string): string {
+function uniqueNameIn(dir: Directory, filename: string): string {
   let safe = sanitizeFilename(filename, `video-${Date.now()}`);
   // A recognizable video extension is REQUIRED for the gallery export later
   // (createAssetAsync refuses extension-less files).
@@ -288,7 +288,7 @@ export async function deleteFromGallery(assetIds: string[]): Promise<void> {
  *  is gone from every gallery app, so it counts as deleted. A failed probe
  *  (throw / null) counts as gone too, so a flaky query can never roll back a
  *  real delete; the sync leak-guard catches any true survivor later. */
-export async function survivingAssetIds(assetIds: string[]): Promise<string[]> {
+async function survivingAssetIds(assetIds: string[]): Promise<string[]> {
   if (assetIds.length === 0) {
     return [];
   }

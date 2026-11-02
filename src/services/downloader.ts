@@ -43,14 +43,14 @@ import { appendErrorLog } from '../ui/errorLog';
  * media permission is needed to download.
  */
 
-export type ResolveOutcome =
+type ResolveOutcome =
   | { status: 'ok'; candidates: VideoCandidate[] }
   | { status: 'invalid-url' }
   | { status: 'no-video'; reason: NoVideoReason }
   | { status: 'no-permission' }
   | { status: 'failed'; error: Error };
 
-export type DownloadOutcome =
+type DownloadOutcome =
   | { status: 'ok'; filename: string }
   | { status: 'cancelled' }
   | { status: 'no-permission' }

@@ -54,7 +54,7 @@ export type DocumentPickAsset = {
   size: number | null;
 };
 
-export type ImportOutcome = {
+type ImportOutcome = {
   /** Files that made it into the vault. */
   imported: number;
   /** Files that failed to copy (corrupt/unreadable source). */
@@ -68,7 +68,7 @@ export type ImportOutcome = {
 };
 
 /** The (created-on-demand) vault directory for a kind. */
-export function vaultDir(kind: VaultKind): Directory {
+function vaultDir(kind: VaultKind): Directory {
   const dir = new Directory(Paths.document, vaultDirName(kind));
   if (!dir.exists) {
     dir.create({ idempotent: true });

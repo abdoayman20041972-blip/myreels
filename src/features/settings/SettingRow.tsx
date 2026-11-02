@@ -16,7 +16,7 @@ import { colors, fonts, spacing } from '@/ui/theme';
  * - info:   static row, no trailing control
  * - custom: static row + `control` node at the END
  */
-export type SettingRowProps = {
+type SettingRowProps = {
   icon: IconName;
   label: string;
   hint?: string;

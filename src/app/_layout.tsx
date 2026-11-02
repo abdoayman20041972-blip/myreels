@@ -42,7 +42,6 @@ export default function RootLayout() {
     Cairo_700Bold,
   });
   const [booted, setBooted] = useState(false);
-  const hydrated = useLibraryStore((s) => s.hydrated);
   const permission = useSettingsStore((s) => s.permission);
 
   useEffect(() => {

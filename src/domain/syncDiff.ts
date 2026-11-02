@@ -23,7 +23,7 @@ export type CollectedEntry = {
   albumTitle: string;
 };
 
-export type SyncPlan = {
+type SyncPlan = {
   inserts: VideoScanInput[];
   updates: VideoScanInput[];
   missingIds: string[];

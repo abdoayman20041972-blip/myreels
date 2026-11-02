@@ -68,7 +68,7 @@ export function appendErrorLog(entry: CapturedError): void {
   })();
 }
 
-export async function readErrorLog(): Promise<string> {
+async function readErrorLog(): Promise<string> {
   try {
     const file = logFile();
     return file.exists ? await file.text() : '';

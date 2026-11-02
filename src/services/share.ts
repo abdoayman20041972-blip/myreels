@@ -21,14 +21,14 @@ const MIME_BY_EXT: Record<string, string> = {
   ts: 'video/mp2t',
 };
 
-export function mimeForFilename(filename: string): string {
+function mimeForFilename(filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   return MIME_BY_EXT[ext] ?? 'video/*';
 }
 
-export type ShareOutcome = 'ok' | 'unavailable' | 'error';
+type ShareOutcome = 'ok' | 'unavailable' | 'error';
 
-export type ShareOptions = {
+type ShareOptions = {
   /** Title shown in the system share sheet (UI string owned by the caller). */
   dialogTitle?: string;
 };

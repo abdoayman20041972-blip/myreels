@@ -30,10 +30,10 @@ export const PSEUDO_ALL = 'all';
 export const PSEUDO_LIKED = 'liked';
 
 /** Outcome of a hide/unhide/export move (v2.4 — these are FILE moves now). */
-export type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
+type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
 
 /** v2.5 — outcome of a BULK move into a private area. */
-export type BulkMoveOutcome = {
+type BulkMoveOutcome = {
   /** rows that ended up in the target state */
   moved: number;
   /** the (single) system delete dialog was denied — the gallery part rolled back */
@@ -47,17 +47,17 @@ export type BulkMoveOutcome = {
 };
 
 /** v3.0 — progress reporter for bulk operations (drives the busy bar). */
-export type BulkProgress = (done: number, total: number) => void;
+type BulkProgress = (done: number, total: number) => void;
 
 /** v2.5 — outcome of a bulk restore to the phone gallery (unhide / private folder). */
-export type BulkRestoreOutcome = {
+type BulkRestoreOutcome = {
   ok: number;
   failed: number;
   noPermission: boolean;
 };
 
 /** Input for a finished link download being added to the library. */
-export type DownloadedVideoInput = {
+type DownloadedVideoInput = {
   uri: string;
   filename: string;
   durationMs: number;

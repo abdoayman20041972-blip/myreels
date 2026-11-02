@@ -22,7 +22,7 @@ import { appendErrorLog } from '../ui/errorLog';
  * boot; the sync leak-guard banner is the visible backstop meanwhile.
  */
 
-export type PendingGalleryDelete = {
+type PendingGalleryDelete = {
   /** Video row id (== the original MediaStore asset id). */
   id: string;
   /** Pre-move gallery uri / filename (rollback + diagnostics). */

@@ -5,9 +5,9 @@
  * min(10 s, 80% of its duration), with a 1 s minimum.
  */
 
-export const MAX_SEEN_THRESHOLD_MS = 10_000;
-export const MIN_SEEN_THRESHOLD_MS = 1_000;
-export const MAX_VALID_DELTA_MS = 1_500;
+const MAX_SEEN_THRESHOLD_MS = 10_000;
+const MIN_SEEN_THRESHOLD_MS = 1_000;
+const MAX_VALID_DELTA_MS = 1_500;
 
 /** threshold(duration_ms) = clamp(floor(0.8 * duration), 1000, 10000). */
 export function threshold(durationMs: number): number {
@@ -46,7 +46,7 @@ export function isSeen(watchedMs: number, durationMs: number): boolean {
  * Result of adding a watch delta: new totals + whether the seen threshold was
  * crossed exactly in this step (so the store can stamp seen_at once).
  */
-export type WatchStepResult = {
+type WatchStepResult = {
   watchedMs: number;
   crossedSeen: boolean;
 };

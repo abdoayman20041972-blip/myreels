@@ -27,22 +27,22 @@ import { normalizeCobaltServerUrl } from '../domain/cobalt';
  * app kill brings the silence back. It is never read from or written to the
  * DB (the old `muted` / `mute_on_launch` rows are simply ignored).
  */
-export type PermissionSnapshot = {
+type PermissionSnapshot = {
   granted: boolean;
   limited: boolean;
   canAskAgain: boolean;
   checkedAt: number;
 };
 
-export const DEFAULT_ACCENT = ACCENT_PRESETS[0];
+const DEFAULT_ACCENT = ACCENT_PRESETS[0];
 
 /** The only thicknesses the progress bar may take (dp). */
-export const PROGRESS_THICKNESSES = [2, 3, 4] as const;
-export type ProgressThickness = (typeof PROGRESS_THICKNESSES)[number];
+const PROGRESS_THICKNESSES = [2, 3, 4] as const;
+type ProgressThickness = (typeof PROGRESS_THICKNESSES)[number];
 
 /** Lock timeout choices (seconds); 0 = lock immediately. */
-export const LOCK_TIMEOUTS = [0, 30, 60, 300] as const;
-export type LockTimeout = (typeof LOCK_TIMEOUTS)[number];
+const LOCK_TIMEOUTS = [0, 30, 60, 300] as const;
+type LockTimeout = (typeof LOCK_TIMEOUTS)[number];
 
 function isAccentPreset(v: string): boolean {
   return (ACCENT_PRESETS as readonly string[]).includes(v);

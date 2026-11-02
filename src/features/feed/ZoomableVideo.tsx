@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { memo, useEffect, useRef, useState, type Ref } from 'react';
 import { Animated, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { View } from 'react-native';
 import { VideoView, type VideoPlayer } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { clampTranslation, clampZoom } from '@/domain/aspectFit';
 import { useFeedStore } from '@/state/feedStore';
-import { colors, feedLayout } from '@/ui/theme';
+import { feedLayout } from '@/ui/theme';
 
 /**
  * Zoomable video surface (plan 5.11 / 6.2):
@@ -45,7 +44,12 @@ type ZoomableVideoProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-export function ZoomableVideo({
+/**
+ * v4.0 — memo: the video surface (VideoView + gesture tree) is the most
+ * expensive thing in the feed to reconcile; neighbors whose props did not
+ * change now skip it entirely when the active index flips.
+ */
+export const ZoomableVideo = memo(function ZoomableVideo({
   player,
   contentFit,
   onSingleTap,
@@ -187,7 +191,7 @@ export function ZoomableVideo({
       </Animated.View>
     </GestureDetector>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: {

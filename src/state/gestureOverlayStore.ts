@@ -15,7 +15,7 @@ import { create } from 'zustand';
  * keeps the "2x" pill an isolated leaf exactly like the seek bubble.
  */
 
-export type SeekPreviewState = { fromMs: number; targetMs: number } | null;
+type SeekPreviewState = { fromMs: number; targetMs: number } | null;
 
 type GestureOverlayState = {
   /** Non-null while a horizontal seek drag is active. */

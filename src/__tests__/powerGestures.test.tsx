@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react-native';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
 import { PowerGestureLayer } from '../features/feed/PowerGestureLayer';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
@@ -119,6 +119,25 @@ describe('PowerGestureLayer composition (v3.6 gesture fix)', () => {
     // withRef() populated the feed's edge ref with exactly that first child.
     expect(edgeRef.current).toBeDefined();
     expect(first).toBe(edgeRef.current);
+  });
+
+  it('v4.0: the edge drag decides on the UI THREAD (zero scroll latency)', async () => {
+    // The pager natively WAITS for the edge gesture (waitFor). If its
+    // activation logic ever goes back to the JS thread — runOnJS(true) or
+    // a non-worklet callback — every touch in the feed pays a JS hop
+    // before the scroll may start (the v3.6 "somewhat bad scrolling").
+    const { edgeRef } = await renderLayer();
+    (capturedGesture as { initialize?: () => void }).initialize?.();
+    const edge = edgeRef.current as unknown as {
+      config?: { runOnJS?: boolean };
+      handlers?: { isWorklet?: boolean[] };
+    };
+    expect(edge.config?.runOnJS).not.toBe(true);
+    // Every registered callback must be a worklet (RNGH runs the gesture on
+    // the UI thread only when NONE of them is a plain JS function).
+    const isWorklet = edge.handlers?.isWorklet ?? [];
+    expect(isWorklet.length).toBeGreaterThan(0);
+    expect(isWorklet.includes(false)).toBe(false);
   });
 
   it('the hold window outlives the tap window (no tap+boost double fire)', async () => {

@@ -22,10 +22,13 @@ import { feedLayout } from '@/ui/theme';
  * edge-drag gesture of the PowerGestureLayer that wraps it. That single
  * relation is what makes brightness/volume drags win natively: while an
  * edge-zone touch is pending, the pager is blocked from intercepting the
- * touch stream, so even a JS-thread activation (no worklets) always beats
- * the ScrollView (the v3.5 report: "volume and brightness do nothing"). A
- * middle-zone touch fails the edge gesture within a few ms and paging feels
- * exactly as before.
+ * touch stream, so the edge drag always beats the ScrollView (the v3.5
+ * report: "volume and brightness do nothing").
+ *
+ * v4.0 — the edge zones are a thin strip and the zone decision runs as
+ * worklets on the UI thread, so this wait is resolved NATIVELY in the same
+ * frame for every non-edge touch: paging feels exactly like a bare
+ * FlatList, and only deliberate edge drags ever block the scroll.
  */
 const END_SENTINEL = '__end_of_feed__';
 
@@ -58,7 +61,6 @@ export function FeedList({
   const listRef = useRef<RNGHFlatList<string> | null>(null);
   // v3.6 — the pager's scroll waits for the edge gesture of the power layer.
   const edgeGestureRef = useRef<GestureType | undefined>(undefined);
-  void players; // registry is mutated imperatively by VideoItem/FeedScreen
 
   // New seed (start over) -> jump back to the first item.
   useEffect(() => {

@@ -12,7 +12,7 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 /** What the prompt is being used for. */
 export type PasswordPromptMode = 'verify' | 'set' | 'change' | 'remove';
 
-export type PasswordPromptProps = {
+type PasswordPromptProps = {
   visible: boolean;
   mode: PasswordPromptMode;
   onClose: () => void;
@@ -136,7 +136,6 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     }
   };
 
-  const entryTitle = mode === 'verify' ? strings.enterPassword : strings.enterPassword;
   const isEntry = step === 'entry';
   const canSubmit = isEntry ? value.trim().length > 0 : value.trim().length > 0 && confirm.trim().length > 0;
 

@@ -4,7 +4,7 @@ import { create } from 'zustand';
  * UI-only state: clean mode, open sheet, toast, share overlay, and the
  * hidden-folder session unlock (v2.1, memory only).
  */
-export type SheetName = 'comments' | 'speed' | 'more' | null;
+type SheetName = 'comments' | 'speed' | 'more' | null;
 
 type Toast = { id: number; message: string };
 

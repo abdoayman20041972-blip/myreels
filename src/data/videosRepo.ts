@@ -44,7 +44,7 @@ export async function getVideoById(db: SQLiteDatabase, id: string): Promise<Vide
   return row ? mapVideoRow(row) : null;
 }
 
-export type SyncPayload = {
+type SyncPayload = {
   inserts: VideoScanInput[];
   updates: VideoScanInput[];
   missingIds: string[];
@@ -191,7 +191,7 @@ export async function setHidden(
 /* v2.4 — private storage (app sandbox: link downloads + hidden vault) */
 /* ------------------------------------------------------------------ */
 
-export type PrivateInsert = {
+type PrivateInsert = {
   id: string;
   uri: string; // file:// uri inside the app sandbox
   filename: string;
@@ -356,5 +356,3 @@ export async function markMissing(db: SQLiteDatabase, id: string): Promise<void>
 export async function resetWatchHistory(db: SQLiteDatabase): Promise<void> {
   await db.runAsync(`UPDATE videos SET watched_ms = 0, is_seen = 0, seen_at = NULL`);
 }
-
-export { mapVideoRow };

@@ -38,7 +38,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
   };
 }
 
-function asset(id: string, filename = 'clip.mp4', durationMs = 30000) {
+function asset(_id: string, filename = 'clip.mp4', durationMs = 30000) {
   return {
     filename,
     durationMs,

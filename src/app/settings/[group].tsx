@@ -31,9 +31,7 @@ const GROUPS = {
   data: { title: strings.dataSection, render: () => <DataGroup /> },
 } as const;
 
-export type SettingsGroupId = keyof typeof GROUPS;
-
-export const SETTINGS_GROUP_IDS = Object.keys(GROUPS) as SettingsGroupId[];
+type SettingsGroupId = keyof typeof GROUPS;
 
 export default function SettingsGroupScreen() {
   const router = useRouter();

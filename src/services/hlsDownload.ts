@@ -8,7 +8,7 @@ import { fetchWithTimeout } from './net';
  * segment). No transcoding. Encrypted / live / byte-range playlists are refused.
  */
 
-export type HlsFileResult =
+type HlsFileResult =
   | { status: 'ok'; uri: string; filename: string }
   | { status: 'cancelled' }
   | { status: 'failed'; error: Error };

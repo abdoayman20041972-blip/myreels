@@ -49,7 +49,7 @@ export function holdRate(currentRate: number): number {
 export const SEEK_SPAN_MIN_MS = 10_000;
 export const SEEK_SPAN_MAX_MS = 300_000;
 /** Fraction of the duration a full-width drag covers. */
-export const SEEK_SPAN_FRACTION = 0.5;
+const SEEK_SPAN_FRACTION = 0.5;
 
 /**
  * How many ms a full-screen-width horizontal drag seeks across, for a

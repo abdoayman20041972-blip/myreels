@@ -71,7 +71,7 @@ export function isSocialVideoHost(host: string): boolean {
 }
 
 /** True for loopback hosts — a cobalt server running on the phone (Termux). */
-export function isLoopbackHost(host: string): boolean {
+function isLoopbackHost(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
   return h === 'localhost' || h === '::1' || /^127\./.test(h);
 }

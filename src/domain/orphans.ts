@@ -16,7 +16,7 @@
 /** Never touch files written this recently. */
 export const ORPHAN_GRACE_MS = 60_000;
 
-export type ListedPrivateFile = {
+type ListedPrivateFile = {
   uri: string;
   /** Age in ms, or null when the mtime is unreadable (treated as fresh). */
   ageMs: number | null;

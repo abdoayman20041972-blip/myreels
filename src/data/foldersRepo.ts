@@ -40,17 +40,3 @@ export async function getAllFolders(db: SQLiteDatabase): Promise<FolderRow[]> {
     };
   });
 }
-
-export async function getFolderById(db: SQLiteDatabase, id: string): Promise<FolderRow | null> {
-  const row = await db.getFirstAsync<unknown>('SELECT * FROM folders WHERE id = ?', [id]);
-  if (!row) {
-    return null;
-  }
-  const r = row as Record<string, unknown>;
-  return {
-    id: String(r.id),
-    album_title: String(r.album_title),
-    display_name: String(r.display_name),
-    created_at: Number(r.created_at),
-  };
-}
