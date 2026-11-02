@@ -8,13 +8,17 @@ import type { FolderCounts } from '@/state/libraryStore';
 /**
  * Folder card (v2.1 polish): fixed height, accent-tinted icon, unseen badge
  * on the top-START corner, 1-line title + count line. Variants: folder / all /
- * liked / hidden / downloads (download arrow for التنزيلات). v2.6 removed the
- * separate «الفيديوهات الخاصة» folder — app-only is a per-video badge now.
+ * liked / hidden / downloads (download arrow for التنزيلات) / images / files
+ * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
+ * removed the separate «الفيديوهات الخاصة» folder — app-only is a
+ * per-video badge now.
  */
 type FolderCardProps = {
   title: string;
   counts: FolderCounts;
-  variant?: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads';
+  variant?: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+  /** Overrides the count unit (defaults to فيديو). */
+  countUnit?: string;
   onPress: () => void;
 };
 
@@ -22,6 +26,7 @@ export function FolderCard({
   title,
   counts,
   variant = 'folder',
+  countUnit,
   onPress,
 }: FolderCardProps): React.JSX.Element {
   const accent = useAccent();
@@ -34,12 +39,17 @@ export function FolderCard({
           ? 'lock-closed'
           : variant === 'downloads'
             ? 'download'
-            : 'folder';
+            : variant === 'images'
+              ? 'images'
+              : variant === 'files'
+                ? 'folder-open'
+                : 'folder';
+  const unit = countUnit ?? strings.videosCount;
   return (
     <Pressable
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
       onPress={onPress}
-      accessibilityLabel={`${title}: ${counts.total} ${strings.videosCount}`}
+      accessibilityLabel={`${title}: ${counts.total} ${unit}`}
     >
       <View style={styles.iconRow}>
         <Icon name={iconName} size={26} color={accent} />
@@ -53,7 +63,7 @@ export function FolderCard({
         {title}
       </Text>
       <Text style={styles.subtitle}>
-        {counts.total} {strings.videosCount}
+        {counts.total} {unit}
       </Text>
     </Pressable>
   );

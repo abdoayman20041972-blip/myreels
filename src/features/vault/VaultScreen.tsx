@@ -1,0 +1,622 @@
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as DocumentPicker from 'expo-document-picker';
+import {
+  deleteVaultEntry,
+  exportVaultEntryToGallery,
+  importDocumentsToVault,
+  importPhotosToVault,
+  shareVaultEntry,
+  type DocumentPickAsset,
+  type PhotoPickAsset,
+  type VaultEntry,
+} from '@/services/mediaVault';
+import { useVaultStore } from '@/state/vaultStore';
+import { useUiStore } from '@/state/uiStore';
+import {
+  formatVaultBytes,
+  vaultFileCategory,
+  type VaultFileCategory,
+  type VaultKind,
+} from '@/domain/mediaVault';
+import { Icon, type IconName } from '@/ui/Icon';
+import { useAccent } from '@/ui/useAccent';
+import { hapticSuccess } from '@/ui/haptics';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { ImagePickerModal } from './ImagePickerModal';
+
+/**
+ * v3.5 — the app-private vault screens (images / files).
+ *
+ * Contract with the user (both kinds):
+ * - nothing here EVER shows up in the reels (the feed reads MediaStore video
+ *   rows only; the vault lives in the sandbox),
+ * - nothing is imported automatically — ONLY the in-screen add button fills
+ *   these folders,
+ * - after an import the file exists ONLY inside the app: the gallery original
+ *   is deleted (verified copy first, same root-fix policy as v3.2), or — for
+ *   SAF-only providers — the kept original is reported honestly.
+ */
+
+const CATEGORY_ICONS: Record<VaultFileCategory, IconName> = {
+  image: 'image',
+  video: 'videocam',
+  audio: 'musical-notes',
+  pdf: 'document-text',
+  archive: 'archive',
+  code: 'code-slash',
+  doc: 'document',
+  file: 'document-attach',
+};
+
+function formatDate(ms: number): string {
+  if (!ms) {
+    return '';
+  }
+  const d = new Date(ms);
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
+function isMediaCategory(category: VaultFileCategory): boolean {
+  return category === 'image' || category === 'video' || category === 'audio';
+}
+
+export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const accent = useAccent();
+  const showToast = useUiStore((s) => s.showToast);
+  const entries = useVaultStore((s) => (kind === 'images' ? s.images : s.files));
+  const refresh = useVaultStore((s) => s.refresh);
+
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [busyProgress, setBusyProgress] = useState<{ done: number; total: number } | null>(null);
+  const [viewer, setViewer] = useState<VaultEntry | null>(null);
+
+  // Re-read the directory every time the screen gains focus (imports/deletes
+  // from THIS screen also refresh, this covers pops from other screens).
+  useFocusEffect(
+    useCallback(() => {
+      refresh(kind);
+    }, [refresh, kind]),
+  );
+
+  const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
+  const unit = kind === 'images' ? strings.vaultImagesUnit : strings.vaultFilesUnit;
+
+  const finishImport = useCallback(() => {
+    setBusy(false);
+    setBusyProgress(null);
+    refresh(kind);
+  }, [refresh, kind]);
+
+  // ---- images flow ----
+
+  const runImagesImport = useCallback(
+    (picks: PhotoPickAsset[]) => {
+      setPickerVisible(false);
+      setBusy(true);
+      setBusyProgress(null);
+      void importPhotosToVault(picks, (done, total) => setBusyProgress({ done, total })).then(
+        (outcome) => {
+          finishImport();
+          if (outcome.denied) {
+            showToast(strings.vaultImportDeniedToast);
+            return;
+          }
+          if (outcome.imported === 0) {
+            showToast(strings.vaultImportFailedToast);
+            return;
+          }
+          hapticSuccess();
+          if (outcome.failed > 0) {
+            showToast(
+              strings.vaultImportPartialToast
+                .replace('%1', String(outcome.imported))
+                .replace('%2', String(outcome.failed)),
+            );
+          } else {
+            showToast(strings.vaultImportDoneToast.replace('%1', String(outcome.imported)));
+          }
+        },
+      );
+    },
+    [finishImport, showToast],
+  );
+
+  // ---- files flow ----
+
+  const runFilesImport = useCallback(async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      multiple: true,
+      copyToCacheDirectory: false,
+    });
+    if (result.canceled || result.assets.length === 0) {
+      return;
+    }
+    const docs: DocumentPickAsset[] = result.assets.map((a) => ({
+      uri: a.uri,
+      name: a.name ?? null,
+      size: a.size ?? null,
+    }));
+    setBusy(true);
+    setBusyProgress(null);
+    const outcome = await importDocumentsToVault(docs, (done, total) =>
+      setBusyProgress({ done, total }),
+    );
+    finishImport();
+    if (outcome.imported === 0) {
+      showToast(strings.vaultFilesImportFailedToast);
+      return;
+    }
+    hapticSuccess();
+    if (outcome.originalsKept > 0) {
+      showToast(
+        strings.vaultFilesOriginalsKeptToast.replace('%1', String(outcome.imported)).replace(
+          '%2',
+          String(outcome.originalsKept),
+        ),
+      );
+    } else {
+      showToast(strings.vaultFilesImportDoneToast.replace('%1', String(outcome.imported)));
+    }
+  }, [finishImport, showToast]);
+
+  const onAdd = useCallback(() => {
+    if (kind === 'images') {
+      setPickerVisible(true);
+    } else {
+      void runFilesImport();
+    }
+  }, [kind, runFilesImport]);
+
+  // ---- shared entry actions ----
+
+  const confirmDelete = useCallback(
+    (entry: VaultEntry) => {
+      Alert.alert(strings.vaultDeleteConfirmTitle, entry.filename, [
+        { text: strings.cancel, style: 'cancel' },
+        {
+          text: strings.delete,
+          style: 'destructive',
+          onPress: () => {
+            const removed = deleteVaultEntry(entry.uri);
+            refresh(kind);
+            setViewer(null);
+            showToast(removed ? strings.vaultDeleteDoneToast : strings.vaultDeleteFailedToast);
+          },
+        },
+      ]);
+    },
+    [refresh, kind, showToast],
+  );
+
+  const exportEntry = useCallback(
+    (entry: VaultEntry) => {
+      setBusy(true);
+      void exportVaultEntryToGallery(entry.uri).then((ok) => {
+        setBusy(false);
+        if (ok) {
+          setViewer(null);
+          showToast(strings.vaultExportDoneToast);
+        } else {
+          showToast(strings.vaultExportFailedToast);
+        }
+      });
+    },
+    [showToast],
+  );
+
+  const openFileActions = useCallback(
+    (entry: VaultEntry) => {
+      const category = vaultFileCategory(entry.filename);
+      type AlertButton = {
+        text: string;
+        style?: 'cancel' | 'destructive';
+        onPress: () => void;
+      };
+      const buttons: AlertButton[] = [
+        {
+          text: strings.vaultOpenAction,
+          onPress: () => {
+            void shareVaultEntry(entry.uri).then((ok) => {
+              if (!ok) {
+                showToast(strings.shareFailedToast);
+              }
+            });
+          },
+        },
+      ];
+      if (isMediaCategory(category)) {
+        buttons.push({
+          text: strings.vaultExportAction,
+          onPress: () => exportEntry(entry),
+        });
+      }
+      buttons.push(
+        { text: strings.delete, style: 'destructive', onPress: () => confirmDelete(entry) },
+        { text: strings.cancel, style: 'cancel', onPress: () => {} },
+      );
+      Alert.alert(entry.filename, `${formatVaultBytes(entry.sizeBytes)} · ${formatDate(entry.addedAtMs)}`, buttons);
+    },
+    [confirmDelete, exportEntry, showToast],
+  );
+
+  // ---- grids ----
+
+  const renderImageCell = useCallback(
+    ({ item }: { item: VaultEntry }) => (
+      <Pressable
+        style={styles.imageCell}
+        onPress={() => setViewer(item)}
+        onLongPress={() => confirmDelete(item)}
+      >
+        <Image source={{ uri: item.uri }} style={styles.imageThumb} resizeMode="cover" />
+      </Pressable>
+    ),
+    [confirmDelete],
+  );
+
+  const renderFileRow = useCallback(
+    ({ item }: { item: VaultEntry }) => {
+      const category = vaultFileCategory(item.filename);
+      const iconName = CATEGORY_ICONS[category];
+      return (
+        <Pressable
+          style={({ pressed }) => [styles.fileRow, pressed && styles.fileRowPressed]}
+          onPress={() => openFileActions(item)}
+        >
+          <View style={styles.fileIconWrap}>
+            <Icon name={iconName} size={22} color={accent} />
+          </View>
+          <View style={styles.fileInfo}>
+            <Text style={styles.fileName} numberOfLines={2}>
+              {item.filename}
+            </Text>
+            <Text style={styles.fileMeta}>
+              {formatVaultBytes(item.sizeBytes)}
+              {item.addedAtMs ? ` · ${formatDate(item.addedAtMs)}` : ''}
+            </Text>
+          </View>
+          <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+      );
+    },
+    [openFileActions, accent],
+  );
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
+      <View style={styles.headerRow}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.backButton}
+          hitSlop={10}
+          accessibilityLabel={strings.back}
+        >
+          <Icon name="chevron-back" size={28} color={colors.text} />
+        </Pressable>
+        <View style={styles.headerInfo}>
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={styles.subtitle}>
+            {entries.length > 0
+              ? `${entries.length} ${unit} · ${strings.vaultSubtitlePrivate}`
+              : strings.vaultSubtitlePrivate}
+          </Text>
+        </View>
+        <Pressable
+          onPress={onAdd}
+          style={styles.addButton}
+          hitSlop={10}
+          accessibilityLabel={kind === 'images' ? strings.vaultAddImages : strings.vaultAddFiles}
+        >
+          <Icon name="add" size={30} color={accent} />
+        </Pressable>
+      </View>
+
+      {entries.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <Icon
+            name={kind === 'images' ? 'images-outline' : 'folder-open-outline'}
+            size={48}
+            color={colors.textSecondary}
+          />
+          <Text style={styles.emptyTitle}>
+            {kind === 'images' ? strings.vaultImagesEmptyTitle : strings.vaultFilesEmptyTitle}
+          </Text>
+          <Text style={styles.emptyBody}>
+            {kind === 'images' ? strings.vaultImagesEmptyBody : strings.vaultFilesEmptyBody}
+          </Text>
+          <Pressable style={styles.emptyButton} onPress={onAdd}>
+            <Icon name="add" size={18} color={colors.text} />
+            <Text style={styles.emptyButtonText}>
+              {kind === 'images' ? strings.vaultAddImages : strings.vaultAddFiles}
+            </Text>
+          </Pressable>
+        </View>
+      ) : kind === 'images' ? (
+        <FlatList
+          style={styles.grid}
+          data={entries}
+          keyExtractor={(item) => item.uri}
+          renderItem={renderImageCell}
+          numColumns={3}
+          contentContainerStyle={styles.gridContent}
+        />
+      ) : (
+        <FlatList
+          style={styles.grid}
+          data={entries}
+          keyExtractor={(item) => item.uri}
+          renderItem={renderFileRow}
+          contentContainerStyle={styles.listContent}
+        />
+      )}
+
+      {/* Fullscreen image viewer (private images). */}
+      <Modal visible={viewer != null} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
+        <View style={styles.viewerRoot}>
+          {viewer ? (
+            <Image source={{ uri: viewer.uri }} style={styles.viewerImage} resizeMode="contain" />
+          ) : null}
+          <Pressable
+            style={[styles.viewerClose, { top: insets.top + spacing.md }]}
+            onPress={() => setViewer(null)}
+            accessibilityLabel={strings.close}
+          >
+            <Icon name="close" size={26} color={colors.text} />
+          </Pressable>
+          {viewer ? (
+            <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
+              <Pressable style={styles.viewerButton} onPress={() => exportEntry(viewer)}>
+                <Icon name="share-social" size={20} color={colors.text} />
+                <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.viewerButton, styles.viewerButtonDestructive]}
+                onPress={() => confirmDelete(viewer)}
+              >
+                <Icon name="trash-outline" size={20} color={colors.text} />
+                <Text style={styles.viewerButtonText}>{strings.delete}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* The in-app gallery picker (images only). */}
+      {kind === 'images' ? (
+        <ImagePickerModal
+          visible={pickerVisible}
+          onClose={() => setPickerVisible(false)}
+          onConfirm={runImagesImport}
+        />
+      ) : null}
+
+      {/* Import busy bar. */}
+      {busy ? (
+        <View style={styles.busyBar} pointerEvents="auto">
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+          <Text style={styles.busyText}>
+            {busyProgress
+              ? `${strings.vaultBusyImporting} — ${busyProgress.done} / ${busyProgress.total}`
+              : strings.vaultBusyImporting}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  backButton: {
+    width: hitTarget,
+    height: hitTarget,
+    marginLeft: -spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xl,
+  },
+  subtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+  },
+  addButton: {
+    width: hitTarget,
+    height: hitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grid: {
+    flex: 1,
+  },
+  gridContent: {
+    padding: spacing.sm,
+    paddingBottom: spacing.xxl,
+  },
+  listContent: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xxl,
+  },
+  imageCell: {
+    flex: 1 / 3,
+    aspectRatio: 1,
+    padding: 1,
+  },
+  imageThumb: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: colors.surface,
+    borderRadius: 4,
+  },
+  fileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  fileRowPressed: {
+    backgroundColor: colors.elevated,
+  },
+  fileIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.elevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileInfo: {
+    flex: 1,
+  },
+  fileName: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  fileMeta: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    marginTop: 2,
+    direction: 'ltr', // sizes/dates must not reflow under the RTL locale
+  },
+  emptyWrap: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+  },
+  emptyBody: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  emptyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    marginTop: spacing.sm,
+  },
+  emptyButtonText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  viewerRoot: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.97)',
+  },
+  viewerImage: {
+    flex: 1,
+  },
+  viewerClose: {
+    position: 'absolute',
+    right: spacing.md,
+    width: hitTarget,
+    height: hitTarget,
+    borderRadius: 24,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerActions: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  viewerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: 'rgba(28,28,31,0.92)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  viewerButtonDestructive: {
+    backgroundColor: 'rgba(255,59,92,0.25)',
+    borderColor: 'rgba(255,59,92,0.5)',
+  },
+  viewerButtonText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  busyBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.elevated,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+  },
+  busyText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+});

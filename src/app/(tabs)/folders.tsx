@@ -24,6 +24,7 @@ import {
   useLibraryStore,
 } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
 import { DOWNLOADS_FOLDER_ID } from '@/domain/folderMapping';
@@ -55,6 +56,8 @@ export default function FoldersTab() {
   const syncing = useLibraryStore((s) => s.syncing);
   const syncProgress = useLibraryStore((s) => s.syncProgress);
   const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
+  const vaultImages = useVaultStore((s) => s.images);
+  const vaultFiles = useVaultStore((s) => s.files);
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
@@ -65,12 +68,14 @@ export default function FoldersTab() {
   const hiddenCount = useMemo(() => computeHiddenCount(videos), [videos]);
 
   const visibleFolders = useMemo(() => {
-    const list: {
+    type FolderCardEntry = {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads';
-    }[] = [
+      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+      countUnit?: string;
+    };
+    const list: FolderCardEntry[] = [
       {
         id: PSEUDO_ALL,
         title: strings.allVideos,
@@ -83,6 +88,22 @@ export default function FoldersTab() {
         counts: pseudo.liked,
         variant: 'liked',
       },
+      // v3.5 — the app-private vaults: filled ONLY by their in-screen add
+      // button, never scanned into the reels feed.
+      {
+        id: 'vault-images',
+        title: strings.vaultImagesTitle,
+        counts: { total: vaultImages.length, unseen: 0 },
+        variant: 'images',
+        countUnit: strings.vaultImagesUnit,
+      },
+      {
+        id: 'vault-files',
+        title: strings.vaultFilesTitle,
+        counts: { total: vaultFiles.length, unseen: 0 },
+        variant: 'files',
+        countUnit: strings.vaultFilesUnit,
+      },
     ];
     if (hiddenFolderVisible) {
       list.push({
@@ -92,7 +113,7 @@ export default function FoldersTab() {
         variant: 'hidden',
       });
     }
-    const real = Array.from(folders.values())
+    const real: FolderCardEntry[] = Array.from(folders.values())
       .map((f) => ({ folder: f, counts: folderCounts[f.id] ?? { total: 0, unseen: 0 } }))
       .filter((entry) => entry.counts.total > 0) // zero visible videos -> hidden
       .map((entry) => ({
@@ -111,7 +132,7 @@ export default function FoldersTab() {
       return a.title.localeCompare(b.title, 'ar');
     });
     return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, hiddenCount]);
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, hiddenCount, vaultImages, vaultFiles]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);
@@ -251,12 +272,17 @@ export default function FoldersTab() {
                   title={entry.title}
                   counts={entry.counts}
                   variant={entry.variant}
+                  countUnit={entry.countUnit}
                   onPress={() => {
                     if (entry.id === PSEUDO_ALL) {
                       // Pseudo folder for the general feed = home tab.
                       router.push('/');
                     } else if (entry.id === PSEUDO_LIKED) {
                       router.push('/feed/liked');
+                    } else if (entry.id === 'vault-images') {
+                      router.push('/vault/images');
+                    } else if (entry.id === 'vault-files') {
+                      router.push('/vault/files');
                     } else if (entry.id === 'hidden') {
                       openHidden();
                     } else {

@@ -298,9 +298,13 @@ export function VideoItem({
       useGestureOverlayStore.getState().setSeek(null);
       // v3.4 — a hold or edge drag that never delivered its terminal
       // callback must not leave the feed scroll frozen either.
-      useFeedStoreInstance().getState().setScrollEnabled(true);
+      // v3.5 FIX: use the BODY-level store instance (line above, captured in
+      // `feedStore`). Calling useFeedStoreInstance() HERE would invoke
+      // useContext inside an effect — an Invalid hook call that crashed the
+      // whole feed on Android the moment a second item mounted.
+      feedStore.getState().setScrollEnabled(true);
     }
-  }, [isActive]);
+  }, [isActive, feedStore]);
 
   useWatchTracker(video ? videoId : null, player, isActive);
 

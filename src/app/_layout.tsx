@@ -19,6 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
+import { useVaultStore } from '@/state/vaultStore';
 import { strings } from '@/ui/strings.ar';
 import { PermissionScreen } from '@/features/onboarding/PermissionScreen';
 import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
@@ -57,6 +58,10 @@ export default function RootLayout() {
         await readVideoPermission();
         await clearShareCache();
         startSyncListeners();
+        // v3.5 — vault listing for the folders-tab cards (photos/files).
+        // Pure sandbox directory reads: no scanner, no auto-import — the
+        // vault fills ONLY through its in-screen add button.
+        useVaultStore.getState().refreshAll();
         // v2.2 — daily auto-delete of fully-watched files (opt-in setting).
         // A short delay lets the UI settle first; the result toast then has
         // a mounted ToastHost to appear in.
@@ -176,6 +181,8 @@ export default function RootLayout() {
           <Stack.Screen name="folder/[id]" />
           <Stack.Screen name="feed/[scope]" />
           <Stack.Screen name="hidden" />
+          {/* v3.5 — app-private vaults (الصور/الملفات الخاصة). */}
+          <Stack.Screen name="vault/[kind]" />
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />

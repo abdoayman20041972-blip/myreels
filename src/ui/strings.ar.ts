@@ -384,6 +384,44 @@ export const strings = {
   a11yEdgeBrightness: 'شريط الإضاءة',
   a11yEdgeVolume: 'شريط الصوت',
 
+  // v3.5 — app-private vaults (الصور/الملفات الخاصة)
+  vaultImagesTitle: 'الصور الخاصة',
+  vaultFilesTitle: 'الملفات الخاصة',
+  vaultImagesUnit: 'صورة',
+  vaultFilesUnit: 'ملف',
+  vaultSubtitlePrivate: 'داخل التطبيق فقط',
+  vaultAddImages: 'إضافة صور',
+  vaultAddFiles: 'إضافة ملفات',
+  vaultImagesEmptyTitle: 'لا توجد صور هنا بعد',
+  vaultImagesEmptyBody:
+    'اضغط «إضافة صور» واختر صورًا من المعرض — ستُنقل إلى داخل التطبيق وتُحذف نهائيًا من معرض الهاتف وأي تطبيق آخر. لا تظهر صور هذا المجلد في الريلز أبدًا ولا يُستورد شيء تلقائيًا',
+  vaultFilesEmptyTitle: 'لا توجد ملفات هنا بعد',
+  vaultFilesEmptyBody:
+    'اضغط «إضافة ملفات» واختر ما تريد — تُحفظ الملفات داخل التطبيق فقط. ملفات الوسائط تُحذف من مكانها الأصلي تلقائيًا، وما تعذّر حذفه (مثل بعض ملفات التنزيلات) يُخبَر به بصدق',
+  vaultPickImagesTitle: 'اختيار صور',
+  vaultPickImagesHint: 'اختر صورًا لنقلها إلى داخل التطبيق (٢٠ في المرة)',
+  vaultImportButton: 'نقل إلى التطبيق',
+  vaultPhotosDeniedTitle: 'الوصول للصور مرفوض',
+  vaultPhotosDeniedBody:
+    'لنقل الصور وحذفها من المعرض يلزم السماح بالوصول للصور من إعدادات النظام ثم العودة والمحاولة مجددًا — رفض الصور لا يؤثر على بقية التطبيق',
+  vaultNoPhotos: 'لا توجد صور في المعرض',
+  vaultImportDoneToast: 'تم نقل %1 صورة إلى داخل التطبيق وحذفها من المعرض',
+  vaultImportPartialToast: 'نُقلت %1 وأخفقت %2 — الصور التي أخفقت بقيت في المعرض',
+  vaultImportDeniedToast: 'تم إلغاء النقل — بقيت الصور في المعرض كما هي ولم يتغير شيء',
+  vaultImportFailedToast: 'تعذّر نقل الصور المختارة',
+  vaultFilesImportDoneToast: 'تم حفظ %1 ملف داخل التطبيق وحذف أصله من مكانه',
+  vaultFilesOriginalsKeptToast:
+    'حُفظت %1 ملف داخل التطبيق — تعذر حذف %2 من الأصل تلقائيًا (احذفه يدويًا إن أردت)',
+  vaultFilesImportFailedToast: 'تعذّر نسخ الملفات المختارة',
+  vaultDeleteConfirmTitle: 'حذف نهائي',
+  vaultDeleteDoneToast: 'تم الحذف نهائيًا',
+  vaultDeleteFailedToast: 'تعذّر الحذف',
+  vaultExportAction: 'إرجاع إلى المعرض',
+  vaultExportDoneToast: 'أُعيد الملف إلى معرض الهاتف',
+  vaultExportFailedToast: 'تعذّرت إعادة الملف إلى المعرض',
+  vaultOpenAction: 'مشاركة أو فتح',
+  vaultBusyImporting: 'جارٍ النقل إلى داخل التطبيق',
+
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',
   a11yUnlikeButton: 'إلغاء الإعجاب بهذا الفيديو',
