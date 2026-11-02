@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
+import type { GestureType } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
 import { VideoItem } from './VideoItem';
 import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
+import { PowerGestureLayer } from './PowerGestureLayer';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { feedLayout } from '@/ui/theme';
@@ -14,6 +17,15 @@ import { feedLayout } from '@/ui/theme';
  * - at most ~3 mounted items via windowSize = feedLayout.maxMountedPlayers
  *   (lower the constant to 2 on weak devices),
  * - frozen queue; EndOfFeedCard after the last item.
+ *
+ * v3.6 — the pager is RNGH's FlatList and its scroll handler WAITS for the
+ * edge-drag gesture of the PowerGestureLayer that wraps it. That single
+ * relation is what makes brightness/volume drags win natively: while an
+ * edge-zone touch is pending, the pager is blocked from intercepting the
+ * touch stream, so even a JS-thread activation (no worklets) always beats
+ * the ScrollView (the v3.5 report: "volume and brightness do nothing"). A
+ * middle-zone touch fails the edge gesture within a few ms and paging feels
+ * exactly as before.
  */
 const END_SENTINEL = '__end_of_feed__';
 
@@ -43,7 +55,9 @@ export function FeedList({
   const videosMap = useLibraryStore((s) => s.videos);
 
   const [itemHeight, setItemHeight] = useState(0);
-  const listRef = useRef<FlatList<string> | null>(null);
+  const listRef = useRef<RNGHFlatList<string> | null>(null);
+  // v3.6 — the pager's scroll waits for the edge gesture of the power layer.
+  const edgeGestureRef = useRef<GestureType | undefined>(undefined);
   void players; // registry is mutated imperatively by VideoItem/FeedScreen
 
   // New seed (start over) -> jump back to the first item.
@@ -144,33 +158,36 @@ export function FeedList({
       }}
     >
       {itemHeight > 0 ? (
-        <FlatList
-          ref={listRef}
-          data={data}
-          keyExtractor={(item) => (item === END_SENTINEL ? END_SENTINEL : item)}
-          renderItem={renderItem}
-          getItemLayout={getItemLayout}
-          pagingEnabled
-          snapToInterval={itemHeight}
-          snapToAlignment="start"
-          decelerationRate="fast"
-          initialNumToRender={1}
-          maxToRenderPerBatch={2}
-          windowSize={feedLayout.maxMountedPlayers}
-          removeClippedSubviews
-          showsVerticalScrollIndicator={false}
-          scrollEnabled={scrollEnabled}
-          onMomentumScrollEnd={onMomentumScrollEnd}
-          initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
-          style={{ backgroundColor: '#000000' }}
-          extraData={activeIndex}
-          onScrollToIndexFailed={(info) => {
-            listRef.current?.scrollToOffset({
-              offset: info.index * itemHeight,
-              animated: false,
-            });
-          }}
-        />
+        <PowerGestureLayer players={players} edgeRef={edgeGestureRef}>
+          <RNGHFlatList
+            ref={listRef}
+            waitFor={[edgeGestureRef]}
+            data={data}
+            keyExtractor={(item) => (item === END_SENTINEL ? END_SENTINEL : item)}
+            renderItem={renderItem}
+            getItemLayout={getItemLayout}
+            pagingEnabled
+            snapToInterval={itemHeight}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            initialNumToRender={1}
+            maxToRenderPerBatch={2}
+            windowSize={feedLayout.maxMountedPlayers}
+            removeClippedSubviews
+            showsVerticalScrollIndicator={false}
+            scrollEnabled={scrollEnabled}
+            onMomentumScrollEnd={onMomentumScrollEnd}
+            initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
+            style={{ backgroundColor: '#000000' }}
+            extraData={activeIndex}
+            onScrollToIndexFailed={(info) => {
+              listRef.current?.scrollToOffset({
+                offset: info.index * itemHeight,
+                animated: false,
+              });
+            }}
+          />
+        </PowerGestureLayer>
       ) : null}
     </View>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
@@ -7,7 +7,8 @@ import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { useLibraryStore } from '@/state/libraryStore';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, spacing } from '@/ui/theme';
+import { Icon, type IconName } from '@/ui/Icon';
+import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 
 /**
  * Settings — v3.0 REDESIGN: the page used to be ONE endless scroll with ten
@@ -71,25 +72,29 @@ export default function SettingsTab() {
     >
       <Text style={styles.header}>{strings.settingsTitle}</Text>
 
-      {/* ── v3.1: live library counts — total / app-only / hidden folder ── */}
-      <SettingsSection title={strings.libraryStatsSection}>
-        <SettingRow
+      {/* ── v3.6: live library counts as a colorful stat strip (total /
+          app-only / hidden) — one glance instead of three rows ── */}
+      <Text style={styles.sectionTitle}>{strings.libraryStatsSection}</Text>
+      <View style={styles.statsRow}>
+        <StatCard
           icon="videocam-outline"
-          label={`${totalCount} ${strings.videosCount}`}
-          hint={strings.totalVideosHint}
+          tint="#22D3EE"
+          value={totalCount}
+          unit={strings.videosCount}
         />
-        <SettingRow
+        <StatCard
           icon="shield-checkmark-outline"
-          label={`${appOnlyCount} ${strings.videosCount} — ${strings.appOnlyCountLabel}`}
-          hint={strings.appOnlyCountHint}
+          tint="#34D399"
+          value={appOnlyCount}
+          unit={strings.appOnlyCountLabel}
         />
-        <SettingRow
+        <StatCard
           icon="eye-off-outline"
-          label={`${hiddenCount} ${strings.videosCount} — ${strings.hiddenCountLabel}`}
-          hint={strings.hiddenCountHint}
-          last
+          tint="#FBBF24"
+          value={hiddenCount}
+          unit={strings.hiddenCountLabel}
         />
-      </SettingsSection>
+      </View>
 
       {/* ── groups index: one row per section, tap to open its sub-page ── */}
       <SettingsSection title={strings.settingsGroupsSection}>
@@ -176,4 +181,70 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
   },
+  sectionTitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.xl,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: spacing.md,
+  },
+  statChip: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statValue: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+  },
+  statUnit: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    textAlign: 'center',
+  },
 });
+
+/** v3.6 — one tile of the library stats strip. */
+function StatCard({
+  icon,
+  tint,
+  value,
+  unit,
+}: {
+  icon: IconName;
+  tint: string;
+  value: number;
+  unit: string;
+}): React.JSX.Element {
+  return (
+    <View style={styles.statCard}>
+      <View style={[styles.statChip, { backgroundColor: withAlpha(tint, 0.16) }]}>
+        <Icon name={icon} size={18} color={tint} />
+      </View>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statUnit} numberOfLines={1}>
+        {unit}
+      </Text>
+    </View>
+  );
+}

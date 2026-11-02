@@ -3,7 +3,6 @@ import { ActivityIndicator, Animated, StyleSheet, Text, View, useWindowDimension
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
-import { SeekBubble } from './SeekBubble';
 import { TopBar } from './TopBar';
 import { SideActions } from './SideActions';
 import { VideoInfo } from './VideoInfo';
@@ -15,14 +14,13 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
-import { holdRate } from '@/domain/seekGestures';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
-import { hapticLight, hapticSelect, hapticSuccess } from '@/ui/haptics';
+import { hapticLight, hapticSuccess } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
 import { BottomScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
@@ -67,8 +65,6 @@ export function VideoItem({
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
-  // v3.2 — edge gestures (brightness / volume) toggle.
-  const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   const accent = useAccent();
@@ -88,11 +84,9 @@ export function VideoItem({
   // raise the side action rail so «المزيد» meets the folder-name row.
   const [infoBlockH, setInfoBlockH] = useState(0);
   const [infoChipH, setInfoChipH] = useState<number | null>(null);
-  // Phase 6 — the temporary hold rate label (null = not holding). The seek
-  // bubble moved to the isolated overlay store + SeekBubble leaf (v3.3).
-  const [holdLabel, setHoldLabel] = useState<string | null>(null);
   // v3.3 — "is a seek drag active" bit for the center play icon; flips only
-  // on show/hide transitions, not on every preview update.
+  // on show/hide transitions, not on every preview update. (The seek gesture
+  // itself lives in the feed-level PowerGestureLayer since v3.6.)
   const isSeeking = useGestureOverlayStore((s) => s.seek != null);
   const viewRef = useRef<VideoView | null>(null);
   // Phase 4 — resume long videos: latest video row for the statusChange
@@ -294,7 +288,6 @@ export function VideoItem({
   // rate self-heals because the activation effect re-applies effectiveRate.
   useEffect(() => {
     if (!isActive) {
-      setHoldLabel(null);
       useGestureOverlayStore.getState().setSeek(null);
       // v3.4 — a hold or edge drag that never delivered its terminal
       // callback must not leave the feed scroll frozen either.
@@ -408,42 +401,10 @@ export function VideoItem({
     [burstHeart, videoId],
   );
 
-  // Phase 6 — press-and-hold speed boost: swap the rate while the finger
-  // stays down, restore it on release. Only while actually playing (holding
-  // a paused video must not look like a promise of 2x).
-  const handleHoldStart = useCallback(() => {
-    if (!player || !isActive || hasError || !player.playing) {
-      return;
-    }
-    const rate = holdRate(effectiveRate);
-    player.playbackRate = rate;
-    setHoldLabel(`${rate}x`);
-    hapticSelect();
-  }, [player, isActive, hasError, effectiveRate]);
-
-  const handleHoldEnd = useCallback(() => {
-    setHoldLabel(null);
-    if (player && isActive) {
-      player.playbackRate = effectiveRate;
-    }
-  }, [player, isActive, effectiveRate]);
-
-  // Phase 6 — seek drag indicators (the gesture layer owns the player; the
-  // v3.3 isolated overlay store owns the bubble — item never re-renders).
-  const handleSeekStart = useCallback((startMs: number) => {
-    useGestureOverlayStore.getState().setSeek({ fromMs: startMs, targetMs: startMs });
-  }, []);
-
-  const handleSeekUpdate = useCallback((targetMs: number) => {
-    const state = useGestureOverlayStore.getState();
-    if (state.seek) {
-      state.setSeek({ fromMs: state.seek.fromMs, targetMs });
-    }
-  }, []);
-
-  const handleSeekEnd = useCallback(() => {
-    useGestureOverlayStore.getState().setSeek(null);
-  }, []);
+  // v3.6 — hold-to-boost, the horizontal seek and the edge brightness/
+  // volume drags live in the feed-level PowerGestureLayer now (they drive
+  // the ACTIVE player through the screen's registry); the "2x" pill and
+  // the seek bubble render there too, once per feed instead of per item.
 
   if (!video) {
     return <View style={{ height: itemHeight, backgroundColor: colors.background }} />;
@@ -468,15 +429,8 @@ export function VideoItem({
           contentFit={contentFit}
           onSingleTap={togglePlayPause}
           onDoubleTap={isActive ? handleDoubleTap : null}
-          onHoldStart={isActive ? handleHoldStart : null}
-          onHoldEnd={isActive ? handleHoldEnd : null}
-          onSeekStart={isActive ? handleSeekStart : null}
-          onSeekUpdate={isActive ? handleSeekUpdate : null}
-          onSeekEnd={isActive ? handleSeekEnd : null}
           videoKey={videoId}
           viewRef={viewRef}
-          edgeGesturesEnabled={edgeGesturesEnabled}
-          accentColor={accent}
         />
       )}
 
@@ -530,20 +484,8 @@ export function VideoItem({
         <Icon name="heart" size={HEART_ICON_SIZE} color={accent} />
       </Animated.View>
 
-      {/* Phase 6 — hold-to-boost pill ("2x" while the finger stays down).
-          Outside the clean-mode gating for the same reason as the burst. */}
-      {holdLabel ? (
-        <View style={styles.holdWrap} pointerEvents="none">
-          <View style={styles.holdPill}>
-            <Icon name="play-forward" size={16} color={accent} />
-            <Text style={styles.holdText}>{holdLabel}</Text>
-          </View>
-        </View>
-      ) : null}
-
-      {/* v3.3 — seek bubble as an isolated leaf: mid-drag updates re-render
-          ONLY this bubble, never the item. */}
-      <SeekBubble />
+      {/* v3.6 — the seek bubble and the "2x" hold pill render in the
+          feed-level PowerGestureLayer now, once per feed. */}
 
       {!cleanMode && !hasError ? (
         <>
@@ -616,30 +558,6 @@ const styles = StyleSheet.create({
     height: HEART_ICON_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  holdWrap: {
-    position: 'absolute',
-    top: '18%',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  holdPill: {
-    direction: 'ltr', // keep icon-then-rate order stable under the RTL locale
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: 'rgba(18,18,20,0.75)',
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-  },
-  holdText: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.md,
   },
   progressWrap: {
     position: 'absolute',

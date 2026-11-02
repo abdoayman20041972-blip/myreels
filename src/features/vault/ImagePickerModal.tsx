@@ -9,7 +9,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import * as MediaLibrary from 'expo-media-library/legacy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fetchGalleryPhotos, requestPhotosAccess } from '@/services/mediaVault';
 import { openSystemSettings } from '@/services/permissions';
@@ -28,12 +27,15 @@ import type { PhotoPickAsset } from '@/services/mediaVault';
  * multi-select up to the app's 20-per-batch cap — and returns the picked
  * ASSET IDS to the parent, which runs the verified copy + original-delete
  * import with its busy bar.
+ *
+ * v3.6 — thumbnails render straight from each asset's OWN uris (content
+ * first, file-path fallback, broken-icon last). The per-asset
+ * getAssetInfoAsync loop is GONE: on the reporting device it threw for every
+ * photo (all-blank tiles) and made each 60-photo page load serially slow.
  */
 
 const PAGE_SIZE = 60;
 const PICK_CAP = 20;
-
-type PhotoCell = PhotoPickAsset & { uri: string | null };
 
 type ImagePickerModalProps = {
   visible: boolean;
@@ -46,7 +48,7 @@ export function ImagePickerModal({ visible, onClose, onConfirm }: ImagePickerMod
   const insets = useSafeAreaInsets();
   const accent = useAccent();
   const [permissionState, setPermissionState] = useState<'checking' | 'denied' | 'ok'>('checking');
-  const [cells, setCells] = useState<PhotoCell[]>([]);
+  const [cells, setCells] = useState<PhotoPickAsset[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -68,22 +70,13 @@ export function ImagePickerModal({ visible, onClose, onConfirm }: ImagePickerMod
     loadingRef.current = true;
     setLoading(true);
     try {
+      // v3.6 — the page already carries each asset's addressable uris; no
+      // per-asset info resolution (the call that broke on the reporting
+      // device). A 60-photo page is now one query instead of 61.
       const page = await fetchGalleryPhotos(PAGE_SIZE, cursor);
-      // Asset -> display uri (getAssetInfoAsync gives the real file path).
-      const withUris: PhotoCell[] = [];
-      for (const asset of page.assets) {
-        try {
-          const info = await MediaLibrary.getAssetInfoAsync(asset.id, {
-            shouldDownloadFromNetwork: false,
-          });
-          withUris.push({ ...asset, uri: info.localUri ?? info.uri });
-        } catch {
-          withUris.push({ ...asset, uri: null });
-        }
-      }
       endCursorRef.current = page.endCursor;
       setHasMore(page.hasNext);
-      setCells((prev) => (cursor ? [...prev, ...withUris] : withUris));
+      setCells((prev) => (cursor ? [...prev, ...page.assets] : page.assets));
     } catch {
       setHasMore(false);
     } finally {
@@ -140,27 +133,8 @@ export function ImagePickerModal({ visible, onClose, onConfirm }: ImagePickerMod
   }, [selected, cells, onConfirm]);
 
   const renderCell = useCallback(
-    ({ item }: { item: PhotoCell }) => {
-      const isSelected = selected.has(item.id);
-      return (
-        <Pressable style={styles.cell} onPress={() => toggle(item.id)}>
-          {item.uri ? (
-            <Image source={{ uri: item.uri }} style={styles.cellImage} resizeMode="cover" />
-          ) : (
-            <View style={[styles.cellImage, styles.cellBroken]}>
-              <Icon name="image-outline" size={22} color={colors.textSecondary} />
-            </View>
-          )}
-          <View
-            style={[
-              styles.check,
-              isSelected && { borderColor: accent, backgroundColor: accent },
-            ]}
-          >
-            {isSelected ? <Icon name="checkmark" size={16} color={colors.text} /> : null}
-          </View>
-        </Pressable>
-      );
+    ({ item }: { item: PhotoPickAsset }) => {
+      return <PhotoCell item={item} isSelected={selected.has(item.id)} accent={accent} onPress={() => toggle(item.id)} />;
     },
     [selected, toggle, accent],
   );
@@ -253,6 +227,46 @@ export function ImagePickerModal({ visible, onClose, onConfirm }: ImagePickerMod
         )}
       </View>
     </Modal>
+  );
+}
+
+/** One picker tile: tries the content uri, falls back to the raw file path,
+ *  and only then shows the broken-image placeholder. */
+function PhotoCell({
+  item,
+  isSelected,
+  accent,
+  onPress,
+}: {
+  item: PhotoPickAsset;
+  isSelected: boolean;
+  accent: string;
+  onPress: () => void;
+}): React.JSX.Element {
+  const [stage, setStage] = useState<0 | 1 | 2>(0); // 0 content, 1 file, 2 broken
+  return (
+    <Pressable style={styles.cell} onPress={onPress}>
+      {stage < 2 && (stage === 0 || item.fileUri != null) ? (
+        <Image
+          source={{ uri: stage === 0 ? item.uri : (item.fileUri ?? item.uri) }}
+          style={styles.cellImage}
+          resizeMode="cover"
+          onError={() => setStage((s) => (s === 0 && item.fileUri != null ? 1 : 2))}
+        />
+      ) : (
+        <View style={[styles.cellImage, styles.cellBroken]}>
+          <Icon name="image-outline" size={22} color={colors.textSecondary} />
+        </View>
+      )}
+      <View
+        style={[
+          styles.check,
+          isSelected && { borderColor: accent, backgroundColor: accent },
+        ]}
+      >
+        {isSelected ? <Icon name="checkmark" size={16} color={colors.text} /> : null}
+      </View>
+    </Pressable>
   );
 }
 

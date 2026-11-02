@@ -33,7 +33,7 @@ import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon } from '@/ui/Icon';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 
 /**
  * Folders screen (plan 6.3): grid of folder cards, first two pseudo-folders
@@ -61,6 +61,7 @@ export default function FoldersTab() {
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
@@ -164,6 +165,16 @@ export default function FoldersTab() {
   }, [videos, query]);
 
   const isEmpty = videos.size === 0;
+  // v3.6 — the header count chip: every visible video, live.
+  const totalVisible = useMemo(() => {
+    let n = 0;
+    for (const v of videos.values()) {
+      if (isLibraryVisible(v)) {
+        n += 1;
+      }
+    }
+    return n;
+  }, [videos]);
 
   const refreshControl = (
     <RefreshControl
@@ -187,7 +198,15 @@ export default function FoldersTab() {
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
       <View style={styles.headerRow}>
-        <Text style={styles.header}>{strings.foldersTitle}</Text>
+        <View style={styles.headerTitleWrap}>
+          <Text style={styles.header}>{strings.foldersTitle}</Text>
+          <View style={styles.headerChip}>
+            <Icon name="videocam-outline" size={13} color={colors.textSecondary} />
+            <Text style={styles.headerChipText}>
+              {totalVisible} {strings.videosCount}
+            </Text>
+          </View>
+        </View>
         {syncing ? (
           <Text style={styles.syncingText}>
             {strings.rescaning} {syncProgress != null ? `(${syncProgress})` : ''}
@@ -202,10 +221,19 @@ export default function FoldersTab() {
           private videos that an older build failed to delete). */}
       <LeakBanner />
 
-      {/* Phase 5 — library search bar */}
+      {/* Phase 5 — library search bar (v3.6: elevated + accent focus ring) */}
       <View style={styles.searchRow}>
-        <View style={styles.searchBar}>
-          <Icon name="search" size={18} color={colors.textSecondary} />
+        <View
+          style={[
+            styles.searchBar,
+            searchFocused && { borderColor: withAlpha(colors.accent, 0.55) },
+          ]}
+        >
+          <Icon
+            name="search"
+            size={18}
+            color={searchFocused ? colors.accent : colors.textSecondary}
+          />
           <TextInput
             style={styles.searchInput}
             value={query}
@@ -214,6 +242,8 @@ export default function FoldersTab() {
             placeholderTextColor={colors.textSecondary}
             autoCorrect={false}
             returnKeyType="search"
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             accessibilityLabel={strings.searchPlaceholder}
           />
           {query.length > 0 ? (
@@ -314,10 +344,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
   },
+  headerTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
   header: {
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.title,
+  },
+  headerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+  },
+  headerChipText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
   },
   syncingText: {
     color: colors.textSecondary,
@@ -335,7 +386,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.elevated,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

@@ -1,0 +1,582 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import type { VideoPlayer } from 'expo-video';
+import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler';
+import { VolumeManager } from 'react-native-volume-manager';
+import {
+  getBrightnessAsync,
+  getSystemBrightnessAsync,
+  setBrightnessAsync,
+} from 'expo-brightness';
+import { SEEK_RTL, holdRate, seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
+import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useSettingsStore } from '@/state/settingsStore';
+import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
+import { useLockStore } from '@/state/lockStore';
+import { hapticSelect } from '@/ui/haptics';
+import { Icon } from '@/ui/Icon';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { useAccent } from '@/ui/useAccent';
+import { SeekBubble } from './SeekBubble';
+import type { PlayerRegistry } from './FeedList';
+
+/**
+ * v3.6 — the feed-level POWER GESTURE layer (hold-to-boost / horizontal seek
+ * / edge brightness+volume), hoisted OUT of the per-item ZoomableVideo.
+ *
+ * Why the move (the v3.5 field report: "2x never triggers, brightness and
+ * volume do nothing at all"):
+ *
+ * 1. HOLD NEVER FIRED. The old tree composed the power gestures as
+ *    Exclusive(seek, edgeDrag, longPress). RNGH's Exclusive is ORDERED —
+ *    every gesture waits for the ones BEFORE it to fail ("Every group gets
+ *    to wait for all groups before it", gestureComposition.ts). A still
+ *    finger never fails the seek pan (it just sits in BEGAN), so the
+ *    long-press could never activate anywhere on the screen. Here the hold
+ *    is OUTSIDE the drags' Exclusive chain (plain Simultaneous) and only
+ *    cross-blocks them through refs, so a still press boosts the moment
+ *    HOLD_MIN_DURATION_MS elapses.
+ *
+ * 2. EDGE DRAGS LOST EVERY RACE. The gestures lived INSIDE the FlatList
+ *    items; a vertical edge drag had to round-trip to the JS thread before
+ *    it could activate, and the native pager ScrollView intercepted the
+ *    touch first (child handlers then get ACTION_CANCEL → the overlay never
+ *    appeared). Now the pager is RNGH's LegacyFlatList and its scroll
+ *    handler WAITS for this layer's edge gesture (waitFor). While an
+ *    edge-zone touch is pending the pager is blocked NATIVELY, so even the
+ *    JS-thread activation always wins the race — no worklets needed.
+ *
+ * 3. One layer instead of one per item: the gestures drive the ACTIVE
+ *    player through the screen's player registry, so inactive neighbors no
+ *    longer build three dead gesture trees each, and the overlays (seek
+ *    bubble, 2x pill, edge bar) render exactly once per feed.
+ *
+ * Tap windows: the item-level single tap must give up BEFORE the hold can
+ * fire (ZoomableVideo taps use maxDuration 220 < HOLD 270), otherwise a
+ * 250 ms press would both flash the boost and toggle play/pause.
+ */
+
+/** Hold: YouTube-like press-and-hold boost. 270 ms — after the tap window. */
+export const HOLD_MIN_DURATION_MS = 270;
+/** Generous in POINTS (density-independent): a resting finger survives. */
+const HOLD_MAX_DISTANCE = 60;
+
+const SEEK_ACTIVATE_OFFSET_X = 15;
+const SEEK_FAIL_OFFSET_Y = 20;
+/** Live-scrub commit gates (media-delta AND wall-clock), as in v3.2. */
+const SEEK_COMMIT_DELTA_MS = 250;
+const SEEK_COMMIT_WALL_MIN_MS = 120;
+const SEEK_UPDATE_INTERVAL_MS = 80;
+
+/** Edge-drag zones and dynamics (as in v3.2). */
+const EDGE_ZONE_FRACTION = 0.22;
+const EDGE_ACTIVATION_DY = 12;
+/** v3.6: 24→18 — with the pager natively waiting, this only decides how
+ * soon a horizontal drag at the edge is released to the seek gesture. */
+const EDGE_HORIZONTAL_ESCAPE = 18;
+const EDGE_APPLY_INTERVAL_MS = 70;
+/** Never fully black — 2% keeps the UI visible at "zero" brightness. */
+const BRIGHTNESS_MIN = 0.02;
+const EDGE_TRACK_HEIGHT = 190;
+
+function nowMs(): number {
+  return Date.now();
+}
+
+export type EdgeMode = 'brightness' | 'volume';
+
+type PowerGestureLayerProps = {
+  /** The screen-local player registry (FeedScreen owns it). */
+  players: PlayerRegistry;
+  /** FeedList's ref to the edge gesture — the pager's scroll waits for it. */
+  edgeRef: RefObject<GestureType | undefined>;
+  children: ReactNode;
+};
+
+export function PowerGestureLayer({
+  players,
+  edgeRef,
+  children,
+}: PowerGestureLayerProps): React.JSX.Element {
+  const store = useFeedStoreInstance();
+  const activeIndex = useFeedStore((s) => s.activeIndex);
+  const queue = useFeedStore((s) => s.queue);
+  const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
+  const locked = useLockStore((s) => s.locked);
+  const accent = useAccent();
+
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const [edgeMode, setEdgeMode] = useState<EdgeMode | null>(null);
+  const edgeFill = useRef(new Animated.Value(0)).current;
+
+  const getActivePlayer = useCallback((): VideoPlayer | null => {
+    return players.get(store.getState().activeIndex) ?? null;
+  }, [players, store]);
+
+  /** The active video's effective rate (its own pick or the global default). */
+  const activeEffectiveRate = useCallback((): number => {
+    const id = store.getState().queue[store.getState().activeIndex];
+    const video = id ? useLibraryStore.getState().videos.get(id) : undefined;
+    if (!video) {
+      return 1;
+    }
+    return effectivePlaybackRate(
+      video.playback_rate,
+      video.playback_rate_custom,
+      useSettingsStore.getState().defaultSpeed,
+    );
+  }, [store]);
+
+  // ---- mutual-exclusion bookkeeping (plain refs — everything runs on JS) ----
+  const holdBegunRef = useRef(false);
+  const seekBegunRef = useRef(false);
+  const seekStartMsRef = useRef(0);
+  const seekDurationMsRef = useRef(0);
+  const seekSpanRef = useRef(0);
+  const seekWasPlayingRef = useRef(false);
+  const seekLastCommitMsRef = useRef(0);
+  const seekLastCommitWallMsRef = useRef(0);
+  const seekLastTargetRef = useRef(0);
+  const seekLastUpdateWallMsRef = useRef(0);
+
+  const edgeStartRef = useRef({ x: 0, y: 0 });
+  const edgeModeRef = useRef<EdgeMode | null>(null);
+  const edgeBegunRef = useRef(false);
+  const edgeBaseValueRef = useRef<number | null>(null);
+  const edgeHeightRef = useRef(0);
+  const edgeLastApplyWallMsRef = useRef(0);
+  const edgeLastValueRef = useRef(0);
+  const edgeBuzzedRef = useRef(false);
+
+  // Leaving the active slot mid-gesture (queue rebuild, delete, hide) must
+  // not leak a frozen pager or a stale bubble — the per-item handlers that
+  // used to guarantee the terminal callback are gone.
+  useEffect(() => {
+    useGestureOverlayStore.getState().setSeek(null);
+    useGestureOverlayStore.getState().setHold(null);
+    holdBegunRef.current = false;
+    seekBegunRef.current = false;
+    store.getState().setScrollEnabled(true);
+  }, [activeIndex, store]);
+
+  // ---- hold-to-boost ----
+  const longPress = useMemo(
+    () =>
+      Gesture.LongPress()
+        .runOnJS(true)
+        .minDuration(HOLD_MIN_DURATION_MS)
+        .maxDistance(HOLD_MAX_DISTANCE)
+        .numberOfPointers(1)
+        .shouldCancelWhenOutside(false)
+        .onStart(() => {
+          if (edgeBegunRef.current || seekBegunRef.current) {
+            return; // a drag owns this touch
+          }
+          const player = getActivePlayer();
+          if (!player || !player.playing || locked) {
+            return; // holding a paused video must not promise 2x
+          }
+          const rate = holdRate(activeEffectiveRate());
+          player.playbackRate = rate;
+          useGestureOverlayStore.getState().setHold(rate);
+          holdBegunRef.current = true;
+          store.getState().setScrollEnabled(false);
+          hapticSelect();
+        })
+        .onFinalize(() => {
+          // Fires on release AND cancellation — exactly-once cleanup.
+          if (holdBegunRef.current) {
+            holdBegunRef.current = false;
+            useGestureOverlayStore.getState().setHold(null);
+            const player = getActivePlayer();
+            if (player) {
+              player.playbackRate = activeEffectiveRate();
+            }
+          }
+          if (!seekBegunRef.current && !edgeBegunRef.current) {
+            store.getState().setScrollEnabled(true);
+          }
+        }),
+    [getActivePlayer, activeEffectiveRate, locked, store],
+  );
+
+  // ---- horizontal seek (RTL: toward the physical LEFT seeks FORWARD) ----
+  const seek = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .activeOffsetX([-SEEK_ACTIVATE_OFFSET_X, SEEK_ACTIVATE_OFFSET_X])
+        .failOffsetY([-SEEK_FAIL_OFFSET_Y, SEEK_FAIL_OFFSET_Y])
+        .onStart(() => {
+          if (holdBegunRef.current) {
+            return; // a boost owns this touch
+          }
+          const player = getActivePlayer();
+          if (!player) {
+            return;
+          }
+          const durationMs =
+            Number.isFinite(player.duration) && player.duration > 0 ? player.duration * 1000 : 0;
+          const span = seekSpanMs(durationMs);
+          if (span <= 0) {
+            return; // no trustworthy duration — the drag stays a no-op
+          }
+          seekBegunRef.current = true;
+          seekStartMsRef.current = Math.max(0, player.currentTime * 1000);
+          seekDurationMsRef.current = durationMs;
+          seekSpanRef.current = span;
+          seekLastTargetRef.current = seekStartMsRef.current;
+          seekLastCommitMsRef.current = seekStartMsRef.current;
+          seekLastCommitWallMsRef.current = nowMs();
+          seekLastUpdateWallMsRef.current = 0;
+          seekWasPlayingRef.current = player.playing;
+          player.pause(); // scrubbing is not watching — the tracker sees no time
+          store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
+          useGestureOverlayStore.getState().setSeek({
+            fromMs: seekStartMsRef.current,
+            targetMs: seekStartMsRef.current,
+          });
+        })
+        .onUpdate((event) => {
+          if (!seekBegunRef.current) {
+            return;
+          }
+          const player = getActivePlayer();
+          if (!player) {
+            return;
+          }
+          const target = seekTargetMs(
+            seekStartMsRef.current,
+            event.translationX,
+            containerSize.width,
+            seekDurationMsRef.current,
+            seekSpanRef.current,
+            SEEK_RTL,
+          );
+          const changed = target !== seekLastTargetRef.current;
+          seekLastTargetRef.current = target;
+          const now = nowMs();
+          if (changed && now - seekLastUpdateWallMsRef.current >= SEEK_UPDATE_INTERVAL_MS) {
+            seekLastUpdateWallMsRef.current = now;
+            const state = useGestureOverlayStore.getState();
+            if (state.seek) {
+              state.setSeek({ fromMs: state.seek.fromMs, targetMs: target });
+            }
+          }
+          if (
+            Math.abs(target - seekLastCommitMsRef.current) >= SEEK_COMMIT_DELTA_MS &&
+            now - seekLastCommitWallMsRef.current >= SEEK_COMMIT_WALL_MIN_MS
+          ) {
+            seekLastCommitMsRef.current = target;
+            seekLastCommitWallMsRef.current = now;
+            player.currentTime = target / 1000; // live frame preview
+          }
+        })
+        .onFinalize(() => {
+          if (!seekBegunRef.current) {
+            return; // failed before activation — nothing to clean up
+          }
+          seekBegunRef.current = false;
+          const player = getActivePlayer();
+          if (player) {
+            player.currentTime = seekLastTargetRef.current / 1000;
+            if (seekWasPlayingRef.current) {
+              void player.play();
+            }
+          }
+          store.getState().setScrollEnabled(true);
+          useGestureOverlayStore.getState().setSeek(null);
+        }),
+    [getActivePlayer, store, containerSize.width],
+  );
+
+  // ---- edge drag: brightness (left) / volume (right) ----
+  const readEdgeBase = useCallback(async (mode: EdgeMode): Promise<void> => {
+    edgeBaseValueRef.current = null;
+    try {
+      if (mode === 'volume') {
+        const v = await VolumeManager.getVolume();
+        edgeBaseValueRef.current = typeof v === 'number' ? v : v.volume;
+      } else {
+        let v = await getBrightnessAsync();
+        if (v == null || v < 0) {
+          v = await getSystemBrightnessAsync(); // -1 window value = "follow system"
+        }
+        edgeBaseValueRef.current = Math.min(1, Math.max(0, v));
+      }
+    } catch {
+      edgeBaseValueRef.current = 0.5;
+    }
+  }, []);
+
+  const applyEdgeValue = useCallback((mode: EdgeMode, value: number): void => {
+    if (mode === 'volume') {
+      void VolumeManager.setVolume(value, { showUI: false, playSound: false }).catch(() => {});
+      // The v3.1 audio policy: deliberately touching the volume releases the
+      // session mute (dragging up = "I want sound").
+      if (value > 0 && useSettingsStore.getState().muted) {
+        void useSettingsStore.getState().setMuted(false);
+      }
+    } else {
+      void setBrightnessAsync(value).catch(() => {});
+    }
+  }, []);
+
+  const edgeDrag = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .enabled(edgeGesturesEnabled)
+        .manualActivation(true)
+        .withRef(edgeRef as { current: GestureType | undefined })
+        .onTouchesDown((event, stateManager) => {
+          const touch = event.allTouches[0];
+          if (!touch || containerSize.width <= 0) {
+            stateManager.fail();
+            return;
+          }
+          edgeStartRef.current = { x: touch.x, y: touch.y };
+          edgeModeRef.current = null;
+          edgeBegunRef.current = false;
+          edgeBuzzedRef.current = false;
+          if (holdBegunRef.current || seekBegunRef.current) {
+            stateManager.fail(); // another power gesture owns this touch
+            return;
+          }
+          const w = containerSize.width;
+          if (touch.x < w * EDGE_ZONE_FRACTION) {
+            edgeModeRef.current = 'brightness';
+          } else if (touch.x > w * (1 - EDGE_ZONE_FRACTION)) {
+            edgeModeRef.current = 'volume';
+          } else {
+            stateManager.fail(); // middle zone — the feed pager owns this touch
+          }
+        })
+        .onTouchesMove((event, stateManager) => {
+          const mode = edgeModeRef.current;
+          const touch = event.allTouches[0];
+          if (!mode || !touch) {
+            return;
+          }
+          if (holdBegunRef.current || seekBegunRef.current) {
+            stateManager.fail();
+            return;
+          }
+          const dx = touch.x - edgeStartRef.current.x;
+          const dy = touch.y - edgeStartRef.current.y;
+          if (Math.abs(dx) > EDGE_HORIZONTAL_ESCAPE && Math.abs(dx) > Math.abs(dy)) {
+            stateManager.fail(); // a horizontal drag — the seek gesture owns it
+            return;
+          }
+          if (Math.abs(dy) >= EDGE_ACTIVATION_DY) {
+            stateManager.activate();
+          }
+        })
+        .onStart(() => {
+          edgeBegunRef.current = true;
+          edgeHeightRef.current = containerSize.height;
+          edgeLastApplyWallMsRef.current = 0;
+          edgeLastValueRef.current = edgeBaseValueRef.current ?? 0.5;
+          setEdgeMode(edgeModeRef.current);
+          store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
+          void readEdgeBase(edgeModeRef.current ?? 'volume');
+        })
+        .onUpdate((event) => {
+          const mode = edgeModeRef.current;
+          if (!mode || edgeBaseValueRef.current == null || edgeHeightRef.current <= 0) {
+            return; // base not loaded yet — this drag stays visual-only
+          }
+          // Full-height drag = full 0..1 range; dragging UP increases.
+          const delta = -event.translationY / edgeHeightRef.current;
+          const min = mode === 'brightness' ? BRIGHTNESS_MIN : 0;
+          const value = Math.min(1, Math.max(min, edgeBaseValueRef.current + delta));
+          edgeLastValueRef.current = value;
+          edgeFill.setValue(value);
+          const atExtreme = value <= min + 0.001 || value >= 0.999;
+          if (atExtreme && !edgeBuzzedRef.current) {
+            edgeBuzzedRef.current = true;
+            hapticSelect();
+          }
+          const now = nowMs();
+          if (now - edgeLastApplyWallMsRef.current >= EDGE_APPLY_INTERVAL_MS) {
+            edgeLastApplyWallMsRef.current = now;
+            applyEdgeValue(mode, value);
+          }
+        })
+        .onFinalize(() => {
+          if (edgeBegunRef.current) {
+            const mode = edgeModeRef.current;
+            if (mode) {
+              // Always commit the final value (the throttle may have skipped it).
+              applyEdgeValue(mode, edgeLastValueRef.current);
+            }
+            store.getState().setScrollEnabled(true);
+            edgeBegunRef.current = false;
+          }
+          edgeModeRef.current = null;
+          edgeBaseValueRef.current = null;
+          edgeFill.setValue(0);
+          setEdgeMode(null);
+        }),
+    [edgeRef, edgeGesturesEnabled, containerSize.width, containerSize.height, store, readEdgeBase, applyEdgeValue, edgeFill],
+  );
+
+  // Drags are mutually exclusive: whichever activates first owns the touch
+  // (EDGE first — the pager natively waits for it, and a middle-zone touch
+  // fails it instantly so the seek keeps today's feel). The hold lives OUT
+  // of this chain (see the header) and cross-blocks via refs only.
+  const drags = useMemo(() => Gesture.Exclusive(edgeDrag, seek), [edgeDrag, seek]);
+  const gesture = useMemo(() => Gesture.Simultaneous(drags, longPress), [drags, longPress]);
+
+  void queue; // activeEffectiveRate reads the store imperatively
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        style={layerStyles.fill}
+        collapsable={false}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          setContainerSize((prev) =>
+            prev.width === width && prev.height === height ? prev : { width, height },
+          );
+        }}
+      >
+        {children}
+        {/* Overlays render exactly once per feed (they used to multiply per
+            mounted item — the v3.3 bubble appeared on every neighbor too). */}
+        <SeekBubble />
+        <HoldPill />
+        {edgeMode ? (
+          <EdgeControlOverlay mode={edgeMode} fill={edgeFill} accent={accent} />
+        ) : null}
+      </View>
+    </GestureDetector>
+  );
+}
+
+const layerStyles = StyleSheet.create({
+  fill: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
+});
+
+/** v3.6 — the "2x" boost pill as an isolated leaf (store-driven). */
+function HoldPill(): React.JSX.Element | null {
+  const hold = useGestureOverlayStore((s) => s.hold);
+  if (hold == null) {
+    return null;
+  }
+  return (
+    <View style={holdStyles.wrap} pointerEvents="none">
+      <View style={holdStyles.pill}>
+        <Icon name="play-forward" size={16} color={colors.accent} />
+        <Text style={holdStyles.text}>{hold}x</Text>
+      </View>
+    </View>
+  );
+}
+
+const holdStyles = StyleSheet.create({
+  wrap: {
+    position: 'absolute',
+    top: '18%',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  pill: {
+    direction: 'ltr', // keep icon-then-rate order stable under the RTL locale
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: 'rgba(18,18,20,0.75)',
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  text: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+});
+
+/** v3.2 — the vertical fill bar + icon shown while an edge drag is live. */
+function EdgeControlOverlay({
+  mode,
+  fill,
+  accent,
+}: {
+  mode: EdgeMode;
+  fill: Animated.Value;
+  accent: string;
+}): React.JSX.Element {
+  const height = fill.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, EDGE_TRACK_HEIGHT],
+  });
+  return (
+    <Animated.View
+      style={[
+        edgeStyles.edgeWrap,
+        mode === 'volume' ? edgeStyles.edgeRight : edgeStyles.edgeLeft,
+      ]}
+      pointerEvents="none"
+    >
+      <View style={edgeStyles.edgeTrack}>
+        <Animated.View
+          style={[edgeStyles.edgeFillTrack, { height, backgroundColor: accent }]}
+        />
+      </View>
+      <View style={edgeStyles.edgeIcon}>
+        <Icon name={mode === 'brightness' ? 'sunny' : 'volume-high'} size={18} color={colors.text} />
+      </View>
+    </Animated.View>
+  );
+}
+
+const edgeStyles = StyleSheet.create({
+  edgeWrap: {
+    position: 'absolute',
+    top: '26%',
+    height: EDGE_TRACK_HEIGHT + 44,
+    width: 30,
+    alignItems: 'center',
+    gap: 10,
+  },
+  edgeLeft: {
+    left: 10,
+  },
+  edgeRight: {
+    right: 10,
+  },
+  edgeTrack: {
+    width: 4,
+    height: EDGE_TRACK_HEIGHT,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+  },
+  edgeFillTrack: {
+    width: 4,
+    borderRadius: 2,
+  },
+  edgeIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(18,18,20,0.75)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

@@ -41,6 +41,11 @@ export type VaultEntry = {
 export type PhotoPickAsset = {
   id: string;
   filename: string | null;
+  /** PRIMARY source uri — a MediaStore content uri built from the id. */
+  uri: string;
+  /** FALLBACK display/copy uri — the DATA-column file:// path (may be null
+   *  or unreadable on scoped-storage devices). */
+  fileUri: string | null;
 };
 
 export type DocumentPickAsset = {
@@ -212,6 +217,22 @@ async function copyIntoVault(
   return { uri: target.uri, filename: name, sizeBytes: target.size };
 }
 
+/** Android MediaStore content uri for an image id — the most reliable way
+ *  to address a gallery photo: it goes through ContentResolver, works with
+ *  both full and partial (Android 14+ "selected photos") access, and never
+ *  depends on the raw filesystem path being readable.
+ *
+ *  v3.6 FIX for the "تعذّر نقل الصور المختارة" report: the picker and the
+ *  import used to resolve each photo through
+ *  MediaLibrary.getAssetInfoAsync(), which on the reporting device threw for
+ *  EVERY photo (its native implementation re-reads the image file and
+ *  resolves full EXIF info — cloud-synced/OEM-mangled rows fail) — the
+ *  picker showed all-blank tiles and the import failed 20/20. The ids from
+ *  getAssetsAsync are all we ever needed. */
+export function imageContentUri(id: string): string {
+  return `content://media/external/images/media/${id}`;
+}
+
 /**
  * Imports gallery photos into the images vault: copy each (size-verified),
  * then delete ALL originals in one guarded batch. A denied delete rolls the
@@ -230,10 +251,15 @@ export async function importPhotosToVault(
   for (let i = 0; i < picks.length; i += 1) {
     const pick = picks[i];
     onProgress?.(i, picks.length);
-    try {
-      const info = await MediaLibrary.getAssetInfoAsync(pick.id);
-      const source = info.localUri ?? info.uri;
-      const preferred = pick.filename ?? info.filename ?? `photo-${pick.id}.jpg`;
+    // v3.6 — copy straight from the pick's OWN uris (content first, then the
+    // DATA-column file path). No getAssetInfoAsync anywhere: it is the call
+    // that failed for every photo on the reporting device.
+    const sources = pick.fileUri && pick.fileUri !== pick.uri
+      ? [pick.uri, pick.fileUri]
+      : [pick.uri];
+    const preferred = pick.filename ?? `photo-${pick.id}.jpg`;
+    let done = false;
+    for (const source of sources) {
       // Integrity gate (the v3.2 root-fix policy): the gallery original is
       // only deleted after the copy proved byte-identical. The new File API
       // stats both file:// and Android content:// sources; failures just
@@ -247,15 +273,21 @@ export async function importPhotosToVault(
       } catch {
         expectedBytes = null;
       }
-      const copy = await copyIntoVault(source, preferred, 'images', expectedBytes);
-      copied.push({ uri: copy.uri });
-      assetIds.push(pick.id);
-    } catch (error) {
+      try {
+        const copy = await copyIntoVault(source, preferred, 'images', expectedBytes);
+        copied.push({ uri: copy.uri });
+        assetIds.push(pick.id);
+        done = true;
+        break;
+      } catch (error) {
+        appendErrorLog({
+          message: `[mediaVault] image copy failed (${source}): ${(error as Error).message}`,
+          at: Date.now(),
+        });
+      }
+    }
+    if (!done) {
       outcome.failed += 1;
-      appendErrorLog({
-        message: `[mediaVault] image copy failed: ${(error as Error).message}`,
-        at: Date.now(),
-      });
     }
   }
   onProgress?.(picks.length, picks.length);
@@ -358,7 +390,10 @@ export async function requestPhotosAccess(): Promise<boolean> {
   }
 }
 
-/** One-page gallery photo fetch for the in-app picker (newest first). */
+/** One-page gallery photo fetch for the in-app picker (newest first).
+ *  v3.6: returns each asset's OWN addressable uris (content + file) — the
+ *  picker no longer needs getAssetInfoAsync per asset (it failed for every
+ *  photo on the reporting device AND made page loads serial+slow). */
 export async function fetchGalleryPhotos(
   pageSize: number,
   cursor: string | null,
@@ -370,7 +405,12 @@ export async function fetchGalleryPhotos(
     sortBy: MediaLibrary.SortBy.creationTime,
   });
   return {
-    assets: page.assets.map((a) => ({ id: a.id, filename: a.filename ?? null })),
+    assets: page.assets.map((a) => ({
+      id: a.id,
+      filename: a.filename ?? null,
+      uri: imageContentUri(a.id),
+      fileUri: typeof a.uri === 'string' && a.uri.startsWith('file:') ? a.uri : null,
+    })),
     endCursor: page.endCursor ?? null,
     hasNext: page.hasNextPage,
   };

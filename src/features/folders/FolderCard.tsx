@@ -1,22 +1,50 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 import type { FolderCounts } from '@/state/libraryStore';
 
 /**
- * Folder card (v2.1 polish): fixed height, accent-tinted icon, unseen badge
- * on the top-START corner, 1-line title + count line. Variants: folder / all /
- * liked / hidden / downloads (download arrow for التنزيلات) / images / files
+ * Folder card — v3.6 REDESIGN (the "main board" polish).
+ *
+ * Each variant now owns a TINT (all=cyan, liked=pink, hidden=amber,
+ * downloads=green, images=violet, files=blue, plain folders=the accent):
+ * the icon sits in a tinted rounded chip, the unseen badge floats on the
+ * chip's corner, and the pressed state tints the border too — the grid
+ * reads as a colorful board instead of a wall of identical grey cards.
+ *
+ * Variants: folder / all / liked / hidden / downloads / images / files
  * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
  * removed the separate «الفيديوهات الخاصة» folder — app-only is a
  * per-video badge now.
  */
+type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+
+const TINTS: Record<FolderCardVariant, string> = {
+  all: '#22D3EE',
+  liked: '#F472B6',
+  hidden: '#FBBF24',
+  downloads: '#34D399',
+  images: '#A78BFA',
+  files: '#60A5FA',
+  folder: '#FF3B5C', // replaced by the live accent at render time
+};
+
+const ICONS: Record<FolderCardVariant, IconName> = {
+  liked: 'heart',
+  all: 'film',
+  hidden: 'lock-closed',
+  downloads: 'download',
+  images: 'images',
+  files: 'folder-open',
+  folder: 'folder',
+};
+
 type FolderCardProps = {
   title: string;
   counts: FolderCounts;
-  variant?: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+  variant?: FolderCardVariant;
   /** Overrides the count unit (defaults to فيديو). */
   countUnit?: string;
   onPress: () => void;
@@ -30,31 +58,24 @@ export function FolderCard({
   onPress,
 }: FolderCardProps): React.JSX.Element {
   const accent = useAccent();
-  const iconName =
-    variant === 'liked'
-      ? 'heart'
-      : variant === 'all'
-        ? 'film'
-        : variant === 'hidden'
-          ? 'lock-closed'
-          : variant === 'downloads'
-            ? 'download'
-            : variant === 'images'
-              ? 'images'
-              : variant === 'files'
-                ? 'folder-open'
-                : 'folder';
+  const tint = variant === 'folder' ? accent : TINTS[variant];
   const unit = countUnit ?? strings.videosCount;
   return (
     <Pressable
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [
+        styles.card,
+        { borderColor: withAlpha(tint, pressed ? 0.55 : 0.16) },
+        pressed && styles.cardPressed,
+      ]}
       onPress={onPress}
       accessibilityLabel={`${title}: ${counts.total} ${unit}`}
     >
-      <View style={styles.iconRow}>
-        <Icon name={iconName} size={26} color={accent} />
+      <View style={styles.topRow}>
+        <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.16) }]}>
+          <Icon name={ICONS[variant]} size={22} color={tint} />
+        </View>
         {counts.unseen > 0 ? (
-          <View style={[styles.badge, { backgroundColor: accent }]}>
+          <View style={[styles.badge, { backgroundColor: tint }]}>
             <Text style={styles.badgeText}>{counts.unseen}</Text>
           </View>
         ) : null}
@@ -62,7 +83,7 @@ export function FolderCard({
       <Text style={styles.title} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={styles.subtitle}>
+      <Text style={[styles.subtitle, { color: withAlpha(tint, 0.9) }]} numberOfLines={1}>
         {counts.total} {unit}
       </Text>
     </Pressable>
@@ -73,30 +94,38 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    height: 108, // consistent height across all cards
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    padding: spacing.md,
+    height: 116,
+    justifyContent: 'space-between',
   },
   cardPressed: {
     backgroundColor: colors.elevated,
+    transform: [{ scale: 0.985 }],
   },
-  iconRow: {
+  topRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'flex-start',
+  },
+  iconChip: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
     alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
+    justifyContent: 'center',
   },
   badge: {
     borderRadius: radius.pill,
     minWidth: 24,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   badgeText: {
-    color: colors.text,
+    color: '#0B0B0F',
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
   },
@@ -106,9 +135,7 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
   },
   subtitle: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
+    fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
-    marginTop: 2,
   },
 });
