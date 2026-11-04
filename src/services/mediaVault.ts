@@ -8,6 +8,18 @@ import {
   vaultDirName,
   type VaultKind,
 } from '../domain/mediaVault';
+import {
+  displayNameOf,
+  isEncryptedName,
+  isThumbName,
+  thumbNameOf,
+} from '../domain/vaultCrypto';
+import {
+  deleteTempFile,
+  decryptToTempFile,
+  encryptVaultFileAt,
+  writeEncryptedThumb,
+} from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { withSystemDialogGuard } from '../state/uiStore';
 import { deleteFromGallery, exportPrivateToGallery } from './privateStore';
@@ -29,6 +41,13 @@ import { deleteFromGallery, exportPrivateToGallery } from './privateStore';
  * Integrity policy follows the v3.2 root fix: an original is only deleted
  * after its copy proved byte-identical (size match). A denied delete dialog
  * rolls the whole images batch back — nothing duplicated, nothing lost.
+ *
+ * v4.2 — ENCRYPTION AT REST: every new import is sealed with AES-256-GCM
+ * (key in the Android Keystore) and renamed with a .mrlc suffix; photos also
+ * get an encrypted thumbnail sibling for the grid. Existing plaintext files
+ * migrate automatically when the vault screen opens (migrateVaultToEncrypted
+ * in services/vaultCrypto). Over-cap files (>50MB, kind 'files') stay
+ * sandboxed-but-plaintext and are listed with encrypted:false.
  */
 
 export type VaultEntry = {
@@ -36,6 +55,8 @@ export type VaultEntry = {
   filename: string;
   sizeBytes: number;
   addedAtMs: number;
+  /** v4.2 — false for legacy/over-cap files not yet sealed with .mrlc. */
+  encrypted: boolean;
 };
 
 export type PhotoPickAsset = {
@@ -118,7 +139,9 @@ function fileMtimeSafe(file: File): number {
   }
 }
 
-/** Directory listing -> sorted entries (newest first). Never throws. */
+/** Directory listing -> sorted entries (newest first). Never throws.
+ *  v4.2 — encrypted thumbnails are skipped; .mrlc names are stripped for
+ *  display and flagged `encrypted`. */
 export function listVaultEntries(kind: VaultKind): VaultEntry[] {
   const dir = vaultDirIfExisting(kind);
   if (!dir) {
@@ -127,12 +150,13 @@ export function listVaultEntries(kind: VaultKind): VaultEntry[] {
   const out: VaultEntry[] = [];
   try {
     for (const item of dir.list()) {
-      if (item instanceof File) {
+      if (item instanceof File && !isThumbName(item.name) && !item.name.endsWith('.tmp')) {
         out.push({
           uri: item.uri,
-          filename: item.name,
+          filename: displayNameOf(item.name),
           sizeBytes: fileSizeSafe(item),
           addedAtMs: fileMtimeSafe(item),
+          encrypted: isEncryptedName(item.name),
         });
       }
     }
@@ -145,7 +169,8 @@ export function listVaultEntries(kind: VaultKind): VaultEntry[] {
   return sortVaultEntries(out);
 }
 
-/** Removes one vault file. Returns false when it was already gone. */
+/** Removes one vault file (and its encrypted thumbnail sibling).
+ *  Returns false when it was already gone. */
 export function deleteVaultEntry(uri: string): boolean {
   try {
     const file = new File(uri);
@@ -153,6 +178,15 @@ export function deleteVaultEntry(uri: string): boolean {
       return false;
     }
     file.delete();
+    // v4.2 — the photo's encrypted thumbnail goes with it.
+    const thumb = new File(uri.slice(0, uri.lastIndexOf('/')), thumbNameOf(file.name));
+    if (thumb.exists) {
+      try {
+        thumb.delete();
+      } catch {
+        /* best effort */
+      }
+    }
     return true;
   } catch (error) {
     appendErrorLog({
@@ -163,8 +197,9 @@ export function deleteVaultEntry(uri: string): boolean {
   }
 }
 
-/** Copies one source (file:// or Android content://) into the vault and
- * verifies the byte size when the source size is known. Throws on failure. */
+/** Copies one source (file:// or Android content://) into the vault,
+ * verifies the byte size when the source size is known, then seals the copy
+ * with AES-256-GCM (v4.2). Throws on copy/verify failure. */
 async function copyIntoVault(
   sourceUri: string,
   preferredName: string,
@@ -214,7 +249,39 @@ async function copyIntoVault(
     }
     throw new Error(`size mismatch (copy ${target.size}, source ${expectedBytes})`);
   }
-  return { uri: target.uri, filename: name, sizeBytes: target.size };
+  // v4.2 — seal the verified copy (encrypt + rename to .mrlc + thumbnail).
+  // A crypto failure NEVER loses the file: the plaintext entry survives and
+  // the migration sweep retries it later.
+  const sealedUri = await sealVaultCopy(target.uri, kind);
+  const sealed = new File(sealedUri);
+  return {
+    uri: sealed.uri,
+    filename: displayNameOf(sealed.name),
+    sizeBytes: fileSizeSafe(sealed),
+  };
+}
+
+/**
+ * v4.2 — seals a freshly copied plaintext vault file with AES-256-GCM:
+ * images also get an encrypted thumbnail first. NEVER throws data away — a
+ * crypto failure leaves the plaintext entry alive (still sandboxed, listed
+ * with encrypted:false, retried by the migration sweep). Returns the final
+ * (possibly renamed) uri. */
+async function sealVaultCopy(copyUri: string, kind: VaultKind): Promise<string> {
+  try {
+    if (kind === 'images') {
+      const file = new File(copyUri);
+      await writeEncryptedThumb(copyUri, file.name);
+    }
+    const sealedUri = await encryptVaultFileAt(copyUri);
+    return sealedUri ?? copyUri; // null = over cap: keep the plaintext entry
+  } catch (error) {
+    appendErrorLog({
+      message: `[mediaVault] seal failed (kept plaintext): ${(error as Error).message}`,
+      at: Date.now(),
+    });
+    return copyUri;
+  }
 }
 
 /** Android MediaStore content uri for an image id — the most reliable way
@@ -364,10 +431,14 @@ export async function importDocumentsToVault(
   return outcome;
 }
 
-/** Exports a vault file back into the phone gallery (un-hide). */
+/** Exports a vault file back into the phone gallery (un-hide). v4.2 —
+ *  encrypted entries are decrypted to an app-cache temp file first (the
+ *  gallery needs a real file), and the temp is wiped right after. */
 export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
+  let tempUri: string | null = null;
   try {
-    await exportPrivateToGallery(uri);
+    tempUri = await decryptToTempFile(uri);
+    await exportPrivateToGallery(tempUri);
     return true;
   } catch (error) {
     appendErrorLog({
@@ -375,6 +446,10 @@ export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
       at: Date.now(),
     });
     return false;
+  } finally {
+    if (tempUri != null && tempUri !== uri) {
+      deleteTempFile(tempUri);
+    }
   }
 }
 
@@ -416,12 +491,22 @@ export async function fetchGalleryPhotos(
   };
 }
 
-/** Shares/opens a vault file with the system sheet (expo-sharing). */
+/** Shares/opens a vault file with the system sheet (expo-sharing). v4.2 —
+ *  encrypted entries are decrypted to an app-cache temp file (the system
+ *  sheet needs a real file); the temp is wiped once the sheet closes. */
 export async function shareVaultEntry(uri: string): Promise<boolean> {
+  let tempUri: string | null = null;
   try {
-    await withSystemDialogGuard(() => import('expo-sharing').then((m) => m.shareAsync(uri)));
+    tempUri = await decryptToTempFile(uri);
+    await withSystemDialogGuard(() =>
+      import('expo-sharing').then((m) => m.shareAsync(tempUri as string)),
+    );
     return true;
   } catch {
     return false;
+  } finally {
+    if (tempUri != null && tempUri !== uri) {
+      deleteTempFile(tempUri);
+    }
   }
 }

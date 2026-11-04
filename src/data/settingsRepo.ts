@@ -26,6 +26,8 @@ export const SETTINGS_KEYS = {
   lastDailyDeleteAt: 'last_daily_delete_at',
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesEnabled: 'edge_gestures_enabled',
+  // v4.2 — super security: FLAG_SECURE screenshot blocking (default ON)
+  blockScreenshots: 'block_screenshots',
   // v2.3
   cobaltServerUrl: 'cobalt_server_url',
   cobaltApiKey: 'cobalt_api_key',

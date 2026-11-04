@@ -12,7 +12,8 @@ import {
   type DefaultSpeed,
 } from '../domain/playbackRate';
 import { ACCENT_PRESETS } from '../ui/theme';
-import { hashPassword, newSalt, verifyPassword } from '../services/hiddenFolder';
+import { hashPassword, verifyPassword } from '../services/hiddenFolder';
+import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { normalizeCobaltServerUrl } from '../domain/cobalt';
 
 /**
@@ -99,6 +100,15 @@ type SettingsState = {
    *  brightness, on the RIGHT edge the media volume. Default ON. */
   edgeGesturesEnabled: boolean;
 
+  /** v4.2 — super security: FLAG_SECURE blocks screenshots/recording of the
+   * app (default ON). Persisted. */
+  blockScreenshots: boolean;
+
+  /** v4.2 — session-only hidden-password lockout (super security): wrong
+   * attempts + the cooldown deadline. Never persisted. */
+  hiddenPwFails: number;
+  hiddenPwLockUntil: number;
+
   // v2.3 — download server
   /** Root URL of the user's self-hosted cobalt server ('' = the feature is
    *  off and download-by-link works exactly as before). */
@@ -135,6 +145,12 @@ type SettingsState = {
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
   verifyHiddenPassword: (pw: string) => Promise<boolean>;
+  setBlockScreenshots: (on: boolean) => Promise<void>;
+  /** v4.2 — records a WRONG hidden-password attempt; returns the new lockout
+   * state (engages the 30s cooldown at the 5th consecutive miss). */
+  registerHiddenPwFailure: () => PwLockoutState;
+  /** v4.2 — clears the lockout counters after a success. */
+  resetHiddenPwFailures: () => void;
 };
 
 /** Parses a stored speed; falls back to 1x unless it is a selectable value. */
@@ -170,6 +186,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   edgeGesturesEnabled: true,
 
+  blockScreenshots: true, // v4.2 — super security default: ON
+  hiddenPwFails: 0,
+  hiddenPwLockUntil: 0,
+
   cobaltServerUrl: '',
   cobaltApiKey: '',
 
@@ -200,6 +220,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       hiddenBiometricRaw,
       dailyDeleteRaw,
       edgeGesturesRaw,
+      blockScreenshotsRaw,
       cobaltServerRaw,
       cobaltKeyRaw,
     ] = await Promise.all([
@@ -219,6 +240,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock),
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
+      getSetting(db, SETTINGS_KEYS.blockScreenshots),
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
@@ -240,6 +262,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
+      blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       // v2.3 — stored already normalized; a corrupt value is dropped.
       cobaltServerUrl: (cobaltServerRaw && normalizeCobaltServerUrl(cobaltServerRaw)) || '',
       cobaltApiKey: cobaltKeyRaw || '',
@@ -383,8 +406,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (trimmed.length < 4) {
       return; // minimum length enforced here too, not only in the UI
     }
-    const salt = await newSalt();
-    const hash = await hashPassword(trimmed, salt);
+    const { salt, hash } = await hashPassword(trimmed);
     set({ hiddenPwSalt: salt, hiddenPwHash: hash });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
@@ -403,7 +425,38 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (hiddenPwSalt == null || hiddenPwHash == null) {
       return false;
     }
-    return verifyPassword(pw, hiddenPwSalt, hiddenPwHash);
+    const result = await verifyPassword(pw, hiddenPwSalt, hiddenPwHash);
+    if (!result.ok) {
+      return false;
+    }
+    // v4.2 — a legacy (single SHA-256) row that just verified is transparently
+    // hardened to PBKDF2 with the SAME salt — no user action needed.
+    if (result.upgrade) {
+      set({ hiddenPwHash: result.upgrade.hash });
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.hiddenPwHash, result.upgrade.hash);
+    }
+    return true;
+  },
+
+  setBlockScreenshots: async (on) => {
+    set({ blockScreenshots: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.blockScreenshots, on ? '1' : '0');
+  },
+
+  registerHiddenPwFailure: () => {
+    const current: PwLockoutState = {
+      fails: get().hiddenPwFails,
+      lockedUntil: get().hiddenPwLockUntil,
+    };
+    const next = nextPwLockoutState(current, Date.now(), false);
+    set({ hiddenPwFails: next.fails, hiddenPwLockUntil: next.lockedUntil });
+    return next;
+  },
+
+  resetHiddenPwFailures: () => {
+    set({ hiddenPwFails: 0, hiddenPwLockUntil: 0 });
   },
 }));
 

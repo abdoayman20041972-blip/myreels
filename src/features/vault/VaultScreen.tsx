@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +25,11 @@ import {
 } from '@/services/mediaVault';
 import { useVaultStore } from '@/state/vaultStore';
 import { useUiStore } from '@/state/uiStore';
+import {
+  decryptToDataUri,
+  migrateVaultToEncrypted,
+  thumbUriFor,
+} from '@/services/vaultCrypto';
 import {
   formatVaultBytes,
   vaultFileCategory,
@@ -86,13 +91,34 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [busyProgress, setBusyProgress] = useState<{ done: number; total: number } | null>(null);
   const [viewer, setViewer] = useState<VaultEntry | null>(null);
+  const migratedRef = useRef(false);
 
   // Re-read the directory every time the screen gains focus (imports/deletes
   // from THIS screen also refresh, this covers pops from other screens).
+  // v4.2 — the FIRST focus also seals any legacy plaintext entries with
+  // AES-256-GCM (one-time migration; later focuses are a cheap no-op list).
   useFocusEffect(
     useCallback(() => {
       refresh(kind);
-    }, [refresh, kind]),
+      if (!migratedRef.current) {
+        migratedRef.current = true;
+        void migrateVaultToEncrypted(kind).then((result) => {
+          if (result.encrypted > 0 || result.failed > 0) {
+            refresh(kind);
+            if (result.encrypted > 0) {
+              showToast(
+                strings.vaultEncryptionDoneToast.replace('%1', String(result.encrypted)),
+              );
+            }
+            if (result.failed > 0) {
+              showToast(
+                strings.vaultEncryptionFailedToast.replace('%1', String(result.failed)),
+              );
+            }
+          }
+        });
+      }
+    }, [refresh, kind, showToast]),
   );
 
   const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
@@ -265,7 +291,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         onPress={() => setViewer(item)}
         onLongPress={() => confirmDelete(item)}
       >
-        <Image source={{ uri: item.uri }} style={styles.imageThumb} resizeMode="cover" />
+        <VaultThumb entry={item} />
       </Pressable>
     ),
     [confirmDelete],
@@ -369,12 +395,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         />
       )}
 
-      {/* Fullscreen image viewer (private images). */}
+      {/* Fullscreen image viewer (private images). v4.2 — the photo is
+          decrypted straight to an in-memory data URI; plaintext never hits
+          the disk. */}
       <Modal visible={viewer != null} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
         <View style={styles.viewerRoot}>
-          {viewer ? (
-            <Image source={{ uri: viewer.uri }} style={styles.viewerImage} resizeMode="contain" />
-          ) : null}
+          {viewer ? <VaultViewerImage entry={viewer} /> : null}
           <Pressable
             style={[styles.viewerClose, { top: insets.top + spacing.md }]}
             onPress={() => setViewer(null)}
@@ -422,6 +448,85 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       ) : null}
     </View>
   );
+}
+
+/** v4.2 — grid cell for an (encrypted) photo: decrypts the small
+ *  .thumb.mrlc sibling to an in-memory data URI; falls back to decrypting
+ *  the full photo when the thumbnail is missing (legacy/failed render). */
+function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
+  const [uri, setUri] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setUri(null);
+    setFailed(false);
+    decryptToDataUri(thumbUriFor(entry.uri))
+      .catch(() => decryptToDataUri(entry.uri))
+      .then((data) => {
+        if (!cancelled) {
+          setUri(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entry.uri]);
+
+  if (failed) {
+    return (
+      <View style={styles.imageThumb}>
+        <Icon name="alert-circle-outline" size={22} color={colors.textSecondary} />
+      </View>
+    );
+  }
+  if (!uri) {
+    return (
+      <View style={[styles.imageThumb, styles.thumbLoading]}>
+        <ActivityIndicator size="small" color={colors.textSecondary} />
+      </View>
+    );
+  }
+  return <Image source={{ uri }} style={styles.imageThumb} resizeMode="cover" />;
+}
+
+/** v4.2 — fullscreen photo with in-memory decryption + a spinner while it
+ *  works (a 10MP photo takes a moment to unseal). */
+function VaultViewerImage({ entry }: { entry: VaultEntry }): React.JSX.Element {
+  const [uri, setUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setUri(null);
+    decryptToDataUri(entry.uri)
+      .then((data) => {
+        if (!cancelled) {
+          setUri(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUri(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entry.uri]);
+
+  if (!uri) {
+    return (
+      <View style={[styles.viewerImage, styles.thumbLoading]}>
+        <ActivityIndicator size="large" color={colors.textSecondary} />
+      </View>
+    );
+  }
+  return <Image source={{ uri }} style={styles.viewerImage} resizeMode="contain" />;
 }
 
 const styles = StyleSheet.create({
@@ -483,6 +588,11 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.surface,
     borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbLoading: {
+    backgroundColor: colors.elevated,
   },
   fileRow: {
     flexDirection: 'row',

@@ -47,6 +47,10 @@ jest.mock('expo-file-system', () => {
     get exists(): boolean {
       return mockFsFiles.has(this.uri);
     }
+    get name(): string {
+      // Mirrors the real File API (used for the v4.2 .mrlc naming).
+      return this.uri.slice(this.uri.lastIndexOf('/') + 1);
+    }
     get size(): number {
       const entry = mockFsFiles.get(this.uri);
       if (!entry) {
@@ -133,6 +137,19 @@ jest.mock('../state/uiStore', () => ({
   withSystemDialogGuard: (fn: () => unknown) => fn(),
 }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+
+// v4.2 — the crypto layer is stubbed: these tests pin the v3.6 copy/verify/
+// rollback CONTRACT (plaintext names in the fake FS). Encryption itself is
+// covered by the domain suite + the seal logic never drops a file.
+jest.mock('../services/vaultCrypto', () => ({
+  encryptVaultFileAt: jest.fn(async (uri: string) => uri),
+  writeEncryptedThumb: jest.fn(async () => true),
+  decryptToTempFile: jest.fn(async (uri: string) => uri),
+  decryptToDataUri: jest.fn(async (uri: string) => uri),
+  deleteTempFile: jest.fn(),
+  migrateVaultToEncrypted: jest.fn(async () => ({ encrypted: 0, failed: 0, skipped: 0 })),
+  thumbUriFor: jest.fn((uri: string) => uri),
+}));
 
 function pick(id: string, overrides: Partial<PhotoPickAsset> = {}): PhotoPickAsset {
   return {

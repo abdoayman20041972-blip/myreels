@@ -7,6 +7,7 @@ import { useAccent, withAlpha } from '@/ui/useAccent';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
+import { pwLockRemainingMs } from '@/domain/vaultCrypto';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** What the prompt is being used for. */
@@ -40,6 +41,9 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // v4.2 — super security: 5 wrong entries lock the prompt for 30s.
+  const [lockRemainingMs, setLockRemainingMs] = useState(0);
+  const locked = lockRemainingMs > 0;
   const shake = useRef(new Animated.Value(0)).current;
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
   const lift = useKeyboardLift(wrapRef, visible, 20);
@@ -51,7 +55,26 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     setConfirm('');
     setError(null);
     setBusy(false);
+    // Seed the countdown from the session store (a lock survives closing
+    // and reopening the sheet — that is the point of a lockout).
+    setLockRemainingMs(
+      pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
+    );
   }, [visible, mode]);
+
+  // Countdown ticker — one interval while locked, none when free.
+  const lockedNow = lockRemainingMs > 0;
+  useEffect(() => {
+    if (!lockedNow) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setLockRemainingMs(
+        pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
+      );
+    }, 500);
+    return () => clearInterval(timer);
+  }, [lockedNow]);
 
   const showError = (message: string) => {
     setError(message);
@@ -69,6 +92,9 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   };
 
   const submitEntry = async () => {
+    if (locked || busy) {
+      return;
+    }
     const pw = value.trim();
     if (!pw) {
       return;
@@ -77,9 +103,18 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     const ok = await useSettingsStore.getState().verifyHiddenPassword(pw);
     setBusy(false);
     if (!ok) {
+      // v4.2 — register the miss; the 5th consecutive one engages the 30s
+      // cooldown (stored in the session state, so closing the sheet does
+      // not reset the attempt counter).
+      const next = useSettingsStore.getState().registerHiddenPwFailure();
+      if (next.lockedUntil > 0) {
+        setLockRemainingMs(pwLockRemainingMs(next.lockedUntil, Date.now()));
+      }
       showError(strings.wrongPassword);
       return;
     }
+    useSettingsStore.getState().resetHiddenPwFailures();
+    setLockRemainingMs(0);
     if (mode === 'verify') {
       finish(true);
     } else if (mode === 'remove') {
@@ -137,7 +172,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   };
 
   const isEntry = step === 'entry';
-  const canSubmit = isEntry ? value.trim().length > 0 : value.trim().length > 0 && confirm.trim().length > 0;
+  const canSubmit = !locked && (isEntry ? value.trim().length > 0 : value.trim().length > 0 && confirm.trim().length > 0);
 
   return (
     <Sheet visible={visible} onClose={onClose}>
@@ -184,6 +219,14 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             />
           ) : null}
           {error ? <Text style={[styles.error, { color: accent }]}>{error}</Text> : null}
+          {locked && isEntry ? (
+            <Text style={[styles.error, { color: accent }]}>
+              {strings.pwLockoutShort.replace(
+                '%1',
+                String(Math.ceil(lockRemainingMs / 1000)),
+              )}
+            </Text>
+          ) : null}
         </Animated.View>
         <View style={styles.actions}>
           <Pressable style={styles.secondaryButton} onPress={onClose} disabled={busy}>

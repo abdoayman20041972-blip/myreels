@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import * as ScreenCapture from 'expo-screen-capture';
 import {
   Cairo_400Regular,
   Cairo_600SemiBold,
@@ -133,6 +134,18 @@ export default function RootLayout() {
       SplashScreen.hideAsync().catch(() => {});
     }
   }, [booted, fontsLoaded]);
+
+  // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
+  // the app content renders BLACK in screenshots, screen recording and
+  // screen mirroring. Toggling it off lets the user screenshot reels again.
+  const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
+  useEffect(() => {
+    if (blockScreenshots) {
+      ScreenCapture.preventScreenCaptureAsync().catch(() => {});
+    } else {
+      ScreenCapture.allowScreenCaptureAsync().catch(() => {});
+    }
+  }, [blockScreenshots]);
 
   const showApp = booted && permission?.granted === true;
 

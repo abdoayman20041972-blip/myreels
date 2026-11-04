@@ -9,7 +9,11 @@ jest.mock('expo-local-authentication', () => ({
   authenticateAsync: jest.fn(async () => ({ success: true })),
 }));
 
+// 'mock'-prefixed so jest allows the factory to reference it (distinct
+// byte per call so key/nonce never coincide inside one test).
+let mockCryptoByte = 5;
 jest.mock('expo-crypto', () => ({
+  getRandomBytes: jest.fn((n: number) => new Uint8Array(n).fill((mockCryptoByte++ % 200) + 5)),
   getRandomBytesAsync: jest.fn(async (n: number) => new Uint8Array(n).fill(7)),
   digestStringAsync: jest.fn(async (_alg: unknown, data: string) => `sha(${data})`),
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
@@ -40,4 +44,23 @@ jest.mock('react-native-reanimated', () => ({
   // RNGH's v3 detector reads Reanimated.default.createAnimatedComponent at
   // module scope; an identity wrapper keeps the native detector usable.
   default: { createAnimatedComponent: (component: unknown) => component },
+}));
+
+/* v4.2 — super-security native modules: hermetic stubs (the real crypto
+ * logic is covered by the domain tests against @noble/*, which are pure JS
+ * and run natively in jest). */
+jest.mock('expo-secure-store', () => ({
+  setItemAsync: jest.fn(async () => undefined),
+  getItemAsync: jest.fn(async () => null),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
+
+jest.mock('expo-screen-capture', () => ({
+  preventScreenCaptureAsync: jest.fn(async () => undefined),
+  allowScreenCaptureAsync: jest.fn(async () => undefined),
+}));
+
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: jest.fn(async (uri: string) => ({ uri, width: 480, height: 640 })),
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
 }));

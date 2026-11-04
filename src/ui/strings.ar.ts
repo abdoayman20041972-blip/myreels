@@ -266,6 +266,25 @@ export const strings = {
   unhideNoPermissionToast: 'يلزم السماح بالوصول للفيديوهات أولاً',
   vaultMigratedToast: 'تم نقل الفيديوهات المخفية إلى داخل التطبيق — لم تعد تظهر في معرض الهاتف',
 
+  // Super security (v4.2)
+  superSecuritySection: 'الحماية الفائقة',
+  blockScreenshots: 'منع لقطات الشاشة',
+  blockScreenshotsHint:
+    'محتوى التطبيق يظهر أسود في لقطات الشاشة وتسجيل الشاشة ومشاركة الشاشة',
+  vaultEncryption: 'تشفير ملفات الفولت',
+  vaultEncryptionAllDone: 'كل ملفات الفولت مشفّرة (AES-256)',
+  vaultEncryptionStatus: 'مشفّر %1 من %2 · غير مشفّر %3',
+  vaultEncryptionMigrate: 'تشفير الملفات غير المشفرة الآن',
+  vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
+  vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
+  vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح الفولت',
+  vaultEncryptionOversizeNote: 'الملفات الأكبر من 50 ميجابايت تبقى داخل التطبيق بدون تشفير للحفاظ على سرعة الفتح',
+  backupProtection: 'النسخ الاحتياطي معطّل',
+  backupProtectionHint:
+    'لا يمكن استخراج ملفات التطبيق عبر ADB أو النسخ الاحتياطي السحابي (مفعّل دائمًا)',
+  pwLockoutMessage: 'محاولات كثيرة خاطئة — انتظر %1 ثانية',
+  pwLockoutShort: 'انتظر %1 ثانية قبل المحاولة مجددًا',
+
   // Private downloads (v2.4)
   downloadsFolder: 'التنزيلات',
   saveToGallery: 'حفظ في المعرض',

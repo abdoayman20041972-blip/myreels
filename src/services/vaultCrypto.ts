@@ -1,0 +1,284 @@
+import { Directory, File, Paths } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { gcm } from '@noble/ciphers/aes.js';
+import {
+  ENCRYPTED_SUFFIX,
+  GCM_NONCE_BYTES,
+  MASTER_KEY_BYTES,
+  THUMB_WIDTH_PX,
+  VAULT_MAGIC,
+  bytesToBase64,
+  bytesToHex,
+  displayNameOf,
+  encryptedNameOf,
+  hasVaultMagic,
+  hexToBytes,
+  imageMimeFor,
+  isEncryptedName,
+  shouldEncryptAtRest,
+  thumbNameOf,
+} from '../domain/vaultCrypto';
+import { vaultDirName, type VaultKind } from '../domain/mediaVault';
+import { appendErrorLog } from '../ui/errorLog';
+
+/**
+ * v4.2 — the ENCRYPTION service (device plumbing around domain/vaultCrypto).
+ *
+ * Threat model: the vault already lives in the app sandbox (invisible to
+ * every other app, the gallery and file managers — that part is the OS
+ * guarantee). What sandboxing alone does NOT stop:
+ *  - ADB backups / cloud backups pulling the whole files dir (also closed
+ *    off by android:allowBackup=false as of v4.2), and
+ *  - ROOT file managers browsing /data directly.
+ * AES-256-GCM at rest closes both: without the Keystore-held key the bytes
+ * are indistinguishable from noise, and the GCM tag makes silent tampering
+ * impossible (a modified file FAILS to decrypt instead of half-rendering).
+ *
+ * The master key is 32 random bytes generated once, stored via
+ * expo-secure-store (Android Keystore-encrypted). If the key is ever lost
+ * (device change without the files — they never travel anyway), encrypted
+ * entries fail to decrypt and are reported, never faked.
+ */
+
+const KEY_ALIAS = 'myreels.vault.master.v1';
+
+let masterKeyCache: Uint8Array | null = null;
+
+/** The Keystore-backed master key, created on first use. Never on disk. */
+async function getMasterKey(): Promise<Uint8Array> {
+  if (masterKeyCache) {
+    return masterKeyCache;
+  }
+  const stored = await SecureStore.getItemAsync(KEY_ALIAS);
+  if (stored && stored.length === MASTER_KEY_BYTES * 2) {
+    masterKeyCache = hexToBytes(stored);
+    return masterKeyCache;
+  }
+  const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
+  await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
+  masterKeyCache = fresh;
+  return masterKeyCache;
+}
+
+/** AES-256-GCM seal: magic + nonce + ciphertext||tag. */
+export async function encryptBytes(plain: Uint8Array): Promise<Uint8Array> {
+  const key = await getMasterKey();
+  const nonce = Crypto.getRandomBytes(GCM_NONCE_BYTES);
+  const sealed = gcm(key, nonce).encrypt(plain);
+  const out = new Uint8Array(VAULT_MAGIC.length + nonce.length + sealed.length);
+  out.set(VAULT_MAGIC, 0);
+  out.set(nonce, VAULT_MAGIC.length);
+  out.set(sealed, VAULT_MAGIC.length + nonce.length);
+  return out;
+}
+
+/** Unseal a whole encrypted payload (throws on bad magic or bad GCM tag). */
+export async function decryptBytes(payload: Uint8Array): Promise<Uint8Array> {
+  const headerLen = VAULT_MAGIC.length + GCM_NONCE_BYTES;
+  if (!hasVaultMagic(payload) || payload.length <= headerLen) {
+    throw new Error('not a myreels encrypted file');
+  }
+  const key = await getMasterKey();
+  const nonce = payload.slice(VAULT_MAGIC.length, headerLen);
+  const sealed = payload.slice(headerLen);
+  return gcm(key, nonce).decrypt(sealed);
+}
+
+/**
+ * Encrypts `source` (a plain vault file) into its `.mrlc` sibling in the SAME
+ * directory. Write-temp → verify-magic → move → delete-original, so a crash
+ * mid-way can never lose the plaintext before the ciphertext is proven good.
+ * Returns the encrypted file's uri, or null when the size cap says "keep
+ * plaintext" (caller keeps the file as a sandboxed-but-unencrypted entry).
+ */
+export async function encryptVaultFileAt(sourceUri: string): Promise<string | null> {
+  const source = new File(sourceUri);
+  if (!source.exists) {
+    throw new Error(`encrypt: source missing (${sourceUri})`);
+  }
+  if (!shouldEncryptAtRest(source.size, vaultKindForDir(sourceUri))) {
+    return null;
+  }
+  const dirUri = sourceUri.slice(0, sourceUri.lastIndexOf('/'));
+  const finalName = encryptedNameOf(source.name);
+  const target = new File(dirUri, finalName);
+  if (target.exists) {
+    // An interrupted earlier run left a ciphertext behind — never overwrite
+    // it blindly; surface the collision so the caller keeps the plaintext.
+    throw new Error(`encrypt: target already exists (${finalName})`);
+  }
+  const temp = new File(dirUri, `${finalName}.tmp`);
+  try {
+    await temp.write(await encryptBytes(await source.bytes()));
+    if (!temp.exists || !hasVaultMagic(await temp.bytes())) {
+      throw new Error('ciphertext verify failed');
+    }
+    await temp.move(target);
+    source.delete();
+    return target.uri;
+  } catch (error) {
+    try {
+      if (temp.exists) {
+        temp.delete();
+      }
+    } catch {
+      /* best effort */
+    }
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/** 'file:///…/myreels-vault-images/photo.jpg' -> 'images' (cap policy). */
+function vaultKindForDir(uri: string): 'images' | 'files' {
+  return uri.includes(vaultDirName('images')) ? 'images' : 'files';
+}
+/**
+ * Renders a small JPEG thumbnail from `sourceUri`, encrypts it and writes it
+ * as the `.thumb.mrlc` sibling of the (soon encrypted) photo. Best effort:
+ * failures are logged and simply leave the entry without a thumbnail (the
+ * grid falls back to decrypting the full photo).
+ */
+export async function writeEncryptedThumb(
+  sourceUri: string,
+  entryFinalName: string,
+): Promise<boolean> {
+  const dirUri = sourceUri.slice(0, sourceUri.lastIndexOf('/'));
+  const target = new File(dirUri, thumbNameOf(entryFinalName));
+  try {
+    const rendered = await manipulateAsync(
+      sourceUri,
+      [{ resize: { width: THUMB_WIDTH_PX } }],
+      { compress: 0.7, format: SaveFormat.JPEG },
+    );
+    try {
+      const plain = await new File(rendered.uri).bytes();
+      const temp = new File(dirUri, `${target.name}.tmp`);
+      await temp.write(await encryptBytes(plain));
+      if (!temp.exists || !hasVaultMagic(await temp.bytes())) {
+        throw new Error('thumb ciphertext verify failed');
+      }
+      if (target.exists) {
+        target.delete();
+      }
+      await temp.move(target);
+    } finally {
+      try {
+        const leftover = new File(rendered.uri);
+        if (leftover.exists) {
+          leftover.delete();
+        }
+      } catch {
+        /* best effort */
+      }
+    }
+    return true;
+  } catch (error) {
+    appendErrorLog({
+      message: `[vaultCrypto] thumb failed: ${(error as Error).message}`,
+      at: Date.now(),
+    });
+    return false;
+  }
+}
+
+/**
+ * Decrypts an encrypted vault file straight to an in-memory data URI for
+ * <Image> (grid thumbnails + the fullscreen viewer — plaintext NEVER hits
+ * the disk). Plaintext entries pass through with their file uri.
+ */
+export async function decryptToDataUri(uri: string): Promise<string> {
+  const name = uri.slice(uri.lastIndexOf('/') + 1);
+  if (!isEncryptedName(name)) {
+    return uri;
+  }
+  const plain = await decryptBytes(await new File(uri).bytes());
+  return `data:${imageMimeFor(displayNameOf(name))};base64,${bytesToBase64(plain)}`;
+}
+
+/**
+ * Decrypts an encrypted vault file into a plaintext TEMP file (app cache —
+ * still invisible to other apps) for the ONE case where the system needs a
+ * real file: the share sheet / gallery export. Returns the temp uri; the
+ * caller deletes it when the system flow is done.
+ */
+export async function decryptToTempFile(uri: string): Promise<string> {
+  const name = uri.slice(uri.lastIndexOf('/') + 1);
+  if (!isEncryptedName(name)) {
+    return uri;
+  }
+  const plain = await decryptBytes(await new File(uri).bytes());
+  const display = displayNameOf(name);
+  const temp = new File(Paths.cache, `myreels-tmp-${Date.now()}-${display}`);
+  await temp.write(plain);
+  return temp.uri;
+}
+
+/** Deletes a temp file produced by decryptToTempFile (best effort). */
+export function deleteTempFile(uri: string): void {
+  try {
+    const f = new File(uri);
+    if (f.exists && f.uri.startsWith(`${Paths.cache.uri}/`)) {
+      f.delete();
+    }
+  } catch {
+    /* best effort */
+  }
+}
+
+/** The sibling encrypted-thumbnail uri of a vault entry uri (pure path math). */
+export function thumbUriFor(entryUri: string): string {
+  const dir = entryUri.slice(0, entryUri.lastIndexOf('/'));
+  return `${dir}/${thumbNameOf(entryUri.slice(entryUri.lastIndexOf('/') + 1))}`;
+}
+
+/**
+ * Migrates a vault area to encrypted-at-rest: every plaintext entry (no
+ * .mrlc suffix) is encrypted in place (images also get an encrypted
+ * thumbnail first). Over-cap files stay plaintext and are counted in
+ * `skipped`. Safe to run repeatedly — it is a no-op when nothing is left.
+ */
+export async function migrateVaultToEncrypted(
+  kind: VaultKind,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ encrypted: number; failed: number; skipped: number }> {
+  const outcome = { encrypted: 0, failed: 0, skipped: 0 };
+  const dir = new Directory(Paths.document, vaultDirName(kind));
+  if (!dir.exists) {
+    return outcome;
+  }
+  const plainFiles: File[] = [];
+  for (const item of dir.list()) {
+    if (
+      item instanceof File &&
+      !item.name.endsWith(ENCRYPTED_SUFFIX) &&
+      !item.name.endsWith('.tmp')
+    ) {
+      plainFiles.push(item);
+    }
+  }
+  const total = plainFiles.length;
+  for (let i = 0; i < total; i += 1) {
+    const file = plainFiles[i];
+    try {
+      if (kind === 'images') {
+        await writeEncryptedThumb(file.uri, encryptedNameOf(file.name));
+      }
+      const finalUri = await encryptVaultFileAt(file.uri);
+      if (finalUri == null) {
+        outcome.skipped += 1; // over the cap — stays sandboxed plaintext
+      } else {
+        outcome.encrypted += 1;
+      }
+    } catch (error) {
+      outcome.failed += 1;
+      appendErrorLog({
+        message: `[vaultCrypto] migrate ${file.name} failed: ${(error as Error).message}`,
+        at: Date.now(),
+      });
+    }
+    onProgress?.(i + 1, total);
+  }
+  return outcome;
+}
