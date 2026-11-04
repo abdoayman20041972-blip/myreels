@@ -14,8 +14,8 @@ import sys
 import urllib.request
 
 API = "https://api.expo.dev/graphql"
-OLD_FULL = "glm5abdo/my-reels-"
-NEW_FULL = "abdo-ayman/my-reels-"
+OLD_FULL = "@glm5abdo/my-reels-"
+NEW_FULL = "@abdo-ayman/my-reels-"
 PACKAGE = "com.abdo.myreels"
 
 OLD_TOKEN = os.environ.get("EXPO_OLD_TOKEN")
