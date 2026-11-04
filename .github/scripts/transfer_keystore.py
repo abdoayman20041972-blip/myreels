@@ -66,7 +66,11 @@ def gql(token: str, query: str, variables: dict) -> dict:
         API,
         method="POST",
         data=json.dumps({"query": query, "variables": variables}).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "eas-cli/16.4.0",
+            "Authorization": f"Bearer {token}",
+        },
     )
     with urllib.request.urlopen(req, timeout=120) as r:
         body = json.loads(r.read())
@@ -96,14 +100,15 @@ app_id = new_app["id"]
 account_id = new_app["account"]["id"]
 creds_list = new_app.get("androidAppCredentials") or []
 
-# already transferred?
+# already transferred? (the DEFAULT keystore must match the original's sha256)
 for c in creds_list:
     for bc in c.get("androidAppBuildCredentialsList") or []:
-        ks = bc.get("androidKeystore")
-        if ks:
-            print("ALREADY_CONFIGURED build_credentials:", bc["name"],
+        ks = bc.get("androidKeystore") or {}
+        if bc.get("isDefault") and ks.get("sha256CertificateFingerprint") == picked.get("sha256CertificateFingerprint"):
+            print("ALREADY_DEFAULT build_credentials:", bc["name"],
                   "sha256:", ks.get("sha256CertificateFingerprint"))
             sys.exit(0)
+print("default keystore differs from the original — importing original...")
 
 # ---------- 3) create the keystore on the new account ----------
 mk = """
