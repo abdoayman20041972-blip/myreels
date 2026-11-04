@@ -6,7 +6,8 @@ Runs inside GitHub Actions. Tokens arrive via env vars:
   EXPO_NEW_TOKEN  - access token for the new account (abdo-ayman)
 
 Prints ONLY non-secret facts (ids, fingerprints, lengths). Never prints
-keystore bytes or passwords. Exits 0 when the keystore is in place.
+keystore bytes or passwords. Exits 0 when the original keystore is the
+default build credential on the new project.
 """
 import json
 import os
@@ -50,7 +51,7 @@ query($fullName: String!) {
   app {
     byFullName(fullName: $fullName) {
       id
-      account { id name }
+      ownerAccount { id name }
       androidAppCredentials {
         id
         androidAppBuildCredentialsList { id name isDefault androidKeystore { id sha256CertificateFingerprint } }
@@ -72,8 +73,11 @@ def gql(token: str, query: str, variables: dict) -> dict:
             "Authorization": f"Bearer {token}",
         },
     )
-    with urllib.request.urlopen(req, timeout=120) as r:
-        body = json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            body = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"HTTP {e.code}: {e.read().decode()[:400]}")
     if body.get("errors"):
         sys.exit("GraphQL errors: " + json.dumps(body["errors"])[:600])
     return body["data"]
@@ -97,7 +101,7 @@ new_app = gql(NEW_TOKEN, RESOLVE_NEW_Q, {"fullName": NEW_FULL})["app"]["byFullNa
 if not new_app:
     sys.exit("new app not found")
 app_id = new_app["id"]
-account_id = new_app["account"]["id"]
+account_id = new_app["ownerAccount"]["id"]
 creds_list = new_app.get("androidAppCredentials") or []
 
 # already transferred? (the DEFAULT keystore must match the original's sha256)
@@ -108,7 +112,7 @@ for c in creds_list:
             print("ALREADY_DEFAULT build_credentials:", bc["name"],
                   "sha256:", ks.get("sha256CertificateFingerprint"))
             sys.exit(0)
-print("default keystore differs from the original — importing original...")
+print("default keystore differs from the original - importing original...")
 
 # ---------- 3) create the keystore on the new account ----------
 mk = """
@@ -163,8 +167,18 @@ mutation($input: AndroidAppBuildCredentialsInput!, $androidAppCredentialsId: ID!
 }
 """
 bc = gql(NEW_TOKEN, mb, {
-    "input": {"name": "default", "isDefault": True, "keystoreId": ks["id"]},
+    "input": {"name": "Build Credentials (transferred from glm5abdo)", "isDefault": True, "keystoreId": ks["id"]},
     "androidAppCredentialsId": cred_id,
 })["androidAppBuildCredentials"]["createAndroidAppBuildCredentials"]
 print("BUILD_CREDENTIALS_CREATED:", bc["name"], "isDefault:", bc["isDefault"])
+
+sd = """
+mutation($id: ID!, $isDefault: Boolean!) {
+  androidAppBuildCredentials {
+    setDefault(id: $id, isDefault: $isDefault) { id isDefault }
+  }
+}
+"""
+gql(NEW_TOKEN, sd, {"id": bc["id"], "isDefault": True})
+print("SET_DEFAULT done")
 print("TRANSFER_COMPLETE")
