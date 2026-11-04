@@ -1,42 +1,80 @@
 name: EAS Build (Android APK)
 
+# Produces an installable APK when:
+#  - a push to main touches buildable code (workflow/docs/deploy-only pushes are skipped),
+#  - on the 1st of each month at 09:00 UTC — the EAS Free-plan build quota
+#    resets every calendar month, so this catches any commit that could not be
+#    built during the previous month (dedup-guarded to avoid wasting quota),
+#  - manually, via workflow_dispatch.
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - ".github/**"
+      - "**.md"
+      - "deploy/**"
+  schedule:
+    - cron: "0 9 1 * *"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Dedup guard for scheduled runs
+        id: dedup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          skip=false
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            last="$(gh api "repos/${{ github.repository }}/actions/workflows/eas-build.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')"
+            echo "last successful build: ${last:-none}"
+            if [ -n "$last" ] && [ "$last" = "${{ github.sha }}" ]; then
+              skip=true
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      - name: Skip notice
+        if: steps.dedup.outputs.skip == 'true'
+        run: echo "main @ ${GITHUB_SHA::7} was already built successfully — nothing new this month, build skipped to save quota."
+
       - name: Checkout
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/checkout@v4
 
       - name: Setup Node
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
       - name: Setup Java (Temurin 17)
+        if: steps.dedup.outputs.skip != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
       - name: Install dependencies
+        if: steps.dedup.outputs.skip != 'true'
         run: npm ci
 
       - name: Setup EAS
+        if: steps.dedup.outputs.skip != 'true'
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Build Android APK (preview profile)
+        if: steps.dedup.outputs.skip != 'true'
         run: eas build --platform android --profile preview --non-interactive --no-wait
 
       - name: Wait for the EAS build and record the APK URL
+        if: steps.dedup.outputs.skip != 'true'
         run: |
           echo "Waiting for the EAS build of ${GITHUB_SHA:0:7} to finish (poll every 60s, up to 5h)."
           matched=""
