@@ -15,6 +15,13 @@ import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPassword, verifyPassword } from '../services/hiddenFolder';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { normalizeCobaltServerUrl } from '../domain/cobalt';
+import {
+  COBALT_SERVERS_LIMIT,
+  legacyToServers,
+  parseServersJson,
+  serversToJson,
+  type CobaltServer,
+} from '../domain/cobaltServers';
 
 /**
  * Global settings (Phase 2): haptics, default speed and hide-watched are
@@ -109,12 +116,10 @@ type SettingsState = {
   hiddenPwFails: number;
   hiddenPwLockUntil: number;
 
-  // v2.3 — download server
-  /** Root URL of the user's self-hosted cobalt server ('' = the feature is
-   *  off and download-by-link works exactly as before). */
-  cobaltServerUrl: string;
-  /** Optional API key, for instances that require one. */
-  cobaltApiKey: string;
+  // v5.0 — download servers (ordered failover chain)
+  /** The user's cobalt servers, tried in order until one resolves the link.
+   * An empty list disables the server layer entirely. */
+  cobaltServers: CobaltServer[];
 
   hydrate: () => Promise<void>;
   /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
@@ -138,9 +143,12 @@ type SettingsState = {
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
   setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
 
-  /** Normalizes then persists; an empty string clears the server. */
-  setCobaltServer: (url: string) => Promise<void>;
-  setCobaltApiKey: (key: string) => Promise<void>;
+  /** Adds a normalized, non-duplicate server to the end of the chain.
+   * Returns false (and persists nothing) for an invalid URL, a duplicate
+   * or a full list. */
+  addCobaltServer: (url: string, apiKey?: string) => Promise<boolean>;
+  /** Removes the server with this exact (normalized) URL. */
+  removeCobaltServer: (url: string) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -190,8 +198,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
-  cobaltServerUrl: '',
-  cobaltApiKey: '',
+  cobaltServers: [],
 
   hydrate: async () => {
     const db = await openDatabase();
@@ -199,8 +206,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // haptics, speed, hideWatched, appLockEnabled, lockTimeoutSec,
     // hiddenFolderVisible, hiddenPwSalt, hiddenPwHash, accentColor,
     // showActionLabels, showFolderChip, showFilename, progressThickness,
-    // hiddenBiometricUnlock, dailyDeleteEnabled, cobaltServerUrl,
-    // cobaltApiKey.
+    // hiddenBiometricUnlock, dailyDeleteEnabled, cobaltServers (+ the
+    // legacy single-server keys for migration).
     // (v3.1: `muted` / `mute_on_launch` are deliberately NOT read — the mute
     // state is a session value that always starts silent on a cold start.)
     const [
@@ -221,8 +228,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteRaw,
       edgeGesturesRaw,
       blockScreenshotsRaw,
-      cobaltServerRaw,
-      cobaltKeyRaw,
+      cobaltServersRaw,
+      legacyServerRaw,
+      legacyKeyRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -241,6 +249,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
+      getSetting(db, SETTINGS_KEYS.cobaltServers),
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
     ]);
@@ -263,9 +272,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
-      // v2.3 — stored already normalized; a corrupt value is dropped.
-      cobaltServerUrl: (cobaltServerRaw && normalizeCobaltServerUrl(cobaltServerRaw)) || '',
-      cobaltApiKey: cobaltKeyRaw || '',
+      // v5.0 — the server list; a pre-v5 single server migrates in.
+      cobaltServers: await migrateCobaltServers(db, cobaltServersRaw, legacyServerRaw, legacyKeyRaw),
     });
   },
 
@@ -379,25 +387,34 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await setSetting(db, SETTINGS_KEYS.edgeGesturesEnabled, on ? '1' : '0');
   },
 
-  setCobaltServer: async (url) => {
-    const normalized = normalizeCobaltServerUrl(url) ?? '';
-    set({ cobaltServerUrl: normalized });
-    const db = await openDatabase();
-    if (normalized) {
-      await setSetting(db, SETTINGS_KEYS.cobaltServerUrl, normalized);
-    } else {
-      await deleteSetting(db, SETTINGS_KEYS.cobaltServerUrl);
+  addCobaltServer: async (url, apiKey) => {
+    const normalized = normalizeCobaltServerUrl(url);
+    if (!normalized) {
+      return false;
     }
+    const list = get().cobaltServers;
+    if (list.some((s) => s.url === normalized) || list.length >= COBALT_SERVERS_LIMIT) {
+      return false;
+    }
+    const key = apiKey?.trim();
+    const next = [...list, key ? { url: normalized, apiKey: key } : { url: normalized }];
+    set({ cobaltServers: next });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(next));
+    return true;
   },
 
-  setCobaltApiKey: async (key) => {
-    const trimmed = key.trim();
-    set({ cobaltApiKey: trimmed });
+  removeCobaltServer: async (url) => {
+    const next = get().cobaltServers.filter((s) => s.url !== url);
+    if (next.length === get().cobaltServers.length) {
+      return;
+    }
+    set({ cobaltServers: next });
     const db = await openDatabase();
-    if (trimmed) {
-      await setSetting(db, SETTINGS_KEYS.cobaltApiKey, trimmed);
+    if (next.length > 0) {
+      await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(next));
     } else {
-      await deleteSetting(db, SETTINGS_KEYS.cobaltApiKey);
+      await deleteSetting(db, SETTINGS_KEYS.cobaltServers);
     }
   },
 
@@ -459,6 +476,25 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ hiddenPwFails: 0, hiddenPwLockUntil: 0 });
   },
 }));
+
+/** Parses the stored list; the very first run after v2.3–v4.2 migrates the
+ * old single-server settings into it (and persists the result). */
+async function migrateCobaltServers(
+  db: Parameters<typeof setSetting>[0],
+  raw: string | null,
+  legacyUrl: string | null,
+  legacyKey: string | null,
+): Promise<CobaltServer[]> {
+  const stored = parseServersJson(raw);
+  if (stored.length > 0 || !legacyUrl) {
+    return stored;
+  }
+  const migrated = legacyToServers(legacyUrl, legacyKey);
+  if (migrated.length > 0) {
+    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(migrated)).catch(() => {});
+  }
+  return migrated;
+}
 
 /** Derived: a hidden-folder password exists. */
 export function hiddenHasPassword(s: Pick<SettingsState, 'hiddenPwHash'>): boolean {

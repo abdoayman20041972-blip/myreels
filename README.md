@@ -3,8 +3,10 @@
 A personal, offline, read-only Android app that plays your phone gallery videos in a
 TikTok-style vertical feed. Arabic UI, dark theme, portrait only.
 
-**Hard rules baked into the design:** the app never moves, renames, deletes or writes
-any media file. No network use. No analytics. All data stays on the device.
+**Hard rules baked into the design:** the app never moves, renames or deletes
+gallery media (hiding copies the file into the app sandbox first). No analytics.
+All data stays on the device. The only network use is what the user explicitly
+triggers: downloading by link, or browsing/searching GitHub.
 
 ## Features
 
@@ -28,6 +30,20 @@ any media file. No network use. No analytics. All data stays on the device.
   pinch 1x–4x, pan while zoomed with edge clamping, vertical swipe = next/previous.
 - **Clean screen mode**, **fullscreen for landscape videos**, loop playback,
   keep-awake while playing, immersive navigation bar in the feed.
+- **Download center (v5.0)** — settings → تنزيل برابط, three tabs:
+  - **رابط**: paste any direct video / page / m3u8 link; large range-capable files
+    download through a **parallel multi-connection engine** (up to 6 Range
+    requests, live speed readout, automatic single-connection fallback).
+  - **GitHub**: search repositories, browse their video files (git tree + release
+    assets) and download them straight into the app (public unauthenticated API,
+    rate limits phrased in Arabic).
+  - **الخوادم**: an ordered list of self-hosted **cobalt** servers (up to 5) with
+    automatic failover — a cloud instance plus the on-phone Termux instance
+    (`127.0.0.1:9000`) can coexist. Social links (TikTok/Instagram/X/YouTube…)
+    are resolved by the servers; everything else is parsed locally first.
+    Free-hosting + persistent-Termux guides live in [`deploy/`](deploy/).
+  - Finished downloads land in the **app-private sandbox** (folder «التنزيلات»)
+    and never touch the phone gallery.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
 ## Tech stack
@@ -103,4 +119,6 @@ array of video ids; new sync arrivals are inserted at activeIndex+3.
 ## Privacy
 
 Read-only video access (`READ_MEDIA_VIDEO`, blocked: write/images/audio/location).
-Nothing ever leaves the device — no network, no analytics, no telemetry.
+Nothing ever leaves the device on its own — no analytics, no telemetry. The only
+outbound requests are the ones the user starts themselves: link resolution and
+downloads (including the user's own cobalt servers), and GitHub search/browse.

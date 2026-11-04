@@ -1,19 +1,38 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
+import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
+import { resolveVideoOptions, startDownload, type DownloadHandle } from '@/services/downloader';
+import { listRepoVideoFiles, searchGithubRepos } from '@/services/github';
+import type { GhRepo, GhVideoFile } from '@/domain/github';
+import { COBALT_SERVERS_LIMIT } from '@/domain/cobaltServers';
+import { formatByteSize, formatSpeed } from '@/domain/downloadPlan';
+import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
+import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
-import { resolveVideoOptions, startDownload, type DownloadHandle } from '@/services/downloader';
-import { normalizeCobaltServerUrl } from '@/domain/cobalt';
-import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
 
 /**
- * v3.0 — settings sub-page body: تنزيل برابط (direct link, quality picker,
- * progress + cancel, self-hosted cobalt server). The whole download flow now
- * lives here instead of bloating the main settings page.
+ * v5.0 — settings sub-page body: the download center, three tabs.
+ *
+ * - رابط: the link flow since v2.3, now running on the parallel
+ *   multi-connection engine with a live speed readout.
+ * - GitHub: search repositories, browse their video files (git tree +
+ *   release assets) and download them straight into the app.
+ * - الخوادم: the ordered cobalt server list (up to 5) tried with automatic
+ *   failover, plus a free-hosting help card.
  */
+
+type Tab = 'link' | 'github' | 'servers';
+
+const TAB_OPTIONS: readonly SegmentOption<Tab>[] = [
+  { value: 'link', label: strings.tabLink },
+  { value: 'github', label: strings.tabGithub },
+  { value: 'servers', label: strings.tabServers },
+];
+
 function noVideoMessage(reason: NoVideoReason): string {
   switch (reason) {
     case 'stream':
@@ -53,68 +72,55 @@ function noVideoMessage(reason: NoVideoReason): string {
 
 export function DownloadGroup(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
-  const cobaltServerUrl = useSettingsStore((s) => s.cobaltServerUrl);
-  const cobaltApiKey = useSettingsStore((s) => s.cobaltApiKey);
-  const setCobaltServer = useSettingsStore((s) => s.setCobaltServer);
-  const setCobaltApiKey = useSettingsStore((s) => s.setCobaltApiKey);
 
+  const [tab, setTab] = useState<Tab>('link');
+
+  // ── Link tab ───────────────────────────────────────────────────────
   const [link, setLink] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const busy = analyzing || downloading;
   const [progress, setProgress] = useState<number | null>(null);
+  const [speed, setSpeed] = useState<number | null>(null);
   const handleRef = useRef<DownloadHandle | null>(null);
   const [options, setOptions] = useState<VideoCandidate[] | null>(null);
 
-  // v2.3 — cobalt server drafts: typed locally, committed on blur so we do
-  // not hit the DB on every keystroke. Re-synced with the store via React's
-  // documented "adjust state during render" pattern (hydration, commits).
-  const [serverDraft, setServerDraft] = useState(cobaltServerUrl);
-  const [keyDraft, setKeyDraft] = useState(cobaltApiKey);
-  const [syncedServer, setSyncedServer] = useState(cobaltServerUrl);
-  if (syncedServer !== cobaltServerUrl) {
-    setSyncedServer(cobaltServerUrl);
-    setServerDraft(cobaltServerUrl);
-  }
-  const [syncedKey, setSyncedKey] = useState(cobaltApiKey);
-  if (syncedKey !== cobaltApiKey) {
-    setSyncedKey(cobaltApiKey);
-    setKeyDraft(cobaltApiKey);
-  }
+  // ── GitHub tab ─────────────────────────────────────────────────────
+  const [ghQuery, setGhQuery] = useState('');
+  const [ghSearching, setGhSearching] = useState(false);
+  const [ghRepos, setGhRepos] = useState<GhRepo[] | null>(null);
+  const [ghRepo, setGhRepo] = useState<GhRepo | null>(null);
+  const [ghFiles, setGhFiles] = useState<GhVideoFile[] | null>(null);
+  const [ghLoadingFiles, setGhLoadingFiles] = useState(false);
+  const [ghTruncated, setGhTruncated] = useState(false);
 
-  const commitServer = async () => {
-    const raw = serverDraft.trim();
-    if (!raw) {
-      await setCobaltServer('');
-      return;
-    }
-    const normalized = normalizeCobaltServerUrl(raw);
-    if (!normalized) {
-      showToast(strings.cobaltInvalidServerToast);
-      return; // keep the draft so the user can fix the typo
-    }
-    setServerDraft(normalized);
-    await setCobaltServer(normalized);
-    showToast(strings.cobaltSavedToast);
-  };
-
-  const commitKey = async () => {
-    await setCobaltApiKey(keyDraft);
-  };
+  // ── Servers tab ────────────────────────────────────────────────────
+  const servers = useSettingsStore((s) => s.cobaltServers);
+  const addCobaltServer = useSettingsStore((s) => s.addCobaltServer);
+  const removeCobaltServer = useSettingsStore((s) => s.removeCobaltServer);
+  const [serverDraft, setServerDraft] = useState('');
+  const [keyDraft, setKeyDraft] = useState('');
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const runDownload = async (candidate: VideoCandidate) => {
     setOptions(null);
+    setGhFiles(null);
     setProgress(null);
+    setSpeed(null);
     setDownloading(true);
-    // v2.3.2 — a download in flight suppresses the app-lock re-engaging on
-    // resume (the user hops out to grab links and straight back in).
+    // A download in flight suppresses the app-lock re-engaging on resume
+    // (the user hops out to grab links and straight back in).
     useUiStore.getState().setDownloadActive(true);
-    const handle = startDownload(candidate, setProgress);
+    const handle = startDownload(candidate, (ratio, speedBps) => {
+      setProgress(ratio);
+      setSpeed(speedBps ?? null);
+    });
     handleRef.current = handle;
     const outcome = await handle.result;
     handleRef.current = null;
     setDownloading(false);
     setProgress(null);
+    setSpeed(null);
     useUiStore.getState().setDownloadActive(false);
     if (outcome.status === 'ok') {
       setLink('');
@@ -134,12 +140,8 @@ export function DownloadGroup(): React.JSX.Element {
 
   const onDownloadPress = async () => {
     setAnalyzing(true);
-    // v2.3 — pass the configured cobalt server (if any) to the resolver.
     const s = useSettingsStore.getState();
-    const cobalt = s.cobaltServerUrl
-      ? { serverUrl: s.cobaltServerUrl, apiKey: s.cobaltApiKey || undefined }
-      : undefined;
-    const outcome = await resolveVideoOptions(link, cobalt);
+    const outcome = await resolveVideoOptions(link, s.cobaltServers);
     setAnalyzing(false);
     switch (outcome.status) {
       case 'ok':
@@ -163,100 +165,358 @@ export function DownloadGroup(): React.JSX.Element {
     }
   };
 
+  // ── GitHub flows ───────────────────────────────────────────────────
+  const ghSearch = async () => {
+    if (!ghQuery.trim()) {
+      return;
+    }
+    setGhSearching(true);
+    setGhRepo(null);
+    setGhFiles(null);
+    const outcome = await searchGithubRepos(ghQuery);
+    setGhSearching(false);
+    if (outcome.status === 'ok') {
+      setGhRepos(outcome.repos);
+      if (outcome.repos.length === 0) {
+        showToast(strings.ghNoResults);
+      }
+    } else if (outcome.status === 'rate-limited') {
+      showToast(strings.ghRateLimitedToast);
+    } else {
+      showToast(
+        outcome.error.message
+          ? `${strings.ghSearchFailedToast} (${outcome.error.message})`
+          : strings.ghSearchFailedToast,
+      );
+    }
+  };
+
+  const ghOpenRepo = async (repo: GhRepo) => {
+    setGhRepo(repo);
+    setGhFiles(null);
+    setGhLoadingFiles(true);
+    const outcome = await listRepoVideoFiles({ owner: repo.owner, repo: repo.repo });
+    setGhLoadingFiles(false);
+    if (outcome.status === 'ok') {
+      setGhFiles(outcome.files);
+      setGhTruncated(outcome.truncated);
+    } else if (outcome.status === 'rate-limited') {
+      showToast(strings.ghRateLimitedToast);
+      setGhRepo(null);
+    } else if (outcome.status === 'not-found') {
+      showToast(strings.ghRepoNotFound);
+      setGhRepo(null);
+    } else {
+      showToast(strings.ghFilesFailedToast);
+      setGhRepo(null);
+    }
+  };
+
+  const ghDownload = (file: GhVideoFile) => {
+    void runDownload({
+      url: file.url,
+      label: file.name,
+      height: null,
+      kind: 'file',
+      filename: file.name,
+    });
+  };
+
+  // ── Servers flows ──────────────────────────────────────────────────
+  const addServer = async (url: string, apiKey?: string) => {
+    const ok = await addCobaltServer(url, apiKey);
+    if (ok) {
+      setServerDraft('');
+      setKeyDraft('');
+      showToast(strings.serversAddedToast);
+      return;
+    }
+    if (!url.trim()) {
+      showToast(strings.cobaltInvalidServerToast);
+      return;
+    }
+    const list = useSettingsStore.getState().cobaltServers;
+    showToast(
+      list.length >= COBALT_SERVERS_LIMIT
+        ? strings.serversFullToast
+        : list.some((s) => s.url === url.trim())
+          ? strings.serversDuplicateToast
+          : strings.cobaltInvalidServerToast,
+    );
+  };
+
+  const treeFiles = (ghFiles ?? []).filter((f) => f.source === 'tree');
+  const releaseFiles = (ghFiles ?? []).filter((f) => f.source === 'release');
+
   return (
     <SettingsSection title={strings.downloadSection}>
-      <Text style={styles.valueSecondary}>{strings.downloadHint}</Text>
-      <TextInput
-        style={styles.input}
-        value={link}
-        onChangeText={(t) => { setLink(t); setOptions(null); }}
-        placeholder={strings.downloadPlaceholder}
-        placeholderTextColor={colors.disabled}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        editable={!busy}
-      />
-      {downloading ? (
-        <View style={styles.qualityList}>
-          <Text style={styles.value}>
-            {progress !== null ? `${strings.downloading} ${Math.round(progress * 100)}%` : strings.downloading}
-          </Text>
-          <Pressable style={styles.button} onPress={cancelDownload}>
-            <Text style={styles.buttonText}>{strings.downloadCancelDownload}</Text>
-          </Pressable>
-        </View>
-      ) : options ? (
-        <View style={styles.qualityList}>
-          <Text style={styles.value}>{strings.downloadChooseQuality}</Text>
-          {options.map((o, i) => (
-            <Pressable
-              key={o.url}
-              style={[styles.button, busy && styles.buttonDisabled]}
-              disabled={busy}
-              onPress={() => void runDownload(o)}
-            >
-              <Text style={styles.buttonText}>
-                {o.label}{options.filter((x) => x.label === o.label).length > 1 ? ` (${i + 1})` : ''}
-              </Text>
-            </Pressable>
-          ))}
-          <Pressable style={styles.button} onPress={() => setOptions(null)}>
-            <Text style={styles.buttonText}>{strings.downloadCancel}</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable
-          style={[styles.button, (busy || !link.trim()) && styles.buttonDisabled]}
-          onPress={() => void onDownloadPress()}
-          disabled={busy || !link.trim()}
-        >
-          <Text style={styles.buttonText}>{analyzing ? strings.downloadAnalyzing : strings.downloadButton}</Text>
-        </Pressable>
-      )}
+      <SegmentedControl options={TAB_OPTIONS} selected={tab} onSelect={setTab} />
+      <View style={styles.tabBody}>
+        {tab === 'link' ? (
+          <>
+            <Text style={styles.hint}>{strings.downloadHint}</Text>
+            <TextInput
+              style={styles.input}
+              value={link}
+              onChangeText={(t) => {
+                setLink(t);
+                setOptions(null);
+              }}
+              placeholder={strings.downloadPlaceholder}
+              placeholderTextColor={colors.disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              editable={!busy}
+            />
+            {downloading ? (
+              <View style={styles.card}>
+                <Text style={styles.value}>
+                  {progress !== null
+                    ? `${strings.downloading} ${Math.round(progress * 100)}%${speed != null ? ` · ${formatSpeed(speed)}` : ''}`
+                    : strings.downloading}
+                </Text>
+                <Pressable style={styles.button} onPress={cancelDownload}>
+                  <Text style={styles.buttonText}>{strings.downloadCancelDownload}</Text>
+                </Pressable>
+              </View>
+            ) : options ? (
+              <View style={styles.card}>
+                <Text style={styles.value}>{strings.downloadChooseQuality}</Text>
+                {options.map((o, i) => (
+                  <Pressable
+                    key={o.url}
+                    style={[styles.button, busy && styles.buttonDisabled]}
+                    disabled={busy}
+                    onPress={() => void runDownload(o)}
+                  >
+                    <Text style={styles.buttonText}>
+                      {o.label}
+                      {options.filter((x) => x.label === o.label).length > 1 ? ` (${i + 1})` : ''}
+                    </Text>
+                  </Pressable>
+                ))}
+                <Pressable style={styles.button} onPress={() => setOptions(null)}>
+                  <Text style={styles.buttonText}>{strings.downloadCancel}</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                style={[styles.button, (busy || !link.trim()) && styles.buttonDisabled]}
+                onPress={() => void onDownloadPress()}
+                disabled={busy || !link.trim()}
+              >
+                <Text style={styles.buttonText}>
+                  {analyzing ? strings.downloadAnalyzing : strings.downloadButton}
+                </Text>
+              </Pressable>
+            )}
+          </>
+        ) : null}
 
-      {/* v2.3 — self-hosted cobalt server: unlocks TikTok/Instagram/X/… links. */}
-      <Text style={styles.valueSecondary}>{strings.cobaltServerHint}</Text>
-      <TextInput
-        style={styles.input}
-        value={serverDraft}
-        onChangeText={setServerDraft}
-        onEndEditing={() => void commitServer()}
-        placeholder={strings.cobaltServerPlaceholder}
-        placeholderTextColor={colors.disabled}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        accessibilityLabel={strings.cobaltServerPlaceholder}
-      />
-      <TextInput
-        style={[styles.input, styles.inputGap]}
-        value={keyDraft}
-        onChangeText={setKeyDraft}
-        onEndEditing={() => void commitKey()}
-        placeholder={strings.cobaltApiKeyPlaceholder}
-        placeholderTextColor={colors.disabled}
-        autoCapitalize="none"
-        autoCorrect={false}
-        accessibilityLabel={strings.cobaltApiKeyPlaceholder}
-      />
+        {tab === 'github' ? (
+          <>
+            <Text style={styles.hint}>{strings.ghSearchHint}</Text>
+            <TextInput
+              style={styles.input}
+              value={ghQuery}
+              onChangeText={setGhQuery}
+              onSubmitEditing={() => void ghSearch()}
+              placeholder={strings.ghSearchPlaceholder}
+              placeholderTextColor={colors.disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!ghSearching && !ghLoadingFiles && !downloading}
+            />
+            {ghRepo == null ? (
+              <Pressable
+                style={[styles.button, (ghSearching || !ghQuery.trim()) && styles.buttonDisabled]}
+                onPress={() => void ghSearch()}
+                disabled={ghSearching || !ghQuery.trim()}
+              >
+                <Text style={styles.buttonText}>{ghSearching ? strings.ghSearching : strings.ghSearchButton}</Text>
+              </Pressable>
+            ) : (
+              <Pressable style={styles.button} onPress={() => setGhRepo(null)}>
+                <Text style={styles.buttonText}>{strings.ghBackToResults}</Text>
+              </Pressable>
+            )}
+
+            {ghSearching || ghLoadingFiles ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator size="small" color={colors.textSecondary} />
+                <Text style={styles.hint}>{ghSearching ? strings.ghSearching : strings.ghLoadingFiles}</Text>
+              </View>
+            ) : null}
+
+            {ghRepo != null && ghFiles != null ? (
+              <>
+                {ghTruncated ? <Text style={styles.warn}>{strings.ghFilesTruncated}</Text> : null}
+                {ghFiles.length === 0 ? <Text style={styles.hint}>{strings.ghNoFiles}</Text> : null}
+                {treeFiles.length > 0 ? <Text style={styles.sectionLabel}>{strings.ghFromTree}</Text> : null}
+                {treeFiles.map((f) => (
+                  <Pressable key={f.url} style={styles.row} onPress={() => ghDownload(f)} disabled={downloading}>
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {f.name}
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
+                        {f.path}
+                      </Text>
+                    </View>
+                    <Text style={styles.rowMeta}>{formatByteSize(f.sizeBytes)}</Text>
+                  </Pressable>
+                ))}
+                {releaseFiles.length > 0 ? <Text style={styles.sectionLabel}>{strings.ghFromReleases}</Text> : null}
+                {releaseFiles.map((f) => (
+                  <Pressable key={f.url} style={styles.row} onPress={() => ghDownload(f)} disabled={downloading}>
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {f.name}
+                      </Text>
+                    </View>
+                    <Text style={styles.rowMeta}>{formatByteSize(f.sizeBytes)}</Text>
+                  </Pressable>
+                ))}
+              </>
+            ) : null}
+
+            {ghRepo == null && ghRepos != null && !ghSearching ? (
+              ghRepos.length === 0 ? (
+                <Text style={styles.hint}>{strings.ghNoResults}</Text>
+              ) : (
+                ghRepos.map((r) => (
+                  <Pressable
+                    key={`${r.owner}/${r.repo}`}
+                    style={styles.row}
+                    onPress={() => void ghOpenRepo(r)}
+                    disabled={downloading}
+                  >
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {r.owner}/{r.repo}
+                      </Text>
+                      {r.description ? (
+                        <Text style={styles.rowSub} numberOfLines={2}>
+                          {r.description}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {r.stars > 0 ? (
+                      <View style={styles.stars}>
+                        <Icon name="star-outline" size={14} color={colors.textSecondary} />
+                        <Text style={styles.rowMeta}>{r.stars}</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                ))
+              )
+            ) : null}
+
+            {downloading ? (
+              <View style={styles.card}>
+                <Text style={styles.value}>
+                  {progress !== null
+                    ? `${strings.downloading} ${Math.round(progress * 100)}%${speed != null ? ` · ${formatSpeed(speed)}` : ''}`
+                    : strings.downloading}
+                </Text>
+                <Pressable style={styles.button} onPress={cancelDownload}>
+                  <Text style={styles.buttonText}>{strings.downloadCancelDownload}</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === 'servers' ? (
+          <>
+            <Text style={styles.hint}>{strings.serversHint}</Text>
+            {servers.map((server) => (
+              <View key={server.url} style={styles.row}>
+                <View style={styles.rowMain}>
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {server.url}
+                  </Text>
+                  {server.apiKey ? <Text style={styles.rowSub}>{strings.serverWithKey}</Text> : null}
+                </View>
+                <Pressable
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.serverRemoveLabel}
+                  onPress={() => {
+                    void removeCobaltServer(server.url).then(() => showToast(strings.serversRemovedToast));
+                  }}
+                >
+                  <Icon name="trash-outline" size={20} color={colors.accent} />
+                </Pressable>
+              </View>
+            ))}
+            {servers.length === 0 ? <Text style={styles.hint}>{strings.serversEmpty}</Text> : null}
+
+            <TextInput
+              style={styles.input}
+              value={serverDraft}
+              onChangeText={setServerDraft}
+              placeholder={strings.serversAddPlaceholder}
+              placeholderTextColor={colors.disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            <TextInput
+              style={styles.input}
+              value={keyDraft}
+              onChangeText={setKeyDraft}
+              placeholder={strings.serversKeyPlaceholder}
+              placeholderTextColor={colors.disabled}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <Pressable
+              style={[styles.button, !serverDraft.trim() && styles.buttonDisabled]}
+              disabled={!serverDraft.trim()}
+              onPress={() => void addServer(serverDraft, keyDraft || undefined)}
+            >
+              <Text style={styles.buttonText}>{strings.serversAddButton}</Text>
+            </Pressable>
+            <Pressable style={styles.button} onPress={() => void addServer('127.0.0.1:9000')}>
+              <Text style={styles.buttonText}>{strings.serversAddTermux}</Text>
+            </Pressable>
+
+            <Pressable style={styles.helpHeader} onPress={() => setHelpOpen(!helpOpen)}>
+              <Icon name="help-circle-outline" size={20} color={colors.textSecondary} />
+              <Text style={styles.helpTitle}>{strings.serversHelpTitle}</Text>
+            </Pressable>
+            {helpOpen ? (
+              <View style={styles.helpCard}>
+                <Text style={styles.helpBody}>{strings.serversHelpBody}</Text>
+                <Text style={styles.helpBody}>{strings.serversHelpRepoNote}</Text>
+              </View>
+            ) : null}
+          </>
+        ) : null}
+      </View>
     </SettingsSection>
   );
 }
 
 const styles = StyleSheet.create({
-  value: {
-    color: colors.text,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    paddingHorizontal: spacing.sm,
+  tabBody: {
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
   },
-  valueSecondary: {
+  hint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
+    lineHeight: 18,
+  },
+  warn: {
+    color: colors.accent,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    paddingHorizontal: spacing.sm,
   },
   input: {
     backgroundColor: colors.elevated,
@@ -272,12 +532,21 @@ const styles = StyleSheet.create({
     textAlign: 'left',
     writingDirection: 'ltr',
   },
-  inputGap: {
-    marginTop: spacing.sm,
-  },
-  qualityList: {
+  card: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    marginHorizontal: spacing.sm,
+    padding: spacing.md,
     gap: spacing.sm,
-    paddingVertical: spacing.sm,
+  },
+  value: {
+    color: colors.text,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    textAlign: 'left',
+    writingDirection: 'ltr',
   },
   button: {
     backgroundColor: colors.elevated,
@@ -297,5 +566,88 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    marginHorizontal: spacing.sm,
+    padding: spacing.md,
+    minHeight: hitTarget,
+  },
+  rowMain: {
+    flex: 1,
+  },
+  rowTitle: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  rowSub: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+    marginTop: 2,
+  },
+  rowMeta: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+  },
+  stars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sectionLabel: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.sm,
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  helpHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingTop: spacing.md,
+    minHeight: hitTarget,
+  },
+  helpTitle: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    flex: 1,
+  },
+  helpCard: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    marginHorizontal: spacing.sm,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  helpBody: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    lineHeight: 19,
+    textAlign: 'right',
   },
 });

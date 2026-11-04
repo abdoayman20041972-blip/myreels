@@ -21,26 +21,34 @@ import {
   normalizeCobaltServerUrl,
   type CobaltConfig,
   type CobaltMapped,
+  type CobaltReason,
 } from '../domain/cobalt';
+import { pickFailoverReason, type CobaltServer } from '../domain/cobaltServers';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
 import { moveIntoPrivate, probeDimensions, probeDurationMs, deletePrivateFile } from './privateStore';
+import { startParallelFileDownload } from './parallelDownload';
 import { useLibraryStore } from '../state/libraryStore';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
- * Download by link (v2.3). Three resolution layers, best first:
+ * Download by link. Resolution layers, best first:
  * 1. Direct video files and unencrypted HLS playlists.
  * 2. Pages that publish their own video URLs (Open Graph / <video> / JSON-LD).
- * 3. The user's self-hosted cobalt server, when configured in settings —
- *    that is what unlocks TikTok, Instagram, X, YouTube, Facebook and the
- *    rest of the JavaScript-built platforms. Social links go to cobalt FIRST
- *    (local parsing is useless there); every other link only falls back to it
- *    when the page itself published nothing.
+ * 3. The user's cobalt servers (v3.0: an ordered LIST — cloud instance,
+ *    on-phone Termux instance, backups…) tried one after another until one
+ *    resolves the link. That is what unlocks TikTok, Instagram, X, YouTube
+ *    and the rest of the JavaScript-built platforms. Social links go to the
+ *    servers FIRST (local parsing is useless there); every other link only
+ *    falls back to them when the page itself published nothing.
  *
  * v2.4: finished downloads move into the APP-PRIVATE storage and appear in
  * the in-app "التنزيلات" folder — they never touch the phone gallery, so no
  * media permission is needed to download.
+ *
+ * v3.0: direct file downloads run through the parallel multi-connection
+ * engine first (Range requests) and fall back to a single connection when
+ * the server can't do ranges. Progress optionally carries a live speed.
  */
 
 type ResolveOutcome =
@@ -60,6 +68,12 @@ export type DownloadHandle = {
   result: Promise<DownloadOutcome>;
   cancel: () => Promise<void>;
 };
+
+/**
+ * Progress callback: ratio in [0, 1] (null when the server hides the total
+ * size) plus the live speed in bytes/second when the parallel engine runs.
+ */
+type DownloadProgress = (ratio: number | null, speedBps?: number | null) => void;
 
 const MAX_HTML_BYTES = 5_000_000;
 const MIN_VIDEO_BYTES = 1024;
@@ -149,7 +163,7 @@ async function resolveLocally(parsed: URL): Promise<ResolveOutcome> {
   return await finishResolve(found, html);
 }
 
-/** Layer 3: ask the user's self-hosted cobalt server to resolve the link. */
+/** Asks ONE cobalt server to resolve the link. */
 async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<CobaltMapped> {
   const base = normalizeCobaltServerUrl(cfg.serverUrl);
   if (!base) {
@@ -190,6 +204,27 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
 }
 
 /**
+ * v3.0 — walks the server list in order; the first server that resolves the
+ * link wins. Every failure reason is kept so the caller can pick the most
+ * meaningful one for the whole chain.
+ */
+type ServersOutcome =
+  | { status: 'ok'; candidates: VideoCandidate[] }
+  | { status: 'error'; reasons: CobaltReason[] };
+
+async function resolveViaServers(link: string, servers: readonly CobaltServer[]): Promise<ServersOutcome> {
+  const reasons: CobaltReason[] = [];
+  for (const server of servers) {
+    const mapped = await resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey });
+    if (mapped.status === 'ok') {
+      return { status: 'ok', candidates: mapped.candidates };
+    }
+    reasons.push(mapped.reason);
+  }
+  return { status: 'error', reasons };
+}
+
+/**
  * v2.4 — a finished temp/cache file moves into the private downloads area,
  * gets its metadata probed (best effort), and is registered in the library
  * under the in-app "التنزيلات" folder.
@@ -215,43 +250,52 @@ async function saveToPrivateDownloads(tempUri: string, preferredName: string): P
   }
 }
 
-export async function resolveVideoOptions(input: string, cobalt?: CobaltConfig): Promise<ResolveOutcome> {
+export async function resolveVideoOptions(
+  input: string,
+  servers?: CobaltServer[],
+): Promise<ResolveOutcome> {
   const parsed = parseHttpUrl(input);
   if (!parsed) {
     return { status: 'invalid-url' };
   }
   try {
     const link = parsed.toString();
-    const cfg = cobalt && cobalt.serverUrl.trim() ? cobalt : null;
+    const chain = servers && servers.length > 0 ? servers : null;
 
-    // Social platforms build their players with JavaScript — the cobalt server
-    // is the only layer that can see through them, so it goes first.
-    if (cfg && isSocialVideoHost(parsed.hostname)) {
-      const viaServer = await resolveViaCobalt(link, cfg);
-      if (viaServer.status === 'ok') {
-        return { status: 'ok', candidates: viaServer.candidates };
+    // Social platforms build their players with JavaScript — the cobalt
+    // servers are the only layer that can see through them, so they go first.
+    if (chain && isSocialVideoHost(parsed.hostname)) {
+      const viaServers = await resolveViaServers(link, chain);
+      if (viaServers.status === 'ok') {
+        return { status: 'ok', candidates: viaServers.candidates };
       }
       const local = await resolveLocally(parsed);
       if (local.status === 'ok') {
         return local;
       }
-      // Both failed: the server's reason is the more specific one for socials.
-      return local.status === 'no-video' ? { status: 'no-video', reason: viaServer.reason } : local;
+      // Everything failed: the servers' combined reason is the most specific
+      // one for socials.
+      return local.status === 'no-video'
+        ? { status: 'no-video', reason: pickFailoverReason(viaServers.reasons) }
+        : local;
     }
 
     const local = await resolveLocally(parsed);
-    if (local.status !== 'no-video' || !cfg) {
+    if (local.status !== 'no-video' || !chain) {
       return local;
     }
-    // The page published nothing downloadable — give the cobalt server a
-    // chance before giving up, and let its specific reason replace a generic
+    // The page published nothing downloadable — give the servers a chance
+    // before giving up, and let their specific reason replace a generic
     // "unknown" (e.g. private content, rate limit, bad API key).
-    const viaServer = await resolveViaCobalt(link, cfg);
-    if (viaServer.status === 'ok') {
-      return { status: 'ok', candidates: viaServer.candidates };
+    const viaServers = await resolveViaServers(link, chain);
+    if (viaServers.status === 'ok') {
+      return { status: 'ok', candidates: viaServers.candidates };
     }
-    if (local.reason === 'unknown' && viaServer.reason !== 'cobalt-no-video') {
-      return { status: 'no-video', reason: viaServer.reason };
+    if (local.reason === 'unknown' && viaServers.reasons.length > 0) {
+      const combined = pickFailoverReason(viaServers.reasons);
+      if (combined !== 'cobalt-no-video') {
+        return { status: 'no-video', reason: combined };
+      }
     }
     return local;
   } catch (error) {
@@ -263,45 +307,85 @@ export async function resolveVideoOptions(input: string, cobalt?: CobaltConfig):
 
 /**
  * Starts a cancellable download with progress. `onProgress` gets a ratio in
- * [0, 1], or null when the server does not report the total size.
+ * [0, 1] (null when the server does not report the total size) and, while
+ * the parallel engine runs, the live speed in bytes/second.
+ *
+ * Direct files go through the parallel multi-connection engine first; when
+ * the server cannot serve byte ranges (or the parallel attempt fails), the
+ * classic single connection takes over.
  */
-function startFileDownload(candidate: VideoCandidate, onProgress?: (ratio: number | null) => void): DownloadHandle {
+function startFileDownload(candidate: VideoCandidate, onProgress?: DownloadProgress): DownloadHandle {
   const url = candidate.url;
   let cancelled = false;
-  let resumable: LegacyFS.DownloadResumable | null = null;
+  let activeCancel: (() => Promise<void>) | null = null;
+  let tempUri: string | null = null;
+  let filename = '';
+
+  const finish = async (): Promise<DownloadOutcome> => {
+    const info = await LegacyFS.getInfoAsync(tempUri as string);
+    if (!info.exists || info.size < MIN_VIDEO_BYTES) {
+      throw new Error('invalid downloaded file (too small to be a video)');
+    }
+    await saveToPrivateDownloads(tempUri as string, filename);
+    return { status: 'ok', filename };
+  };
+
+  /** The v2.x single-connection path, kept as the fallback. */
+  const singleConnection = async (): Promise<DownloadOutcome> => {
+    const resumable = LegacyFS.createDownloadResumable(
+      url,
+      tempUri as string,
+      { headers: { 'User-Agent': UA } },
+      (p) => {
+        onProgress?.(p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : null);
+      },
+    );
+    activeCancel = async () => {
+      try {
+        await resumable.cancelAsync();
+      } catch {
+        /* already finished or cancelled */
+      }
+    };
+    const result = await resumable.downloadAsync();
+    if (cancelled) {
+      return { status: 'cancelled' };
+    }
+    if (!result || result.status < 200 || result.status >= 300) {
+      throw new Error(`HTTP ${result?.status ?? 'unknown'}`);
+    }
+    return await finish();
+  };
 
   const run = async (): Promise<DownloadOutcome> => {
-    let tempUri: string | null = null;
     try {
       const dir = `${LegacyFS.cacheDirectory ?? ''}myreels-downloads/`;
       await LegacyFS.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
       // v2.3: the cobalt server knows the real name (tunnel URLs do not).
-      const filename = candidate.filename
+      filename = candidate.filename
         ? uniqueFilenameFromName(candidate.filename)
         : filenameFromUrl(new URL(url));
       tempUri = `${dir}${filename}`;
-      resumable = LegacyFS.createDownloadResumable(
-        url,
-        tempUri,
-        { headers: { 'User-Agent': UA } },
-        (p) => {
-          onProgress?.(p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : null);
-        },
-      );
-      const result = await resumable.downloadAsync();
-      if (cancelled) {
+
+      // v3.0 — parallel multi-connection engine (Range requests).
+      const parallel = startParallelFileDownload(url, tempUri, (ratio, speedBps) => {
+        onProgress?.(ratio, speedBps);
+      });
+      activeCancel = parallel.cancel;
+      const par = await parallel.result;
+      if (par.status === 'ok') {
+        if (cancelled) {
+          return { status: 'cancelled' };
+        }
+        return await finish();
+      }
+      if (par.status === 'cancelled') {
         return { status: 'cancelled' };
       }
-      if (!result || result.status < 200 || result.status >= 300) {
-        throw new Error(`HTTP ${result?.status ?? 'unknown'}`);
+      if (par.status === 'failed') {
+        logFailure(par.error); // diagnostics; the fallback may still succeed
       }
-      // Guard against error pages saved under a .mp4 name.
-      const info = await LegacyFS.getInfoAsync(result.uri);
-      if (!info.exists || info.size < MIN_VIDEO_BYTES) {
-        throw new Error('invalid downloaded file (too small to be a video)');
-      }
-      await saveToPrivateDownloads(result.uri, filename);
-      return { status: 'ok', filename };
+      return await singleConnection();
     } catch (error) {
       if (cancelled) {
         return { status: 'cancelled' };
@@ -320,16 +404,12 @@ function startFileDownload(candidate: VideoCandidate, onProgress?: (ratio: numbe
     result: run(),
     cancel: async () => {
       cancelled = true;
-      try {
-        await resumable?.cancelAsync();
-      } catch {
-        /* already finished or cancelled */
-      }
+      await activeCancel?.();
     },
   };
 }
 
-function startHlsDownload(mediaUrl: string, onProgress?: (ratio: number | null) => void): DownloadHandle {
+function startHlsDownload(mediaUrl: string, onProgress?: DownloadProgress): DownloadHandle {
   const job = downloadHlsToCache(mediaUrl, onProgress);
   const run = async (): Promise<DownloadOutcome> => {
     let uri: string | null = null;
@@ -363,7 +443,7 @@ function startHlsDownload(mediaUrl: string, onProgress?: (ratio: number | null) 
 }
 
 /** Entry point used by the UI: dispatches on the candidate kind. */
-export function startDownload(candidate: VideoCandidate, onProgress?: (ratio: number | null) => void): DownloadHandle {
+export function startDownload(candidate: VideoCandidate, onProgress?: DownloadProgress): DownloadHandle {
   return candidate.kind === 'hls'
     ? startHlsDownload(candidate.url, onProgress)
     : startFileDownload(candidate, onProgress);
