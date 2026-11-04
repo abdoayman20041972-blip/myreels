@@ -12,9 +12,12 @@ import {
 } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, spacing, absoluteFill } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
+import { formatClock } from '@/domain/seekGestures';
+import { partitionAppOnly } from '@/domain/videoSort';
+import { strings } from '@/ui/strings.ar';
 import type { VideoRow } from '@/data/types';
 
 /**
@@ -30,12 +33,22 @@ import type { VideoRow } from '@/data/types';
  * top-center — "هذا الفيديو داخل التطبيق فقط".
  *
  * v3.0 — PERFORMANCE REBUILD (the "selection is very slow on big folders"
- * fix): the grid is a VIRTUALIZED FlatList now (numColumns=3, only the
- * visible window is mounted) and every cell is React.memo'd with stable
- * handlers, so toggling a checkmark re-renders exactly ONE cell instead of
- * the whole library. A 10,000-video folder now costs the same as a
+ * fix): the grid is a VIRTUALIZED FlatList now, and every cell is React.memo'd
+ * with stable handlers, so toggling a checkmark re-renders exactly ONE cell
+ * instead of the whole library. A 10,000-video folder now costs the same as a
  * 30-video one.
+ *
+ * v4.1 — SECTIONED FOLDER VIEW: with `separateAppOnly` the list is chunked
+ * into ROWS of 3 (a single-column FlatList of rows — full-width items are
+ * impossible under numColumns) and a divider row is inserted between the
+ * gallery group and the app-only group, so one folder view shows: regular
+ * videos first, then a labeled divider, then the «خاص بالتطبيق» videos.
+ * Virtualization is unchanged: rows mount lazily exactly like the old
+ * numColumns cells did. The duration badge also moved to formatClock so a
+ * 2h movie reads "2:00:00", not "120:00".
  */
+
+const GRID_COLUMNS = 3;
 
 type GridSelection = {
   active: boolean;
@@ -56,7 +69,16 @@ type VideoGridProps = {
   refreshControl?: React.ReactElement | null;
   keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
   style?: StyleProp<{ flex?: number }>;
+  /** v4.1: partition the list into gallery-then-app-only groups with a
+   * labeled full-width divider between them (folder detail view). The input
+   * order inside each group is preserved (it comes from sortVideos). */
+  separateAppOnly?: boolean;
 };
+
+/** One virtualized list item: a row of up to 3 cells, or the divider. */
+type GridRow =
+  | { kind: 'cells'; key: string; cells: VideoRow[] }
+  | { kind: 'divider'; key: string; count: number };
 
 type ThumbState = { uri: string | null; failed: boolean };
 
@@ -93,12 +115,7 @@ function ThumbCell({
     };
   }, [video.id, video.uri]);
 
-  const durationLabel = useMemo(() => {
-    const total = Math.max(0, Math.floor(video.duration_ms / 1000));
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
-  }, [video.duration_ms]);
+  const durationLabel = useMemo(() => formatClock(video.duration_ms), [video.duration_ms]);
 
   // Phase 5 — watched-progress fraction (null = no bar).
   const progress = useMemo(
@@ -185,6 +202,22 @@ const GridCell = memo(function GridCell({
   );
 });
 
+/** v4.1 — the full-width divider between the gallery and app-only groups. */
+function AppOnlyDivider({ count }: { count: number }): React.JSX.Element {
+  const accent = useAccent();
+  return (
+    <View style={styles.divider}>
+      <View style={styles.dividerLine} />
+      <View style={styles.dividerBadge}>
+        <Icon name="shield-checkmark" size={14} color={accent} />
+        <Text style={styles.dividerText}>{strings.appOnlySectionTitle}</Text>
+        <Text style={[styles.dividerCount, { color: accent }]}>{count}</Text>
+      </View>
+      <View style={styles.dividerLine} />
+    </View>
+  );
+}
+
 export function VideoGrid({
   videos,
   commentCounts,
@@ -195,40 +228,76 @@ export function VideoGrid({
   refreshControl,
   keyboardShouldPersistTaps,
   style,
+  separateAppOnly = false,
 }: VideoGridProps): React.JSX.Element {
   const selecting = selection?.active === true;
 
-  const renderItem = useCallback(
-    ({ item }: { item: VideoRow }) => (
-      <GridCell
-        video={item}
-        counts={commentCounts}
-        selectable={selecting}
-        selected={selecting && selection ? selection.isSelected(item.id) : false}
-        onPress={selecting && selection ? selection.onToggle : onVideoPress}
-        onLongPress={onVideoLongPress}
-      />
-    ),
+  // v4.1 — chunk into rows (of GRID_COLUMNS) so a full-width divider can sit
+  // between the two groups. Keys come from the row's first video id, so a
+  // selection toggle never re-keys the list (stable memo cells stay mounted).
+  const rows = useMemo<GridRow[]>(() => {
+    const { regular, appOnly } = separateAppOnly
+      ? partitionAppOnly(videos)
+      : { regular: videos, appOnly: [] as VideoRow[] };
+    const out: GridRow[] = [];
+    const pushRows = (list: VideoRow[], prefix: string): void => {
+      for (let i = 0; i < list.length; i += GRID_COLUMNS) {
+        out.push({
+          kind: 'cells',
+          key: `${prefix}:${list[i].id}`,
+          cells: list.slice(i, i + GRID_COLUMNS),
+        });
+      }
+    };
+    pushRows(regular, 'r');
+    if (separateAppOnly && regular.length > 0 && appOnly.length > 0) {
+      out.push({ kind: 'divider', key: 'divider:app-only', count: appOnly.length });
+    }
+    pushRows(appOnly, 'a');
+    return out;
+  }, [videos, separateAppOnly]);
+
+  const renderRow = useCallback(
+    ({ item }: { item: GridRow }) => {
+      if (item.kind === 'divider') {
+        return <AppOnlyDivider count={item.count} />;
+      }
+      return (
+        <View style={styles.row}>
+          {item.cells.map((video) => (
+            <GridCell
+              key={video.id}
+              video={video}
+              counts={commentCounts}
+              selectable={selecting}
+              selected={selecting && selection ? selection.isSelected(video.id) : false}
+              onPress={selecting && selection ? selection.onToggle : onVideoPress}
+              onLongPress={onVideoLongPress}
+            />
+          ))}
+        </View>
+      );
+    },
     [selecting, selection, onVideoPress, onVideoLongPress, commentCounts],
   );
 
-  const keyExtractor = useCallback((item: VideoRow) => item.id, []);
+  const keyExtractor = useCallback((item: GridRow) => item.key, []);
 
   return (
     <FlatList
       style={style}
-      data={videos}
+      data={rows}
       keyExtractor={keyExtractor}
-      renderItem={renderItem}
-      numColumns={3}
-      // v3.0: virtualization tuning — ~30 cells (10 rows) cover the viewport
-      // plus scroll-ahead; the rest mount as the user scrolls.
-      initialNumToRender={30}
-      maxToRenderPerBatch={15}
+      renderItem={renderRow}
+      // v4.1: single-column list of rows; counts are ROWS now (3 cells
+      // each): ~9 rows cover the viewport + scroll-ahead, matching the old
+      // 30-cell (10-row) window.
+      initialNumToRender={9}
+      maxToRenderPerBatch={5}
       windowSize={5}
       updateCellsBatchingPeriod={40}
       removeClippedSubviews
-      contentContainerStyle={[styles.gridContent, contentContainerStyle]}
+      contentContainerStyle={contentContainerStyle}
       refreshControl={refreshControl ?? undefined}
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       showsVerticalScrollIndicator={false}
@@ -239,12 +308,47 @@ export function VideoGrid({
 const CELL_GAP = 2;
 
 const styles = StyleSheet.create({
-  gridContent: {
+  row: {
+    // Each row carries its own gutter so the FlatList content container stays
+    // caller-owned (padding from contentContainerStyle, gap here).
+    flexDirection: 'row',
     marginHorizontal: -CELL_GAP / 2,
   },
+  divider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+    marginHorizontal: -CELL_GAP / 2,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  dividerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  dividerText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+  },
+  dividerCount: {
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.sm,
+  },
   cellWrap: {
-    // In numColumns mode every column gets an equal flex share.
-    flex: 1 / 3,
+    // Inside a row View: every cell keeps an equal flex share.
+    flex: 1 / GRID_COLUMNS,
     padding: CELL_GAP / 2,
   },
   cell: {

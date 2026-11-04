@@ -12,6 +12,7 @@ import { useWatchTracker } from './useWatchTracker';
 import { useFeedStoreInstance } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -34,6 +35,9 @@ import { colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
  */
 const SKELETON_DELAY_MS = 400;
 const KEEP_AWAKE_TAG = 'feed-active';
+/** v4.1 — mid-playback stall indicator: sub-350ms buffering blips (common on
+ * local files right after a seek) must not flash a spinner. */
+const STALL_INDICATOR_DELAY_MS = 350;
 
 /** Phase 5 — double-tap like burst: icon size and its centering offset. */
 const HEART_ICON_SIZE = 84;
@@ -86,6 +90,10 @@ export const VideoItem = memo(function VideoItem({
   const [hasError, setHasError] = useState(false);
   const [ready, setReady] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
+  // v4.1 — long-video support: a debounced mid-playback stall indicator,
+  // separate from the initial-load skeleton (a 2h movie that hits an
+  // unbuffered region shows "still working" feedback, not a dead freeze).
+  const [stalled, setStalled] = useState(false);
   const [trackSize, setTrackSize] = useState<{ width: number; height: number } | null>(null);
   // v2.2 — bottom info block metrics (block + folder chip heights) used to
   // raise the side action rail so «المزيد» meets the folder-name row.
@@ -96,6 +104,10 @@ export const VideoItem = memo(function VideoItem({
   // itself lives in the feed-level PowerGestureLayer since v3.6.)
   const isSeeking = useGestureOverlayStore((s) => s.seek != null);
   const viewRef = useRef<VideoView | null>(null);
+  // v4.1 — mirrors `ready` for the statusChange listener (its effect only
+  // re-runs on [player], so a `ready` closure would go stale after the first
+  // ready). Tells a mid-playback rebuffer apart from the initial load.
+  const readyRef = useRef(false);
   // Phase 4 — resume long videos: latest video row for the statusChange
   // listener (its effect only re-runs on [player], so a closure would go
   // stale after a store update), and a once-per-video resume latch so the
@@ -116,15 +128,11 @@ export const VideoItem = memo(function VideoItem({
       p.muted = useSettingsStore.getState().muted;
       p.preservesPitch = true;
       p.timeUpdateEventInterval = 0.5;
-      // v3.2 — explicit buffering policy (the defaults starve high-bitrate
-      // local files while two neighbors preload): buffer a fat 30s forward
-      // window, resume after just 1.5s of buffer, and prioritize TIME over
-      // the byte-size threshold so 4K files are not throttled by their size.
-      p.bufferOptions = {
-        preferredForwardBufferDuration: 30,
-        minBufferForPlayback: 1.5,
-        prioritizeTimeOverSizeThreshold: true,
-      };
+      // v4.1 — ADAPTIVE buffering (was one-size-fits-all v3.2 values): the
+      // policy comes from the row's known duration_ms, so a long movie gets a
+      // 90s forward cushion + 3s resume gate while reels keep the snappy 30s /
+      // 1.5s profile. Re-asserted in the activation effect below.
+      p.bufferOptions = bufferPolicyForDuration(video ? video.duration_ms : 0);
     },
   );
 
@@ -144,7 +152,9 @@ export const VideoItem = memo(function VideoItem({
     const statusSub = player.addListener('statusChange', ({ status }) => {
       if (status === 'readyToPlay') {
         setReady(true);
+        readyRef.current = true;
         setHasError(false);
+        setStalled(false);
         const track = player.videoTrack;
         if (track && track.size.width > 0) {
           setTrackSize({ width: track.size.width, height: track.size.height });
@@ -168,9 +178,20 @@ export const VideoItem = memo(function VideoItem({
             }
           }
         }
+      } else if (status === 'loading') {
+        // v4.1 — expo-video 58 has no 'buffering' status: a mid-playback
+        // rebuffer re-enters 'loading' (media3 STATE_BUFFERING → LOADING).
+        // Only a stall AFTER the first readyToPlay shows the pill — the
+        // initial load is covered by the skeleton.
+        if (readyRef.current) {
+          setStalled(true);
+        }
       } else if (status === 'error') {
         setHasError(true);
         setIsPlaying(false);
+        setStalled(false);
+      } else if (status === 'idle') {
+        setStalled(false);
       }
     });
     const playingSub = player.addListener('playingChange', ({ isPlaying: playing }) => {
@@ -192,6 +213,8 @@ export const VideoItem = memo(function VideoItem({
   useEffect(() => {
     setHasError(false);
     setReady(false);
+    readyRef.current = false;
+    setStalled(false);
     setTrackSize(null);
     resumedRef.current = false;
     heartOpacity.setValue(0); // Phase 5: never leak a burst into the next video
@@ -219,15 +242,11 @@ export const VideoItem = memo(function VideoItem({
     if (isActive && !locked && feedStore.getState().screenFocused) {
       // Re-apply the creation props too: a source replace (app-only toggle)
       // must not leave a stale loop/pitch/update-interval/buffer policy
-      // behind.
+      // behind. v4.1: the buffer policy follows the (possibly changed) row.
       player.loop = true;
       player.preservesPitch = true;
       player.timeUpdateEventInterval = 0.5;
-      player.bufferOptions = {
-        preferredForwardBufferDuration: 30,
-        minBufferForPlayback: 1.5,
-        prioritizeTimeOverSizeThreshold: true,
-      };
+      player.bufferOptions = bufferPolicyForDuration(video.duration_ms);
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
       void player.play();
@@ -277,6 +296,20 @@ export const VideoItem = memo(function VideoItem({
     const timer = setTimeout(() => setShowSkeleton(true), SKELETON_DELAY_MS);
     return () => clearTimeout(timer);
   }, [isActive, ready, videoId]);
+
+  // v4.1 — debounced stall indicator: sub-350ms buffering blips (common
+  // right after a seek on local files) never flash; the pill appears only
+  // when a stall OUTLIVES the blip window, and hides the moment buffering
+  // ends. Gated to the ACTIVE item — neighbors preload silently.
+  const [showStall, setShowStall] = useState(false);
+  useEffect(() => {
+    if (!stalled) {
+      setShowStall(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowStall(true), STALL_INDICATOR_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [stalled]);
 
   // Center play icon fades in on pause, out on play. Hidden while seeking —
   // the drag pauses the player, and a play button under the time bubble
@@ -447,6 +480,17 @@ export const VideoItem = memo(function VideoItem({
         </View>
       ) : null}
 
+      {/* v4.1 — mid-playback stall pill (long videos): a compact spinner in
+          the center while the player refills its buffer, so an unbuffered
+          seek region reads as "working", not as a frozen frame. */}
+      {showStall && isActive && !hasError && ready ? (
+        <View style={styles.skeleton} pointerEvents="none">
+          <View style={styles.stallPill}>
+            <ActivityIndicator size="small" color={colors.text} />
+          </View>
+        </View>
+      ) : null}
+
       {/* v2.1 — bottom scrim + info block (folder chip above the video name).
           Replaces the old bare filename caption. */}
       {!cleanMode && !hasError ? (
@@ -538,6 +582,16 @@ const styles = StyleSheet.create({
     ...absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  stallPill: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
   },
   centerIcon: {
     ...absoluteFill,

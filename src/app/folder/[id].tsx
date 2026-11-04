@@ -430,6 +430,7 @@ export default function FolderDetailScreen() {
           onVideoLongPress={handleVideoLongPress}
           selection={selection.active ? selection : null}
           contentContainerStyle={styles.gridWrap}
+          separateAppOnly
         />
       )}
 

@@ -1,4 +1,4 @@
-import { SORT_MODES, nextSortMode, sortVideos, type SortMode } from '../domain/videoSort';
+import { SORT_MODES, nextSortMode, sortVideos, partitionAppOnly, type SortMode } from '../domain/videoSort';
 
 /**
  * Phase 5 — folder-detail sorting. 'newest' must reproduce the previous
@@ -72,5 +72,51 @@ describe('nextSortMode', () => {
       mode = nextSortMode(mode);
     }
     expect(seen).toEqual([...SORT_MODES, 'newest']);
+  });
+});
+
+describe('partitionAppOnly (v4.1 folder sectioning)', () => {
+  type SectionItem = { id: string; is_private: 0 | 1 };
+
+  it('splits gallery rows first, app-only rows second, preserving order', () => {
+    const list: SectionItem[] = [
+      { id: 'g1', is_private: 0 },
+      { id: 'p1', is_private: 1 },
+      { id: 'g2', is_private: 0 },
+      { id: 'p2', is_private: 1 },
+      { id: 'g3', is_private: 0 },
+    ];
+    const { regular, appOnly } = partitionAppOnly(list);
+    expect(regular.map((v) => v.id)).toEqual(['g1', 'g2', 'g3']);
+    expect(appOnly.map((v) => v.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('keeps relative order inside each group (input comes from sortVideos)', () => {
+    const sorted: (Item & { is_private: 0 | 1 })[] = sortVideos(ITEMS, 'newest').map((v) => ({
+      ...v,
+      is_private: 0 as const,
+    }));
+    sorted[1].is_private = 1; // the middle item becomes app-only
+    const { regular, appOnly } = partitionAppOnly(sorted);
+    expect(regular.map((v) => v.id)).toEqual([sorted[0].id, sorted[2].id]);
+    expect(appOnly.map((v) => v.id)).toEqual([sorted[1].id]);
+  });
+
+  it('handles all-app-only, all-gallery and empty lists', () => {
+    expect(partitionAppOnly([{ id: 'p', is_private: 1 }]).regular).toEqual([]);
+    expect(partitionAppOnly([{ id: 'g', is_private: 0 }]).appOnly).toEqual([]);
+    expect(partitionAppOnly([])).toEqual({ regular: [], appOnly: [] });
+  });
+
+  it('never mutates the input array', () => {
+    const input: SectionItem[] = [
+      { id: 'a', is_private: 1 },
+      { id: 'b', is_private: 0 },
+    ];
+    partitionAppOnly(input);
+    expect(input).toEqual([
+      { id: 'a', is_private: 1 },
+      { id: 'b', is_private: 0 },
+    ]);
   });
 });

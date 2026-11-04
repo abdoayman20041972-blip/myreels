@@ -62,6 +62,8 @@ export const strings = {
   // Empty states
   emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',
   emptyFolder: 'لا توجد فيديوهات في هذا المجلد.',
+  // v4.1 — folder grid section divider (app-only group)
+  appOnlySectionTitle: 'فيديوهات خاصة بالتطبيق',
   emptyLiked: 'لم تعجب بأي فيديو بعد. اضغط على القلب في الفيد.',
   emptyUnseenFolder: 'شاهدت كل فيديوهات هذا المجلد.',
   emptyUnseenGeneral:

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
-import { PROGRESS_RTL, fractionFromX } from '@/domain/seekGestures';
+import { PROGRESS_RTL, fractionFromX, formatClock } from '@/domain/seekGestures';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
 import { colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
@@ -17,13 +17,9 @@ import { colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
  *   grows it to 12dp for aiming.
  * - time label while dragging keeps LTR digit order.
  * - fill color follows the user's accent color.
+ * - v4.1: the time label uses formatClock (h:mm:ss above an hour) — a 2h
+ *   movie must not read "120:00" while dragging.
  */
-function formatTime(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 
 type ProgressBarProps = {
   player: VideoPlayer | null;
@@ -91,7 +87,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
     <View style={styles.wrapper}>
       {touching ? (
         <Text style={styles.timeLabel}>
-          {formatTime(shownFraction * durationMs)} / {formatTime(durationMs)}
+          {formatClock(shownFraction * durationMs)} / {formatClock(durationMs)}
         </Text>
       ) : null}
       <GestureDetector gesture={pan}>
