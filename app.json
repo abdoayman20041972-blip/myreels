@@ -10,7 +10,7 @@
     "platforms": [
       "android"
     ],
-    "owner": "glm5abdo",
+    "owner": "abdo-ayman",
     "android": {
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
@@ -81,7 +81,7 @@
     },
     "extra": {
       "eas": {
-        "projectId": "1c2f3b37-49e2-4454-b9b7-20d71f4b415f"
+        "projectId": "5c2886a6-a5b0-47a7-9fbf-ae48b71e3d76"
       }
     }
   }
