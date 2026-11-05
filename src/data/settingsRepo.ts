@@ -35,6 +35,8 @@ export const SETTINGS_KEYS = {
   cobaltServers: 'cobalt_servers',
   // v5.1 — share-in auto download
   autoDownloadOnShare: 'auto_download_on_share',
+  // v5.1.1 — local notifications for background download results
+  downloadNotificationsEnabled: 'download_notifications_enabled',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
   // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery

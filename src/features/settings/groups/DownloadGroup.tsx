@@ -88,6 +88,10 @@ export function DownloadGroup(): React.JSX.Element {
   const queueItems = useDownloadQueueStore((s) => s.items);
   const autoDownloadOnShare = useSettingsStore((s) => s.autoDownloadOnShare);
   const setAutoDownloadOnShare = useSettingsStore((s) => s.setAutoDownloadOnShare);
+  const downloadNotificationsEnabled = useSettingsStore((s) => s.downloadNotificationsEnabled);
+  const setDownloadNotificationsEnabled = useSettingsStore(
+    (s) => s.setDownloadNotificationsEnabled,
+  );
 
   // ── Servers tab ────────────────────────────────────────────────────
   const servers = useSettingsStore((s) => s.cobaltServers);
@@ -683,6 +687,30 @@ export function DownloadGroup(): React.JSX.Element {
               <Switch
                 value={autoDownloadOnShare}
                 onValueChange={(v) => void setAutoDownloadOnShare(v)}
+                trackColor={{ false: colors.border, true: colors.accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            {/* v5.1.1 — heads-up banners for downloads that finish or fail
+                while the user is inside another app (share-in flow). */}
+            <View style={styles.toggleRow}>
+              <View style={styles.rowMain}>
+                <Text style={styles.rowTitle}>{strings.downloadNotifications}</Text>
+                <Text style={styles.rowSub}>{strings.downloadNotificationsHint}</Text>
+              </View>
+              <Switch
+                value={downloadNotificationsEnabled}
+                onValueChange={(v) => {
+                  void setDownloadNotificationsEnabled(v);
+                  if (v) {
+                    // Enabling the feature is the natural moment to ask for
+                    // the Android 13+ POST_NOTIFICATIONS permission.
+                    void import('@/services/downloadNotifications').then((m) =>
+                      m.ensureDownloadNotificationPermission(),
+                    );
+                  }
+                }}
                 trackColor={{ false: colors.border, true: colors.accent }}
                 thumbColor="#FFFFFF"
               />

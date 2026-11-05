@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -34,7 +34,7 @@ import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
-import { ShareInOverlay } from '@/features/share/ShareInOverlay';
+import { startDownloadNotifications } from '@/services/downloadNotifications';
 import { useShareInStore } from '@/state/shareInStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -61,6 +61,9 @@ export default function RootLayout() {
         await readVideoPermission();
         await clearShareCache();
         startSyncListeners();
+        // v5.1.1 — heads-up local notifications for downloads that settle
+        // while the user is back inside another app (share-in flow).
+        startDownloadNotifications();
         // v3.5 — vault listing for the folders-tab cards (photos/files).
         // Pure sandbox directory reads: no scanner, no auto-import — the
         // vault fills ONLY through its in-screen add button.
@@ -138,10 +141,10 @@ export default function RootLayout() {
     }
   }, [booted, fontsLoaded]);
 
-  // v5.1 — links shared INTO the app: the native layer (plugins/share-intent)
+  // v5.1.1 — links shared INTO the app: the native layer (plugins/share-intent)
   // rewrites the Android share intent into a myreels://share-in?text=… deep
   // link. This listener (initial URL on cold start + live events while
-  // running) feeds the share-in download card.
+  // running) feeds the FULL-SCREEN share page (src/app/share-in.tsx).
   useEffect(() => {
     const handle = (url: string) => useShareInStore.getState().handleIncomingUrl(url);
     void Linking.getInitialURL().then((url) => {
@@ -152,6 +155,28 @@ export default function RootLayout() {
     const sub = Linking.addEventListener('url', ({ url }) => handle(url));
     return () => sub.remove();
   }, []);
+
+  // v5.1.1 — a live share session always lands on the share page: this
+  // covers the lock-replay path (shares stashed while locked re-open the
+  // page the moment the user unlocks) and re-shares that arrive while a
+  // previous session is still visible.
+  const shareVisible = useShareInStore((s) => s.visible);
+  const shareUrls = useShareInStore((s) => s.urls);
+  const router = useRouter();
+  useEffect(() => {
+    if (shareVisible && shareUrls.length > 0) {
+      router.navigate('/share-in');
+    }
+  }, [shareVisible, shareUrls, router]);
+
+  // Shares that arrived while the app was locked are replayed on unlock
+  // (previously owned by the removed ShareInOverlay).
+  const locked = useLockStore((s) => s.locked);
+  useEffect(() => {
+    if (!locked) {
+      useShareInStore.getState().releasePending();
+    }
+  }, [locked]);
 
   // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
   // the app content renders BLACK in screenshots, screen recording and
@@ -216,7 +241,7 @@ export default function RootLayout() {
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
-          {/* v5.1 — navigation sink for shares from other apps. */}
+          {/* v5.1.1 — full-screen landing page for shares from other apps. */}
           <Stack.Screen name="share-in" />
         </Stack>
       </>
@@ -229,9 +254,8 @@ export default function RootLayout() {
         <ErrorBoundary>
           <StatusBar style="light" />
           {renderContent()}
-          {/* v5.1 — share-in card, BELOW the lock gate: a locked phone covers
-              it and replays the share on unlock. */}
-          <ShareInOverlay />
+          {/* v5.1.1 — the share-in overlay became a full page; the lock gate
+              still covers everything while the app is locked. */}
           <AppLockGate />
           <ToastHost />
         </ErrorBoundary>

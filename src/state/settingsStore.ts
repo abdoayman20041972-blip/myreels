@@ -122,8 +122,13 @@ type SettingsState = {
   cobaltServers: CobaltServer[];
 
   /** v5.1 — shares from other apps start downloading immediately, without
-   * waiting for the overlay's download button. Persisted, default OFF. */
+   * waiting for the share page's download button. Persisted, default OFF. */
   autoDownloadOnShare: boolean;
+
+  /** v5.1.1 — local notifications for downloads that finish or fail while
+   * the user is inside ANOTHER app (e.g. a heads-up «فشل التنزيل» banner
+   * over Instagram). Persisted, default ON. */
+  downloadNotificationsEnabled: boolean;
 
   hydrate: () => Promise<void>;
   /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
@@ -155,6 +160,7 @@ type SettingsState = {
   removeCobaltServer: (url: string) => Promise<void>;
 
   setAutoDownloadOnShare: (on: boolean) => Promise<void>;
+  setDownloadNotificationsEnabled: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -208,6 +214,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   autoDownloadOnShare: false, // v5.1 — default OFF
 
+  downloadNotificationsEnabled: true, // v5.1.1 — default ON
+
   hydrate: async () => {
     const db = await openDatabase();
     // Deterministic order — tests rely on it:
@@ -240,6 +248,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       legacyServerRaw,
       legacyKeyRaw,
       autoShareRaw,
+      downloadNotifRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -262,6 +271,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
       getSetting(db, SETTINGS_KEYS.autoDownloadOnShare),
+      getSetting(db, SETTINGS_KEYS.downloadNotificationsEnabled),
     ]);
     set({
       hydrated: true,
@@ -285,6 +295,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       // v5.0 — the server list; a pre-v5 single server migrates in.
       cobaltServers: await migrateCobaltServers(db, cobaltServersRaw, legacyServerRaw, legacyKeyRaw),
       autoDownloadOnShare: autoShareRaw === '1', // v5.1 — default OFF
+      downloadNotificationsEnabled: downloadNotifRaw !== '0', // v5.1.1 — default ON
     });
   },
 
@@ -433,6 +444,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ autoDownloadOnShare: on });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.autoDownloadOnShare, on ? '1' : '0');
+  },
+
+  setDownloadNotificationsEnabled: async (on) => {
+    set({ downloadNotificationsEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.downloadNotificationsEnabled, on ? '1' : '0');
   },
 
   setHiddenPassword: async (pw) => {

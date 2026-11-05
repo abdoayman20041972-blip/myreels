@@ -5,14 +5,17 @@ import { useLockStore } from './lockStore';
 import { useSettingsStore } from './settingsStore';
 
 /**
- * Share-in flow (v5.1): another app shares a link to MyReels → the native
+ * Share-in flow (v5.1.1): another app shares a link to MyReels → the native
  * layer rewrites the Android ACTION_SEND into a myreels://share-in?text=…
- * deep link (plugins/share-intent.js) → the root layout hands it here.
+ * deep link (plugins/share-intent.js) → the root layout hands it here and
+ * navigates to the FULL-SCREEN share page (src/app/share-in.tsx).
  *
- * The overlay shows the link(s) with one big download button; the optional
+ * The page shows the link(s) with one big download button; the optional
  * «التنزيل التلقائي عند المشاركة» setting starts the download without the
  * press. Shares that arrive while the app is locked are stashed and
- * replayed the moment the user unlocks.
+ * replayed the moment the user unlocks. While the user is back in the
+ * sharing app (Instagram…), download failures/successes raise local
+ * notifications (services/downloadNotifications.ts).
  */
 
 const SHARE_IN_HOST = 'share-in';

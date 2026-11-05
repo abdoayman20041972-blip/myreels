@@ -215,6 +215,13 @@ export const useDownloadQueueStore = create<DownloadQueueState>()((set, get) => 
       if (added > 0) {
         set({ items: nextItems });
         pump();
+        // v5.1.1 — downloads may settle while the user is back in another
+        // app (share-in flow); make sure the failure/success notification
+        // can actually be shown (Android 13+ POST_NOTIFICATIONS). Dynamic
+        // import keeps the store free of a service-level cycle.
+        void import('../services/downloadNotifications')
+          .then((m) => m.ensureDownloadNotificationPermission())
+          .catch(() => {});
       }
       return { added, skipped };
     },

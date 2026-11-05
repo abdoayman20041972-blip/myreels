@@ -3,7 +3,7 @@ const { withAndroidManifest, withMainActivity } = require('expo/config-plugins')
 /**
  * MyReels share-in (v5.1) — makes the app a target of the Android share
  * sheet for plain text (the ACTION_SEND / ACTION_SEND_MULTIPLE intent
- * filters themselves come from app.json). This plugin rewrites the shared
+ * filters themselves are added below). This plugin rewrites the shared
  * text into a myreels://share-in?text=… deep link so the JS layer receives
  * it through the standard Linking pipeline — no native module, no extra
  * JS dependency:
@@ -11,11 +11,14 @@ const { withAndroidManifest, withMainActivity } = require('expo/config-plugins')
  *  - COLD START (onCreate): the activity intent is REPLACED (setIntent)
  *    before React reads the initial URL, so the deep link arrives as the
  *    app's initial URL.
- *  - WARM START (onNewIntent): an ACTION_VIEW intent is fired at the
- *    singleTop activity, which surfaces as a live Linking 'url' event.
+ *  - WARM START (onNewIntent, v5.1.1): the rewritten ACTION_VIEW intent is
+ *    handed DIRECTLY to super.onNewIntent() — React's deep-link pipeline
+ *    emits the Linking 'url' event immediately. No startActivity() hop, so
+ *    no dependence on background-activity-launch rules or task z-order;
+ *    the app is already foregrounded by the share sheet itself.
  *
- * The deep link is consumed by src/app/share-in.tsx (navigation sink) and
- * the root layout listener (src/state/shareInStore.ts).
+ * The deep link opens the full-screen share page (src/app/share-in.tsx)
+ * and feeds src/state/shareInStore.ts through the root layout listener.
  */
 
 const HELPERS = `
@@ -35,11 +38,12 @@ const HELPERS = `
     if (texts.isEmpty()) return intent
     var encoded = java.net.URLEncoder.encode(texts.joinToString("\\n"), "UTF-8")
     if (encoded.length > 6000) encoded = encoded.substring(0, 6000)
-    return android.content.Intent(this, MainActivity::class.java).apply {
-      action = android.content.Intent.ACTION_VIEW
-      data = android.net.Uri.parse("myreels://share-in?text=" + encoded)
-      addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    }
+    // v5.1.1 — pure data carrier: handed to super.onNewIntent() directly,
+    // never started as an activity, so no flags or component are needed.
+    return android.content.Intent(
+      android.content.Intent.ACTION_VIEW,
+      android.net.Uri.parse("myreels://share-in?text=" + encoded)
+    )
   }
 
   // Cold start: replace the activity intent BEFORE React reads the initial URL.
@@ -50,19 +54,30 @@ const HELPERS = `
     val rewritten = shareInDeeplink(intent)
     if (rewritten !== intent) setIntent(rewritten)
   }
+`;
 
-  // Warm start: fire the deep link at ourselves; singleTop keeps it in-task.
-  private fun forwardWarmShare(intent: android.content.Intent?) {
-    if (intent == null) return
-    if (intent.action != android.content.Intent.ACTION_SEND &&
-        intent.action != android.content.Intent.ACTION_SEND_MULTIPLE) return
+/**
+ * The v5.1.1 onNewIntent override: translates an incoming share into the
+ * deep link and hands it to React's pipeline DIRECTLY (no startActivity).
+ */
+const ON_NEW_INTENT = `
+  // v5.1.1 — share-in warm start: rewrite ACTION_SEND into the share-in deep
+  // link and hand it to React's deep-link pipeline ourselves. Delivering it
+  // via super.onNewIntent() guarantees the Linking 'url' event fires even if
+  // a background-activity-launch rule would have swallowed a startActivity().
+  override fun onNewIntent(intent: android.content.Intent) {
     val rewritten = shareInDeeplink(intent)
-    if (rewritten !== intent) startActivity(rewritten)
+    if (rewritten !== intent) {
+      setIntent(rewritten)
+      super.onNewIntent(rewritten)
+    } else {
+      super.onNewIntent(intent)
+    }
   }
 `;
 
 function injectShareIntent(src) {
-  if (src.includes('forwardColdShare')) {
+  if (src.includes('shareInDeeplink')) {
     return src; // already patched (idempotent across prebuild runs)
   }
   let out = src;
@@ -78,15 +93,26 @@ function injectShareIntent(src) {
     );
   }
 
-  // 2) onNewIntent — the template has none; add ours (super first so the
-  //    RN/expo deep-link pipeline keeps working).
+  // 2) onNewIntent — the template has none; add ours (v5.1.1 shape: deliver
+  //    the rewritten deep link straight to super — see ON_NEW_INTENT).
   if (!/override fun onNewIntent\(/.test(out)) {
     out = out.replace(
       /(class MainActivity[^{]*\{)/,
-      '$1\n\n  override fun onNewIntent(intent: android.content.Intent) {\n    super.onNewIntent(intent)\n    forwardWarmShare(intent)\n  }',
+      '$1\n' + ON_NEW_INTENT,
     );
   } else {
-    out = out.replace(/(override fun onNewIntent\([^)]*\)\s*\{)/, '$1\n    forwardWarmShare(intent)');
+    // An override exists in a custom template (the stock Expo template has
+    // none): rewrite the share FIRST and deliver it to React, then fall
+    // through to the template's own body with the original intent.
+    out = out.replace(
+      /(override fun onNewIntent\(([^)]*)\)\s*\{)/,
+      '$1\n    val rewrittenIntent = shareInDeeplink(intent)\n' +
+        '    if (rewrittenIntent !== intent) {\n' +
+        '      setIntent(rewrittenIntent)\n' +
+        '      super.onNewIntent(rewrittenIntent)\n' +
+        '      return\n' +
+        '    }',
+    );
   }
 
   // 3) helper methods — before the class's closing brace (last '}' of the file).
