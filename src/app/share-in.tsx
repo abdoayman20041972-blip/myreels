@@ -1,407 +1,251 @@
-import { useEffect, useMemo } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useCallback, useEffect } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatSpeed } from '@/domain/downloadPlan';
-import { useDownloadQueueStore, type QueueItem } from '@/state/downloadQueueStore';
 import { useShareInStore } from '@/state/shareInStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
- * v5.1.1 — the share-in PAGE. When the user picks My Reels in another
- * app's share sheet, Android foregrounds this app (singleTask) and this
- * full screen opens: the shared link(s), one big download button and live
- * per-item progress. The user can head straight back to Instagram — the
- * queue keeps downloading, and a local notification reports failure or
- * success while they are there (services/downloadNotifications.ts).
+ * v5.3 — the share-in PILL. Shares now open the app in a TRANSLUCENT window
+ * (plugins/share-intent.js rewrites ACTION_SEND into a myreels://share-in
+ * deep link and applies the MyReels.ShareOverlay theme), so the app the
+ * user shared from (Instagram…) stays fully visible behind this route:
+ * instead of a full-screen page it renders ONE floating download pill.
  *
- * Shares that arrive while the app is locked are stashed by the store and
- * replayed here the moment the user unlocks.
+ * تنزيل → the links join the queue, the pill waves goodbye and the whole
+ * task moves BEHIND the sharing app (BackHandler.exitApp() → native
+ * moveTaskToBack): the user keeps scrolling Instagram while the queue
+ * downloads, and the local notifications (services/downloadNotifications)
+ * report the outcome — including heads-up failure banners — right there.
  */
-export default function ShareInRoute(): React.JSX.Element {
+
+/** Auto-hide when the user simply keeps scrolling their app. */
+const IDLE_DISMISS_MS = 25_000;
+/** How long the «أُضيف إلى الطابور» confirmation lingers before the exit. */
+const ADDED_LINGER_MS = 1_100;
+/** A share without any link says so and leaves quietly. */
+const NO_LINK_DISMISS_MS = 4_000;
+
+function hostOf(u: string): string {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '');
+  } catch {
+    return u;
+  }
+}
+
+export default function ShareInRoute(): React.JSX.Element | null {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const visible = useShareInStore((s) => s.visible);
   const urls = useShareInStore((s) => s.urls);
   const boundIds = useShareInStore((s) => s.boundIds);
 
-  const allItems = useDownloadQueueStore((s) => s.items);
-  const bound = useMemo(
-    () => allItems.filter((i) => boundIds.includes(i.id)),
-    [allItems, boundIds],
-  );
+  const started = boundIds.length > 0;
 
-  const started = bound.length > 0;
-  const settled =
-    started &&
-    bound.every((i) => i.status === 'done' || i.status === 'failed' || i.status === 'cancelled');
-  const doneCount = bound.filter((i) => i.status === 'done').length;
-  const failedCount = bound.filter((i) => i.status === 'failed').length;
-  const activeCount = bound.filter(
-    (i) => i.status === 'downloading' || i.status === 'queued',
-  ).length;
+  // The exit: hide the pill, land the window on the app home (a later
+  // launcher/recents resume shows the real app, not a ghost pill) and move
+  // the task BEHIND the sharing app — the queue keeps downloading and the
+  // settlement notification still fires.
+  const exit = useCallback(() => {
+    useShareInStore.getState().close();
+    router.replace('/');
+    BackHandler.exitApp();
+  }, [router]);
 
-  const goHome = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
+  // Stale mount (no live session): fall back to the app home silently.
+  useEffect(() => {
+    if (!visible) {
       router.replace('/');
     }
-  };
+  }, [visible, router]);
 
-  // A fully successful batch waves the user goodbye; failures stay for a
-  // retry (and the failure notification has already fired if relevant).
+  // Hardware BACK dismisses the pill — never the queue.
   useEffect(() => {
-    if (!visible || !settled || failedCount > 0 || activeCount > 0) {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      exit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [exit]);
+
+  // Idle auto-dismiss: the pill never camps on the sharing app forever.
+  useEffect(() => {
+    if (!visible || started || urls.length === 0) {
       return undefined;
     }
-    const t = setTimeout(() => {
-      useShareInStore.getState().close();
-      goHome();
-    }, 2000);
+    const t = setTimeout(exit, IDLE_DISMISS_MS);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, settled, failedCount, activeCount]);
+  }, [visible, started, urls.length, exit]);
 
-  const cancelAll = () => {
-    for (const item of bound) {
-      if (item.status === 'queued' || item.status === 'downloading') {
-        useDownloadQueueStore.getState().cancelItem(item.id);
-      }
+  // Started (press or the auto-download setting): confirm briefly, then
+  // hand the screen back to the sharing app.
+  useEffect(() => {
+    if (!visible || !started) {
+      return undefined;
     }
-  };
+    const t = setTimeout(exit, ADDED_LINGER_MS);
+    return () => clearTimeout(t);
+  }, [visible, started, exit]);
 
-  const retryFailed = () => {
-    for (const item of bound) {
-      if (item.status === 'failed' || item.status === 'cancelled') {
-        useDownloadQueueStore.getState().retryItem(item.id);
-      }
+  // Nothing downloadable in the shared text: say so and leave.
+  useEffect(() => {
+    if (!visible || urls.length > 0) {
+      return undefined;
     }
-  };
+    const t = setTimeout(exit, NO_LINK_DISMISS_MS);
+    return () => clearTimeout(t);
+  }, [visible, urls.length, exit]);
 
-  const hasShare = visible && urls.length > 0;
+  // The queue keeps its own progress (queue tab + notifications); the pill
+  // only needs the session state above.
+
+  if (!visible) {
+    return null;
+  }
+
+  const subtitle =
+    urls.length === 0
+      ? null
+      : started
+        ? strings.shareInPillAdded
+        : `${hostOf(urls[0])}${urls.length > 1 ? ` ${strings.shareInMoreUrls.replace('%1', String(urls.length - 1))}` : ''}`;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
-      <View style={styles.headerRow}>
-        <Pressable
-          onPress={goHome}
-          style={styles.backButton}
-          hitSlop={10}
-          accessibilityLabel={strings.shareInClose}
-        >
-          <Icon name="chevron-back" size={28} color={colors.text} />
-        </Pressable>
-        <View style={styles.headerInfo}>
-          <Text style={styles.title} numberOfLines={1}>
-            {strings.shareInTitle}
-          </Text>
-        </View>
-      </View>
-
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.body}
-        keyboardShouldPersistTaps="handled"
-      >
-        {!hasShare && !started ? (
-          <View style={styles.empty}>
-            <Icon name="download-outline" size={56} color={colors.textSecondary} />
-            <Text style={styles.emptyTitle}>{strings.shareInEmptyTitle}</Text>
-            <Pressable style={styles.primary} onPress={goHome}>
-              <Text style={styles.primaryText}>{strings.shareInGoHome}</Text>
-            </Pressable>
+    <Pressable style={styles.root} onPress={exit}>
+      <View style={[styles.pill, { bottom: insets.bottom + spacing.xl }]}>
+        <View style={styles.headerRow}>
+          <View style={styles.iconBadge}>
+            <Icon name="download-outline" size={20} color={colors.text} />
           </View>
-        ) : (
-          <>
-            {!started ? (
-              <>
-                <Text style={styles.subtitle}>{strings.shareInSubtitle}</Text>
-                <View style={styles.urlCard}>
-                  {urls.map((u) => (
-                    <View key={u} style={styles.urlRow}>
-                      <Icon name="link-outline" size={16} color={colors.accent} />
-                      <Text style={styles.url} numberOfLines={2}>
-                        {u}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-                <Pressable
-                  style={styles.primary}
-                  onPress={() => useShareInStore.getState().start()}
-                >
-                  <Icon name="download-outline" size={22} color={colors.text} />
-                  <Text style={styles.primaryText}>
-                    {strings.shareInDownloadN.replace('%1', String(urls.length))}
-                  </Text>
-                </Pressable>
-              </>
-            ) : (
-              <View style={styles.progressCard}>
-                {bound.map((item) => (
-                  <QueueRow key={item.id} item={item} />
-                ))}
-                <Text style={styles.overall}>
-                  {strings.shareInProgressOf
-                    .replace('%1', String(doneCount))
-                    .replace('%2', String(bound.length))}
-                </Text>
-                {settled && failedCount > 0 ? (
-                  <Text style={styles.failed}>
-                    {strings.shareInFailed.replace('%1', String(failedCount))}
-                  </Text>
-                ) : null}
-                {settled && failedCount === 0 && doneCount > 0 ? (
-                  <Text style={styles.done}>{strings.shareInDone}</Text>
-                ) : null}
-              </View>
-            )}
-
-            {started && !settled ? (
-              <Pressable style={styles.secondary} onPress={cancelAll}>
-                <Text style={styles.secondaryText}>{strings.shareInCancelAll}</Text>
-              </Pressable>
+          <View style={styles.headerMain}>
+            <Text style={styles.title} numberOfLines={1}>
+              {urls.length === 0 ? strings.shareInNoLink : strings.shareInTitle}
+            </Text>
+            {subtitle ? (
+              <Text style={styles.subtitle} numberOfLines={2}>
+                {subtitle}
+              </Text>
             ) : null}
-            {settled && failedCount > 0 ? (
-              <Pressable style={styles.secondary} onPress={retryFailed}>
-                <Icon name="refresh-outline" size={18} color={colors.textSecondary} />
-                <Text style={styles.secondaryText}>{strings.shareInRetryFailed}</Text>
-              </Pressable>
+            {!started && urls.length > 0 ? (
+              <Text style={styles.hint} numberOfLines={2}>
+                {strings.shareInPillHint}
+              </Text>
             ) : null}
-            <Pressable
-              style={styles.secondary}
-              onPress={() => router.push('/settings/download')}
-            >
-              <Icon name="list-outline" size={18} color={colors.textSecondary} />
-              <Text style={styles.secondaryText}>{strings.shareInOpenQueue}</Text>
-            </Pressable>
-          </>
-        )}
-      </ScrollView>
-    </View>
-  );
-}
+          </View>
+          <Pressable
+            onPress={exit}
+            style={styles.closeBtn}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel={strings.shareInClose}
+          >
+            <Icon name="close" size={22} color={colors.textSecondary} />
+          </Pressable>
+        </View>
 
-/** One bound queue item: label + live status (speed / % / reason). */
-function QueueRow({ item }: { item: QueueItem }): React.JSX.Element {
-  const right = (
-    <>
-      <Text style={styles.itemLabel} numberOfLines={1}>
-        {item.label}
-      </Text>
-      {item.status === 'downloading' ? (
-        <Text style={styles.itemStatus} numberOfLines={1}>
-          {strings.shareInDownloading}
-          {item.progress != null ? ` ${Math.round(item.progress * 100)}%` : ''}
-          {item.speedBps != null ? ` · ${formatSpeed(item.speedBps)}` : ''}
-        </Text>
-      ) : item.status === 'queued' ? (
-        <Text style={styles.itemStatus}>{strings.shareInItemWaiting}</Text>
-      ) : item.status === 'failed' ? (
-        <Text style={styles.itemFailed} numberOfLines={2}>
-          {item.error ?? strings.queueItemFailed}
-        </Text>
-      ) : item.status === 'cancelled' ? (
-        <Text style={styles.itemStatus}>{strings.queueItemCancelled}</Text>
-      ) : (
-        <Text style={styles.itemDone}>{strings.queueItemDone}</Text>
-      )}
-    </>
-  );
-
-  return (
-    <View style={styles.itemRow}>
-      {item.status === 'downloading' ? (
-        <ActivityIndicator size="small" color={colors.accent} />
-      ) : item.status === 'done' ? (
-        <Icon name="checkmark-circle-outline" size={20} color={colors.success} />
-      ) : item.status === 'failed' ? (
-        <Icon name="alert-circle-outline" size={20} color={colors.accent} />
-      ) : (
-        <Icon name="time-outline" size={20} color={colors.textSecondary} />
-      )}
-      <View style={styles.itemMain}>{right}</View>
-    </View>
+        {!started && urls.length > 0 ? (
+          <Pressable
+            style={styles.primary}
+            onPress={() => useShareInStore.getState().start()}
+            accessibilityRole="button"
+            accessibilityLabel={strings.shareInDownload}
+          >
+            <Icon name="download-outline" size={20} color={colors.text} />
+            <Text style={styles.primaryText}>
+              {urls.length > 1
+                ? strings.shareInDownloadN.replace('%1', String(urls.length))
+                : strings.shareInDownload}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  // v5.3 — the window itself is translucent (native overlay theme): the
+  // root MUST stay paint-free so the sharing app shows through. Touches on
+  // the empty area dismiss the pill.
   root: {
     flex: 1,
-    backgroundColor: colors.background,
+  },
+  pill: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.sheet,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.md,
+    gap: spacing.sm,
+    elevation: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-    marginBottom: spacing.md,
+    gap: spacing.sm,
   },
-  backButton: {
-    width: hitTarget,
-    height: hitTarget,
-    marginLeft: -spacing.md, // visually align the glyph, keep the 48dp target
+  iconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerInfo: {
+  headerMain: {
     flex: 1,
+    gap: 2,
   },
   title: {
     color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.xl,
-  },
-  scroll: {
-    flex: 1,
-  },
-  body: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 32,
-    gap: spacing.md,
-  },
-  empty: {
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingTop: spacing.xl * 3,
-    paddingHorizontal: spacing.xl,
-  },
-  emptyTitle: {
-    color: colors.textSecondary,
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.md,
-    textAlign: 'center',
+    fontSize: fontSizes.sm,
+    textAlign: 'right',
   },
   subtitle: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
-    lineHeight: 19,
     textAlign: 'right',
-  },
-  urlCard: {
-    backgroundColor: colors.elevated,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  urlRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  url: {
-    color: colors.text,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    flex: 1,
-    textAlign: 'left',
     writingDirection: 'ltr',
   },
-  progressCard: {
-    backgroundColor: colors.elevated,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 44,
-  },
-  itemMain: {
-    flex: 1,
-    gap: 2,
-  },
-  itemLabel: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    textAlign: 'right',
-  },
-  itemStatus: {
+  hint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
-    textAlign: 'left',
-    writingDirection: 'ltr',
-  },
-  itemFailed: {
-    color: colors.accent,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
+    lineHeight: 16,
     textAlign: 'right',
   },
-  itemDone: {
-    color: colors.success,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    textAlign: 'right',
-  },
-  overall: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    textAlign: 'right',
-    paddingTop: spacing.xs,
-  },
-  failed: {
-    color: colors.accent,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    textAlign: 'right',
-  },
-  done: {
-    color: colors.success,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    textAlign: 'right',
+  closeBtn: {
+    width: hitTarget,
+    height: hitTarget,
+    marginLeft: -spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   primary: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.sm,
+    gap: spacing.xs,
     backgroundColor: colors.accent,
     borderRadius: radius.card,
-    minHeight: hitTarget + 8,
+    minHeight: hitTarget,
     paddingHorizontal: spacing.xl,
   },
   primaryText: {
     color: colors.text,
     fontFamily: fonts.bold,
-    fontSize: fontSizes.md,
-  },
-  secondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    minHeight: hitTarget,
-    paddingHorizontal: spacing.lg,
-  },
-  secondaryText: {
-    color: colors.textSecondary,
-    fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
   },
 });

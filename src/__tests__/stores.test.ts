@@ -95,6 +95,7 @@ jest.mock('../data/settingsRepo', () => ({
     showFolderChip: 'show_folder_chip',
     showFilename: 'show_filename',
     progressThickness: 'progress_thickness',
+    cobaltServers: 'cobalt_servers',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
@@ -674,5 +675,59 @@ describe('feedStore screenFocused (v3.1 — reels audio isolation)', () => {
     store.getState().setScreenFocused(false);
     store.getState().reset();
     expect(store.getState().screenFocused).toBe(true);
+  });
+});
+
+describe('settingsStore cobaltServers order (v5.3 — the order IS the failover order)', () => {
+  const CLOUD = 'https://cobalt.example.com';
+  const TERMUX = 'http://127.0.0.1:9000';
+  const THIRD = 'https://cobalt-backup.example.com';
+
+  beforeEach(async () => {
+    (settingsRepo.setSetting as jest.Mock).mockClear();
+    useSettingsStore.setState({ cobaltServers: [] });
+    await useSettingsStore.getState().addCobaltServer(CLOUD);
+    await useSettingsStore.getState().addCobaltServer(TERMUX);
+    await useSettingsStore.getState().addCobaltServer(THIRD);
+  });
+
+  it('servers keep their insertion order (1 = first tried)', () => {
+    expect(useSettingsStore.getState().cobaltServers.map((s) => s.url)).toEqual([
+      CLOUD,
+      TERMUX,
+      THIRD,
+    ]);
+  });
+
+  it('moveCobaltServer reorders the chain and persists it', async () => {
+    // Bring the Termux server to the top — it becomes failover position 1.
+    await useSettingsStore.getState().moveCobaltServer(TERMUX, -1);
+    expect(useSettingsStore.getState().cobaltServers.map((s) => s.url)).toEqual([
+      TERMUX,
+      CLOUD,
+      THIRD,
+    ]);
+
+    // The new order is written through to the DB (the same JSON the
+    // downloader walks on every download).
+    const calls = (settingsRepo.setSetting as jest.Mock).mock.calls;
+    const last = calls[calls.length - 1];
+    expect(last[1]).toBe('cobalt_servers');
+    expect(JSON.parse(last[2])).toEqual([
+      { url: TERMUX },
+      { url: CLOUD },
+      { url: THIRD },
+    ]);
+  });
+
+  it('moveCobaltServer is a no-op at the edges and for unknown servers', async () => {
+    await useSettingsStore.getState().moveCobaltServer(CLOUD, -1); // already #1
+    await useSettingsStore.getState().moveCobaltServer(THIRD, 1); // already #3
+    await useSettingsStore.getState().moveCobaltServer('http://nope.dev', -1);
+    expect(useSettingsStore.getState().cobaltServers.map((s) => s.url)).toEqual([
+      CLOUD,
+      TERMUX,
+      THIRD,
+    ]);
   });
 });

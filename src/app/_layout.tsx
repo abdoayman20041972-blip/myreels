@@ -143,8 +143,8 @@ export default function RootLayout() {
 
   // v5.1.1 — links shared INTO the app: the native layer (plugins/share-intent)
   // rewrites the Android share intent into a myreels://share-in?text=… deep
-  // link. This listener (initial URL on cold start + live events while
-  // running) feeds the FULL-SCREEN share page (src/app/share-in.tsx).
+  // link and opens the app in a TRANSLUCENT window (v5.3): the sharing app
+  // stays visible behind the floating pill (src/app/share-in.tsx).
   useEffect(() => {
     const handle = (url: string) => useShareInStore.getState().handleIncomingUrl(url);
     void Linking.getInitialURL().then((url) => {
@@ -156,18 +156,22 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
-  // v5.1.1 — a live share session always lands on the share page: this
-  // covers the lock-replay path (shares stashed while locked re-open the
-  // page the moment the user unlocks) and re-shares that arrive while a
-  // previous session is still visible.
-  const shareVisible = useShareInStore((s) => s.visible);
-  const shareUrls = useShareInStore((s) => s.urls);
   const router = useRouter();
+  // v5.3 — the pill route is entered on SHARE EVENTS only (a fresh visible
+  // transition or a new URL batch), never from stale store state: when the
+  // launcher reopens the translucent share window as the full app (native
+  // relaunch), the fresh tree must land on the app home, not resurrect the
+  // pill session that was already showing.
   useEffect(() => {
-    if (shareVisible && shareUrls.length > 0) {
-      router.navigate('/share-in');
-    }
-  }, [shareVisible, shareUrls, router]);
+    const unsub = useShareInStore.subscribe((state, prev) => {
+      const fresh = state.visible && state.urls.length > 0;
+      const arrived = !prev.visible || prev.urls !== state.urls;
+      if (fresh && arrived) {
+        router.navigate('/share-in');
+      }
+    });
+    return unsub;
+  }, [router]);
 
   // Shares that arrived while the app was locked are replayed on unlock
   // (previously owned by the removed ShareInOverlay).
@@ -241,8 +245,12 @@ export default function RootLayout() {
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
-          {/* v5.1.1 — full-screen landing page for shares from other apps. */}
-          <Stack.Screen name="share-in" />
+          {/* v5.3 — the floating pill over the sharing app: the screen paints
+              NOTHING (transparent) so Instagram stays visible behind it. */}
+          <Stack.Screen
+            name="share-in"
+            options={{ contentStyle: { backgroundColor: 'transparent' } }}
+          />
         </Stack>
       </>
     );

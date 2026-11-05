@@ -101,3 +101,14 @@ export function pickFailoverReason(reasons: readonly CobaltReason[]): CobaltReas
   }
   return reasons[0] ?? 'cobalt-unreachable';
 }
+
+/**
+ * v5.3 — reasons that mean "the server never answered at all" (refused,
+ * timed out, or the on-phone Termux instance is simply not running). A
+ * server that failed with one of these is excluded from the LATER passes
+ * of the same download: re-probing a server that just went down only
+ * delays the handover to the next live server.
+ */
+export function isConnectivityReason(reason: CobaltReason): boolean {
+  return reason === 'cobalt-unreachable' || reason === 'cobalt-local-down';
+}

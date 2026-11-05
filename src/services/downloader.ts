@@ -23,7 +23,7 @@ import {
   type CobaltMapped,
   type CobaltReason,
 } from '../domain/cobalt';
-import { pickFailoverReason, type CobaltServer } from '../domain/cobaltServers';
+import { isConnectivityReason, pickFailoverReason, type CobaltServer } from '../domain/cobaltServers';
 import { isPickerCarousel, pickBestCandidate } from '../domain/downloadQueue';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
@@ -57,7 +57,7 @@ import { appendErrorLog } from '../ui/errorLog';
  */
 
 type ResolveOutcome =
-  | { status: 'ok'; candidates: VideoCandidate[]; /** v5.2 — the cobalt server that produced the candidates, when any. */ viaServerUrl?: string }
+  | { status: 'ok'; candidates: VideoCandidate[]; /** v5.2 — the cobalt server that produced the candidates, when any. */ viaServerUrl?: string; /** v5.3 — servers that never answered during THIS resolution — excluded from the later passes of the same download. */ viaDeadUrls?: string[] }
   | { status: 'invalid-url' }
   | { status: 'no-video'; reason: NoVideoReason }
   | { status: 'no-permission' }
@@ -211,22 +211,28 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
 /**
  * v3.0 — walks the server list in order; the first server that resolves the
  * link wins. Every failure reason is kept so the caller can pick the most
- * meaningful one for the whole chain.
+ * meaningful one for the whole chain. v5.3: servers that never answered
+ * (refused / timed out / Termux not running) are also reported as dead so
+ * the end-to-end failover never re-probes them for the same download.
  */
 type ServersOutcome =
-  | { status: 'ok'; candidates: VideoCandidate[]; viaServerUrl: string }
-  | { status: 'error'; reasons: CobaltReason[] };
+  | { status: 'ok'; candidates: VideoCandidate[]; viaServerUrl: string; deadUrls: string[] }
+  | { status: 'error'; reasons: CobaltReason[]; deadUrls: string[] };
 
 async function resolveViaServers(link: string, servers: readonly CobaltServer[]): Promise<ServersOutcome> {
   const reasons: CobaltReason[] = [];
+  const deadUrls: string[] = [];
   for (const server of servers) {
     const mapped = await resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey });
     if (mapped.status === 'ok') {
-      return { status: 'ok', candidates: mapped.candidates, viaServerUrl: server.url };
+      return { status: 'ok', candidates: mapped.candidates, viaServerUrl: server.url, deadUrls };
     }
     reasons.push(mapped.reason);
+    if (isConnectivityReason(mapped.reason)) {
+      deadUrls.push(server.url);
+    }
   }
-  return { status: 'error', reasons };
+  return { status: 'error', reasons, deadUrls };
 }
 
 /** True when both URLs share protocol+host+port — a tunnel served by the server itself. */
@@ -281,7 +287,7 @@ export async function resolveVideoOptions(
     if (chain && isSocialVideoHost(parsed.hostname)) {
       const viaServers = await resolveViaServers(link, chain);
       if (viaServers.status === 'ok') {
-        return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl };
+        return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl, viaDeadUrls: viaServers.deadUrls };
       }
       const local = await resolveLocally(parsed);
       if (local.status === 'ok') {
@@ -303,7 +309,7 @@ export async function resolveVideoOptions(
     // "unknown" (e.g. private content, rate limit, bad API key).
     const viaServers = await resolveViaServers(link, chain);
     if (viaServers.status === 'ok') {
-      return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl };
+      return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl, viaDeadUrls: viaServers.deadUrls };
     }
     if (local.reason === 'unknown' && viaServers.reasons.length > 0) {
       const combined = pickFailoverReason(viaServers.reasons);
@@ -536,6 +542,12 @@ export function startLinkDownload(
         }
         candidates = resolved.candidates;
         viaServerUrl = resolved.viaServerUrl ?? null;
+        // v5.3 — servers that never answered during THIS pass are dead for
+        // the rest of the download: a later pass must hand the link to the
+        // next LIVE server, not re-probe a server that just went down.
+        for (const deadUrl of resolved.viaDeadUrls ?? []) {
+          deadServers.add(deadUrl);
+        }
       }
       if (cancelled) {
         return { status: 'cancelled' };

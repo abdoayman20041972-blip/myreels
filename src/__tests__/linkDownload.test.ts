@@ -192,6 +192,67 @@ describe('startLinkDownload — resolution failover (v5.0 kept)', () => {
   });
 });
 
+describe('startLinkDownload — the full 3-server chain (v5.3)', () => {
+  const S3 = 'http://s3.dev:9000';
+
+  it('server 1 unreachable → server 2 falls mid-transfer → server 3 finishes', async () => {
+    // Resolution: s1 is DOWN (nothing answers), s2 and s3 resolve in order.
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith(S1)) {
+        throw new TypeError('Network request failed');
+      }
+      const root = String(url).startsWith(S2) ? S2 : S3;
+      return {
+        ok: true,
+        headers: { get: () => 'application/json' },
+        text: async () => tunnelResponse(root),
+      };
+    });
+    parallelMock
+      .mockImplementationOnce(failedTransfer) // s2 tunnel dies mid-transfer
+      .mockImplementationOnce(okTransfer); // s3 tunnel finishes
+
+    const handle = startLinkDownload(IG, [{ url: S1 }, { url: S2 }, { url: S3 }]);
+    const outcome = await handle.result;
+
+    expect(outcome.status).toBe('ok');
+    // The chain was walked IN ORDER: s1 (resolve fail) → s2 (resolve ok,
+    // transfer died) → s3 (resolve ok, transfer ok).
+    const roots = fetchMock.mock.calls.map((c) => c[0]);
+    expect(roots).toEqual([`${S1}/`, `${S2}/`, `${S3}/`]);
+    expect(parallelMock.mock.calls.map((c) => c[0])).toEqual([
+      `${S2}/tunnel/abc`,
+      `${S3}/tunnel/abc`,
+    ]);
+  });
+
+  it('fails only after ALL THREE servers fell mid-transfer', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const root = String(url).startsWith(S2) ? S2 : String(url).startsWith(S3) ? S3 : S1;
+      return {
+        ok: true,
+        headers: { get: () => 'application/json' },
+        text: async () => tunnelResponse(root),
+      };
+    });
+    parallelMock.mockImplementation(failedTransfer);
+
+    const handle = startLinkDownload(IG, [{ url: S1 }, { url: S2 }, { url: S3 }]);
+    const outcome = await handle.result;
+
+    expect(outcome.status).toBe('failed');
+    // Every server resolved once and every tunnel was tried — the failover
+    // covers the WHOLE chain before giving up.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(parallelMock).toHaveBeenCalledTimes(3);
+    expect(parallelMock.mock.calls.map((c) => c[0])).toEqual([
+      `${S1}/tunnel/abc`,
+      `${S2}/tunnel/abc`,
+      `${S3}/tunnel/abc`,
+    ]);
+  });
+});
+
 describe('startLinkDownload — seed + carousel', () => {
   it('gives a user-picked candidate the same mid-transfer failover', async () => {
     const picked: VideoCandidate = {

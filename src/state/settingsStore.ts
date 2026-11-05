@@ -158,6 +158,10 @@ type SettingsState = {
   addCobaltServer: (url: string, apiKey?: string) => Promise<boolean>;
   /** Removes the server with this exact (normalized) URL. */
   removeCobaltServer: (url: string) => Promise<void>;
+  /** v5.3 — moves a server up (−1) or down (+1) the chain. The persisted
+   * order IS the failover order: server 1 is tried first; when it fails
+   * (or falls mid-transfer) the next one takes over automatically. */
+  moveCobaltServer: (url: string, delta: number) => Promise<void>;
 
   setAutoDownloadOnShare: (on: boolean) => Promise<void>;
   setDownloadNotificationsEnabled: (on: boolean) => Promise<void>;
@@ -438,6 +442,23 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     } else {
       await deleteSetting(db, SETTINGS_KEYS.cobaltServers);
     }
+  },
+
+  moveCobaltServer: async (url, delta) => {
+    if (delta !== -1 && delta !== 1) {
+      return; // only single-step moves from the UI
+    }
+    const list = [...get().cobaltServers];
+    const from = list.findIndex((s) => s.url === url);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= list.length) {
+      return; // not found, or already at that edge
+    }
+    const [moved] = list.splice(from, 1);
+    list.splice(to, 0, moved);
+    set({ cobaltServers: list });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(list));
   },
 
   setAutoDownloadOnShare: async (on) => {

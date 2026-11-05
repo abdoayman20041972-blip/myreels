@@ -99,6 +99,7 @@ export function DownloadGroup(): React.JSX.Element {
   const servers = useSettingsStore((s) => s.cobaltServers);
   const addCobaltServer = useSettingsStore((s) => s.addCobaltServer);
   const removeCobaltServer = useSettingsStore((s) => s.removeCobaltServer);
+  const moveCobaltServer = useSettingsStore((s) => s.moveCobaltServer);
   const [serverDraft, setServerDraft] = useState('');
   const [keyDraft, setKeyDraft] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
@@ -555,14 +556,38 @@ export function DownloadGroup(): React.JSX.Element {
         {tab === 'servers' ? (
           <>
             <Text style={styles.hint}>{strings.serversHint}</Text>
-            {servers.map((server) => (
+            {servers.map((server, index) => (
               <View key={server.url} style={styles.row}>
+                {/* v5.3 — the number IS the failover position: 1 is tried
+                    first; when it fails or falls mid-transfer the next one
+                    takes over automatically. */}
+                <Text style={styles.orderBadge}>{index + 1}</Text>
                 <View style={styles.rowMain}>
                   <Text style={styles.rowTitle} numberOfLines={1}>
                     {server.url}
                   </Text>
                   {server.apiKey ? <Text style={styles.rowSub}>{strings.serverWithKey}</Text> : null}
                 </View>
+                <Pressable
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.serverMoveUpLabel}
+                  disabled={index === 0}
+                  style={[styles.orderBtn, index === 0 && styles.orderBtnDisabled]}
+                  onPress={() => void moveCobaltServer(server.url, -1)}
+                >
+                  <Icon name="chevron-up-outline" size={20} color={index === 0 ? colors.disabled : colors.text} />
+                </Pressable>
+                <Pressable
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.serverMoveDownLabel}
+                  disabled={index === servers.length - 1}
+                  style={[styles.orderBtn, index === servers.length - 1 && styles.orderBtnDisabled]}
+                  onPress={() => void moveCobaltServer(server.url, 1)}
+                >
+                  <Icon name="chevron-down-outline" size={20} color={index === servers.length - 1 ? colors.disabled : colors.text} />
+                </Pressable>
                 <Pressable
                   hitSlop={10}
                   accessibilityRole="button"
@@ -864,6 +889,29 @@ const styles = StyleSheet.create({
   },
   rowMain: {
     flex: 1,
+  },
+  // v5.3 — the failover position badge + reorder buttons.
+  orderBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.accent,
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    overflow: 'hidden',
+    paddingTop: 1,
+  },
+  orderBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orderBtnDisabled: {
+    opacity: 0.35,
   },
   rowTitle: {
     color: colors.text,
