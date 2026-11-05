@@ -29,8 +29,6 @@ const mockFakeDb = {
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => mockFakeDb),
-  getDb: jest.fn(async () => mockFakeDb),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 jest.mock('../data/videosRepo', () => ({

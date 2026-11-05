@@ -34,8 +34,6 @@ jest.mock('react-native-volume-manager', () => ({
 // settingsStore pulls the DB module at import time; keep it inert in Jest.
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
-  getDb: jest.fn(async () => ({ __fake: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 function pressVolumeTo(value: number): void {

@@ -49,8 +49,6 @@ jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
-  getDb: jest.fn(async () => ({ __fake: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 function mockPlayer(): VideoPlayer {

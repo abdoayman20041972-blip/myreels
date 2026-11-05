@@ -323,9 +323,4 @@ export function startSyncListeners(): void {
   void syncLibrary();
 }
 
-/** Only for tests. */
-export function isSyncRunning(): boolean {
-  return syncing;
-}
-
 export type { VideoRow };

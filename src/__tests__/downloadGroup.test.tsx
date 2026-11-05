@@ -18,8 +18,6 @@ jest.mock('../data/db', () => {
   const fakeDb = { __fake: true };
   return {
     openDatabase: jest.fn(async () => fakeDb),
-    getDb: jest.fn(async () => fakeDb),
-    resetDatabaseSingleton: jest.fn(),
   };
 });
 

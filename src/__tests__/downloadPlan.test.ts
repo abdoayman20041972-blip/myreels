@@ -2,7 +2,6 @@ import {
   createSpeedMeter,
   formatByteSize,
   formatSpeed,
-  parseContentRange,
   planChunks,
 } from '../domain/downloadPlan';
 
@@ -54,26 +53,6 @@ describe('planChunks', () => {
     expect(small.length).toBeGreaterThan(0);
     const two = planChunks(100 * 1024 * 1024, { maxConnections: 2, minChunkBytes: 1024 });
     expect(two).toHaveLength(2);
-  });
-});
-
-describe('parseContentRange', () => {
-  it('extracts the total from a satisfied range response', () => {
-    expect(parseContentRange('bytes 0-0/12345')).toBe(12345);
-    expect(parseContentRange('BYTES 10-99/987654')).toBe(987654);
-  });
-
-  it('understands the unsatisfied-range form', () => {
-    expect(parseContentRange('bytes */999999')).toBe(999999);
-  });
-
-  it('rejects malformed or missing headers', () => {
-    expect(parseContentRange(null)).toBeNull();
-    expect(parseContentRange('')).toBeNull();
-    expect(parseContentRange('bytes 0-0')).toBeNull();
-    expect(parseContentRange('bytes 0-0/0')).toBeNull();
-    expect(parseContentRange('bytes 0-0/abc')).toBeNull();
-    expect(parseContentRange('items 0-0/123')).toBeNull();
   });
 });
 

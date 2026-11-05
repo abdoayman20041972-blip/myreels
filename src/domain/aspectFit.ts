@@ -44,16 +44,6 @@ export function decideResizeMode(
   return 'contain';
 }
 
-/** A video is landscape when its (rotation-corrected) width > height. */
-export function isLandscape(
-  videoWidth: number,
-  videoHeight: number,
-  rotationDegrees = 0,
-): boolean {
-  const size = applyRotation(videoWidth, videoHeight, rotationDegrees);
-  return size.width > size.height;
-}
-
 /** Clamp zoom to [1, 4]. */
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom) || zoom < MIN_ZOOM) {
@@ -71,21 +61,4 @@ export function clampTranslation(value: number, limit: number): number {
     return 0;
   }
   return Math.max(-limit, Math.min(limit, value));
-}
-
-/**
- * Translation that centers the double-tap focal point while zooming.
- */
-export function focusTranslation(
-  tapX: number,
-  tapY: number,
-  containerWidth: number,
-  containerHeight: number,
-  zoom: number,
-): { x: number; y: number } {
-  const limitX = (clampZoom(zoom) - 1) * containerWidth * 0.5;
-  const limitY = (clampZoom(zoom) - 1) * containerHeight * 0.5;
-  const x = clampTranslation((containerWidth / 2 - tapX) * zoom, limitX);
-  const y = clampTranslation((containerHeight / 2 - tapY) * zoom, limitY);
-  return { x, y };
 }

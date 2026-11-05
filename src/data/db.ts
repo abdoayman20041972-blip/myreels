@@ -18,16 +18,3 @@ export function openDatabase(): Promise<SQLiteDatabase> {
   }
   return dbPromise;
 }
-
-/** Returns the opened database; throws if openDatabase was never called. */
-export function getDb(): Promise<SQLiteDatabase> {
-  if (!dbPromise) {
-    throw new Error('Database not opened yet. Call openDatabase() first.');
-  }
-  return dbPromise;
-}
-
-/** Test-only helper to reset the singleton. */
-export function resetDatabaseSingleton(): void {
-  dbPromise = null;
-}

@@ -12,8 +12,6 @@ import { useLibraryStore } from '../state/libraryStore';
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
-  getDb: jest.fn(async () => ({ __fake: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 // AppState interception: collect 'change' listeners + control currentState.

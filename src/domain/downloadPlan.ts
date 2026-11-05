@@ -55,20 +55,6 @@ export function planChunks(totalBytes: number, opts: PlanOptions = {}): ByteRang
 }
 
 /**
- * Extracts the total size from a Content-Range header value:
- * "bytes 0-0/12345" -> 12345, "bytes star/12345" (unsatisfied) -> 12345,
- * anything else -> null.
- */
-export function parseContentRange(header: string | null): number | null {
-  const m = /^bytes\s+(?:\d+-\d+|\*)\/(\d+)$/i.exec((header ?? '').trim());
-  if (!m) {
-    return null;
-  }
-  const total = Number(m[1]);
-  return Number.isFinite(total) && total > 0 ? total : null;
-}
-
-/**
  * Live speed estimator: feed it the cumulative downloaded bytes (and a
  * monotonic clock) on every progress tick, and it returns an exponentially
  * smoothed bytes/second value (null until the second sample).

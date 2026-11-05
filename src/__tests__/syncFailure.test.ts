@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { syncLibrary, isSyncRunning } from '../services/mediaSync';
+import { syncLibrary } from '../services/mediaSync';
 import { useLibraryStore } from '../state/libraryStore';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -29,8 +29,6 @@ jest.mock('../ui/errorLog', () => ({
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fakeDb: true })),
-  getDb: jest.fn(async () => ({ __fakeDb: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 jest.mock('expo-media-library/legacy', () => ({
@@ -76,7 +74,6 @@ describe('syncLibrary outcome contract (F18 regression)', () => {
       }),
     );
     expect(useLibraryStore.getState().lastSyncAt).toBeNull();
-    expect(isSyncRunning()).toBe(false);
   });
 
   it('reports busy (not a silent null) while another scan is still running', async () => {
@@ -98,7 +95,6 @@ describe('syncLibrary outcome contract (F18 regression)', () => {
     // Flush microtasks until the first run holds the mutex.
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(0);
-    expect(isSyncRunning()).toBe(true);
 
     const second = await syncLibrary({ manual: true });
     expect(second).toEqual({ status: 'skipped', reason: 'busy' });
@@ -109,7 +105,6 @@ describe('syncLibrary outcome contract (F18 regression)', () => {
 
     // Drain the scheduled follow-up run so module state stays clean.
     await jest.advanceTimersByTimeAsync(400);
-    expect(isSyncRunning()).toBe(false);
   });
 });
 

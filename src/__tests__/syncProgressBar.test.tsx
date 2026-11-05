@@ -13,8 +13,6 @@ import { useLibraryStore } from '../state/libraryStore';
 // expo-sqlite (whose expo-asset dependency is not resolvable under Jest).
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fakeDb: true })),
-  getDb: jest.fn(async () => ({ __fakeDb: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 describe('SyncProgressBar', () => {

@@ -42,8 +42,6 @@ function mockFakePlayer(): VideoPlayer {
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
-  getDb: jest.fn(async () => ({ __fake: true })),
-  resetDatabaseSingleton: jest.fn(),
 }));
 
 jest.mock('expo-video', () => ({

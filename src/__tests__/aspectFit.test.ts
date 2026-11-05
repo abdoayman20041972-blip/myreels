@@ -3,8 +3,6 @@ import {
   clampTranslation,
   clampZoom,
   decideResizeMode,
-  focusTranslation,
-  isLandscape,
 } from '../domain/aspectFit';
 
 describe('aspectFit.decideResizeMode', () => {
@@ -39,14 +37,6 @@ describe('aspectFit.decideResizeMode', () => {
   });
 });
 
-describe('aspectFit.isLandscape', () => {
-  it('width > height (rotation-aware)', () => {
-    expect(isLandscape(1920, 1080)).toBe(true);
-    expect(isLandscape(1080, 1920)).toBe(false);
-    expect(isLandscape(1080, 1920, 90)).toBe(true);
-  });
-});
-
 describe('aspectFit zoom clamping', () => {
   it('clamps zoom to [1, 4]', () => {
     expect(clampZoom(0.5)).toBe(1);
@@ -62,11 +52,5 @@ describe('aspectFit zoom clamping', () => {
     expect(clampTranslation(-2000, 810)).toBe(-810);
     expect(clampTranslation(100, 810)).toBe(100);
     expect(clampTranslation(100, 0)).toBe(0);
-  });
-
-  it('focus translation centers the tap point and clamps', () => {
-    const { x, y } = focusTranslation(900, 1600, 1080, 1920, 2.5);
-    expect(Math.abs(x)).toBeLessThanOrEqual(810);
-    expect(Math.abs(y)).toBeLessThanOrEqual(1440);
   });
 });

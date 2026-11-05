@@ -193,7 +193,3 @@ export function pwLockRemainingMs(lockedUntil: number, now: number): number {
   return Math.max(0, lockedUntil - now);
 }
 
-/** Whether a submit must be refused right now. */
-export function isPwLockedOut(lockedUntil: number, now: number): boolean {
-  return pwLockRemainingMs(lockedUntil, now) > 0;
-}

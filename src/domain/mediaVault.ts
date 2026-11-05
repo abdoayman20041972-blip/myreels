@@ -43,26 +43,10 @@ export function mediaIdFromContentUri(uri: string): string | null {
   return /^\d+$/.test(lastSegment) ? lastSegment : null;
 }
 
-const IMAGE_EXTENSIONS = new Set([
-  'jpg',
-  'jpeg',
-  'png',
-  'gif',
-  'webp',
-  'heic',
-  'heif',
-  'bmp',
-  'dng',
-]);
-
 /** Lowercased extension without the dot ('' when none). */
 export function fileExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
   return dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
-}
-
-export function isImageFilename(filename: string): boolean {
-  return IMAGE_EXTENSIONS.has(fileExtension(filename));
 }
 
 /** Semantic file categories -> launcher icons in the vault file list. */

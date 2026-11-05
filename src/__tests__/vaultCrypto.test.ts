@@ -19,7 +19,6 @@ import {
   hexToBytes,
   imageMimeFor,
   isEncryptedName,
-  isPwLockedOut,
   isThumbName,
   nextPwLockoutState,
   pwLockRemainingMs,
@@ -158,13 +157,10 @@ describe('password lockout (super security)', () => {
     expect(s).toEqual({ fails: 0, lockedUntil: 0 });
   });
 
-  it('remaining/locked helpers agree across time', () => {
+  it('remaining helper reports the lock across time', () => {
     const until = t0 + 30_000;
-    expect(isPwLockedOut(until, t0)).toBe(true);
     expect(pwLockRemainingMs(until, t0)).toBe(30_000);
-    expect(isPwLockedOut(until, until)).toBe(false); // expired = free
     expect(pwLockRemainingMs(until, until + 5)).toBe(0);
-    expect(isPwLockedOut(0, t0)).toBe(false); // never locked
   });
 });
 

@@ -1,7 +1,6 @@
 import {
   fileExtension,
   formatVaultBytes,
-  isImageFilename,
   mediaIdFromContentUri,
   sortVaultEntries,
   vaultDirName,
@@ -39,19 +38,11 @@ describe('v3.5 media vault — pure domain logic', () => {
     });
   });
 
-  describe('fileExtension / isImageFilename', () => {
+  describe('fileExtension', () => {
     it('lowercases and strips the dot', () => {
       expect(fileExtension('Photo.JPG')).toBe('jpg');
       expect(fileExtension('archive.tar.gz')).toBe('gz');
       expect(fileExtension('noext')).toBe('');
-    });
-
-    it('recognizes the common camera formats', () => {
-      expect(isImageFilename('a.jpg')).toBe(true);
-      expect(isImageFilename('b.HEIC')).toBe(true);
-      expect(isImageFilename('c.webp')).toBe(true);
-      expect(isImageFilename('d.mp4')).toBe(false);
-      expect(isImageFilename('e')).toBe(false);
     });
   });
 
