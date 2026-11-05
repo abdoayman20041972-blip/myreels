@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
@@ -9,64 +9,51 @@ import { listRepoVideoFiles, searchGithubRepos } from '@/services/github';
 import type { GhRepo, GhVideoFile } from '@/domain/github';
 import { COBALT_SERVERS_LIMIT } from '@/domain/cobaltServers';
 import { formatByteSize, formatSpeed } from '@/domain/downloadPlan';
+import { splitLinkLines } from '@/domain/downloadQueue';
+import { useDownloadQueueStore, type QueueItem } from '@/state/downloadQueueStore';
 import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
 import { Icon } from '@/ui/Icon';
+import { noVideoMessage } from '@/ui/downloadMessages';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
- * v5.0 — settings sub-page body: the download center, three tabs.
+ * v5.1 — settings sub-page body: the download center, four tabs.
  *
- * - رابط: the link flow since v2.3, now running on the parallel
- *   multi-connection engine with a live speed readout.
+ * - رابط: the link flow since v2.3 on the parallel engine; PASTING SEVERAL
+ *   LINES (one link per line) enqueues them all into the download queue.
  * - GitHub: search repositories, browse their video files (git tree +
- *   release assets) and download them straight into the app.
+ *   release assets) and download one — or CHECK SEVERAL and batch them.
  * - الخوادم: the ordered cobalt server list (up to 5) tried with automatic
  *   failover, plus a free-hosting help card.
+ * - الطابور: the download queue itself — live progress per item, cancel /
+ *   retry, and the «تنزيل تلقائي عند المشاركة» setting for share-in.
  */
 
-type Tab = 'link' | 'github' | 'servers';
+type Tab = 'link' | 'github' | 'servers' | 'queue';
 
 const TAB_OPTIONS: readonly SegmentOption<Tab>[] = [
   { value: 'link', label: strings.tabLink },
   { value: 'github', label: strings.tabGithub },
   { value: 'servers', label: strings.tabServers },
+  { value: 'queue', label: strings.tabQueue },
 ];
 
-function noVideoMessage(reason: NoVideoReason): string {
-  switch (reason) {
-    case 'stream':
-      return strings.downloadNoVideoStreamToast;
-    case 'embed':
-      return strings.downloadNoVideoEmbedToast;
-    case 'hls-encrypted':
-      return strings.downloadNoVideoHlsEncryptedToast;
-    case 'hls-live':
-      return strings.downloadNoVideoHlsLiveToast;
-    case 'hls-separate-audio':
-      return strings.downloadNoVideoHlsAudioToast;
-    case 'hls-unsupported':
-      return strings.downloadNoVideoHlsUnsupportedToast;
-    case 'cobalt-unreachable':
-      return strings.downloadNoVideoCobaltUnreachableToast;
-    case 'cobalt-invalid':
-      return strings.downloadNoVideoCobaltInvalidToast;
-    case 'cobalt-auth':
-      return strings.downloadNoVideoCobaltAuthToast;
-    case 'cobalt-turnstile':
-      return strings.downloadNoVideoCobaltTurnstileToast;
-    case 'cobalt-unsupported':
-      return strings.downloadNoVideoCobaltUnsupportedToast;
-    case 'cobalt-private':
-      return strings.downloadNoVideoCobaltPrivateToast;
-    case 'cobalt-busy':
-      return strings.downloadNoVideoCobaltBusyToast;
-    case 'cobalt-local-down':
-      return strings.downloadNoVideoCobaltLocalDownToast;
-    case 'cobalt-no-video':
-      return strings.downloadNoVideoCobaltNoVideoToast;
-    default:
-      return strings.downloadNoVideoUnknownToast;
+/** The per-item status line of the queue tab (v5.1). */
+function queueStatusText(item: QueueItem): string {
+  switch (item.status) {
+    case 'queued':
+      return strings.queueItemQueued;
+    case 'downloading':
+      return item.progress != null
+        ? `${Math.round(item.progress * 100)}%${item.speedBps != null ? ` · ${formatSpeed(item.speedBps)}` : ''}`
+        : strings.queueItemResolving;
+    case 'done':
+      return strings.queueItemDone;
+    case 'cancelled':
+      return strings.queueItemCancelled;
+    case 'failed':
+      return item.error ? `${strings.queueItemFailed}: ${item.error}` : strings.queueItemFailed;
   }
 }
 
@@ -77,6 +64,7 @@ export function DownloadGroup(): React.JSX.Element {
 
   // ── Link tab ───────────────────────────────────────────────────────
   const [link, setLink] = useState('');
+  const links = splitLinkLines(link);
   const [analyzing, setAnalyzing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const busy = analyzing || downloading;
@@ -93,6 +81,13 @@ export function DownloadGroup(): React.JSX.Element {
   const [ghFiles, setGhFiles] = useState<GhVideoFile[] | null>(null);
   const [ghLoadingFiles, setGhLoadingFiles] = useState(false);
   const [ghTruncated, setGhTruncated] = useState(false);
+  /** v5.1 — checked file urls for batch downloading. */
+  const [ghSelected, setGhSelected] = useState<ReadonlySet<string>>(new Set());
+
+  // ── Queue tab (v5.1) ────────────────────────────────────────────────
+  const queueItems = useDownloadQueueStore((s) => s.items);
+  const autoDownloadOnShare = useSettingsStore((s) => s.autoDownloadOnShare);
+  const setAutoDownloadOnShare = useSettingsStore((s) => s.setAutoDownloadOnShare);
 
   // ── Servers tab ────────────────────────────────────────────────────
   const servers = useSettingsStore((s) => s.cobaltServers);
@@ -173,6 +168,7 @@ export function DownloadGroup(): React.JSX.Element {
     setGhSearching(true);
     setGhRepo(null);
     setGhFiles(null);
+    setGhSelected(new Set());
     const outcome = await searchGithubRepos(ghQuery);
     setGhSearching(false);
     if (outcome.status === 'ok') {
@@ -194,6 +190,7 @@ export function DownloadGroup(): React.JSX.Element {
   const ghOpenRepo = async (repo: GhRepo) => {
     setGhRepo(repo);
     setGhFiles(null);
+    setGhSelected(new Set());
     setGhLoadingFiles(true);
     const outcome = await listRepoVideoFiles({ owner: repo.owner, repo: repo.repo });
     setGhLoadingFiles(false);
@@ -220,6 +217,43 @@ export function DownloadGroup(): React.JSX.Element {
       kind: 'file',
       filename: file.name,
     });
+  };
+
+  // ── GitHub multi-select (v5.1) ──────────────────────────────────────
+  const toggleGhSelect = (url: string) => {
+    setGhSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(url)) {
+        next.delete(url);
+      } else {
+        next.add(url);
+      }
+      return next;
+    });
+  };
+
+  const ghDownloadSelected = () => {
+    const files = (ghFiles ?? []).filter((f) => ghSelected.has(f.url));
+    if (files.length === 0) {
+      return;
+    }
+    const result = useDownloadQueueStore.getState().enqueue(
+      files.map((f) => ({
+        input: f.url,
+        label: f.name,
+        candidate: {
+          url: f.url,
+          label: f.name,
+          height: null,
+          kind: 'file' as const,
+          filename: f.name,
+        },
+        source: 'github' as const,
+      })),
+    );
+    setGhSelected(new Set());
+    showToast(strings.queueAddedToast.replace('%1', String(result.added)));
+    setTab('queue');
   };
 
   // ── Servers flows ──────────────────────────────────────────────────
@@ -256,7 +290,7 @@ export function DownloadGroup(): React.JSX.Element {
           <>
             <Text style={styles.hint}>{strings.downloadHint}</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, styles.inputMulti]}
               value={link}
               onChangeText={(t) => {
                 setLink(t);
@@ -267,6 +301,7 @@ export function DownloadGroup(): React.JSX.Element {
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
+              multiline
               editable={!busy}
             />
             {downloading ? (
@@ -300,6 +335,28 @@ export function DownloadGroup(): React.JSX.Element {
                   <Text style={styles.buttonText}>{strings.downloadCancel}</Text>
                 </Pressable>
               </View>
+            ) : links.length > 1 ? (
+              <>
+                <Text style={styles.hint}>
+                  {strings.queueLinksReadyCount.replace('%1', String(links.length))}
+                </Text>
+                <Pressable
+                  style={[styles.button, busy && styles.buttonDisabled]}
+                  disabled={busy}
+                  onPress={() => {
+                    const result = useDownloadQueueStore
+                      .getState()
+                      .enqueue(links.map((u) => ({ input: u, source: 'links' as const })));
+                    setLink('');
+                    showToast(strings.queueAddedToast.replace('%1', String(result.added)));
+                    setTab('queue');
+                  }}
+                >
+                  <Text style={styles.buttonText}>
+                    {strings.downloadAllButton.replace('%1', String(links.length))}
+                  </Text>
+                </Pressable>
+              </>
             ) : (
               <Pressable
                 style={[styles.button, (busy || !link.trim()) && styles.buttonDisabled]}
@@ -353,9 +410,39 @@ export function DownloadGroup(): React.JSX.Element {
               <>
                 {ghTruncated ? <Text style={styles.warn}>{strings.ghFilesTruncated}</Text> : null}
                 {ghFiles.length === 0 ? <Text style={styles.hint}>{strings.ghNoFiles}</Text> : null}
+                {ghFiles.length > 0 ? (
+                  <>
+                    <Text style={styles.hint}>{strings.ghSelectHint}</Text>
+                    {ghSelected.size > 0 ? (
+                      <View style={styles.selectionBar}>
+                        <Pressable style={styles.button} onPress={ghDownloadSelected}>
+                          <Text style={styles.buttonText}>
+                            {strings.ghDownloadSelected.replace('%1', String(ghSelected.size))}
+                          </Text>
+                        </Pressable>
+                        <Pressable style={styles.button} onPress={() => setGhSelected(new Set())}>
+                          <Text style={styles.buttonText}>{strings.ghClearSelection}</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </>
+                ) : null}
                 {treeFiles.length > 0 ? <Text style={styles.sectionLabel}>{strings.ghFromTree}</Text> : null}
                 {treeFiles.map((f) => (
                   <Pressable key={f.url} style={styles.row} onPress={() => ghDownload(f)} disabled={downloading}>
+                    <Pressable
+                      hitSlop={10}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: ghSelected.has(f.url) }}
+                      accessibilityLabel={f.name}
+                      onPress={() => toggleGhSelect(f.url)}
+                    >
+                      <Icon
+                        name={ghSelected.has(f.url) ? 'checkbox-outline' : 'square-outline'}
+                        size={22}
+                        color={ghSelected.has(f.url) ? colors.accent : colors.textSecondary}
+                      />
+                    </Pressable>
                     <View style={styles.rowMain}>
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {f.name}
@@ -370,6 +457,19 @@ export function DownloadGroup(): React.JSX.Element {
                 {releaseFiles.length > 0 ? <Text style={styles.sectionLabel}>{strings.ghFromReleases}</Text> : null}
                 {releaseFiles.map((f) => (
                   <Pressable key={f.url} style={styles.row} onPress={() => ghDownload(f)} disabled={downloading}>
+                    <Pressable
+                      hitSlop={10}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: ghSelected.has(f.url) }}
+                      accessibilityLabel={f.name}
+                      onPress={() => toggleGhSelect(f.url)}
+                    >
+                      <Icon
+                        name={ghSelected.has(f.url) ? 'checkbox-outline' : 'square-outline'}
+                        size={22}
+                        color={ghSelected.has(f.url) ? colors.accent : colors.textSecondary}
+                      />
+                    </Pressable>
                     <View style={styles.rowMain}>
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {f.name}
@@ -495,6 +595,100 @@ export function DownloadGroup(): React.JSX.Element {
             ) : null}
           </>
         ) : null}
+
+        {tab === 'queue' ? (
+          <>
+            <Text style={styles.hint}>{strings.queueHint}</Text>
+            {queueItems.length === 0 ? (
+              <Text style={styles.hint}>{strings.queueEmpty}</Text>
+            ) : (
+              <>
+                {queueItems.map((item) => (
+                  <View key={item.id} style={styles.row}>
+                    <View style={styles.rowMain}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {item.label}
+                      </Text>
+                      <Text
+                        style={
+                          item.status === 'failed'
+                            ? [styles.rowSub, styles.rowSubFailed]
+                            : item.status === 'done'
+                              ? [styles.rowSub, styles.rowSubDone]
+                              : styles.rowSub
+                        }
+                        numberOfLines={2}
+                      >
+                        {queueStatusText(item)}
+                      </Text>
+                      {item.status === 'downloading' && item.progress != null ? (
+                        <View style={styles.barTrack}>
+                          <View
+                            style={[
+                              styles.barFill,
+                              { width: `${Math.max(2, Math.round(item.progress * 100))}%` },
+                            ]}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                    {item.status === 'queued' || item.status === 'downloading' ? (
+                      <Pressable
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={strings.queueCancelItemLabel}
+                        onPress={() => useDownloadQueueStore.getState().cancelItem(item.id)}
+                      >
+                        <Icon name="close-outline" size={22} color={colors.accent} />
+                      </Pressable>
+                    ) : item.status === 'failed' || item.status === 'cancelled' ? (
+                      <Pressable
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={strings.queueRetryItemLabel}
+                        onPress={() => useDownloadQueueStore.getState().retryItem(item.id)}
+                      >
+                        <Icon name="refresh-outline" size={22} color={colors.textSecondary} />
+                      </Pressable>
+                    ) : (
+                      <Icon name="checkmark-circle-outline" size={22} color={colors.success} />
+                    )}
+                  </View>
+                ))}
+                <View style={styles.selectionBar}>
+                  <Pressable
+                    style={styles.button}
+                    onPress={() => {
+                      useDownloadQueueStore.getState().clearFinished();
+                      showToast(strings.queueClearedToast);
+                    }}
+                  >
+                    <Text style={styles.buttonText}>{strings.queueClearFinished}</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.button}
+                    onPress={() => useDownloadQueueStore.getState().cancelAll()}
+                  >
+                    <Text style={styles.buttonText}>{strings.queueCancelAll}</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+
+            <View style={styles.toggleRow}>
+              <View style={styles.rowMain}>
+                <Text style={styles.rowTitle}>{strings.autoDownloadOnShare}</Text>
+                <Text style={styles.rowSub}>{strings.autoDownloadOnShareHint}</Text>
+              </View>
+              <Switch
+                value={autoDownloadOnShare}
+                onValueChange={(v) => void setAutoDownloadOnShare(v)}
+                trackColor={{ false: colors.border, true: colors.accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+          </>
+        ) : null}
       </View>
     </SettingsSection>
   );
@@ -531,6 +725,47 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.sm,
     textAlign: 'left',
     writingDirection: 'ltr',
+  },
+  inputMulti: {
+    minHeight: 88,
+    textAlignVertical: 'top',
+    paddingTop: spacing.md,
+  },
+  selectionBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    marginHorizontal: spacing.sm,
+    padding: spacing.md,
+    marginTop: spacing.md,
+    minHeight: hitTarget,
+  },
+  barTrack: {
+    height: 3,
+    backgroundColor: colors.border,
+    borderRadius: radius.pill,
+    marginTop: 6,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: 3,
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+  },
+  rowSubFailed: {
+    color: colors.accent,
+  },
+  rowSubDone: {
+    color: colors.success,
   },
   card: {
     backgroundColor: colors.elevated,

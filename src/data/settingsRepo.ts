@@ -33,6 +33,8 @@ export const SETTINGS_KEYS = {
   cobaltApiKey: 'cobalt_api_key',
   // v5.0 — ordered list of cobalt servers, stored as JSON
   cobaltServers: 'cobalt_servers',
+  // v5.1 — share-in auto download
+  autoDownloadOnShare: 'auto_download_on_share',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
   // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery

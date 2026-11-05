@@ -121,6 +121,10 @@ type SettingsState = {
    * An empty list disables the server layer entirely. */
   cobaltServers: CobaltServer[];
 
+  /** v5.1 — shares from other apps start downloading immediately, without
+   * waiting for the overlay's download button. Persisted, default OFF. */
+  autoDownloadOnShare: boolean;
+
   hydrate: () => Promise<void>;
   /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
    *  the only thing that returns the app to its muted cold start. */
@@ -149,6 +153,8 @@ type SettingsState = {
   addCobaltServer: (url: string, apiKey?: string) => Promise<boolean>;
   /** Removes the server with this exact (normalized) URL. */
   removeCobaltServer: (url: string) => Promise<void>;
+
+  setAutoDownloadOnShare: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -200,6 +206,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   cobaltServers: [],
 
+  autoDownloadOnShare: false, // v5.1 — default OFF
+
   hydrate: async () => {
     const db = await openDatabase();
     // Deterministic order — tests rely on it:
@@ -231,6 +239,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       cobaltServersRaw,
       legacyServerRaw,
       legacyKeyRaw,
+      autoShareRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -252,6 +261,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.cobaltServers),
       getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
       getSetting(db, SETTINGS_KEYS.cobaltApiKey),
+      getSetting(db, SETTINGS_KEYS.autoDownloadOnShare),
     ]);
     set({
       hydrated: true,
@@ -274,6 +284,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       // v5.0 — the server list; a pre-v5 single server migrates in.
       cobaltServers: await migrateCobaltServers(db, cobaltServersRaw, legacyServerRaw, legacyKeyRaw),
+      autoDownloadOnShare: autoShareRaw === '1', // v5.1 — default OFF
     });
   },
 
@@ -416,6 +427,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     } else {
       await deleteSetting(db, SETTINGS_KEYS.cobaltServers);
     }
+  },
+
+  setAutoDownloadOnShare: async (on) => {
+    set({ autoDownloadOnShare: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.autoDownloadOnShare, on ? '1' : '0');
   },
 
   setHiddenPassword: async (pw) => {

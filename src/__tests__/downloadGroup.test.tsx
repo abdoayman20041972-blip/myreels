@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { DownloadGroup } from '../features/settings/groups/DownloadGroup';
 import { resolveVideoOptions, startDownload } from '../services/downloader';
 import { listRepoVideoFiles, searchGithubRepos } from '../services/github';
+import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { strings } from '../ui/strings.ar';
 import type { VideoCandidate } from '../domain/videoUrl';
@@ -62,6 +63,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   startDownloadMock.mockImplementation(() => mockHandle());
   useSettingsStore.setState({ cobaltServers: [], hydrated: true });
+  useDownloadQueueStore.setState({ items: [] });
 });
 
 describe('DownloadGroup — link tab', () => {
@@ -155,6 +157,30 @@ describe('DownloadGroup — GitHub tab', () => {
 
     await waitFor(() => expect(searchMock).toHaveBeenCalled());
     expect(screen.getByText(strings.ghSearchButton)).toBeTruthy();
+    await screen.unmount();
+  });
+});
+
+describe('DownloadGroup — queue tab (v5.1)', () => {
+  it('enqueues several pasted links at once and jumps to the queue tab', async () => {
+    // Freeze the queue items in their resolving phase for a stable assert.
+    resolveMock.mockImplementation(() => new Promise(() => {}));
+    const screen = await render(<DownloadGroup />);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText(strings.downloadPlaceholder),
+      'https://a.dev/1\nhttps://b.dev/2',
+    );
+    await fireEvent.press(screen.getByText(strings.downloadAllButton.replace('%1', '2')));
+
+    const items = useDownloadQueueStore.getState().items;
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.input)).toEqual(['https://a.dev/1', 'https://b.dev/2']);
+
+    // The tab switched to الطابور and lists both items.
+    await waitFor(() => expect(screen.getByText(strings.queueHint)).toBeTruthy());
+    expect(screen.getByText('a.dev')).toBeTruthy();
+    expect(screen.getByText('b.dev')).toBeTruthy();
     await screen.unmount();
   });
 });

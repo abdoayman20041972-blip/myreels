@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as Linking from 'expo-linking';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -33,6 +34,8 @@ import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
+import { ShareInOverlay } from '@/features/share/ShareInOverlay';
+import { useShareInStore } from '@/state/shareInStore';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -135,6 +138,21 @@ export default function RootLayout() {
     }
   }, [booted, fontsLoaded]);
 
+  // v5.1 — links shared INTO the app: the native layer (plugins/share-intent)
+  // rewrites the Android share intent into a myreels://share-in?text=… deep
+  // link. This listener (initial URL on cold start + live events while
+  // running) feeds the share-in download card.
+  useEffect(() => {
+    const handle = (url: string) => useShareInStore.getState().handleIncomingUrl(url);
+    void Linking.getInitialURL().then((url) => {
+      if (url) {
+        handle(url);
+      }
+    });
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    return () => sub.remove();
+  }, []);
+
   // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
   // the app content renders BLACK in screenshots, screen recording and
   // screen mirroring. Toggling it off lets the user screenshot reels again.
@@ -198,6 +216,8 @@ export default function RootLayout() {
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
+          {/* v5.1 — navigation sink for shares from other apps. */}
+          <Stack.Screen name="share-in" />
         </Stack>
       </>
     );
@@ -209,6 +229,9 @@ export default function RootLayout() {
         <ErrorBoundary>
           <StatusBar style="light" />
           {renderContent()}
+          {/* v5.1 — share-in card, BELOW the lock gate: a locked phone covers
+              it and replays the share on unlock. */}
+          <ShareInOverlay />
           <AppLockGate />
           <ToastHost />
         </ErrorBoundary>
