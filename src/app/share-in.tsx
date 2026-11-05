@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef } from 'react';
+import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShareInStore } from '@/state/shareInStore';
@@ -53,6 +53,30 @@ export default function ShareInRoute(): React.JSX.Element | null {
     useShareInStore.getState().close();
     router.replace('/');
     BackHandler.exitApp();
+  }, [router]);
+
+  // v5.3.1 — the user left the pill WITHOUT acting (home / launcher /
+  // recents) and came back: the window is the normal app again, so drop the
+  // stale session and land on the app home (opaque). No moveTaskToBack —
+  // they came here on purpose. Refs keep the listener subscribed once.
+  const startedRef = useRef(started);
+  startedRef.current = started;
+  useEffect(() => {
+    let wasAway = false;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'background') {
+        wasAway = true;
+        return;
+      }
+      if (next === 'active' && wasAway) {
+        wasAway = false;
+        if (!startedRef.current) {
+          useShareInStore.getState().close();
+          router.replace('/');
+        }
+      }
+    });
+    return () => sub.remove();
   }, [router]);
 
   // Stale mount (no live session): fall back to the app home silently.

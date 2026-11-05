@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -158,16 +159,22 @@ export default function RootLayout() {
 
   const router = useRouter();
   // v5.3 — the pill route is entered on SHARE EVENTS only (a fresh visible
-  // transition or a new URL batch), never from stale store state: when the
-  // launcher reopens the translucent share window as the full app (native
-  // relaunch), the fresh tree must land on the app home, not resurrect the
-  // pill session that was already showing.
+  // transition or a new URL batch), never from stale store state, so a
+  // later launcher/recents resume lands on the app home instead of
+  // resurrecting a pill session that was already showing.
   useEffect(() => {
     const unsub = useShareInStore.subscribe((state, prev) => {
       const fresh = state.visible && state.urls.length > 0;
       const arrived = !prev.visible || prev.urls !== state.urls;
       if (fresh && arrived) {
-        router.navigate('/share-in');
+        // v5.3.1 — replace (not navigate): the pill's card is TRANSPARENT,
+        // so anything mounted beneath it (the tabs home, a folder screen…)
+        // would show through instead of the sharing app. dismissAll pops
+        // pushed screens back to the root, then replace swaps the root —
+        // the pill becomes the ONLY screen in the stack and the window
+        // (Instagram…) shows through the empty card.
+        router.dismissAll();
+        router.replace('/share-in');
       }
     });
     return unsub;
@@ -195,6 +202,19 @@ export default function RootLayout() {
   }, [blockScreenshots]);
 
   const showApp = booted && permission?.granted === true;
+
+  // v5.3.1 — the native window is transparent for the activity's WHOLE life
+  // (plugins/share-intent.js: no theme switching, no relaunch), so THIS View
+  // is what paints the screen. Normal use → opaque background (the app looks
+  // exactly like a regular opaque app from the first React frame). Share
+  // pill showing → transparent, so the sharing app stays visible behind it.
+  // The store check is a safety net for the frame between a share arriving
+  // and the router reaching /share-in. A missing permission always paints
+  // opaque (the permission screen is a normal full page).
+  const pathname = usePathname();
+  const shareSessionActive = useShareInStore((s) => s.visible && s.urls.length > 0);
+  const permissionMissing = booted && permission?.granted !== true;
+  const shareTransparent = !permissionMissing && (pathname === '/share-in' || shareSessionActive);
 
   // v3.1 — "start muted until I touch the volume": one process-wide volume
   // listener for the WHOLE app life. The session starts muted on every cold
@@ -259,14 +279,21 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ErrorBoundary>
-          <StatusBar style="light" />
-          {renderContent()}
-          {/* v5.1.1 — the share-in overlay became a full page; the lock gate
-              still covers everything while the app is locked. */}
-          <AppLockGate />
-          <ToastHost />
-        </ErrorBoundary>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: shareTransparent ? 'transparent' : colors.background,
+          }}
+        >
+          <ErrorBoundary>
+            <StatusBar style="light" />
+            {renderContent()}
+            {/* v5.1.1 — the share-in overlay became a full page; the lock
+                gate still covers everything while the app is locked. */}
+            <AppLockGate />
+            <ToastHost />
+          </ErrorBoundary>
+        </View>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

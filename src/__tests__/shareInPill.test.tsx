@@ -1,5 +1,5 @@
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import ShareInRoute from '../app/share-in';
 import { useShareInStore } from '../state/shareInStore';
 import { useDownloadQueueStore } from '../state/downloadQueueStore';
@@ -13,11 +13,20 @@ import { useLockStore } from '../state/lockStore';
  *  - the pill then closes the session, lands the window on the app home
  *    and moves the task behind the sharing app (BackHandler.exitApp()),
  *  - the close button does the same WITHOUT downloading,
- *  - a share without links shows the no-link message and leaves quietly.
+ *  - a share without links shows the no-link message and leaves quietly,
+ *  - (v5.3.1) coming back to an un-acted pill from the launcher/recents
+ *    drops the stale session and lands on the opaque app home — without
+ *    moving the task back.
  */
 
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn() }),
+  useRouter: () => ({
+    push: jest.fn(),
+    back: jest.fn(),
+    replace: mockReplace,
+    navigate: jest.fn(),
+  }),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -52,6 +61,12 @@ jest.mock('../services/downloader', () => ({
   })),
 }));
 
+let appStateHandler: ((next: string) => void) | null = null;
+jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, handler: (next: string) => void) => {
+  appStateHandler = handler;
+  return { remove: jest.fn() };
+}) as never);
+
 const exitAppMock = jest.fn();
 jest.spyOn(BackHandler, 'exitApp').mockImplementation(exitAppMock);
 jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove: jest.fn() });
@@ -67,6 +82,7 @@ function openShare(urls: string[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  appStateHandler = null;
   useLockStore.setState({ locked: false });
   useShareInStore.setState({ visible: false, urls: [], boundIds: [], pending: [] });
   // The queue mock: enqueue actually appends items so the pill's start()
@@ -153,5 +169,38 @@ describe('share-in pill (v5.3)', () => {
     const tree = await render(<ShareInRoute />);
     expect(tree.queryByText('تنزيل')).toBeNull();
     expect(tree.getByText('أُضيف إلى الطابور — سيصلك الإشعار في انستجرام')).toBeTruthy();
+  });
+
+  it('returning from the launcher to an un-acted pill resets to the app home (no task move)', async () => {
+    openShare([IG]);
+    await render(<ShareInRoute />);
+    mockReplace.mockClear();
+
+    appStateHandler?.('background');
+    appStateHandler?.('active');
+
+    expect(useShareInStore.getState().visible).toBe(false);
+    expect(mockReplace).toHaveBeenCalledWith('/');
+    expect(exitAppMock).not.toHaveBeenCalled();
+  });
+
+  it('an active event without a prior background (share arrival) leaves the pill alone', async () => {
+    openShare([IG]);
+    await render(<ShareInRoute />);
+
+    appStateHandler?.('active');
+
+    expect(useShareInStore.getState().visible).toBe(true);
+  });
+
+  it('a started session ignores the launcher return (the exit is already running)', async () => {
+    openShare([IG]);
+    useShareInStore.setState({ boundIds: ['q1'] });
+    await render(<ShareInRoute />);
+
+    appStateHandler?.('background');
+    appStateHandler?.('active');
+
+    expect(useShareInStore.getState().visible).toBe(true);
   });
 });
