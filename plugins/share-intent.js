@@ -23,13 +23,18 @@ const path = require('path');
  *     - WARM START (onNewIntent): the rewritten ACTION_VIEW intent goes
  *       straight to super.onNewIntent() — no startActivity hop, immune to
  *       background-activity-launch restrictions.
- *  3. ALWAYS-TRANSPARENT WINDOW (v5.3.1): MainActivity wears the
- *     MyReels.ShareOverlay theme (injected into styles.xml, applied through
- *     the manifest) for its WHOLE life. There is NO theme switching and NO
- *     activity relaunch — the old relaunchWith()/shareThemeActive design
- *     raced on real devices and left the app opaque. What paints the screen
- *     is React: src/app/_layout.tsx draws an opaque #000 root View in
- *     normal use and a transparent one while the share pill is showing.
+ *  3. ALWAYS-OVERLAY THEME, TRANSLUCENCY API-GATED (v5.3.2): MainActivity
+ *     wears the MyReels.ShareOverlay theme for its WHOLE life (manifest
+ *     android:theme) — no theme switching, no relaunchWith()/shareThemeActive,
+ *     the v5.3 race is gone. On Android 9+ (res/values-v28) the window is
+ *     TRANSLUCENT and React paints the screen: src/app/_layout.tsx draws an
+ *     opaque #000 root View in normal use and a transparent one while the
+ *     share pill is showing. On Android 7/8.x (res/values) the SAME style
+ *     name resolves OPAQUE — windowIsTranslucent + the portrait orientation
+ *     lock crashes at launch on Android 8.0/8.1 ("Only fullscreen opaque
+ *     activities can request orientation"), so those versions run as a
+ *     normal opaque app and a share opens the pill card on the dark app
+ *     background instead of over the sharing app.
  *  4. BACK NEVER KILLS THE QUEUE: the default back action
  *     (invokeDefaultOnBackPressed — reached by hardware-back and by
  *     BackHandler.exitApp() from JS) calls moveTaskToBack() instead of
@@ -41,43 +46,76 @@ const path = require('path');
  */
 
 /**
- * The translucent overlay style appended to res/values/styles.xml. Parent
- * "AppTheme" (the expo prebuild app theme) keeps every other window
- * attribute identical to a normal launch; only the background becomes
- * transparent. A translucent window automatically gets the soft fade-in
- * animation (Animation.Translucent) instead of the app zoom.
+ * The share overlay style — TRANSLUCENCY IS API-GATED (v5.3.2).
+ *
+ * THE CRASH (v5.3.1, learned the hard way on a real device): this app
+ * locks orientation to portrait (app.json "orientation": "portrait" →
+ * android:screenOrientation on MainActivity), and a window with
+ * windowIsTranslucent=true PLUS a requested orientation throws
+ *   java.lang.IllegalStateException:
+ *   Only fullscreen opaque activities can request orientation
+ * on Android 8.0/8.1 (API 26/27 — the check was introduced in 8.0 and
+ * removed in 9). The app died the instant it opened, every launch.
+ *
+ * So the same style name resolves differently per API level:
+ *   res/values/styles.xml      → OPAQUE (API 24-27: Android 7 and the
+ *                                fragile 8.x). A share opens the normal
+ *                                opaque app with the pill card on the dark
+ *                                background — downloads, queue and
+ *                                notifications all still work there.
+ *   res/values-v28/styles.xml  → TRANSLUCENT (Android 9+): the sharing app
+ *                                stays visible behind the floating pill.
+ * Parent "AppTheme" (the expo prebuild app theme) keeps every other window
+ * attribute identical to a normal launch.
  */
-function overlayStyleXml(parent) {
+function overlayStyleXml(parent, translucent) {
+  const header = translucent
+    ? `  <!-- v5.3.2 (plugins/share-intent.js) — TRANSLUCENT overlay window\n` +
+      `       for share launches on Android 9+ (API 28+): the sharing app\n` +
+      `       stays visible behind the download pill. -->\n`
+    : `  <!-- v5.3.2 (plugins/share-intent.js) — OPAQUE variant for API 24-27\n` +
+      `       (Android 7/8.x): windowIsTranslucent + the portrait orientation\n` +
+      `       lock crashes at launch on Android 8.0/8.1, so these versions run\n` +
+      `       fully opaque. -->\n`;
   return (
-    `  <!-- v5.3 (plugins/share-intent.js) — translucent window for share\n` +
-    `       launches: the sharing app stays visible behind the download pill. -->\n` +
+    header +
     `  <style name="MyReels.ShareOverlay" parent="${parent}">\n` +
-    `    <item name="android:windowIsTranslucent">true</item>\n` +
-    `    <item name="android:windowBackground">@android:color/transparent</item>\n` +
+    `    <item name="android:windowIsTranslucent">${translucent}</item>\n` +
+    `    <item name="android:windowBackground">${
+      translucent ? '@android:color/transparent' : '#050208'
+    }</item>\n` +
     `    <item name="android:backgroundDimEnabled">false</item>\n` +
     `  </style>\n`
   );
 }
 
-/** Appends the overlay style to styles.xml (idempotent by style name) and
- *  makes the splash hand-off land on it: expo-splash-screen's theme names an
- *  opaque postSplashScreenTheme (AppTheme) that would replace the overlay
- *  theme the moment the splash is installed. */
+/** Upserts the overlay style into one styles.xml (creating the file when
+ *  its qualifier directory does not exist yet); idempotent by style name. */
+function upsertOverlayStyle(resDir, qualifier, parent, translucent) {
+  const dir = path.join(resDir, qualifier);
+  const file = path.join(dir, 'styles.xml');
+  fs.mkdirSync(dir, { recursive: true });
+  let xml = fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8')
+    : '<resources>\n</resources>\n';
+  if (!xml.includes('MyReels.ShareOverlay')) {
+    xml = xml.replace(/<\/resources>/, `${overlayStyleXml(parent, translucent)}</resources>`);
+  }
+  fs.writeFileSync(file, xml);
+}
+
+/** Writes BOTH API variants of MyReels.ShareOverlay (see overlayStyleXml):
+ *  opaque in values/ (API 24-27), translucent in values-v28/ (Android 9+). */
 function ensureOverlayStyle(projectRoot) {
-  const file = path.join(projectRoot, 'app/src/main/res/values/styles.xml');
-  let xml = fs.readFileSync(file, 'utf8');
+  const resDir = path.join(projectRoot, 'app/src/main/res');
+  const base = fs.readFileSync(path.join(resDir, 'values/styles.xml'), 'utf8');
   // The expo template names the app theme "AppTheme"; if a template ever
   // renames it, fall back to the AppCompat NoActionBar parent RN requires.
-  const parent = /style\s+name="AppTheme"/.test(xml) ? 'AppTheme' : 'Theme.AppCompat.DayNight.NoActionBar';
-  if (!xml.includes('MyReels.ShareOverlay')) {
-    xml = xml.replace(/<\/resources>/, `${overlayStyleXml(parent)}</resources>`);
-  }
-  // No-op when the template has no postSplashScreenTheme item.
-  xml = xml.replace(
-    /(<item\s+name="postSplashScreenTheme">)@style\/AppTheme(<\/item>)/g,
-    '$1@style/MyReels.ShareOverlay$2',
-  );
-  fs.writeFileSync(file, xml);
+  const parent = /style\s+name="AppTheme"/.test(base)
+    ? 'AppTheme'
+    : 'Theme.AppCompat.DayNight.NoActionBar';
+  upsertOverlayStyle(resDir, 'values', parent, false);
+  upsertOverlayStyle(resDir, 'values-v28', parent, true);
 }
 
 const HELPERS = `
@@ -148,16 +186,17 @@ const ON_DEFAULT_BACK = `
   }
 `;
 
-function injectShareIntent(src, rStyle) {
+function injectShareIntent(src) {
   if (src.includes('shareInDeeplink')) {
     return src; // already patched (idempotent across prebuild runs)
   }
   let out = src;
-  // 0) The Expo template calls setTheme(R.style.AppTheme) at the top of
-  //    onCreate. The window is already translucent (manifest theme), but
-  //    that call would re-apply AppTheme's OPAQUE windowBackground while the
-  //    decor is inflated — so point it at the overlay theme instead.
-  out = out.replace(/setTheme\(\s*(?:[\w.]+\.)?R\.style\.AppTheme\s*\)\s*;?/g, `setTheme(${rStyle})`);
+  // 0) Theme: the manifest android:theme="@style/MyReels.ShareOverlay"
+  //    (ensureSendFilters below) is the SINGLE source of truth. Nothing to
+  //    patch here — expo-splash-screen's own plugin already comments out the
+  //    template's setTheme(R.style.AppTheme) line, and a runtime setTheme()
+  //    cannot change windowIsTranslucent anyway (it is read once while the
+  //    decor is laid out).
 
   // 1) onCreate — the cold-share rewrite right after super.onCreate(...).
   //    If the template ever drops its onCreate, add a full override instead.
@@ -256,9 +295,9 @@ function withShareIntent(config) {
   if (!pkg) {
     throw new Error('[share-intent] android.package is required in app.json');
   }
-  const rStyle = `${pkg}.R.style.MyReels_ShareOverlay`;
 
-  // 1) styles.xml — the translucent overlay theme.
+  // 1) styles.xml — BOTH API variants of the overlay theme: opaque in
+  //    values/ (API 24-27), translucent in values-v28/ (Android 9+).
   config = withDangerousMod(config, [
     'android',
     (cfg) => {
@@ -280,7 +319,7 @@ function withShareIntent(config) {
     if (cfg.modResults.language !== 'kt') {
       throw new Error('[share-intent] MainActivity.kt (Kotlin) is required');
     }
-    cfg.modResults.contents = injectShareIntent(cfg.modResults.contents, rStyle);
+    cfg.modResults.contents = injectShareIntent(cfg.modResults.contents);
     return cfg;
   });
 }
