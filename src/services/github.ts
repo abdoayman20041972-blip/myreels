@@ -21,12 +21,12 @@ import {
  * an explicit 'rate-limited' status the UI can phrase in Arabic.
  */
 
-export type GhSearchOutcome =
+type GhSearchOutcome =
   | { status: 'ok'; repos: GhRepo[] }
   | { status: 'rate-limited' }
   | { status: 'failed'; error: Error };
 
-export type GhFilesOutcome =
+type GhFilesOutcome =
   | { status: 'ok'; files: GhVideoFile[]; truncated: boolean }
   | { status: 'rate-limited' }
   | { status: 'not-found' }

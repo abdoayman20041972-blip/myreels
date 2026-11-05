@@ -38,10 +38,12 @@ triggers: downloading by link, or browsing/searching GitHub.
     assets) and download them straight into the app (public unauthenticated API,
     rate limits phrased in Arabic).
   - **الخوادم**: an ordered list of self-hosted **cobalt** servers (up to 5) with
-    automatic failover — a cloud instance plus the on-phone Termux instance
-    (`127.0.0.1:9000`) can coexist. Social links (TikTok/Instagram/X/YouTube…)
-    are resolved by the servers; everything else is parsed locally first.
-    Free-hosting + persistent-Termux guides live in [`deploy/`](deploy/).
+    automatic failover — the on-phone Termux instance (`127.0.0.1:9000`) plus
+    any backups can coexist. Social links (TikTok/Instagram/X/YouTube…) are
+    resolved by the servers; everything else is parsed locally first. If the
+    resolving server falls mid-transfer, the next live server re-resolves and
+    finishes the download (v5.2).
+    The persistent-Termux setup guide lives in [`deploy/termux/`](deploy/termux/).
   - Finished downloads land in the **app-private sandbox** (folder «التنزيلات»)
     and never touch the phone gallery.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.

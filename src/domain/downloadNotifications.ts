@@ -15,7 +15,7 @@ import type { QueueStatus } from '../state/downloadQueueStore';
  *    entirely doesn't spam 20 banners.
  */
 
-export type SettlementKind = 'done' | 'failed';
+type SettlementKind = 'done' | 'failed';
 
 export type Settlement = {
   kind: SettlementKind;
@@ -33,7 +33,7 @@ export type QueueSnapshotItem = {
   error: string | null;
 };
 
-export type SettlementDiff = {
+type SettlementDiff = {
   settlements: Settlement[];
   /** Statuses to remember for the next diff. */
   next: Record<string, QueueStatus>;
@@ -69,7 +69,7 @@ export function collectSettlements(
   return { settlements, next };
 }
 
-export type NotificationSummary = {
+type NotificationSummary = {
   kind: SettlementKind;
   count: number;
   /** The most informative settlement (first failure wins: it carries the

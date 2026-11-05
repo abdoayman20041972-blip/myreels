@@ -28,7 +28,7 @@ export type GhVideoFile = {
   source: 'tree' | 'release';
 };
 
-export const GH_VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp'] as const;
+const GH_VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'mkv', '3gp'] as const;
 
 /** Mirrors the extensions the download pipeline can actually save. */
 export function isVideoFileName(name: string): boolean {

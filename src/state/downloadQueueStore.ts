@@ -6,7 +6,13 @@ import {
   type QueueSource,
 } from '../domain/downloadQueue';
 import type { VideoCandidate } from '../domain/videoUrl';
-import { resolveVideoOptions, startDownload, type DownloadHandle } from '../services/downloader';
+import {
+  startDownload,
+  startLinkDownload,
+  type DownloadHandle,
+  type LinkDownloadHandle,
+  type LinkDownloadOutcome,
+} from '../services/downloader';
 import { noVideoMessage } from '../ui/downloadMessages';
 import { strings } from '../ui/strings.ar';
 import { useSettingsStore } from './settingsStore';
@@ -49,14 +55,14 @@ export type QueueItem = {
   addedAt: number;
 };
 
-export type QueueEntry = {
+type QueueEntry = {
   input: string;
   label?: string;
   candidate?: VideoCandidate;
   source: QueueSource;
 };
 
-export type EnqueueResult = { added: number; skipped: number };
+type EnqueueResult = { added: number; skipped: number };
 
 type DownloadQueueState = {
   items: QueueItem[];
@@ -71,7 +77,7 @@ type DownloadQueueState = {
 };
 
 let seq = 0;
-const handles = new Map<string, DownloadHandle>();
+const handles = new Map<string, DownloadHandle | LinkDownloadHandle>();
 
 function nextId(): string {
   seq += 1;
@@ -113,69 +119,88 @@ export const useDownloadQueueStore = create<DownloadQueueState>()((set, get) => 
 
   const startItem = async (item: QueueItem): Promise<void> => {
     patchItem(item.id, { status: 'downloading', progress: null, speedBps: null, error: null });
-    try {
-      let candidate = item.candidate;
-      if (!candidate) {
-        const outcome = await resolveVideoOptions(item.input, useSettingsStore.getState().cobaltServers);
-        if (outcome.status === 'ok') {
-          if (isPickerCarousel(outcome.candidates)) {
-            // A social carousel: EVERY entry is a separate video. This item
-            // takes the first (and adopts its «فيديو N» label); the rest
-            // become fresh queued items.
-            const [first, ...rest] = outcome.candidates;
-            candidate = first;
-            patchItem(item.id, { label: first.label });
-            if (rest.length > 0) {
-              get().enqueue(
-                rest.map((c) => ({ input: c.url, label: c.label, candidate: c, source: item.source })),
-              );
-            }
-          } else {
-            candidate = pickBestCandidate(outcome.candidates);
-            // A tunnel download often knows the real file name — show it.
-            if (candidate.filename) {
-              patchItem(item.id, { label: candidate.filename });
-            }
-          }
-        } else if (outcome.status === 'no-video') {
-          patchItem(item.id, { status: 'failed', error: noVideoMessage(outcome.reason) });
-          pump();
-          return;
-        } else if (outcome.status === 'invalid-url') {
-          patchItem(item.id, { status: 'failed', error: strings.downloadInvalidToast });
-          pump();
-          return;
-        } else if (outcome.status === 'no-permission') {
-          patchItem(item.id, { status: 'failed', error: strings.downloadNoPermissionToast });
-          pump();
-          return;
-        } else {
-          patchItem(item.id, { status: 'failed', error: outcome.error.message });
-          pump();
-          return;
-        }
+    /** A cancel that landed while the item was mid-resolution must win
+     *  over the stale outcome arriving afterwards. */
+    const settle = (patch: Partial<QueueItem>): void => {
+      const current = get().items.find((i) => i.id === item.id);
+      if (!current || current.status === 'cancelled') {
+        return;
       }
-      const handle = startDownload(candidate, (ratio, speedBps) => {
+      patchItem(item.id, patch);
+    };
+
+    if (item.candidate) {
+      // A direct candidate (GitHub file / carousel split item): no server
+      // chain involved — the URL is already the file itself.
+      const handle = startDownload(item.candidate, (ratio, speedBps) => {
         patchItem(item.id, { progress: ratio, speedBps: speedBps ?? null });
       });
       handles.set(item.id, handle);
-      const outcome = await handle.result;
-      handles.delete(item.id);
+      let outcome: Awaited<DownloadHandle['result']>;
+      try {
+        outcome = await handle.result;
+      } finally {
+        handles.delete(item.id);
+      }
       if (outcome.status === 'ok') {
-        patchItem(item.id, { status: 'done', progress: 1, speedBps: null });
+        settle({ status: 'done', progress: 1, speedBps: null });
       } else if (outcome.status === 'cancelled') {
         patchItem(item.id, { status: 'cancelled' });
       } else if (outcome.status === 'no-permission') {
-        patchItem(item.id, { status: 'failed', error: strings.downloadNoPermissionToast });
+        settle({ status: 'failed', error: strings.downloadNoPermissionToast });
       } else {
-        patchItem(item.id, { status: 'failed', error: outcome.error.message });
+        settle({ status: 'failed', error: outcome.error.message });
       }
-    } catch (error) {
+      pump();
+      return;
+    }
+
+    // v5.2 — raw links go through the end-to-end failover chain: the
+    // servers are walked in order, and if the resolving server falls
+    // MID-TRANSFER the next live server re-resolves and finishes.
+    const handle = startLinkDownload(item.input, useSettingsStore.getState().cobaltServers, {
+      onProgress: (ratio, speedBps) => {
+        patchItem(item.id, { progress: ratio, speedBps: speedBps ?? null });
+      },
+      onResolved: ({ candidates }) => {
+        if (isPickerCarousel(candidates)) {
+          // A social carousel: this item takes the first entry (and adopts
+          // its «فيديو N» label); the rest become fresh queued items.
+          const [first, ...rest] = candidates;
+          patchItem(item.id, { label: first.label });
+          if (rest.length > 0) {
+            get().enqueue(
+              rest.map((c) => ({ input: c.url, label: c.label, candidate: c, source: item.source })),
+            );
+          }
+        } else {
+          // A tunnel download often knows the real file name — show it.
+          const best = pickBestCandidate(candidates);
+          if (best.filename) {
+            patchItem(item.id, { label: best.filename });
+          }
+        }
+      },
+    });
+    handles.set(item.id, handle);
+    let outcome: LinkDownloadOutcome;
+    try {
+      outcome = await handle.result;
+    } finally {
       handles.delete(item.id);
-      patchItem(item.id, {
-        status: 'failed',
-        error: error instanceof Error ? error.message : String(error),
-      });
+    }
+    if (outcome.status === 'ok') {
+      settle({ status: 'done', progress: 1, speedBps: null });
+    } else if (outcome.status === 'cancelled') {
+      patchItem(item.id, { status: 'cancelled' });
+    } else if (outcome.status === 'invalid-url') {
+      settle({ status: 'failed', error: strings.downloadInvalidToast });
+    } else if (outcome.status === 'no-video') {
+      settle({ status: 'failed', error: noVideoMessage(outcome.reason) });
+    } else if (outcome.status === 'no-permission') {
+      settle({ status: 'failed', error: strings.downloadNoPermissionToast });
+    } else {
+      settle({ status: 'failed', error: outcome.error.message });
     }
     pump();
   };

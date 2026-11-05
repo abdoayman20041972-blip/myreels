@@ -24,6 +24,7 @@ import {
   type CobaltReason,
 } from '../domain/cobalt';
 import { pickFailoverReason, type CobaltServer } from '../domain/cobaltServers';
+import { isPickerCarousel, pickBestCandidate } from '../domain/downloadQueue';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
 import { moveIntoPrivate, probeDimensions, probeDurationMs, deletePrivateFile } from './privateStore';
@@ -49,10 +50,14 @@ import { appendErrorLog } from '../ui/errorLog';
  * v3.0: direct file downloads run through the parallel multi-connection
  * engine first (Range requests) and fall back to a single connection when
  * the server can't do ranges. Progress optionally carries a live speed.
+ *
+ * v5.2: startLinkDownload wraps resolve+transfer with END-TO-END server
+ * failover — when the server that resolved the link falls MID-TRANSFER,
+ * the next server in the chain re-resolves and finishes the download.
  */
 
 type ResolveOutcome =
-  | { status: 'ok'; candidates: VideoCandidate[] }
+  | { status: 'ok'; candidates: VideoCandidate[]; /** v5.2 — the cobalt server that produced the candidates, when any. */ viaServerUrl?: string }
   | { status: 'invalid-url' }
   | { status: 'no-video'; reason: NoVideoReason }
   | { status: 'no-permission' }
@@ -209,7 +214,7 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
  * meaningful one for the whole chain.
  */
 type ServersOutcome =
-  | { status: 'ok'; candidates: VideoCandidate[] }
+  | { status: 'ok'; candidates: VideoCandidate[]; viaServerUrl: string }
   | { status: 'error'; reasons: CobaltReason[] };
 
 async function resolveViaServers(link: string, servers: readonly CobaltServer[]): Promise<ServersOutcome> {
@@ -217,11 +222,20 @@ async function resolveViaServers(link: string, servers: readonly CobaltServer[])
   for (const server of servers) {
     const mapped = await resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey });
     if (mapped.status === 'ok') {
-      return { status: 'ok', candidates: mapped.candidates };
+      return { status: 'ok', candidates: mapped.candidates, viaServerUrl: server.url };
     }
     reasons.push(mapped.reason);
   }
   return { status: 'error', reasons };
+}
+
+/** True when both URLs share protocol+host+port — a tunnel served by the server itself. */
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -267,7 +281,7 @@ export async function resolveVideoOptions(
     if (chain && isSocialVideoHost(parsed.hostname)) {
       const viaServers = await resolveViaServers(link, chain);
       if (viaServers.status === 'ok') {
-        return { status: 'ok', candidates: viaServers.candidates };
+        return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl };
       }
       const local = await resolveLocally(parsed);
       if (local.status === 'ok') {
@@ -289,7 +303,7 @@ export async function resolveVideoOptions(
     // "unknown" (e.g. private content, rate limit, bad API key).
     const viaServers = await resolveViaServers(link, chain);
     if (viaServers.status === 'ok') {
-      return { status: 'ok', candidates: viaServers.candidates };
+      return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl };
     }
     if (local.reason === 'unknown' && viaServers.reasons.length > 0) {
       const combined = pickFailoverReason(viaServers.reasons);
@@ -447,4 +461,123 @@ export function startDownload(candidate: VideoCandidate, onProgress?: DownloadPr
   return candidate.kind === 'hls'
     ? startHlsDownload(candidate.url, onProgress)
     : startFileDownload(candidate, onProgress);
+}
+
+// ── v5.2 — end-to-end link download with server failover ────────────────
+
+export type LinkDownloadOutcome =
+  | { status: 'ok'; filename: string }
+  | { status: 'cancelled' }
+  | { status: 'invalid-url' }
+  | { status: 'no-video'; reason: NoVideoReason }
+  | { status: 'no-permission' }
+  | { status: 'failed'; error: Error };
+
+export type LinkDownloadHandle = {
+  result: Promise<LinkDownloadOutcome>;
+  cancel: () => Promise<void>;
+};
+
+export type LinkDownloadOptions = {
+  onProgress?: DownloadProgress;
+  /** Fired after every resolution pass — the caller splits carousels and
+   *  adopts the resolved file name for its label from here. */
+  onResolved?: (info: { candidates: VideoCandidate[]; viaServerUrl: string | null }) => void;
+  /** Skips the first resolution pass: download this already-picked
+   *  candidate (the settings link tab after the user chose a quality).
+   *  If ITS transfer dies on the resolving server, failover still kicks in. */
+  seedCandidate?: { candidate: VideoCandidate; viaServerUrl: string | null };
+};
+
+/**
+ * v5.2 — downloads a RAW link with the full failover chain.
+ *
+ * v5.0 already walked the server LIST while RESOLVING (server 1
+ * unreachable → server 2 answers). This closes the second half: when the
+ * FILE TRANSFER itself dies on the server that resolved the link (its
+ * tunnel fell mid-download), that server is excluded and the remaining
+ * chain re-resolves and re-downloads — «الخادم الأول وقع؟ الثاني يُكمل».
+ *
+ * A transfer only counts as server-side when the failing URL is served by
+ * the resolving server itself (tunnel URLs share its origin); a CDN link
+ * (redirect / picker result) has nothing to do with the server, so it
+ * fails without a pointless re-route.
+ */
+export function startLinkDownload(
+  input: string,
+  servers: readonly CobaltServer[],
+  options?: LinkDownloadOptions,
+): LinkDownloadHandle {
+  let cancelled = false;
+  let activeCancel: (() => Promise<void>) | null = null;
+
+  const run = async (): Promise<LinkDownloadOutcome> => {
+    const deadServers = new Set<string>();
+    let seeded = options?.seedCandidate ?? null;
+    // Each failed transfer excludes one server, so the loop is bounded by
+    // the chain length (+1 for the seed pass).
+    for (let pass = 0; pass <= servers.length; pass += 1) {
+      if (cancelled) {
+        return { status: 'cancelled' };
+      }
+      let candidates: VideoCandidate[];
+      let viaServerUrl: string | null;
+      if (seeded) {
+        candidates = [seeded.candidate];
+        viaServerUrl = seeded.viaServerUrl;
+        seeded = null;
+      } else {
+        const resolved = await resolveVideoOptions(
+          input,
+          servers.filter((s) => !deadServers.has(s.url)),
+        );
+        if (resolved.status !== 'ok') {
+          return resolved; // invalid-url / no-video / no-permission / failed
+        }
+        candidates = resolved.candidates;
+        viaServerUrl = resolved.viaServerUrl ?? null;
+      }
+      if (cancelled) {
+        return { status: 'cancelled' };
+      }
+      options?.onResolved?.({ candidates, viaServerUrl });
+
+      // A carousel downloads its first entry here; the caller splits the
+      // rest through onResolved (those are direct CDN files — no chain).
+      const candidate = isPickerCarousel(candidates) ? candidates[0] : pickBestCandidate(candidates);
+
+      const handle = startDownload(candidate, options?.onProgress);
+      activeCancel = handle.cancel;
+      let outcome: DownloadOutcome;
+      try {
+        outcome = await handle.result;
+      } finally {
+        activeCancel = null;
+      }
+      if (outcome.status !== 'failed') {
+        return outcome; // ok / cancelled / no-permission — as-is
+      }
+      // The transfer died. Fail over ONLY when it was proxied by the
+      // server that resolved the link AND another server is still alive.
+      if (
+        viaServerUrl == null ||
+        !sameOrigin(candidate.url, viaServerUrl) ||
+        !servers.some((s) => s.url !== viaServerUrl && !deadServers.has(s.url))
+      ) {
+        logFailure(outcome.error);
+        return { status: 'failed', error: outcome.error };
+      }
+      deadServers.add(viaServerUrl);
+      // loop → the next live server re-resolves and finishes the download
+    }
+    return { status: 'failed', error: new Error('download failed on every server') };
+  };
+
+  return {
+    result: run(),
+    cancel: async () => {
+      cancelled = true;
+      await activeCancel?.();
+    },
+  };
 }

@@ -22,13 +22,13 @@ import { UA, fetchWithTimeout } from './net';
  *                   caller may still fall back to a single connection.
  */
 
-export type ParallelOutcome =
+type ParallelOutcome =
   | { status: 'ok'; totalBytes: number }
   | { status: 'unsupported' }
   | { status: 'cancelled' }
   | { status: 'failed'; error: Error };
 
-export type ParallelHandle = {
+type ParallelHandle = {
   result: Promise<ParallelOutcome>;
   cancel: () => Promise<void>;
 };

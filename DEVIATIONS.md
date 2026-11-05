@@ -136,8 +136,8 @@ used. This file logs every deviation, why it was needed, and its impact.
 ## Could not be verified in this environment
 
 - Real-device QC matrix (section 8.3) requires an actual Android device with a
-  populated gallery; see QC_REPORT.md for what was verified statically and how to
-  run the manual matrix.
+  populated gallery; the static gates (typecheck + the full jest suite) are the
+  in-repo equivalent — run `npm run typecheck && npm test`.
 - The release APK was queued via EAS (cloud build); device installation and the
   on-device behaviors must be confirmed on hardware.
 
@@ -165,3 +165,19 @@ used. This file logs every deviation, why it was needed, and its impact.
     SDK 58 legacy `getAssetsAsync` has no `ids` filter (type-checked), so the
     post-delete verification probes each id individually (batch ≤ ~20 +
     journal); a throw/null/`isTrashed` asset counts as deleted.
+
+## v5.2.0 — end-to-end server failover + dead-code sweep
+
+29. **`startLinkDownload` (services/downloader.ts) owns resolve+transfer as
+    one failover unit** — when the cobalt server that RESOLVED a link falls
+    mid-transfer (its tunnel dies), it is excluded and the next live server
+    re-resolves and finishes. A transfer only re-routes when the failing URL
+    shares the resolving server's origin (tunnels); CDN redirects/pickers
+    fail without a pointless re-route. The queue, share-in, batch paste and
+    the link tab all go through it (the tab seeds a user-picked candidate).
+30. **Cloud-hosting guide removed** — the owner runs Termux-only servers, so
+    `deploy/cobalt/` (Docker/free-hosting) and the in-app cloud-hosting help
+    card were dropped; the help card now walks through the Termux setup.
+31. **Dead-code sweep** — 19 exported-but-unused symbols un-exported, the
+    v34/v35 icon generator scripts and the one-time REVIEW/QC reports
+    removed (git history keeps them).

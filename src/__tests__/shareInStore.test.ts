@@ -2,7 +2,6 @@ import { useShareInStore } from '../state/shareInStore';
 import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useLockStore } from '../state/lockStore';
 import { useSettingsStore } from '../state/settingsStore';
-import { resolveVideoOptions, startDownload } from '../services/downloader';
 
 /**
  * v5.1 — the share-in store: deep-link parsing, the lock stash + replay,
@@ -34,6 +33,12 @@ jest.mock('../data/settingsRepo', () => ({
 jest.mock('../services/downloader', () => ({
   resolveVideoOptions: jest.fn(),
   startDownload: jest.fn(),
+  // v5.2 — raw links enter the queue through the failover chain; a never-
+  // settling handle keeps the enqueued items quietly in 'downloading'.
+  startLinkDownload: jest.fn(() => ({
+    result: new Promise(() => {}),
+    cancel: async () => {},
+  })),
 }));
 
 const shareUrl = (url: string): string =>
@@ -47,7 +52,6 @@ function resetStores() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (resolveVideoOptions as jest.Mock).mockImplementation(() => new Promise(() => {}));
   resetStores();
 });
 

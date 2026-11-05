@@ -23,7 +23,7 @@ export const SHORT_MIN_BUFFER_S = 1.5;
 export const LONG_FORWARD_BUFFER_S = 90;
 export const LONG_MIN_BUFFER_S = 3;
 
-export type BufferPolicy = {
+type BufferPolicy = {
   preferredForwardBufferDuration: number;
   minBufferForPlayback: number;
   prioritizeTimeOverSizeThreshold: boolean;

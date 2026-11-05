@@ -9,16 +9,16 @@
  */
 
 /** Inclusive byte range [start, end]. */
-export type ByteRange = { start: number; end: number };
+type ByteRange = { start: number; end: number };
 
 /** Files below this size are not worth the parallel machinery. */
-export const PARALLEL_MIN_FILE_BYTES = 4 * 1024 * 1024;
+const PARALLEL_MIN_FILE_BYTES = 4 * 1024 * 1024;
 /** Every chunk must be at least this big, or connections are wasted. */
-export const PARALLEL_MIN_CHUNK_BYTES = 1024 * 1024;
+const PARALLEL_MIN_CHUNK_BYTES = 1024 * 1024;
 /** Never more than this many simultaneous connections per file. */
-export const PARALLEL_MAX_CONNECTIONS = 6;
+const PARALLEL_MAX_CONNECTIONS = 6;
 
-export type PlanOptions = {
+type PlanOptions = {
   maxConnections?: number;
   minChunkBytes?: number;
   minFileBytes?: number;
@@ -73,7 +73,7 @@ export function parseContentRange(header: string | null): number | null {
  * monotonic clock) on every progress tick, and it returns an exponentially
  * smoothed bytes/second value (null until the second sample).
  */
-export type SpeedMeter = {
+type SpeedMeter = {
   push: (totalBytes: number, nowMs: number) => number | null;
   current: () => number | null;
 };

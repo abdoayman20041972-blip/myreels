@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { DownloadGroup } from '../features/settings/groups/DownloadGroup';
-import { resolveVideoOptions, startDownload } from '../services/downloader';
+import { resolveVideoOptions, startDownload, startLinkDownload } from '../services/downloader';
 import { listRepoVideoFiles, searchGithubRepos } from '../services/github';
 import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useSettingsStore } from '../state/settingsStore';
@@ -40,6 +40,7 @@ jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 jest.mock('../services/downloader', () => ({
   resolveVideoOptions: jest.fn(),
   startDownload: jest.fn(),
+  startLinkDownload: jest.fn(),
 }));
 
 jest.mock('../services/github', () => ({
@@ -49,19 +50,20 @@ jest.mock('../services/github', () => ({
 
 const startDownloadMock = startDownload as jest.MockedFunction<typeof startDownload>;
 const resolveMock = resolveVideoOptions as jest.MockedFunction<typeof resolveVideoOptions>;
+const startLinkMock = startLinkDownload as jest.MockedFunction<typeof startLinkDownload>;
 const searchMock = searchGithubRepos as jest.MockedFunction<typeof searchGithubRepos>;
 const listMock = listRepoVideoFiles as jest.MockedFunction<typeof listRepoVideoFiles>;
 
-function mockHandle(): ReturnType<typeof startDownload> {
+function mockHandle() {
   return {
-    result: Promise.resolve({ status: 'ok', filename: 'a.mp4' }),
+    result: Promise.resolve({ status: 'ok' as const, filename: 'a.mp4' }),
     cancel: async () => {},
   };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  startDownloadMock.mockImplementation(() => mockHandle());
+  startLinkMock.mockImplementation(() => mockHandle());
   useSettingsStore.setState({ cobaltServers: [], hydrated: true });
   useDownloadQueueStore.setState({ items: [] });
 });
@@ -95,7 +97,17 @@ describe('DownloadGroup — link tab', () => {
         'https://x.dev/v.mp4',
         expect.arrayContaining([expect.objectContaining({ url: 'http://127.0.0.1:9000' })]),
       );
-      expect(startDownloadMock).toHaveBeenCalledWith(candidate, expect.any(Function));
+      // v5.2 — the picked candidate seeds the failover-capable link flow.
+      expect(startLinkMock).toHaveBeenCalledWith(
+        'https://x.dev/v.mp4',
+        expect.arrayContaining([expect.objectContaining({ url: 'http://127.0.0.1:9000' })]),
+        expect.objectContaining({
+          seedCandidate: expect.objectContaining({
+            candidate: expect.objectContaining({ url: 'https://x.dev/v.mp4' }),
+            viaServerUrl: null,
+          }),
+        }),
+      );
     });
     await screen.unmount();
   });
@@ -135,13 +147,19 @@ describe('DownloadGroup — GitHub tab', () => {
     await fireEvent.press(screen.getByText('clip.mp4'));
 
     await waitFor(() => {
-      expect(startDownloadMock).toHaveBeenCalledWith(
+      expect(startLinkMock).toHaveBeenCalledWith(
+        'https://raw.githubusercontent.com/u/sample-videos/main/videos/clip.mp4',
+        [],
         expect.objectContaining({
-          url: 'https://raw.githubusercontent.com/u/sample-videos/main/videos/clip.mp4',
-          kind: 'file',
-          filename: 'clip.mp4',
+          seedCandidate: expect.objectContaining({
+            candidate: expect.objectContaining({
+              url: 'https://raw.githubusercontent.com/u/sample-videos/main/videos/clip.mp4',
+              kind: 'file',
+              filename: 'clip.mp4',
+            }),
+            viaServerUrl: null,
+          }),
         }),
-        expect.any(Function),
       );
     });
     await screen.unmount();
@@ -164,7 +182,7 @@ describe('DownloadGroup — GitHub tab', () => {
 describe('DownloadGroup — queue tab (v5.1)', () => {
   it('enqueues several pasted links at once and jumps to the queue tab', async () => {
     // Freeze the queue items in their resolving phase for a stable assert.
-    resolveMock.mockImplementation(() => new Promise(() => {}));
+    startLinkMock.mockImplementation(() => ({ result: new Promise(() => {}), cancel: async () => {} }));
     const screen = await render(<DownloadGroup />);
 
     await fireEvent.changeText(

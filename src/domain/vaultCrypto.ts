@@ -19,14 +19,14 @@
 /** Marker appended to a vault file's name once its content is encrypted. */
 export const ENCRYPTED_SUFFIX = '.mrlc';
 /** Sibling thumbnail of an encrypted photo (`<display>.thumb.mrlc`). */
-export const THUMB_SUFFIX = '.thumb.mrlc';
+const THUMB_SUFFIX = '.thumb.mrlc';
 
 /** The 5-byte magic+version header every encrypted vault file starts with. */
 export const VAULT_MAGIC = new Uint8Array([0x4d, 0x52, 0x4c, 0x43, 0x01]);
 /** GCM nonce length (NIST recommendation for AES-GCM). */
 export const GCM_NONCE_BYTES = 12;
 /** GCM tag length in bytes (128-bit). */
-export const GCM_TAG_BYTES = 16;
+const GCM_TAG_BYTES = 16;
 /** Master key length (AES-256). */
 export const MASTER_KEY_BYTES = 32;
 

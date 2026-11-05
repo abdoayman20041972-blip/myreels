@@ -212,7 +212,7 @@ export const strings = {
   ghFromTree: 'ملفات المستودع',
   ghFromReleases: 'من الإصدارات (Releases)',
   ghBackToResults: 'رجوع للنتائج',
-  serversHint: 'خوادم cobalt هي ما يفعّل روابط تيك توك وانستجرام ويوتيوب وغيرها. تُجرَّب بالترتيب حتى ينجح أحدها، لذا أضف أكثر من خادم إن استطعت',
+  serversHint: 'خوادم cobalt هي ما يفعّل روابط تيك توك وانستجرام ويوتيوب وغيرها. تُجرَّب بالترتيب حتى ينجح أحدها، وإن سقط خادم أثناء التنزيل يُكمل التالي تلقائيًا — لذا أضف أكثر من خادم إن استطعت',
   serversAddPlaceholder: 'رابط خادم cobalt — https://… أو 127.0.0.1:9000',
   serversKeyPlaceholder: 'مفتاح API (اختياري — إن طلبه خادمك)',
   serversAddButton: 'إضافة خادم',
@@ -224,13 +224,16 @@ export const strings = {
   serversRemovedToast: 'أُزيل الخادم',
   serverRemoveLabel: 'إزالة الخادم',
   serverWithKey: 'بمفتاح API',
-  serversHelpTitle: 'كيف أشغّل خادم cobalt مجانًا؟',
+  serversHelpTitle: 'كيف أشغّل خادم cobalt على هاتفي؟',
   serversHelpBody:
-    'لديك خياران:\n' +
-    '1) استضافة سحابية مجانية: أنشئ حسابًا على Render (بدون بطاقة) أو Koyeb، وأنشئ Web Service من صورة Docker باسم ghcr.io/imputnet/cobalt:11، واضبط متغير البيئة API_URL على رابط خدمتك النهائي (مثال: https://myreels-cobalt.onrender.com)، ثم أضف هذا الرابط هنا في التطبيق.\n' +
-    'ملاحظة: الخدمات المجانية تنام بعد فترة خمول (نحو 15 دقيقة في Render)؛ أول طلب بعدها يستغرق نحو دقيقة لإيقاظها.\n' +
-    '2) على الهاتف نفسه: ثبّت Termux وشغّل خادم cobalt على المنفذ 9000 (شرح التثبيت والتشغيل التلقائي عند إعادة تشغيل الهاتف في مجلد deploy داخل مستودع المشروع)، ثم أضف هنا 127.0.0.1:9000.',
-  serversHelpRepoNote: 'الشرح التفصيلي خطوة بخطوة (مع ملفات جاهزة) في مجلد deploy داخل مستودع المشروع على GitHub.',
+    'على الهاتف نفسه عبر Termux — لا حاجة لأي استضافة خارجية:\n' +
+    '1) ثبّت Termux من F-Droid، ثم داخل التيرمنكس: pkg install nodejs git\n' +
+    '2) حمّل المشروع: git clone https://github.com/imputnet/cobalt ~/cobalt ثم cd ~/cobalt && pnpm install\n' +
+    '3) شغّله: API_URL=http://127.0.0.1:9000/ pnpm --filter @imput/cobalt-api start\n' +
+    '4) أبقِه شغالًا: termux-wake-lock + استثناء البطارية، ثم أضفه هنا: 127.0.0.1:9000\n' +
+    'إن أضفت أكثر من خادم فالتطبيق يجرّبها بالترتيب، وإن سقط الأول أثناء العمل يكمل الثاني تلقائيًا.',
+  serversHelpRepoNote:
+    'الشرح التفصيلي خطوة بخطوة (مع التشغيل التلقائي عند إعادة تشغيل الهاتف) في ملف deploy/termux/README.md داخل مستودع المشروع على GitHub.',
   // v5.1 — طابور التنزيل + استقبال المشاركات من تطبيقات أخرى
   tabQueue: 'الطابور',
   queueHint: 'ينزّل التطبيق عنصرين معًا كحد أقصى، وكل ملف كبير بعدة اتصالات متوازية. يبقى الطابور شغالًا أثناء تجوالك داخل التطبيق',

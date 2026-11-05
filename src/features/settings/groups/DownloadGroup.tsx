@@ -4,7 +4,7 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
-import { resolveVideoOptions, startDownload, type DownloadHandle } from '@/services/downloader';
+import { resolveVideoOptions, startLinkDownload, type LinkDownloadHandle } from '@/services/downloader';
 import { listRepoVideoFiles, searchGithubRepos } from '@/services/github';
 import type { GhRepo, GhVideoFile } from '@/domain/github';
 import { COBALT_SERVERS_LIMIT } from '@/domain/cobaltServers';
@@ -70,8 +70,10 @@ export function DownloadGroup(): React.JSX.Element {
   const busy = analyzing || downloading;
   const [progress, setProgress] = useState<number | null>(null);
   const [speed, setSpeed] = useState<number | null>(null);
-  const handleRef = useRef<DownloadHandle | null>(null);
+  const handleRef = useRef<LinkDownloadHandle | null>(null);
   const [options, setOptions] = useState<VideoCandidate[] | null>(null);
+  /** Which cobalt server produced the current `options` (failover seed). */
+  const optionsViaRef = useRef<string | null>(null);
 
   // ── GitHub tab ─────────────────────────────────────────────────────
   const [ghQuery, setGhQuery] = useState('');
@@ -101,7 +103,11 @@ export function DownloadGroup(): React.JSX.Element {
   const [keyDraft, setKeyDraft] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const runDownload = async (candidate: VideoCandidate) => {
+  /** v5.2 — every download in this tab runs through the failover chain:
+   *  `seedCandidate` skips the already-done resolution (the user picked a
+   *  quality / a GitHub file), and if the transfer dies on the server that
+   *  resolved it, the next live server re-resolves and finishes. */
+  const runDownload = async (input: string, candidate: VideoCandidate, viaServerUrl: string | null) => {
     setOptions(null);
     setGhFiles(null);
     setProgress(null);
@@ -110,9 +116,12 @@ export function DownloadGroup(): React.JSX.Element {
     // A download in flight suppresses the app-lock re-engaging on resume
     // (the user hops out to grab links and straight back in).
     useUiStore.getState().setDownloadActive(true);
-    const handle = startDownload(candidate, (ratio, speedBps) => {
-      setProgress(ratio);
-      setSpeed(speedBps ?? null);
+    const handle = startLinkDownload(input, useSettingsStore.getState().cobaltServers, {
+      seedCandidate: { candidate, viaServerUrl },
+      onProgress: (ratio, speedBps) => {
+        setProgress(ratio);
+        setSpeed(speedBps ?? null);
+      },
     });
     handleRef.current = handle;
     const outcome = await handle.result;
@@ -122,12 +131,18 @@ export function DownloadGroup(): React.JSX.Element {
     setSpeed(null);
     useUiStore.getState().setDownloadActive(false);
     if (outcome.status === 'ok') {
-      setLink('');
+      if (input === link.trim()) {
+        setLink('');
+      }
       showToast(strings.downloadDoneToast);
     } else if (outcome.status === 'cancelled') {
       showToast(strings.downloadCancelledToast);
     } else if (outcome.status === 'no-permission') {
       showToast(strings.downloadNoPermissionToast);
+    } else if (outcome.status === 'invalid-url') {
+      showToast(strings.downloadInvalidToast);
+    } else if (outcome.status === 'no-video') {
+      showToast(noVideoMessage(outcome.reason));
     } else {
       showToast(`${strings.downloadFailedToast} (${outcome.error.message})`);
     }
@@ -145,8 +160,9 @@ export function DownloadGroup(): React.JSX.Element {
     switch (outcome.status) {
       case 'ok':
         if (outcome.candidates.length === 1) {
-          await runDownload(outcome.candidates[0]);
+          await runDownload(link.trim(), outcome.candidates[0], outcome.viaServerUrl ?? null);
         } else {
+          optionsViaRef.current = outcome.viaServerUrl ?? null;
           setOptions(outcome.candidates);
         }
         break;
@@ -214,13 +230,17 @@ export function DownloadGroup(): React.JSX.Element {
   };
 
   const ghDownload = (file: GhVideoFile) => {
-    void runDownload({
-      url: file.url,
-      label: file.name,
-      height: null,
-      kind: 'file',
-      filename: file.name,
-    });
+    void runDownload(
+      file.url,
+      {
+        url: file.url,
+        label: file.name,
+        height: null,
+        kind: 'file',
+        filename: file.name,
+      },
+      null,
+    );
   };
 
   // ── GitHub multi-select (v5.1) ──────────────────────────────────────
@@ -327,7 +347,7 @@ export function DownloadGroup(): React.JSX.Element {
                     key={o.url}
                     style={[styles.button, busy && styles.buttonDisabled]}
                     disabled={busy}
-                    onPress={() => void runDownload(o)}
+                    onPress={() => void runDownload(link.trim(), o, optionsViaRef.current)}
                   >
                     <Text style={styles.buttonText}>
                       {o.label}

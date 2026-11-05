@@ -2,14 +2,14 @@ import { waitFor } from '@testing-library/react-native';
 import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { useUiStore } from '../state/uiStore';
-import { resolveVideoOptions, startDownload } from '../services/downloader';
+import { startDownload, startLinkDownload, type DownloadHandle, type LinkDownloadHandle } from '../services/downloader';
 import type { VideoCandidate } from '../domain/videoUrl';
 
 /**
- * v5.1 — the download queue store: bounded concurrency, carousel split,
- * auto best-quality pick, dedup, cancel and retry. The downloader service
- * is mocked at the module boundary with manually-resolved promises so the
- * scheduling is observable step by step.
+ * v5.1/v5.2 — the download queue store: bounded concurrency, carousel split
+ * via onResolved, tunnel-filename labels, dedup, cancel and retry. The
+ * downloader service is mocked at the module boundary with
+ * manually-resolved promises so the scheduling is observable step by step.
  */
 
 jest.mock('../data/db', () => {
@@ -34,22 +34,25 @@ jest.mock('../data/settingsRepo', () => ({
 }));
 
 jest.mock('../services/downloader', () => ({
-  resolveVideoOptions: jest.fn(),
   startDownload: jest.fn(),
+  startLinkDownload: jest.fn(),
 }));
 
 const startDownloadMock = startDownload as jest.MockedFunction<typeof startDownload>;
-const resolveMock = resolveVideoOptions as jest.MockedFunction<typeof resolveVideoOptions>;
+const startLinkMock = startLinkDownload as jest.MockedFunction<typeof startLinkDownload>;
 
-type DeferredOutcome = { status: 'ok'; filename: string } | { status: 'cancelled' };
+type DeferredOutcome =
+  | { status: 'ok'; filename: string }
+  | { status: 'cancelled' }
+  | { status: 'no-video'; reason: 'unknown' };
 
-function deferredDownload() {
+function deferredLink() {
   let resolve!: (value: DeferredOutcome) => void;
   const result = new Promise<DeferredOutcome>((r) => {
     resolve = r;
   });
   return {
-    handle: { result, cancel: async () => {} },
+    handle: { result, cancel: async () => {} } as LinkDownloadHandle,
     resolve,
   };
 }
@@ -58,28 +61,38 @@ function fileCandidate(url: string): VideoCandidate {
   return { url, label: 'الأصلية', height: null, kind: 'file' };
 }
 
+let pending: ((value: DeferredOutcome) => void) | null = null;
+
 beforeEach(() => {
   jest.clearAllMocks();
   useDownloadQueueStore.setState({ items: [] });
   useSettingsStore.setState({ cobaltServers: [], hydrated: true });
-  resolveMock.mockImplementation(async (input: string) => ({
-    status: 'ok' as const,
-    candidates: [fileCandidate(`https://dl.dev/${encodeURIComponent(input)}`)],
-  }));
-  startDownloadMock.mockImplementation(() => {
-    const { handle } = deferredDownload();
+  pending = null;
+  startLinkMock.mockImplementation((_input, _servers, options) => {
+    const { handle, resolve } = deferredLink();
+    pending = resolve;
+    // The real service fires onResolved after its resolution pass — do the
+    // same so label adoption / carousel split run through the store's hook.
+    options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/v')], viaServerUrl: null });
     return handle;
   });
+  startDownloadMock.mockImplementation(
+    () => ({ result: new Promise(() => {}), cancel: async () => {} }) as unknown as DownloadHandle,
+  );
 });
 
 describe('downloadQueueStore — concurrency', () => {
   it('runs at most 2 items at once and starts the third when a slot frees', async () => {
-    const d1 = deferredDownload();
-    const d2 = deferredDownload();
-    const d3 = deferredDownload();
+    const d1 = deferredLink();
+    const d2 = deferredLink();
+    const d3 = deferredLink();
     const handles = [d1, d2, d3];
     let i = 0;
-    startDownloadMock.mockImplementation(() => handles[i++].handle);
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const h = handles[i++];
+      options?.onResolved?.({ candidates: [fileCandidate(`https://dl.dev/${i}`)], viaServerUrl: null });
+      return h.handle;
+    });
 
     const r = useDownloadQueueStore
       .getState()
@@ -90,13 +103,13 @@ describe('downloadQueueStore — concurrency', () => {
       ]);
     expect(r).toEqual({ added: 3, skipped: 0 });
 
-    await waitFor(() => expect(startDownloadMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(startLinkMock).toHaveBeenCalledTimes(2));
     const items = useDownloadQueueStore.getState().items;
     expect(items.filter((x) => x.status === 'downloading')).toHaveLength(2);
     expect(items.filter((x) => x.status === 'queued')).toHaveLength(1);
 
     d1.resolve({ status: 'ok', filename: 'a.mp4' });
-    await waitFor(() => expect(startDownloadMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(startLinkMock).toHaveBeenCalledTimes(3));
     await waitFor(() => {
       const s = useDownloadQueueStore.getState().items;
       expect(s.filter((x) => x.status === 'downloading')).toHaveLength(2);
@@ -113,32 +126,38 @@ describe('downloadQueueStore — concurrency', () => {
   });
 });
 
-describe('downloadQueueStore — resolution', () => {
-  it('picks the tallest variant automatically', async () => {
-    resolveMock.mockResolvedValue({
-      status: 'ok',
-      candidates: [
-        { url: 'https://x.dev/360', label: '360p', height: 360, kind: 'hls' },
-        { url: 'https://x.dev/1080', label: '1080p', height: 1080, kind: 'hls' },
-      ],
+describe('downloadQueueStore — resolution hooks', () => {
+  it('adopts a tunnel filename as the live item label', async () => {
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const { handle, resolve } = deferredLink();
+      options?.onResolved?.({
+        candidates: [{ ...fileCandidate('https://dl.dev/v'), filename: 'reel-123.mp4' }],
+        viaServerUrl: 'https://s1.dev',
+      });
+      pending = resolve;
+      return handle;
     });
     useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/1', source: 'links' }]);
-    await waitFor(() =>
-      expect(startDownloadMock).toHaveBeenCalledWith(
-        expect.objectContaining({ url: 'https://x.dev/1080' }),
-        expect.any(Function),
-      ),
-    );
+    await waitFor(() => {
+      expect(useDownloadQueueStore.getState().items[0].label).toBe('reel-123.mp4');
+    });
+    pending!({ status: 'ok', filename: 'reel-123.mp4' });
+    await waitFor(() => {
+      expect(useDownloadQueueStore.getState().items[0].status).toBe('done');
+    });
   });
 
   it('splits a social carousel into one item per video', async () => {
-    resolveMock.mockResolvedValue({
-      status: 'ok',
-      candidates: [
-        { url: 'https://x.dev/c1', label: 'فيديو 1', height: null, kind: 'file' },
-        { url: 'https://x.dev/c2', label: 'فيديو 2', height: null, kind: 'file' },
-        { url: 'https://x.dev/c3', label: 'فيديو 3', height: null, kind: 'file' },
-      ],
+    const carousel: VideoCandidate[] = [
+      { url: 'https://x.dev/c1', label: 'فيديو 1', height: null, kind: 'file' },
+      { url: 'https://x.dev/c2', label: 'فيديو 2', height: null, kind: 'file' },
+      { url: 'https://x.dev/c3', label: 'فيديو 3', height: null, kind: 'file' },
+    ];
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const { handle, resolve } = deferredLink();
+      options?.onResolved?.({ candidates: carousel, viaServerUrl: 'https://s1.dev' });
+      pending = resolve;
+      return handle;
     });
     useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/carousel', source: 'links' }]);
     await waitFor(() => {
@@ -146,16 +165,22 @@ describe('downloadQueueStore — resolution', () => {
       expect(items).toHaveLength(3);
       expect(items.map((x) => x.label)).toEqual(['فيديو 1', 'فيديو 2', 'فيديو 3']);
     });
-    // Only the first carousel item downloads right away (concurrency 2 but
-    // the extra items were appended while the first was already running).
+    // The carousel rest items are direct candidates — no second link flow.
     expect(startDownloadMock).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'https://x.dev/c1' }),
+      expect.objectContaining({ url: 'https://x.dev/c2' }),
       expect.any(Function),
     );
+    pending!({ status: 'ok', filename: 'c1.mp4' });
+    await waitFor(() => {
+      expect(useDownloadQueueStore.getState().items[0].status).toBe('done');
+    });
   });
 
   it('marks a no-video link as failed with the mapped Arabic reason', async () => {
-    resolveMock.mockResolvedValue({ status: 'no-video', reason: 'cobalt-local-down' });
+    startLinkMock.mockImplementation(() => ({
+      result: Promise.resolve({ status: 'no-video' as const, reason: 'cobalt-local-down' as const }),
+      cancel: async () => {},
+    }));
     useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/x', source: 'links' }]);
     await waitFor(() => {
       const item = useDownloadQueueStore.getState().items[0];
@@ -164,7 +189,7 @@ describe('downloadQueueStore — resolution', () => {
     });
   });
 
-  it('downloads a direct candidate without resolving (GitHub files)', async () => {
+  it('downloads a direct candidate without the link flow (GitHub files)', async () => {
     useDownloadQueueStore.getState().enqueue([
       {
         input: 'https://raw.githubusercontent.com/u/r/main/v.mp4',
@@ -174,7 +199,7 @@ describe('downloadQueueStore — resolution', () => {
       },
     ]);
     await waitFor(() => expect(startDownloadMock).toHaveBeenCalled());
-    expect(resolveMock).not.toHaveBeenCalled();
+    expect(startLinkMock).not.toHaveBeenCalled();
   });
 });
 
@@ -193,16 +218,19 @@ describe('downloadQueueStore — item control', () => {
   it('cancels a queued item while the first two keep downloading', async () => {
     // Downloads never settle, so items 1+2 stay "downloading" and item 3
     // stays "queued" — a stable setup for cancelling the waiter.
-    startDownloadMock.mockImplementation(() => ({
-      result: new Promise(() => {}),
-      cancel: async () => {},
-    }));
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/v')], viaServerUrl: null });
+      return {
+        result: new Promise(() => {}),
+        cancel: async () => {},
+      };
+    });
     useDownloadQueueStore.getState().enqueue([
       { input: 'https://a.dev/1', source: 'links' },
       { input: 'https://a.dev/2', source: 'links' },
       { input: 'https://a.dev/3', source: 'links' },
     ]);
-    await waitFor(() => expect(startDownloadMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(startLinkMock).toHaveBeenCalledTimes(2));
 
     const queued = useDownloadQueueStore.getState().items.find((x) => x.status === 'queued');
     expect(queued).toBeTruthy();
@@ -215,18 +243,41 @@ describe('downloadQueueStore — item control', () => {
     ).toHaveLength(2);
   });
 
+  it('keeps an item cancelled when a stale outcome arrives afterwards', async () => {
+    // The user cancels while the item is still resolving (no handle yet):
+    // the eventual outcome must NOT flip the item back to done/failed.
+    let lateResolve: ((v: DeferredOutcome) => void) | null = null;
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const { handle, resolve } = deferredLink();
+      options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/v')], viaServerUrl: null });
+      lateResolve = resolve;
+      return handle;
+    });
+    useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/1', source: 'links' }]);
+    await waitFor(() => expect(startLinkMock).toHaveBeenCalledTimes(1));
+
+    const id = useDownloadQueueStore.getState().items[0].id;
+    useDownloadQueueStore.getState().cancelItem(id);
+    lateResolve!({ status: 'ok', filename: 'late.mp4' });
+    await waitFor(() => {
+      expect(useDownloadQueueStore.getState().items[0].status).toBe('cancelled');
+    });
+  });
+
   it('retries a failed item and it succeeds on the second attempt', async () => {
-    resolveMock.mockResolvedValue({ status: 'no-video', reason: 'unknown' });
+    startLinkMock.mockImplementation(() => ({
+      result: Promise.resolve({ status: 'no-video' as const, reason: 'unknown' as const }),
+      cancel: async () => {},
+    }));
     useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/1', source: 'links' }]);
     await waitFor(() => {
       expect(useDownloadQueueStore.getState().items[0].status).toBe('failed');
     });
 
-    const d = deferredDownload();
-    startDownloadMock.mockImplementation(() => d.handle);
-    resolveMock.mockResolvedValue({
-      status: 'ok',
-      candidates: [fileCandidate('https://dl.dev/ok')],
+    const d = deferredLink();
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/ok')], viaServerUrl: null });
+      return d.handle;
     });
     useDownloadQueueStore.getState().retryItem(useDownloadQueueStore.getState().items[0].id);
     await waitFor(() => {
@@ -239,7 +290,10 @@ describe('downloadQueueStore — item control', () => {
   });
 
   it('clearFinished drops only settled items', async () => {
-    resolveMock.mockResolvedValue({ status: 'no-video', reason: 'unknown' });
+    startLinkMock.mockImplementation(() => ({
+      result: Promise.resolve({ status: 'no-video' as const, reason: 'unknown' as const }),
+      cancel: async () => {},
+    }));
     useDownloadQueueStore.getState().enqueue([
       { input: 'https://a.dev/1', source: 'links' },
     ]);
@@ -248,7 +302,10 @@ describe('downloadQueueStore — item control', () => {
     });
 
     // One still-active item must survive the sweep.
-    resolveMock.mockImplementation(() => new Promise(() => {}));
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/v')], viaServerUrl: null });
+      return { result: new Promise(() => {}), cancel: async () => {} };
+    });
     useDownloadQueueStore.getState().enqueue([{ input: 'https://a.dev/2', source: 'links' }]);
     await waitFor(() => {
       expect(
