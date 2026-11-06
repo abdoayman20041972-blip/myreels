@@ -8,23 +8,31 @@ import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
- * v5.3 — the share-in PILL. Shares now open the app in a TRANSLUCENT window
- * (plugins/share-intent.js rewrites ACTION_SEND into a myreels://share-in
- * deep link and applies the MyReels.ShareOverlay theme), so the app the
- * user shared from (Instagram…) stays fully visible behind this route:
- * instead of a full-screen page it renders ONE floating download pill.
+ * v5.4 — the share-in PAGE (opaque, full screen). The native bottom card
+ * (ShareReceiverActivity, plugins/share-intent.js) already showed the
+ * host + «تنزيل» over the sharing app; pressing it hands the raw text here
+ * as myreels://share-in?go=1 — the store starts the download immediately
+ * and this page confirms for a blink (≤300 ms) before handing the screen
+ * back to the sharing app.
  *
- * تنزيل → the links join the queue, the pill waves goodbye and the whole
- * task moves BEHIND the sharing app (BackHandler.exitApp() → native
- * moveTaskToBack): the user keeps scrolling Instagram while the queue
- * downloads, and the local notifications (services/downloadNotifications)
- * report the outcome — including heads-up failure banners — right there.
+ * It is also the fallback page for a plain myreels://share-in?text=… deep
+ * link (no card press): the full card UI with the button, the idle
+ * auto-dismiss and the no-link path.
+ *
+ * Exit everywhere = close + land on the app home + BackHandler.exitApp()
+ * (native moveTaskToBack): the user keeps scrolling Instagram while the
+ * queue downloads, and the local notifications
+ * (services/downloadNotifications) report the outcome — including
+ * heads-up failure banners — right there.
  */
 
 /** Auto-hide when the user simply keeps scrolling their app. */
 const IDLE_DISMISS_MS = 25_000;
 /** How long the «أُضيف إلى الطابور» confirmation lingers before the exit. */
 const ADDED_LINGER_MS = 1_100;
+/** v5.4 — a go=1 handoff (card press) skips the linger: back to the
+ * sharing app almost instantly, the notification carries the outcome. */
+const HANDOFF_EXIT_MS = 300;
 /** A share without any link says so and leaves quietly. */
 const NO_LINK_DISMISS_MS = 4_000;
 
@@ -42,6 +50,7 @@ export default function ShareInRoute(): React.JSX.Element | null {
   const visible = useShareInStore((s) => s.visible);
   const urls = useShareInStore((s) => s.urls);
   const boundIds = useShareInStore((s) => s.boundIds);
+  const handoff = useShareInStore((s) => s.handoff);
 
   const started = boundIds.length > 0;
 
@@ -55,10 +64,10 @@ export default function ShareInRoute(): React.JSX.Element | null {
     BackHandler.exitApp();
   }, [router]);
 
-  // v5.3.1 — the user left the pill WITHOUT acting (home / launcher /
-  // recents) and came back: the window is the normal app again, so drop the
-  // stale session and land on the app home (opaque). No moveTaskToBack —
-  // they came here on purpose. Refs keep the listener subscribed once.
+  // v5.3.1 — the user left the page WITHOUT acting (home / launcher /
+  // recents) and came back: drop the stale session and land on the app
+  // home. No moveTaskToBack — they came here on purpose. Refs keep the
+  // listener subscribed once.
   const startedRef = useRef(started);
   startedRef.current = started;
   useEffect(() => {
@@ -86,7 +95,7 @@ export default function ShareInRoute(): React.JSX.Element | null {
     }
   }, [visible, router]);
 
-  // Hardware BACK dismisses the pill — never the queue.
+  // Hardware BACK dismisses the page — never the queue.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       exit();
@@ -95,7 +104,7 @@ export default function ShareInRoute(): React.JSX.Element | null {
     return () => sub.remove();
   }, [exit]);
 
-  // Idle auto-dismiss: the pill never camps on the sharing app forever.
+  // Idle auto-dismiss: the page never camps on the sharing app forever.
   useEffect(() => {
     if (!visible || started || urls.length === 0) {
       return undefined;
@@ -104,15 +113,16 @@ export default function ShareInRoute(): React.JSX.Element | null {
     return () => clearTimeout(t);
   }, [visible, started, urls.length, exit]);
 
-  // Started (press or the auto-download setting): confirm briefly, then
-  // hand the screen back to the sharing app.
+  // Started (card press / the press here / the auto-download setting):
+  // confirm briefly, then hand the screen back to the sharing app. A go=1
+  // handoff (the user already chose on the native card) barely lingers.
   useEffect(() => {
     if (!visible || !started) {
       return undefined;
     }
-    const t = setTimeout(exit, ADDED_LINGER_MS);
+    const t = setTimeout(exit, handoff ? HANDOFF_EXIT_MS : ADDED_LINGER_MS);
     return () => clearTimeout(t);
-  }, [visible, started, exit]);
+  }, [visible, started, handoff, exit]);
 
   // Nothing downloadable in the shared text: say so and leave.
   useEffect(() => {
@@ -191,9 +201,9 @@ export default function ShareInRoute(): React.JSX.Element | null {
 }
 
 const styles = StyleSheet.create({
-  // v5.3 — the window itself is translucent (native overlay theme): the
-  // root MUST stay paint-free so the sharing app shows through. Touches on
-  // the empty area dismiss the pill.
+  // v5.4 — the window is a normal OPAQUE window: the page sits on the
+  // Stack's contentStyle background (colors.background). Touches on the
+  // empty area dismiss the card-shaped pill.
   root: {
     flex: 1,
   },

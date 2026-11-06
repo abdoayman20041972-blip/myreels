@@ -43,7 +43,7 @@ const shareUrl = (url: string): string =>
   `myreels://share-in?text=${encodeURIComponent(url)}`;
 
 function resetStores() {
-  useShareInStore.setState({ visible: false, urls: [], boundIds: [], pending: [] });
+  useShareInStore.setState({ visible: false, urls: [], boundIds: [], pending: [], handoff: false });
   useDownloadQueueStore.setState({ items: [] });
   useLockStore.setState({ locked: false });
 }
@@ -113,5 +113,34 @@ describe('shareInStore — start()', () => {
     expect(useShareInStore.getState().boundIds).toHaveLength(1);
     expect(useDownloadQueueStore.getState().items).toHaveLength(1);
     useSettingsStore.setState({ autoDownloadOnShare: false });
+  });
+});
+
+describe('shareInStore — go=1 handoff (v5.4: the native card press)', () => {
+  it('starts immediately even with auto-download OFF', () => {
+    useSettingsStore.setState({ autoDownloadOnShare: false });
+    useShareInStore
+      .getState()
+      .handleIncomingUrl(`myreels://share-in?go=1&text=${encodeURIComponent('شاهد https://a.dev/hand')}`);
+    const s = useShareInStore.getState();
+    expect(s.visible).toBe(true);
+    expect(s.handoff).toBe(true);
+    expect(s.urls).toEqual(['https://a.dev/hand']);
+    expect(s.boundIds).toHaveLength(1);
+    expect(useDownloadQueueStore.getState().items).toHaveLength(1);
+  });
+
+  it('marks a plain (no go) share as NOT a handoff', () => {
+    useShareInStore.getState().handleIncomingUrl(shareUrl('https://a.dev/plain'));
+    expect(useShareInStore.getState().handoff).toBe(false);
+    expect(useDownloadQueueStore.getState().items).toHaveLength(0);
+  });
+
+  it('close() resets the handoff flag', () => {
+    useSettingsStore.setState({ autoDownloadOnShare: false });
+    useShareInStore.getState().handleIncomingUrl(`myreels://share-in?go=1&text=${encodeURIComponent('https://a.dev/x')}`);
+    expect(useShareInStore.getState().handoff).toBe(true);
+    useShareInStore.getState().close();
+    expect(useShareInStore.getState().handoff).toBe(false);
   });
 });

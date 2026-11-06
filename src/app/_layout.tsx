@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
-import { Stack, usePathname, useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -142,10 +142,10 @@ export default function RootLayout() {
     }
   }, [booted, fontsLoaded]);
 
-  // v5.1.1 — links shared INTO the app: the native layer (plugins/share-intent)
-  // rewrites the Android share intent into a myreels://share-in?text=… deep
-  // link and opens the app in a TRANSLUCENT window (v5.3): the sharing app
-  // stays visible behind the floating pill (src/app/share-in.tsx).
+  // v5.1.1 — links shared INTO the app: the native ShareReceiverActivity
+  // card (plugins/share-intent.js) hands a myreels://share-in?go=1&text=…
+  // deep link to MainActivity, and the root layout feeds it to the store.
+  // The window itself is a normal OPAQUE window (v5.4).
   useEffect(() => {
     const handle = (url: string) => useShareInStore.getState().handleIncomingUrl(url);
     void Linking.getInitialURL().then((url) => {
@@ -158,7 +158,7 @@ export default function RootLayout() {
   }, []);
 
   const router = useRouter();
-  // v5.3 — the pill route is entered on SHARE EVENTS only (a fresh visible
+  // v5.3 — the share-in route is entered on SHARE EVENTS only (a fresh visible
   // transition or a new URL batch), never from stale store state, so a
   // later launcher/recents resume lands on the app home instead of
   // resurrecting a pill session that was already showing.
@@ -167,12 +167,10 @@ export default function RootLayout() {
       const fresh = state.visible && state.urls.length > 0;
       const arrived = !prev.visible || prev.urls !== state.urls;
       if (fresh && arrived) {
-        // v5.3.1 — replace (not navigate): the pill's card is TRANSPARENT,
-        // so anything mounted beneath it (the tabs home, a folder screen…)
-        // would show through instead of the sharing app. dismissAll pops
-        // pushed screens back to the root, then replace swaps the root —
-        // the pill becomes the ONLY screen in the stack and the window
-        // (Instagram…) shows through the empty card.
+        // v5.3.1 — replace (not navigate): dismissAll pops pushed screens
+        // back to the root, then replace swaps the root — share-in becomes
+        // the ONLY screen in the stack, so the exit's router.replace('/')
+        // (and any later resume) always lands on a clean app home.
         router.dismissAll();
         router.replace('/share-in');
       }
@@ -202,19 +200,6 @@ export default function RootLayout() {
   }, [blockScreenshots]);
 
   const showApp = booted && permission?.granted === true;
-
-  // v5.3.1 — the native window is transparent for the activity's WHOLE life
-  // (plugins/share-intent.js: no theme switching, no relaunch), so THIS View
-  // is what paints the screen. Normal use → opaque background (the app looks
-  // exactly like a regular opaque app from the first React frame). Share
-  // pill showing → transparent, so the sharing app stays visible behind it.
-  // The store check is a safety net for the frame between a share arriving
-  // and the router reaching /share-in. A missing permission always paints
-  // opaque (the permission screen is a normal full page).
-  const pathname = usePathname();
-  const shareSessionActive = useShareInStore((s) => s.visible && s.urls.length > 0);
-  const permissionMissing = booted && permission?.granted !== true;
-  const shareTransparent = !permissionMissing && (pathname === '/share-in' || shareSessionActive);
 
   // v3.1 — "start muted until I touch the volume": one process-wide volume
   // listener for the WHOLE app life. The session starts muted on every cold
@@ -265,12 +250,9 @@ export default function RootLayout() {
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
-          {/* v5.3 — the floating pill over the sharing app: the screen paints
-              NOTHING (transparent) so Instagram stays visible behind it. */}
-          <Stack.Screen
-            name="share-in"
-            options={{ contentStyle: { backgroundColor: 'transparent' } }}
-          />
+          {/* v5.4 — the share-in page: a normal opaque page in the stack
+              (the native ShareReceiverActivity card did the overlay work). */}
+          <Stack.Screen name="share-in" />
         </Stack>
       </>
     );
@@ -279,12 +261,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: shareTransparent ? 'transparent' : colors.background,
-          }}
-        >
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
           <ErrorBoundary>
             <StatusBar style="light" />
             {renderContent()}

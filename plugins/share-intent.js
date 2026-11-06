@@ -1,219 +1,364 @@
-const { withAndroidManifest, withAndroidStyles, withMainActivity } = require('expo/config-plugins');
+const { withAndroidManifest, withAndroidStyles, withMainActivity, withDangerousMod } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
- * MyReels share-in (v5.3.3) — makes the app a share-sheet target for plain
- * text AND runs the share flow on a dedicated full-screen page:
+ * MyReels share-in (v5.4) — the Snaptube-style bottom card.
  *
  *  ── what the user sees ────────────────────────────────────────────────
  *  Share a reel in ANY app (Instagram, Chrome, TikTok...) -> pick «My
- *  Reels» -> the share-in page opens with the download pill on the dark
- *  app background -> press تنزيل -> the task moves BEHIND the sharing app
- *  and the queue keeps downloading; success/failure arrives as a
- *  notification.
+ *  Reels» -> a SMALL bottom card appears OVER the sharing app (which stays
+ *  visible behind a light dim) with the link host + one «تنزيل» button ->
+ *  press it -> the card closes, MyReels starts the download and hands the
+ *  screen straight back to the sharing app; the queue keeps downloading
+ *  there and success/failure arrives as a notification.
  *
- *  ── how it works ──────────────────────────────────────────────────────
- *  1. ACTION_SEND / ACTION_SEND_MULTIPLE intent filters (manifest below).
- *  2. The shared text is rewritten into a myreels://share-in?text=… deep
- *     link so the JS layer receives it through the standard Linking
- *     pipeline — no native module, no extra JS dependency.
- *     - COLD START (onCreate): the activity intent is REPLACED (setIntent)
- *       before React reads the initial URL.
- *     - WARM START (onNewIntent): the rewritten ACTION_VIEW intent goes
- *       straight to super.onNewIntent() — no startActivity hop, immune to
- *       background-activity-launch restrictions.
- *  3. LAUNCH THEME = STOCK v5.3.0 (v5.3.3 lesson). v5.3.1/v5.3.2 put a
- *     TRANSLUCENT theme (MyReels.ShareOverlay) on MainActivity through the
- *     manifest, hoping the sharing app would stay visible behind the pill.
- *     On the user's real device (Android 12+, system crash dialog: "My
- *     Reels keeps stopping") the app then died at EVERY launch. No logcat
- *     is available to pin the frame, and window translucency is decided
- *     from the MANIFEST theme before the process even starts — a runtime
- *     setTheme() can neither create nor undo it — so the translucent
- *     window cannot be shipped safely without on-device diagnostics.
- *     v5.3.3 restores the launch config that ran crash-free all day in
- *     v5.3.0: the expo-splash-screen theme stays on the activity (opaque,
- *     postSplashScreenTheme -> AppTheme) and this plugin touches the
- *     manifest theme NOT AT ALL. The one addition: AppTheme gets
- *     windowBackground #050208, so the share-in page (which paints a
- *     transparent root while the pill session is live) and the pre-React
- *     frames both sit on the app's own dark color. The floating pill
- *     itself stays a tracked follow-up until it can be debugged on-device
- *     (adb logcat).
- *  4. BACK NEVER KILLS THE QUEUE: the default back action
- *     (invokeDefaultOnBackPressed — reached by hardware-back and by
- *     BackHandler.exitApp() from JS) calls moveTaskToBack() instead of
- *     finish(), so the process stays alive behind the sharing app and the
- *     download queue keeps running until its notification fires.
+ *  ── the architecture (and why) ───────────────────────────────────────
+ *  The card is a STANDALONE native Activity (ShareReceiverActivity), NOT a
+ *  screen inside MainActivity:
+ *   - v5.3.1/v5.3.2 made MainActivity itself translucent (manifest theme
+ *     swap) and the app died at EVERY launch on the user's real device.
+ *     That approach is permanently rejected.
+ *   - Here MainActivity keeps the stock expo-splash-screen launch theme
+ *     (opaque) — this plugin does not touch its manifest theme, its
+ *     setTheme, or its splash in ANY way.
+ *   - ShareReceiverActivity is a plain android.app.Activity with a
+ *     framework Theme.Translucent.NoTitleBar parent, so translucency
+ *     cannot leak into anything else. It registers the SEND / SEND_MULTIPLE
+ *     filters that used to sit on MainActivity (which goes back to being a
+ *     plain launcher activity — «My Reels» appears exactly once in the
+ *     share sheet).
  *
- * The deep link opens the share-in page (src/app/share-in.tsx) and feeds
- * src/state/shareInStore.ts through the root layout listener.
+ *  Pressing تنزيل builds a myreels://share-in?go=1&text=… deep link,
+ *  starts MainActivity with it (setClassName + NEW_TASK) and finishes.
+ *  go=1 tells the JS layer (src/state/shareInStore.ts) the user already
+ *  chose to download: start() runs immediately (even with auto-download
+ *  off) and src/app/share-in.tsx exits fast (≤300 ms) with
+ *  BackHandler.exitApp() → native moveTaskToBack → back to the sharing
+ *  app. URL extraction stays 100% in JS (extractUrls) — the native side
+ *  only displays the first host.
+ *
+ *  The one thing this plugin still does to MainActivity: the default back
+ *  override (invokeDefaultOnBackPressed → moveTaskToBack(true)) so a back
+ *  press NEVER finishes the activity and the download queue keeps the
+ *  process alive.
  */
 
-/**
- * v5.3.3 — dark window background for the app theme.
- *
- * The expo template's AppTheme has NO android:windowBackground, so the
- * window falls back to the stock AppCompat surface. We pin it to the app's
- * own #050208 so that:
- *   - the frame between the splash hiding and React painting stays dark, and
- *   - the share-in page (transparent root while the pill session is live,
- *     see src/app/_layout.tsx) sits on the app's dark color instead of the
- *     default surface — v5.3.0's look, kept without any translucent-window
- *     experiments (see the v5.3.3 note in the file header).
- *
- * Done through the withAndroidStyles BASE MOD (the same mechanism the
- * splash plugin itself uses), NOT a dangerous-mod file write: during
- * prebuild the splash plugin rewrites values/styles.xml from its own
- * in-memory copy AFTER the dangerous phase, which silently obliterates any
- * raw file edit made there (the v5.3.3 development lesson — a dangerous-mod
- * write of this very item kept vanishing). Registered last in app.json, this
- * mod sees the finalized styles AST and survives to the built APK.
- * Idempotent: overwrites the item if it already exists in AppTheme.
- */
+/** Dark window background pinned onto AppTheme (v5.3.3, kept): the frame
+ * between the splash hiding and React painting stays the app's own color. */
 const DARK_WINDOW_BACKGROUND = '#050208';
 
-const HELPERS = `
-  // v5.1 — share-in: rewrites an incoming ACTION_SEND / ACTION_SEND_MULTIPLE
-  // text share into a myreels://share-in?text=… deep link so the JS layer
-  // (expo-linking) receives it without any extra native module.
-  private fun shareInDeeplink(intent: android.content.Intent): android.content.Intent {
-    val texts = ArrayList<String>()
-    if (intent.action == android.content.Intent.ACTION_SEND) {
-      intent.getStringExtra(android.content.Intent.EXTRA_TEXT)?.let { texts.add(it) }
-    } else if (intent.action == android.content.Intent.ACTION_SEND_MULTIPLE) {
-      val list = intent.getCharSequenceArrayListExtra(android.content.Intent.EXTRA_TEXT)
-      if (list != null) {
-        for (c in list) texts.add(c.toString())
-      }
-    }
-    if (texts.isEmpty()) return intent
-    var encoded = java.net.URLEncoder.encode(texts.joinToString("\\n"), "UTF-8")
-    if (encoded.length > 6000) encoded = encoded.substring(0, 6000)
-    // v5.1.1 — pure data carrier: handed to super.onNewIntent() directly,
-    // never started as an activity, so no flags or component are needed.
-    return android.content.Intent(
-      android.content.Intent.ACTION_VIEW,
-      android.net.Uri.parse("myreels://share-in?text=" + encoded)
-    )
-  }
-
-  // Cold start: replace the activity intent BEFORE React reads the initial URL.
-  private fun forwardColdShare(intent: android.content.Intent?) {
-    if (intent == null) return
-    if (intent.action != android.content.Intent.ACTION_SEND &&
-        intent.action != android.content.Intent.ACTION_SEND_MULTIPLE) return
-    val rewritten = shareInDeeplink(intent)
-    if (rewritten !== intent) setIntent(rewritten)
-  }
-`;
+const SHARE_RECEIVER_ACTIVITY = 'ShareReceiverActivity';
+const SHARE_RECEIVER_THEME = 'MyReels.ShareReceiver';
+const SEND_ACTIONS = [
+  'android.intent.action.SEND',
+  'android.intent.action.SEND_MULTIPLE',
+];
 
 /**
- * The v5.3.1 onNewIntent override: a share is rewritten into the deep link
- * and handed to React; anything else passes through untouched. No theme
- * checks, no relaunch — the window is transparent for the activity's whole
- * life and React decides what to paint.
- */
-const ON_NEW_INTENT = `
-  // v5.3.1 — share-in warm start: deliver the rewritten deep link straight
-  // to React's pipeline (same activity instance, no relaunch).
-  override fun onNewIntent(intent: android.content.Intent) {
-    val rewritten = shareInDeeplink(intent)
-    if (rewritten !== intent) {
-      setIntent(rewritten)
-    }
-    super.onNewIntent(if (rewritten !== intent) rewritten else intent)
-  }
-`;
-
-/**
- * The v5.3 back override: every "default" back (hardware back declined by
- * JS, or BackHandler.exitApp() from the share pill) moves the task behind
- * the previous app instead of finishing the activity — the process keeps
- * the download queue alive behind Instagram.
+ * The back override: every "default" back (hardware back declined by JS,
+ * or BackHandler.exitApp() from the share page) moves the task behind the
+ * previous app instead of finishing the activity — the process keeps the
+ * download queue alive behind Instagram. This is the ONLY code this plugin
+ * still adds to MainActivity (v5.4): no setTheme, no relaunch, no intent
+ * rewriting, no onNewIntent (stock ReactActivity delivers ACTION_VIEW deep
+ * links to JS Linking on its own).
  */
 const ON_DEFAULT_BACK = `
-  // v5.3 — BACK (and BackHandler.exitApp() from JS) sends the task behind
-  // the previous app instead of killing the activity: the queue keeps
-  // downloading and the settlement notification still fires.
+  // MyReels — never finish on back: the task moves behind the previous app
+  // (hardware back and BackHandler.exitApp() both land here) so the
+  // download queue keeps running until its notification fires.
   override fun invokeDefaultOnBackPressed() {
     moveTaskToBack(true)
   }
 `;
 
-function injectShareIntent(src) {
-  if (src.includes('shareInDeeplink')) {
-    return src; // already patched (idempotent across prebuild runs)
-  }
-  let out = src;
-  // 0) Theme: NOT TOUCHED (v5.3.3). MainActivity keeps the theme the
-  //    expo-splash-screen plugin gives it (Theme.App.SplashScreen ->
-  //    postSplashScreenTheme -> AppTheme, opaque). v5.3.1/v5.3.2 replaced
-  //    it with a translucent MyReels.ShareOverlay and the app died at every
-  //    launch on the user's Android 12+ device; see the v5.3.3 note in the
-  //    file header for why the translucent window is gone.
+/** Marker proving MainActivity already carries our back override. */
+const MAIN_ACTIVITY_MARKER = 'MyReels — never finish on back';
 
-  // 1) onCreate — the cold-share rewrite right after super.onCreate(...).
-  //    If the template ever drops its onCreate, add a full override instead.
-  const onCreateRe = /(override fun onCreate\([^)]*\)\s*\{[\s\S]*?super\.onCreate\([^)]*\))/;
-  if (onCreateRe.test(out)) {
-    out = out.replace(
-      onCreateRe,
-      (m) => m.replace(/super\.onCreate\([^)]*\)/, (sup) => `${sup}\n    forwardColdShare(intent)`),
-    );
-  } else {
-    out = out.replace(
-      /(class MainActivity[^{]*\{)/,
-      '$1\n\n  override fun onCreate(savedInstanceState: android.os.Bundle?) {\n' +
-        '    super.onCreate(savedInstanceState)\n    forwardColdShare(intent)\n  }',
-    );
+/**
+ * Builds the ShareReceiverActivity.kt source for the given application id.
+ *
+ * Pure function (unit-tested): no fs, no config — just the file text.
+ * The Arabic strings are copied VERBATIM from src/ui/strings.ar.ts (share
+ * keys) and the colors from src/ui/theme.ts: a native activity cannot read
+ * the JS bundle, so it carries its own copies — keep them in sync.
+ */
+function buildShareReceiverKotlin(pkg) {
+  return `package ${pkg}
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.net.URLEncoder
+
+/**
+ * MyReels ShareReceiverActivity (v5.4) — the bottom «تنزيل» card shown
+ * OVER the app the user shared from. GENERATED by plugins/share-intent.js
+ * at prebuild time — never commit this file.
+ *
+ * Deliberately a plain android.app.Activity (no AppCompat / Compose / RN):
+ * zero new dependencies, and nothing here can affect MainActivity's
+ * lifecycle or launch theme. The UI is built entirely in code from
+ * framework Views — no layout XML.
+ */
+class ShareReceiverActivity : Activity() {
+
+  // Copies of the JS design tokens (src/ui/strings.ar.ts + src/ui/theme.ts).
+  private val titleText = "تنزيل إلى MyReels"
+  private val downloadText = "تنزيل"
+  private val downloadNText = "تنزيل (%1)"
+  private val noLinkText = "لم يتم العثور على رابط في المحتوى المشترك"
+  private val moreUrlsText = "+ %1 روابط أخرى"
+  private val closeLabel = "إغلاق"
+
+  private val elevatedColor = 0xFF1C1C1F.toInt()
+  private val accentColor = 0xFFFF3B5C.toInt()
+  private val textColor = 0xFFFFFFFF.toInt()
+  private val textSecondaryColor = 0xFFA1A1AA.toInt()
+
+  private val urlRegex = Regex("""https?://[^\\s]+""")
+  private var rawText = ""
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    rawText = extractRawText(intent)
+    // A tap on the empty (dimmed) area closes the card; the hardware back
+    // key finishes the activity by default. Neither touches the sharing app.
+    setFinishOnTouchOutside(true)
+    setContentView(buildUi())
   }
 
-  // 2) onNewIntent — the template has none; add ours (v5.3.1 shape).
-  if (!/override fun onNewIntent\(/.test(out)) {
-    out = out.replace(
-      /(class MainActivity[^{]*\{)/,
-      '$1\n' + ON_NEW_INTENT,
-    );
-  } else {
-    // An override exists in a custom template (the stock Expo template has
-    // none): rewrite the share FIRST and deliver it to React, then fall
-    // through to the template's own body with the original intent.
-    out = out.replace(
-      /(override fun onNewIntent\(([^)]*)\)\s*\{)/,
-      '$1\n    val rewrittenIntent = shareInDeeplink(intent)\n' +
-        '    if (rewrittenIntent !== intent) {\n' +
-        '      setIntent(rewrittenIntent)\n' +
-        '      super.onNewIntent(rewrittenIntent)\n' +
-        '      return\n' +
-        '    }',
-    );
+  /** ACTION_SEND -> EXTRA_TEXT; ACTION_SEND_MULTIPLE -> newline-joined texts. */
+  private fun extractRawText(intent: Intent): String {
+    if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+      val list = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT) ?: return ""
+      return list.joinToString("\\n")
+    }
+    return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: ""
   }
 
-  // 3) default back → moveTaskToBack (never finish; the queue must live).
-  //    The Expo template's own override FINISHES the activity on Android
-  //    12+ — REPLACE it with the unconditional moveTaskToBack; when no
-  //    override exists (older templates) add ours.
-  if (/override fun invokeDefaultOnBackPressed\(\)\s*\{/.test(out)) {
-    out = out.replace(
+  private fun firstUrl(): String? = urlRegex.find(rawText)?.value
+
+  private fun urlCount(): Int = urlRegex.findAll(rawText).count()
+
+  private fun hostOf(url: String): String {
+    val noScheme = url.substringAfter("://", url)
+    val host = noScheme.substringBefore('/')
+    return host.removePrefix("www.")
+  }
+
+  /**
+   * تنزيل pressed: hand the RAW shared text to MainActivity (go=1 = the
+   * user already chose to download) and close the card. JS owns the real
+   * URL extraction (src/domain/downloadQueue.ts extractUrls); this side
+   * only ever displayed a host. The 2000-char cut happens BEFORE encoding
+   * so a percent-escape is never split mid-sequence.
+   */
+  private fun handOff() {
+    try {
+      val encoded = URLEncoder.encode(rawText.take(2000), "UTF-8")
+      val uri = Uri.parse("myreels://share-in?go=1&text=" + encoded)
+      val open = Intent(Intent.ACTION_VIEW, uri).apply {
+        setClassName(packageName, "$packageName.MainActivity")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(open)
+    } catch (_: Exception) {
+      // MainActivity missing or the launch was refused — drop the share.
+    } finally {
+      finish()
+    }
+  }
+
+  private fun dp(v: Int): Int =
+    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+
+  private fun buildUi(): View {
+    val url = firstUrl()
+    val hasLink = url != null
+    val count = urlCount()
+
+    val root = FrameLayout(this).apply {
+      // The window is fullscreen-translucent: a tap on the empty area
+      // (outside the card) dismisses the card, exactly like the system
+      // share sheet itself.
+      setOnClickListener { finish() }
+    }
+
+    val card = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      layoutDirection = View.LAYOUT_DIRECTION_RTL
+      isClickable = true // taps on the card never fall through to the root
+      setPadding(dp(20), dp(16), dp(20), dp(20))
+      background = GradientDrawable().apply {
+        setColor(elevatedColor)
+        val r = dp(24).toFloat()
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+      }
+    }
+
+    // Header: the title, with the ✕ close button at the far (RTL: left) end.
+    val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    val title = TextView(this).apply {
+      text = titleText
+      textSize = 17f
+      setTextColor(textColor)
+      typeface = Typeface.DEFAULT_BOLD
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    val close = TextView(this).apply {
+      text = "✕"
+      textSize = 16f
+      setTextColor(textSecondaryColor)
+      contentDescription = closeLabel
+      setPadding(dp(12), dp(2), dp(12), dp(2))
+      setOnClickListener { finish() }
+    }
+    header.addView(title)
+    header.addView(close)
+    card.addView(header)
+
+    if (!hasLink) {
+      // No http(s):// in the shared text: say so and leave quietly.
+      card.addView(TextView(this).apply {
+        text = noLinkText
+        textSize = 14f
+        setTextColor(textSecondaryColor)
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
+      })
+      Handler(Looper.getMainLooper()).postDelayed({ finish() }, 2500)
+    } else {
+      // Second line: the host of the first link (+ how many more followed).
+      val more = if (count > 1) " " + moreUrlsText.replace("%1", (count - 1).toString()) else ""
+      card.addView(TextView(this).apply {
+        text = hostOf(url) + more
+        textSize = 14f
+        setTextColor(textSecondaryColor)
+        textDirection = View.TEXT_DIRECTION_LTR
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
+      })
+      // The primary «تنزيل» button.
+      val label = if (count > 1) downloadNText.replace("%1", count.toString()) else downloadText
+      card.addView(TextView(this).apply {
+        text = label
+        textSize = 16f
+        gravity = Gravity.CENTER
+        setTextColor(textColor)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(0, dp(14), 0, dp(14))
+        background = GradientDrawable().apply {
+          setColor(accentColor)
+          cornerRadius = dp(14).toFloat()
+        }
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(16) }
+        setOnClickListener { handOff() }
+      })
+    }
+
+    root.addView(
+      card,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.BOTTOM
+      )
+    )
+    return root
+  }
+}
+`;
+}
+
+/**
+ * The ONLY MainActivity change (v5.4): replace the template's own back
+ * override (which FINISHES the activity on Android 12+) with the
+ * unconditional moveTaskToBack. Everything else in MainActivity stays
+ * exactly as the expo template + splash plugin generated it.
+ *
+ * Pure function (unit-tested). Idempotent across repeated prebuild runs.
+ */
+function simplifyMainActivity(src) {
+  if (src.includes(MAIN_ACTIVITY_MARKER)) {
+    return src; // already carries our back override
+  }
+  // The Expo template's own override FINISHES the activity on Android
+  // 12+ — REPLACE it; when no override exists (older templates) add ours.
+  if (/override fun invokeDefaultOnBackPressed\(\)\s*\{/.test(src)) {
+    return src.replace(
       / {2}override fun invokeDefaultOnBackPressed\(\)\s*\{[\s\S]*?\n {2}\}/,
       ON_DEFAULT_BACK.trimEnd(),
     );
-  } else {
-    out = out.replace(
-      /(class MainActivity[^{]*\{)/,
-      '$1\n' + ON_DEFAULT_BACK,
-    );
   }
-
-  // 4) helper methods — before the class's closing brace (last '}').
-  const idx = out.lastIndexOf('}');
-  out = out.slice(0, idx) + HELPERS + '}\n';
-  return out;
+  return src.replace(/(class MainActivity[^{]*\{)/, '$1\n' + ON_DEFAULT_BACK);
 }
 
-/** Appends the share-sheet intent filters to the main activity (idempotent,
- *  keyed by the action name so repeated prebuilds never duplicate them). */
-function ensureSendFilters(manifest) {
+/** Strips the SEND / SEND_MULTIPLE filters from an activity node (v5.4:
+ * they moved to ShareReceiverActivity so «My Reels» appears once). */
+function stripSendFilters(activity) {
+  if (!activity) {
+    return;
+  }
+  const filters = Array.isArray(activity['intent-filter']) ? activity['intent-filter'] : [];
+  const kept = filters.filter(
+    (f) => !(f?.action ?? []).some((a) => SEND_ACTIONS.includes(a?.$?.['android:name'])),
+  );
+  if (kept.length > 0) {
+    activity['intent-filter'] = kept;
+  } else {
+    delete activity['intent-filter'];
+  }
+}
+
+/** The ShareReceiverActivity manifest node (attributes per the v5.4 plan:
+ * exported (targetSdk 31+), its own translucent theme, never in recents,
+ * and NO taskAffinity / launchMode / screenOrientation — it must live in
+ * the sharing app's task, and orientation requests crash translucent
+ * windows on Android 8.0/8.1). */
+function buildShareReceiverActivity() {
+  return {
+    $: {
+      'android:name': `.${SHARE_RECEIVER_ACTIVITY}`,
+      'android:exported': 'true',
+      'android:theme': `@style/${SHARE_RECEIVER_THEME}`,
+      'android:excludeFromRecents': 'true',
+      'android:configChanges': 'orientation|screenSize|keyboardHidden|screenLayout|uiMode',
+    },
+    'intent-filter': SEND_ACTIONS.map((action) => ({
+      action: [{ $: { 'android:name': action } }],
+      category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+      data: [{ $: { 'android:mimeType': 'text/plain' } }],
+    })),
+  };
+}
+
+/**
+ * Manifest surgery (pure, unit-tested):
+ *  - moves SEND / SEND_MULTIPLE off MainActivity (v5.3.x put them there),
+ *    touching NOTHING else on it — theme, launchMode, orientation stay;
+ *  - registers ShareReceiverActivity once (idempotent).
+ */
+function applyShareReceiverToManifest(manifest) {
   const app = Array.isArray(manifest.manifest.application)
     ? manifest.manifest.application[0]
     : manifest.manifest.application;
@@ -222,26 +367,39 @@ function ensureSendFilters(manifest) {
   }
   const activities = Array.isArray(app.activity) ? app.activity : app.activity ? [app.activity] : [];
   const main = activities.find((a) => String(a?.$?.['android:name'] ?? '').endsWith('.MainActivity'));
-  if (!main) {
-    return manifest;
+  if (main) {
+    stripSendFilters(main);
   }
-  // v5.3.3 — the activity theme is deliberately NOT modified: the splash
-  //    plugin's Theme.App.SplashScreen stays (see the file header and the
-  //    step-0 comment in injectShareIntent).
-  const filters = Array.isArray(main['intent-filter']) ? main['intent-filter'] : [];
-  const has = (action) =>
-    filters.some((f) => (f?.action ?? []).some((a) => a?.$?.['android:name'] === action));
-  for (const action of ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE']) {
-    if (!has(action)) {
-      filters.push({
-        action: [{ $: { 'android:name': action } }],
-        category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
-        data: [{ $: { 'android:mimeType': 'text/plain' } }],
-      });
-    }
+  const exists = activities.some((a) =>
+    String(a?.$?.['android:name'] ?? '').endsWith(`.${SHARE_RECEIVER_ACTIVITY}`),
+  );
+  if (!exists) {
+    activities.push(buildShareReceiverActivity());
+    app.activity = activities;
   }
-  main['intent-filter'] = filters;
   return manifest;
+}
+
+/**
+ * Adds the MyReels.ShareReceiver style to the parsed styles array (pure,
+ * unit-tested, idempotent). The parent is a FRAMEWORK theme on purpose —
+ * no AppTheme, no splash, no AppCompat dependency, so the translucent
+ * window cannot interfere with anything else in the app.
+ */
+function ensureShareReceiverStyle(styles) {
+  const exists = styles.some((s) => s?.$?.name === SHARE_RECEIVER_THEME);
+  if (!exists) {
+    styles.push({
+      $: { name: SHARE_RECEIVER_THEME, parent: '@android:style/Theme.Translucent.NoTitleBar' },
+      item: [
+        { $: { name: 'android:windowIsTranslucent' }, _: 'true' },
+        { $: { name: 'android:windowBackground' }, _: '@android:color/transparent' },
+        { $: { name: 'android:backgroundDimEnabled' }, _: 'true' },
+        { $: { name: 'android:windowNoTitle' }, _: 'true' },
+      ],
+    });
+  }
+  return styles;
 }
 
 function withShareIntent(config) {
@@ -250,50 +408,73 @@ function withShareIntent(config) {
     throw new Error('[share-intent] android.package is required in app.json');
   }
 
-  // 1) values/styles.xml — pin the AppTheme window background to the app's
-  //    dark color (#050208) via the styles base mod: the share-in page
-  //    paints a transparent root while the pill session is live, and the
-  //    pre-React frame must not flash the default AppCompat surface either.
-  //    (Base mod, not a dangerous file write — see the note above the
-  //    DARK_WINDOW_BACKGROUND constant.)
+  // 1) values/styles.xml (base mod — a dangerous-phase write would be
+  //    obliterated by the splash plugin's own styles rewrite, see the
+  //    v5.3.3 lesson): AppTheme keeps its pinned dark window background,
+  //    and the standalone share-card theme is added.
   config = withAndroidStyles(config, (cfg) => {
     const styles = cfg.modResults?.resources?.style;
     if (!Array.isArray(styles)) {
       return cfg;
     }
     const appTheme = styles.find((s) => s?.$?.name === 'AppTheme');
-    if (!appTheme) {
-      // Template drift: no AppTheme to pin. Leave the template as
-      // generated (the app still works, just a lighter frame behind the
-      // share-in page).
-      return cfg;
+    if (appTheme) {
+      const items = Array.isArray(appTheme.item) ? appTheme.item : (appTheme.item = []);
+      const existing = items.find((i) => i?.$?.name === 'android:windowBackground');
+      if (existing) {
+        existing._ = DARK_WINDOW_BACKGROUND;
+      } else {
+        items.push({ $: { name: 'android:windowBackground' }, _: DARK_WINDOW_BACKGROUND });
+      }
     }
-    const items = Array.isArray(appTheme.item) ? appTheme.item : (appTheme.item = []);
-    const existing = items.find((i) => i?.$?.name === 'android:windowBackground');
-    if (existing) {
-      existing._ = DARK_WINDOW_BACKGROUND;
-    } else {
-      items.push({ $: { name: 'android:windowBackground' }, _: DARK_WINDOW_BACKGROUND });
-    }
+    ensureShareReceiverStyle(styles);
     return cfg;
   });
-  // 2) AndroidManifest — the share-sheet intent filters (ACTION_SEND /
-  //    ACTION_SEND_MULTIPLE for plain text) on MainActivity. The activity
-  //    theme is NOT touched (v5.3.3). Added here (not via app.json
-  //    intentFilters) so everything share-related lives in ONE place.
+
+  // 2) AndroidManifest — the SEND/SEND_MULTIPLE filters move from
+  //    MainActivity to ShareReceiverActivity. The main activity's theme
+  //    is NOT touched (the v5.3.1/v5.3.2 lesson).
   config = withAndroidManifest(config, (cfg) => {
-    cfg.modResults = ensureSendFilters(cfg.modResults);
+    cfg.modResults = applyShareReceiverToManifest(cfg.modResults);
     return cfg;
   });
-  // 3) MainActivity — the ACTION_SEND → deep-link rewrite and the back
-  //    behavior (no theme switching, no relaunches).
-  return withMainActivity(config, (cfg) => {
+
+  // 3) MainActivity — the back override only (everything else stays stock).
+  config = withMainActivity(config, (cfg) => {
     if (cfg.modResults.language !== 'kt') {
       throw new Error('[share-intent] MainActivity.kt (Kotlin) is required');
     }
-    cfg.modResults.contents = injectShareIntent(cfg.modResults.contents);
+    cfg.modResults.contents = simplifyMainActivity(cfg.modResults.contents);
     return cfg;
   });
+
+  // 4) The ShareReceiverActivity.kt file itself. Dangerous mods run after
+  //    the android template is copied and before the base mods — writing a
+  //    NEW file here cannot clash with anything (the file does not exist
+  //    in the template, and the repo has no committed android/ directory).
+  return withDangerousMod(config, [
+    'android',
+    (cfg) => {
+      const appPkg = cfg.android?.package ?? pkg;
+      const dir = path.join(
+        cfg.modRequest.projectRoot,
+        'android',
+        'app',
+        'src',
+        'main',
+        'java',
+        ...appPkg.split('.'),
+      );
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, `${SHARE_RECEIVER_ACTIVITY}.kt`), buildShareReceiverKotlin(appPkg));
+      return cfg;
+    },
+  ]);
 }
 
 module.exports = withShareIntent;
+module.exports.withShareIntent = withShareIntent;
+module.exports.buildShareReceiverKotlin = buildShareReceiverKotlin;
+module.exports.applyShareReceiverToManifest = applyShareReceiverToManifest;
+module.exports.ensureShareReceiverStyle = ensureShareReceiverStyle;
+module.exports.simplifyMainActivity = simplifyMainActivity;

@@ -6,17 +6,18 @@ import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useLockStore } from '../state/lockStore';
 
 /**
- * v5.3 — the share-in PILL (floating over the sharing app in the
- * translucent window). What must hold:
- *  - the pill renders the download button for a live share,
+ * v5.4 — the share-in page (opaque; fed by the native ShareReceiverActivity
+ * card's go=1 handoff). What must hold:
+ *  - the page renders the download button for a live share,
  *  - pressing it enqueues the links (start) — the queue takes over,
- *  - the pill then closes the session, lands the window on the app home
+ *  - the page then closes the session, lands the window on the app home
  *    and moves the task behind the sharing app (BackHandler.exitApp()),
  *  - the close button does the same WITHOUT downloading,
  *  - a share without links shows the no-link message and leaves quietly,
- *  - (v5.3.1) coming back to an un-acted pill from the launcher/recents
- *    drops the stale session and lands on the opaque app home — without
- *    moving the task back.
+ *  - a go=1 handoff session (card press) exits fast instead of lingering,
+ *  - (v5.3.1) coming back to an un-acted page from the launcher/recents
+ *    drops the stale session and lands on the app home — without moving
+ *    the task back.
  */
 
 const mockReplace = jest.fn();
@@ -84,7 +85,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   appStateHandler = null;
   useLockStore.setState({ locked: false });
-  useShareInStore.setState({ visible: false, urls: [], boundIds: [], pending: [] });
+  useShareInStore.setState({ visible: false, urls: [], boundIds: [], pending: [], handoff: false });
   // The queue mock: enqueue actually appends items so the pill's start()
   // can bind them (the real store does the same).
   useDownloadQueueStore.setState({
@@ -108,7 +109,7 @@ beforeEach(() => {
   });
 });
 
-describe('share-in pill (v5.3)', () => {
+describe('share-in page (v5.4)', () => {
   it('renders one download button for a live share', async () => {
     openShare([IG]);
     const tree = await render(<ShareInRoute />);
@@ -171,7 +172,23 @@ describe('share-in pill (v5.3)', () => {
     expect(tree.getByText('أُضيف إلى الطابور — سيصلك الإشعار في انستجرام')).toBeTruthy();
   });
 
-  it('returning from the launcher to an un-acted pill resets to the app home (no task move)', async () => {
+  it('a go=1 handoff (card press) exits fast instead of lingering', async () => {
+    useShareInStore.setState({ visible: true, urls: [IG], boundIds: ['q1'], handoff: true });
+    await render(<ShareInRoute />);
+    // HANDOFF_EXIT_MS is 300ms — the exit (close + replace('/') +
+    // BackHandler.exitApp) must already be done well under the normal
+    // 1100ms linger.
+    await waitFor(
+      () => {
+        expect(useShareInStore.getState().visible).toBe(false);
+        expect(mockReplace).toHaveBeenCalledWith('/');
+        expect(exitAppMock).toHaveBeenCalled();
+      },
+      { timeout: 800 },
+    );
+  });
+
+  it('returning from the launcher to an un-acted page resets to the app home (no task move)', async () => {
     openShare([IG]);
     await render(<ShareInRoute />);
     mockReplace.mockClear();
