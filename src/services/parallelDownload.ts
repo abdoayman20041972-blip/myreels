@@ -1,6 +1,6 @@
 import * as LegacyFS from 'expo-file-system/legacy';
 import { Directory, File, Paths } from 'expo-file-system';
-import { createSpeedMeter, planChunks } from '../domain/downloadPlan';
+import { chunkRequestHeaders, createSpeedMeter, pickRangeValidator, planChunks } from '../domain/downloadPlan';
 import { UA, fetchWithTimeout } from './net';
 
 /**
@@ -18,8 +18,14 @@ import { UA, fetchWithTimeout } from './net';
  * - 'unsupported' — the server can't do ranges / no size / too small; the
  *                   caller falls back to the classic single connection.
  * - 'cancelled'   — cancel() was invoked.
- * - 'failed'      — a chunk failed twice or the sizes didn't add up; the
- *                   caller may still fall back to a single connection.
+ * - 'failed'      — every chunk attempt failed or the sizes didn't add up;
+ *                   the caller may still fall back to a single connection.
+ *
+ * v5.5: chunk retries back off exponentially with jitter instead of
+ * hammering a struggling server back-to-back, and every chunk request
+ * carries an If-Range validator from the HEAD probe so a file that changed
+ * server-side fails its exact-size check instead of silently corrupting
+ * the concatenation.
  */
 
 type ParallelOutcome =
@@ -34,18 +40,24 @@ type ParallelHandle = {
 };
 
 const PROBE_TIMEOUT_MS = 15_000;
-const CHUNK_ATTEMPTS = 2;
+/** v5.5 — wait before chunk retry #1 / #2 (plus jitter): exponential backoff. */
+const CHUNK_RETRY_DELAYS_MS: readonly number[] = [500, 2000];
+const RETRY_JITTER_MS = 250;
 const CONCAT_WINDOW_BYTES = 4 * 1024 * 1024;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-/** HEAD-based range support probe (no response body is ever downloaded). */
+/** HEAD-based range support probe (no response body is ever downloaded).
+ *  v5.5 also captures the If-Range validator (strong ETag, else
+ *  Last-Modified) the chunk requests replay on every attempt. */
 async function probeRanges(
   url: string,
   signal: AbortSignal,
-): Promise<{ total: number } | 'unsupported'> {
+): Promise<{ total: number; validator: string | null } | 'unsupported'> {
   const res = await fetchWithTimeout(url, PROBE_TIMEOUT_MS, signal, {
     method: 'HEAD',
     headers: { 'User-Agent': UA },
@@ -62,7 +74,8 @@ async function probeRanges(
   if (chunks.length <= 1) {
     return 'unsupported'; // too small to be worth the machinery
   }
-  return { total: length };
+  const validator = pickRangeValidator(res.headers.get('etag'), res.headers.get('last-modified'));
+  return { total: length, validator };
 }
 
 /** Appends every chunk file (in order) into `dest` using bounded memory. */
@@ -131,6 +144,7 @@ export function startParallelFileDownload(
       }
 
       const total = probe.total;
+      const validator = probe.validator;
       plan = planChunks(total);
       const parent = new Directory(Paths.cache, 'myreels-downloads');
       workDir = new Directory(parent, `par-${Date.now()}`);
@@ -155,42 +169,52 @@ export function startParallelFileDownload(
         const { start, end } = plan[i];
         const expected = end - start + 1;
         const chunkFile = new File(workDir as Directory, `chunk-${i}`);
-        for (let attempt = 1; attempt <= CHUNK_ATTEMPTS; attempt += 1) {
+        const maxAttempts = CHUNK_RETRY_DELAYS_MS.length + 1;
+        for (let attempt = 1; ; attempt += 1) {
           if (cancelled) {
             throw new Error('cancelled');
           }
-          // A fresh resumable restarts the range cleanly (the previous
-          // attempt's partial file is deleted first).
-          await LegacyFS.deleteAsync(chunkFile.uri, { idempotent: true }).catch(() => {});
-          const resumable = LegacyFS.createDownloadResumable(
-            url,
-            chunkFile.uri,
-            { headers: { 'User-Agent': UA, Range: `bytes=${start}-${end}` } },
-            (p) => {
-              written[i] = p.totalBytesWritten;
-              emit();
-            },
-          );
-          active[i] = resumable;
-          const result = await resumable.downloadAsync();
-          if (cancelled) {
-            throw new Error('cancelled');
-          }
-          if (!result || result.status < 200 || result.status >= 300) {
-            throw new Error(`HTTP ${result?.status ?? 'unknown'} (chunk ${i + 1}/${plan.length})`);
-          }
-          const info = await LegacyFS.getInfoAsync(chunkFile.uri);
-          const size = info.exists && 'size' in info ? info.size : 0;
-          if (size !== expected) {
-            // The server ignored the Range header (sent the whole file) or
-            // truncated the response — neither is recoverable per chunk.
-            throw new Error(
-              `chunk ${i + 1}/${plan.length} is ${size} bytes, expected ${expected}`,
+          try {
+            // A fresh resumable restarts the range cleanly (the previous
+            // attempt's partial file is deleted first).
+            await LegacyFS.deleteAsync(chunkFile.uri, { idempotent: true }).catch(() => {});
+            const resumable = LegacyFS.createDownloadResumable(
+              url,
+              chunkFile.uri,
+              { headers: { 'User-Agent': UA, ...chunkRequestHeaders(start, end, validator) } },
+              (p) => {
+                written[i] = p.totalBytesWritten;
+                emit();
+              },
             );
+            active[i] = resumable;
+            const result = await resumable.downloadAsync();
+            if (cancelled) {
+              throw new Error('cancelled');
+            }
+            if (!result || result.status < 200 || result.status >= 300) {
+              throw new Error(`HTTP ${result?.status ?? 'unknown'} (chunk ${i + 1}/${plan.length})`);
+            }
+            const info = await LegacyFS.getInfoAsync(chunkFile.uri);
+            const size = info.exists && 'size' in info ? info.size : 0;
+            if (size !== expected) {
+              // The server ignored the Range header (sent the whole file) or
+              // truncated the response — neither is recoverable per chunk.
+              throw new Error(
+                `chunk ${i + 1}/${plan.length} is ${size} bytes, expected ${expected}`,
+              );
+            }
+            written[i] = size;
+            emit(true);
+            return;
+          } catch (error) {
+            if (cancelled || attempt >= maxAttempts) {
+              throw error;
+            }
+            // v5.5 — exponential backoff with jitter: hammering a struggling
+            // server back-to-back mostly just doubled the failure.
+            await sleep(CHUNK_RETRY_DELAYS_MS[attempt - 1] + Math.random() * RETRY_JITTER_MS);
           }
-          written[i] = size;
-          emit(true);
-          return;
         }
       };
 

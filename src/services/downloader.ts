@@ -23,7 +23,14 @@ import {
   type CobaltMapped,
   type CobaltReason,
 } from '../domain/cobalt';
-import { isConnectivityReason, pickFailoverReason, type CobaltServer } from '../domain/cobaltServers';
+import { isConnectivityReason, pickFailoverReason, aggregateServerAttempts, type CobaltServer, type ServerAttempt } from '../domain/cobaltServers';
+import {
+  partitionServersByHealth,
+  recordHealthFailure,
+  recordHealthSuccess,
+  type ServerHealthMap,
+} from '../domain/serverHealth';
+import { loadServerHealth, saveServerHealth } from './serverHealthStore';
 import { isPickerCarousel, pickBestCandidate } from '../domain/downloadQueue';
 import { downloadHlsToCache } from './hlsDownload';
 import { UA, fetchWithTimeout } from './net';
@@ -168,8 +175,9 @@ async function resolveLocally(parsed: URL): Promise<ResolveOutcome> {
   return await finishResolve(found, html);
 }
 
-/** Asks ONE cobalt server to resolve the link. */
-async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<CobaltMapped> {
+/** Asks ONE cobalt server to resolve the link. `signal` (v5.5) lets the
+ *  hedged chain abort the losers once a winner exists. */
+async function resolveViaCobalt(link: string, cfg: CobaltConfig, signal?: AbortSignal): Promise<CobaltMapped> {
   const base = normalizeCobaltServerUrl(cfg.serverUrl);
   if (!base) {
     return { status: 'error', reason: 'cobalt-invalid' };
@@ -182,7 +190,7 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
     if (cfg.apiKey?.trim()) {
       headers['Api-Key'] = cfg.apiKey.trim();
     }
-    const res = await fetchWithTimeout(`${base}/`, 20_000, undefined, {
+    const res = await fetchWithTimeout(`${base}/`, 20_000, signal, {
       method: 'POST',
       headers,
       body: JSON.stringify(cobaltRequestBody(link)),
@@ -214,25 +222,123 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig): Promise<Cobalt
  * meaningful one for the whole chain. v5.3: servers that never answered
  * (refused / timed out / Termux not running) are also reported as dead so
  * the end-to-end failover never re-probes them for the same download.
+ *
+ * v5.5 adds two things on top:
+ * - HEDGED RESOLUTION: a server that stays silent for RESOLVE_HEDGE_DELAY_MS
+ *   no longer blocks the chain — the next server launches in parallel and
+ *   the first answer wins (fast failures still advance instantly, so the
+ *   happy path stays strictly sequential and order-respecting).
+ * - CIRCUIT BREAKER: connectivity failures are counted ACROSS downloads
+ *   (domain/serverHealth, persisted via the settings table). A server that
+ *   failed HEALTH_FAILURE_THRESHOLD times in a row is skipped for
+ *   HEALTH_COOLDOWN_MS — and when EVERY server is on cooldown the chain
+ *   still tries them all: a cooldown optimizes probing, it never blocks a
+ *   download.
  */
 type ServersOutcome =
   | { status: 'ok'; candidates: VideoCandidate[]; viaServerUrl: string; deadUrls: string[] }
   | { status: 'error'; reasons: CobaltReason[]; deadUrls: string[] };
 
+/** The silence window after which the NEXT server is launched in parallel. */
+const RESOLVE_HEDGE_DELAY_MS = 5_000;
+
+type LaunchedResolution = {
+  url: string;
+  controller: AbortController;
+  settled: Promise<ServerAttempt>;
+};
+
+/** Launches one server's resolution; it never rejects and flags aborts. */
+function launchResolution(link: string, server: CobaltServer): LaunchedResolution {
+  const controller = new AbortController();
+  const settled = resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey }, controller.signal)
+    .then((mapped): ServerAttempt => ({ url: server.url, mapped, aborted: controller.signal.aborted }))
+    .catch((): ServerAttempt => ({ url: server.url, mapped: null, aborted: controller.signal.aborted }));
+  return { url: server.url, controller, settled };
+}
+
+/** Resolves with the attempt when it settles, or null when the hedge window
+ *  elapses first (the attempt keeps running in the background). */
+function waitForHedgeWindow(p: Promise<ServerAttempt>): Promise<ServerAttempt | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), RESOLVE_HEDGE_DELAY_MS);
+    p.then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    });
+  });
+}
+
 async function resolveViaServers(link: string, servers: readonly CobaltServer[]): Promise<ServersOutcome> {
-  const reasons: CobaltReason[] = [];
-  const deadUrls: string[] = [];
-  for (const server of servers) {
-    const mapped = await resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey });
-    if (mapped.status === 'ok') {
-      return { status: 'ok', candidates: mapped.candidates, viaServerUrl: server.url, deadUrls };
+  if (servers.length === 0) {
+    return { status: 'error', reasons: [], deadUrls: [] };
+  }
+  const now = Date.now();
+  const health = await loadServerHealth();
+  const { live } = partitionServersByHealth(servers, health, now);
+  const chain: readonly CobaltServer[] = live.length > 0 ? live : servers;
+
+  const launched: LaunchedResolution[] = [];
+  const earlyResults: ServerAttempt[] = [];
+  let winner: LaunchedResolution | null = null;
+  let winnerResult: ServerAttempt | null = null;
+
+  for (const server of chain) {
+    const attempt = launchResolution(link, server);
+    launched.push(attempt);
+    const early = await waitForHedgeWindow(attempt.settled);
+    if (early && !early.aborted && early.mapped?.status === 'ok') {
+      winner = attempt;
+      winnerResult = early;
+      break;
     }
-    reasons.push(mapped.reason);
-    if (isConnectivityReason(mapped.reason)) {
-      deadUrls.push(server.url);
+    if (early) {
+      earlyResults.push(early); // a fast failure — advance immediately
+    }
+    // early === null: the server is still silent after the hedge window —
+    // the loop launches the NEXT server in parallel while this one runs.
+  }
+
+  let finished: ServerAttempt[];
+  if (winner && winnerResult) {
+    // The losers are aborted: their in-flight fetches stop, and because an
+    // aborted fetch is not evidence about a server, their outcomes are
+    // ignored everywhere (reasons, deadUrls, health).
+    for (const attempt of launched) {
+      if (attempt !== winner) {
+        attempt.controller.abort();
+      }
+    }
+    finished = [...earlyResults, winnerResult];
+  } else {
+    // No winner yet: every launched attempt (including the hedged
+    // stragglers) gets to settle; launch order breaks any tie.
+    finished = await Promise.all(launched.map((a) => a.settled));
+  }
+
+  const aggregated = aggregateServerAttempts(finished);
+
+  // Health updates: a success clears the entry; a connectivity failure
+  // counts toward the cooldown. Aborted attempts and content-level errors
+  // (auth / rate limit / …) say nothing about reachability.
+  let nextHealth: ServerHealthMap = health;
+  for (const attempt of finished) {
+    if (attempt.aborted || attempt.mapped === null) {
+      continue;
+    }
+    if (attempt.mapped.status === 'ok') {
+      nextHealth = recordHealthSuccess(nextHealth, attempt.url);
+    } else if (isConnectivityReason(attempt.mapped.reason)) {
+      nextHealth = recordHealthFailure(nextHealth, attempt.url, Date.now());
     }
   }
-  return { status: 'error', reasons, deadUrls };
+  if (nextHealth !== health) {
+    await saveServerHealth(nextHealth, Date.now());
+  }
+
+  return aggregated.status === 'ok'
+    ? { status: 'ok', candidates: aggregated.candidates, viaServerUrl: aggregated.viaServerUrl, deadUrls: aggregated.deadUrls }
+    : { status: 'error', reasons: aggregated.reasons, deadUrls: aggregated.deadUrls };
 }
 
 /** True when both URLs share protocol+host+port — a tunnel served by the server itself. */

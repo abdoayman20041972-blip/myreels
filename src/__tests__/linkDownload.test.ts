@@ -1,6 +1,7 @@
 import { startLinkDownload } from '../services/downloader';
 import { startParallelFileDownload } from '../services/parallelDownload';
 import { fetchWithTimeout } from '../services/net';
+import { loadServerHealth } from '../services/serverHealthStore';
 import type { VideoCandidate } from '../domain/videoUrl';
 
 /**
@@ -63,8 +64,16 @@ jest.mock('../services/hlsDownload', () => ({
   downloadHlsToCache: jest.fn(),
 }));
 
+// v5.5 — the cross-download health store is mocked so the resolution chain
+// stays hermetic: tests start from a clean "no cooldowns" state every time.
+jest.mock('../services/serverHealthStore', () => ({
+  loadServerHealth: jest.fn(async () => ({})),
+  saveServerHealth: jest.fn(async () => undefined),
+}));
+
 const fetchMock = fetchWithTimeout as unknown as jest.Mock;
 const parallelMock = startParallelFileDownload as unknown as jest.Mock;
+const loadHealthMock = loadServerHealth as unknown as jest.Mock;
 
 const S1 = 'http://s1.dev:9000';
 const S2 = 'http://s2.dev:9000';
@@ -103,6 +112,9 @@ function failedTransfer(): {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // clearAllMocks keeps implementations; the health map must start empty.
+  loadHealthMock.mockReset();
+  loadHealthMock.mockResolvedValue({});
 });
 
 describe('startLinkDownload — transfer failover (v5.2)', () => {
@@ -300,5 +312,92 @@ describe('startLinkDownload — seed + carousel', () => {
     expect(info.viaServerUrl).toBe(S1);
     expect(info.candidates.map((c: VideoCandidate) => c.label)).toEqual(['فيديو 1', 'فيديو 2', 'فيديو 3']);
     expect(parallelMock.mock.calls[0][0]).toBe(`${S1}/pick/1`);
+  });
+});
+
+describe('startLinkDownload — the circuit breaker (v5.5)', () => {
+  it('skips a server whose cooldown is open and answers with the next one', async () => {
+    const now = Date.now();
+    loadHealthMock.mockResolvedValue({
+      [S1]: { fails: 0, lastFailAt: now, openUntil: now + 60_000 },
+    });
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      text: async () => tunnelResponse(S2),
+    }));
+    parallelMock.mockImplementation(okTransfer);
+
+    const handle = startLinkDownload(IG, [{ url: S1 }, { url: S2 }]);
+    const outcome = await handle.result;
+
+    expect(outcome.status).toBe('ok');
+    // S1 is on cooldown — it was never probed; the chain started at S2.
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`${S2}/`]);
+    expect(parallelMock.mock.calls[0][0]).toBe(`${S2}/tunnel/abc`);
+  });
+
+  it('tries every server anyway when the WHOLE chain is on cooldown', async () => {
+    const now = Date.now();
+    loadHealthMock.mockResolvedValue({
+      [S1]: { fails: 0, lastFailAt: now, openUntil: now + 60_000 },
+      [S2]: { fails: 0, lastFailAt: now, openUntil: now + 60_000 },
+    });
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      text: async () => tunnelResponse(String(url).startsWith(S1) ? S1 : S2),
+    }));
+    parallelMock.mockImplementation(okTransfer);
+
+    const handle = startLinkDownload(IG, [{ url: S1 }, { url: S2 }]);
+    const outcome = await handle.result;
+
+    // A cooldown optimizes probing, it never blocks a download: the chain
+    // fell back to trying every server, and s1 (first in order) simply won.
+    expect(outcome.status).toBe('ok');
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`${S1}/`]);
+    expect(parallelMock.mock.calls[0][0]).toBe(`${S1}/tunnel/abc`);
+  });
+});
+
+describe('startLinkDownload — hedged resolution (v5.5)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('launches the next server in parallel after the hedge window', async () => {
+    jest.useFakeTimers();
+    // S1 accepts the connection and then goes silent — never answers.
+    const s1Never = new Promise<unknown>(() => {});
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).startsWith(S1)) {
+        return s1Never;
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => 'application/json' },
+        text: async () => tunnelResponse(S2),
+      });
+    });
+    parallelMock.mockImplementation(okTransfer);
+
+    const handle = startLinkDownload(IG, [{ url: S1 }, { url: S2 }]);
+
+    // The chain starts at s1, which immediately goes quiet.
+    await jest.advanceTimersByTimeAsync(10);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`${S1}/`]);
+
+    // The hedge window elapses → s2 launches while s1 is still silent.
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([`${S1}/`, `${S2}/`]);
+
+    const outcome = await handle.result;
+    expect(outcome.status).toBe('ok');
+    if (outcome.status === 'ok') {
+      expect(outcome.filename).toContain('reel');
+    }
+    // The transfer ran on s2's tunnel — the silent s1 lost the race.
+    expect(parallelMock.mock.calls[0][0]).toBe(`${S2}/tunnel/abc`);
   });
 });

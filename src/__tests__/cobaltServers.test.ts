@@ -1,4 +1,5 @@
 import {
+  aggregateServerAttempts,
   COBALT_SERVERS_LIMIT,
   legacyToServers,
   parseServersJson,
@@ -87,5 +88,62 @@ describe('pickFailoverReason', () => {
   it('falls back to the first reason / unreachable for an empty chain', () => {
     expect(pickFailoverReason(['cobalt-busy'])).toBe('cobalt-busy');
     expect(pickFailoverReason([])).toBe('cobalt-unreachable');
+  });
+});
+
+describe('aggregateServerAttempts (v5.5 hedged resolution)', () => {
+  const ok = { status: 'ok' as const, candidates: [] };
+  const err = (reason: import('../domain/cobalt').CobaltReason) => ({
+    status: 'error' as const,
+    reason,
+  });
+
+  it('the first non-aborted success wins, keeping earlier deadUrls', () => {
+    const out = aggregateServerAttempts([
+      { url: 'http://s1', mapped: err('cobalt-unreachable'), aborted: false },
+      { url: 'http://s2', mapped: err('cobalt-auth'), aborted: false },
+      { url: 'http://s3', mapped: ok, aborted: false },
+      { url: 'http://s4', mapped: ok, aborted: false }, // later success ignored
+    ]);
+    expect(out.status).toBe('ok');
+    if (out.status === 'ok') {
+      expect(out.viaServerUrl).toBe('http://s3');
+      expect(out.deadUrls).toEqual(['http://s1']); // connectivity failure only
+    }
+  });
+
+  it('aborted attempts are not evidence: no reason, no deadUrl', () => {
+    const out = aggregateServerAttempts([
+      { url: 'http://s1', mapped: err('cobalt-unreachable'), aborted: true }, // hedged loser
+      { url: 'http://s2', mapped: null, aborted: true }, // aborted before mapping
+      { url: 'http://s3', mapped: ok, aborted: false },
+    ]);
+    expect(out.status).toBe('ok');
+    if (out.status === 'ok') {
+      expect(out.viaServerUrl).toBe('http://s3');
+      expect(out.deadUrls).toEqual([]);
+    }
+  });
+
+  it('collects every non-aborted failure reason in launch order', () => {
+    const out = aggregateServerAttempts([
+      { url: 'http://s1', mapped: err('cobalt-busy'), aborted: false },
+      { url: 'http://s2', mapped: err('cobalt-local-down'), aborted: false },
+      { url: 'http://s3', mapped: err('cobalt-turnstile'), aborted: false },
+    ]);
+    expect(out.status).toBe('error');
+    if (out.status === 'error') {
+      expect(out.reasons).toEqual(['cobalt-busy', 'cobalt-local-down', 'cobalt-turnstile']);
+      expect(out.deadUrls).toEqual(['http://s2']);
+    }
+  });
+
+  it('an empty attempt list is a plain error', () => {
+    const out = aggregateServerAttempts([]);
+    expect(out.status).toBe('error');
+    if (out.status === 'error') {
+      expect(out.reasons).toEqual([]);
+      expect(out.deadUrls).toEqual([]);
+    }
   });
 });

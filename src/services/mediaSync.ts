@@ -116,20 +116,37 @@ async function collectAssets(
   // the unsorted folder (plan 5.2 / plan 1). Without this sweep the unsorted
   // folder can never be populated, because the album loop above only ever sees
   // album members.
-  let sweepAfter: string | undefined;
-  for (;;) {
-    const page = await MediaLibrary.getAssetsAsync({
+  // v5.5 — the sweep is SKIPPED when the library reports the same total the
+  // album loop already collected (every video lives in an album): that is
+  // half the MediaStore traffic for organized libraries. totalCount is
+  // optional on some platforms — when it is missing (or disagrees) the sweep
+  // always runs, exactly like v5.2.
+  let totalVideoCount: number | null = null;
+  try {
+    const probe = await MediaLibrary.getAssetsAsync({
       mediaType: MediaLibrary.MediaType.video,
-      first: PAGE_SIZE,
-      after: sweepAfter,
+      first: 1,
     });
-    for (const asset of page.assets) {
-      addAsset(asset, null, '');
+    totalVideoCount = typeof probe.totalCount === 'number' ? probe.totalCount : null;
+  } catch {
+    totalVideoCount = null;
+  }
+  if (totalVideoCount !== collected.size) {
+    let sweepAfter: string | undefined;
+    for (;;) {
+      const page = await MediaLibrary.getAssetsAsync({
+        mediaType: MediaLibrary.MediaType.video,
+        first: PAGE_SIZE,
+        after: sweepAfter,
+      });
+      for (const asset of page.assets) {
+        addAsset(asset, null, '');
+      }
+      if (!page.hasNextPage || !page.endCursor) {
+        break;
+      }
+      sweepAfter = page.endCursor;
     }
-    if (!page.hasNextPage || !page.endCursor) {
-      break;
-    }
-    sweepAfter = page.endCursor;
   }
   onProgress?.(collected.size);
   return collected;

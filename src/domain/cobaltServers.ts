@@ -7,7 +7,8 @@
  * settings table; the legacy single-server keys are migrated on first read.
  */
 
-import { normalizeCobaltServerUrl, type CobaltReason } from './cobalt';
+import { normalizeCobaltServerUrl, type CobaltMapped, type CobaltReason } from './cobalt';
+import type { VideoCandidate } from './videoUrl';
 
 export type CobaltServer = {
   /** Already normalized root URL (see normalizeCobaltServerUrl). */
@@ -111,4 +112,46 @@ export function pickFailoverReason(reasons: readonly CobaltReason[]): CobaltReas
  */
 export function isConnectivityReason(reason: CobaltReason): boolean {
   return reason === 'cobalt-unreachable' || reason === 'cobalt-local-down';
+}
+
+// ── v5.5 — hedged resolution bookkeeping ──────────────────────────────────
+
+/** One finished (or aborted) hedged resolution attempt
+ *  (services/downloader builds these while racing the chain). */
+export type ServerAttempt = {
+  url: string;
+  /** The mapped cobalt outcome; null when the attempt was aborted because
+   *  another server already won — an aborted fetch is not evidence. */
+  mapped: CobaltMapped | null;
+  /** True when the attempt was cancelled after a winner existed. */
+  aborted: boolean;
+};
+
+export type AggregatedAttempts =
+  | { status: 'ok'; viaServerUrl: string; candidates: VideoCandidate[]; deadUrls: string[] }
+  | { status: 'error'; reasons: CobaltReason[]; deadUrls: string[] };
+
+/**
+ * v5.5 — aggregates finished attempts in LAUNCH order: the first
+ * non-aborted success wins; otherwise every non-aborted failure contributes
+ * its reason. Connectivity failures are reported as deadUrls so the
+ * end-to-end failover keeps excluding them for the rest of the download
+ * (the v5.3 semantics, preserved under hedging).
+ */
+export function aggregateServerAttempts(attempts: readonly ServerAttempt[]): AggregatedAttempts {
+  const reasons: CobaltReason[] = [];
+  const deadUrls: string[] = [];
+  for (const attempt of attempts) {
+    if (attempt.aborted || attempt.mapped === null) {
+      continue;
+    }
+    if (attempt.mapped.status === 'ok') {
+      return { status: 'ok', viaServerUrl: attempt.url, candidates: attempt.mapped.candidates, deadUrls };
+    }
+    reasons.push(attempt.mapped.reason);
+    if (isConnectivityReason(attempt.mapped.reason)) {
+      deadUrls.push(attempt.url);
+    }
+  }
+  return { status: 'error', reasons, deadUrls };
 }

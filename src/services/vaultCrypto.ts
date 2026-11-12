@@ -20,6 +20,7 @@ import {
   shouldEncryptAtRest,
   thumbNameOf,
 } from '../domain/vaultCrypto';
+import { ByteBudgetLru } from '../domain/decryptedCache';
 import { vaultDirName, type VaultKind } from '../domain/mediaVault';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -184,17 +185,51 @@ export async function writeEncryptedThumb(
 }
 
 /**
+ * v5.5 — decrypted data-URI LRU: the vault grid decrypts the same
+ * thumbnails over and over while scrolling, and the fullscreen viewer
+ * re-decrypts the photo on every open — each miss costs a full file read +
+ * AES-GCM + base64. A byte-budgeted cache (~24 MB of strings) keeps the
+ * hot ones in memory; entries leave on delete (evictDecryptedUri) and by
+ * LRU pressure. Plaintext passthrough is not cached (the file uri is
+ * already free to use).
+ */
+const DECRYPTED_URI_CACHE_BYTES = 24 * 1024 * 1024;
+const decryptedUriCache = new ByteBudgetLru(DECRYPTED_URI_CACHE_BYTES);
+
+/**
  * Decrypts an encrypted vault file straight to an in-memory data URI for
  * <Image> (grid thumbnails + the fullscreen viewer — plaintext NEVER hits
- * the disk). Plaintext entries pass through with their file uri.
+ * the disk). Plaintext entries pass through with their file uri. v5.5:
+ * results are served from the LRU when hot.
  */
 export async function decryptToDataUri(uri: string): Promise<string> {
+  const cached = decryptedUriCache.get(uri);
+  if (cached !== null) {
+    return cached;
+  }
   const name = uri.slice(uri.lastIndexOf('/') + 1);
   if (!isEncryptedName(name)) {
     return uri;
   }
   const plain = await decryptBytes(await new File(uri).bytes());
-  return `data:${imageMimeFor(displayNameOf(name))};base64,${bytesToBase64(plain)}`;
+  const dataUri = `data:${imageMimeFor(displayNameOf(name))};base64,${bytesToBase64(plain)}`;
+  decryptedUriCache.put(uri, dataUri);
+  return dataUri;
+}
+
+/**
+ * v5.5 — drops one entry (and its encrypted-thumbnail sibling) from the
+ * decrypted cache. Called when a vault file is deleted: the plaintext must
+ * not outlive its ciphertext on the device.
+ */
+export function evictDecryptedUri(uri: string): void {
+  decryptedUriCache.delete(uri);
+  decryptedUriCache.delete(thumbUriFor(uri));
+}
+
+/** v5.5 — drops every decrypted uri (lock teardown / diagnostics). */
+export function clearDecryptedUriCache(): void {
+  decryptedUriCache.clear();
 }
 
 /**

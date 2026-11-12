@@ -33,6 +33,10 @@ export const SETTINGS_KEYS = {
   cobaltApiKey: 'cobalt_api_key',
   // v5.0 — ordered list of cobalt servers, stored as JSON
   cobaltServers: 'cobalt_servers',
+  // v5.5 — cross-download server health (circuit breaker), stored as JSON
+  // (domain/serverHealth.ts); connectivity failures across downloads trip a
+  // cooldown that resolveViaServers respects.
+  cobaltServerHealth: 'cobalt_server_health',
   // v5.1 — share-in auto download
   autoDownloadOnShare: 'auto_download_on_share',
   // v5.1.1 — local notifications for background download results

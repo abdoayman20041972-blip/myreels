@@ -1,7 +1,9 @@
 import {
+  chunkRequestHeaders,
   createSpeedMeter,
   formatByteSize,
   formatSpeed,
+  pickRangeValidator,
   planChunks,
 } from '../domain/downloadPlan';
 
@@ -98,5 +100,48 @@ describe('formatting helpers', () => {
     expect(formatByteSize(4 * 1024 * 1024 + 700 * 1024)).toBe('4.7 MB');
     expect(formatByteSize(2.1 * 1024 * 1024 * 1024)).toBe('2.1 GB');
     expect(formatByteSize(Number.NaN)).toBe('');
+  });
+});
+
+describe('pickRangeValidator (v5.5)', () => {
+  it('prefers a strong ETag', () => {
+    expect(pickRangeValidator('"v1"', 'Wed, 21 Oct 2026 07:28:00 GMT')).toBe('"v1"');
+  });
+
+  it('rejects weak ETags for If-Range and falls back to Last-Modified', () => {
+    // RFC 9110 forbids weak validators in If-Range.
+    expect(pickRangeValidator('W/"v1"', 'Wed, 21 Oct 2026 07:28:00 GMT')).toBe(
+      'Wed, 21 Oct 2026 07:28:00 GMT',
+    );
+  });
+
+  it('returns null when the server offered nothing usable', () => {
+    expect(pickRangeValidator(null, null)).toBeNull();
+    expect(pickRangeValidator('W/"v1"', null)).toBeNull();
+    expect(pickRangeValidator('', '')).toBeNull();
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(pickRangeValidator('  "v1"  ', null)).toBe('"v1"');
+    expect(pickRangeValidator(null, '  Wed, 21 Oct 2026 07:28:00 GMT ')).toBe(
+      'Wed, 21 Oct 2026 07:28:00 GMT',
+    );
+  });
+});
+
+describe('chunkRequestHeaders (v5.5)', () => {
+  it('builds the byte range with no validator when none exists', () => {
+    expect(chunkRequestHeaders(0, 1023, null)).toEqual({ Range: 'bytes=0-1023' });
+  });
+
+  it('replays the validator as an If-Range guard', () => {
+    expect(chunkRequestHeaders(1024, 2047, '"v1"')).toEqual({
+      Range: 'bytes=1024-2047',
+      'If-Range': '"v1"',
+    });
+  });
+
+  it('keeps an empty-string validator out of the headers', () => {
+    expect(chunkRequestHeaders(0, 9, '')).toEqual({ Range: 'bytes=0-9' });
   });
 });

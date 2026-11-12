@@ -1,4 +1,7 @@
-export const UA = 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
+/** v5.5 — refreshed from the stale Android 11 / Chrome 120 fingerprint
+ *  (some CDNs started throttling old-looking clients); kept generic enough
+ *  not to single the app out. */
+export const UA = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
 
 /**
  * `signal` (optional) lets a caller cancel the request from outside, e.g. a

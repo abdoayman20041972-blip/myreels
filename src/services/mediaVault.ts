@@ -18,6 +18,7 @@ import {
   deleteTempFile,
   decryptToTempFile,
   encryptVaultFileAt,
+  evictDecryptedUri,
   writeEncryptedThumb,
 } from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
@@ -170,9 +171,12 @@ export function listVaultEntries(kind: VaultKind): VaultEntry[] {
 }
 
 /** Removes one vault file (and its encrypted thumbnail sibling).
- *  Returns false when it was already gone. */
+ *  Returns false when it was already gone. v5.5: the decrypted data-URI
+ *  cache entry (and the thumbnail's) leaves with it — plaintext must not
+ *  outlive its ciphertext in memory. */
 export function deleteVaultEntry(uri: string): boolean {
   try {
+    evictDecryptedUri(uri);
     const file = new File(uri);
     if (!file.exists) {
       return false;

@@ -147,6 +147,7 @@ jest.mock('../services/vaultCrypto', () => ({
   decryptToTempFile: jest.fn(async (uri: string) => uri),
   decryptToDataUri: jest.fn(async (uri: string) => uri),
   deleteTempFile: jest.fn(),
+  evictDecryptedUri: jest.fn(), // v5.5 — decryptToDataUri cache eviction
   migrateVaultToEncrypted: jest.fn(async () => ({ encrypted: 0, failed: 0, skipped: 0 })),
   thumbUriFor: jest.fn((uri: string) => uri),
 }));

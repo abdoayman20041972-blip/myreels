@@ -93,6 +93,40 @@ export function createSpeedMeter(): SpeedMeter {
   };
 }
 
+/**
+ * v5.5 — picks the If-Range validator for the chunk requests from the HEAD
+ * probe's headers. A STRONG ETag is preferred; weak tags (W/"…") are
+ * forbidden in If-Range (RFC 9110) and fall back to Last-Modified; a server
+ * that offers neither simply gets no guard (the exact-size check stays the
+ * last line of defense).
+ */
+export function pickRangeValidator(etag: string | null, lastModified: string | null): string | null {
+  const strongTag = etag?.trim();
+  if (strongTag && !strongTag.startsWith('W/')) {
+    return strongTag;
+  }
+  return lastModified?.trim() || null;
+}
+
+/**
+ * v5.5 — request headers for ONE chunk: its byte range plus, when a
+ * validator exists, an If-Range guard. If the file changed on the server
+ * since the probe, a compliant server answers 200 (the whole file) instead
+ * of 206 — the chunk then fails its exact-size check instead of silently
+ * corrupting the concatenation with bytes from a different revision.
+ */
+export function chunkRequestHeaders(
+  start: number,
+  end: number,
+  validator: string | null,
+): Record<string, string> {
+  const headers: Record<string, string> = { Range: `bytes=${start}-${end}` };
+  if (validator) {
+    headers['If-Range'] = validator;
+  }
+  return headers;
+}
+
 /** 845_123 -> "845 KB/s"; 1_234_567 -> "1.2 MB/s". */
 export function formatSpeed(bytesPerSec: number | null): string {
   if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec < 0) {
