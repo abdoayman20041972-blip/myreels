@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShareInStore } from '@/state/shareInStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -47,6 +48,9 @@ function hostOf(u: string): string {
 export default function ShareInRoute(): React.JSX.Element | null {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // v5.6 — the card follows the USER'S accent (it was pinned to the
+  // hardcoded default red before).
+  const accent = useAccent();
   const visible = useShareInStore((s) => s.visible);
   const urls = useShareInStore((s) => s.urls);
   const boundIds = useShareInStore((s) => s.boundIds);
@@ -151,7 +155,7 @@ export default function ShareInRoute(): React.JSX.Element | null {
     <Pressable style={styles.root} onPress={exit}>
       <View style={[styles.pill, { bottom: insets.bottom + spacing.xl }]}>
         <View style={styles.headerRow}>
-          <View style={styles.iconBadge}>
+          <View style={[styles.iconBadge, { backgroundColor: accent }]}>
             <Icon name="download-outline" size={20} color={colors.text} />
           </View>
           <View style={styles.headerMain}>
@@ -182,7 +186,7 @@ export default function ShareInRoute(): React.JSX.Element | null {
 
         {!started && urls.length > 0 ? (
           <Pressable
-            style={styles.primary}
+            style={[styles.primary, { backgroundColor: accent }]}
             onPress={() => useShareInStore.getState().start()}
             accessibilityRole="button"
             accessibilityLabel={strings.shareInDownload}

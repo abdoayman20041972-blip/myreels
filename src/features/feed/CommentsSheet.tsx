@@ -44,6 +44,12 @@ export function CommentsSheet({
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
+  // v5.6 — one submit at a time: a fast double-tap on the send button used
+  // to add the same comment twice (the button was only disabled on emptiness).
+  const [submitting, setSubmitting] = useState(false);
+  // v5.6 — auto-scroll to the newest comment after a reload (the list is
+  // oldest-first, so a fresh comment landed BELOW the fold invisibly).
+  const listRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
   const accent = useAccent();
@@ -57,6 +63,9 @@ export function CommentsSheet({
     const db = await openDatabase();
     const rows = await commentsRepo.listForVideo(db, videoId);
     setComments(rows);
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: false });
+    });
   }, [videoId]);
 
   useEffect(() => {
@@ -68,7 +77,7 @@ export function CommentsSheet({
   }, [visible, load]);
 
   const submit = async () => {
-    if (!videoId) {
+    if (!videoId || submitting) {
       return;
     }
     const body = draft.trim();
@@ -79,16 +88,21 @@ export function CommentsSheet({
       Alert.alert(strings.commentTooLong);
       return;
     }
-    const db = await openDatabase();
-    if (editingId != null) {
-      await commentsRepo.updateComment(db, editingId, body);
-    } else {
-      await commentsRepo.addComment(db, videoId, body);
-      bumpCommentCount(videoId, 1);
+    setSubmitting(true);
+    try {
+      const db = await openDatabase();
+      if (editingId != null) {
+        await commentsRepo.updateComment(db, editingId, body);
+      } else {
+        await commentsRepo.addComment(db, videoId, body);
+        bumpCommentCount(videoId, 1);
+      }
+      setDraft('');
+      setEditingId(null);
+      await load();
+    } finally {
+      setSubmitting(false);
     }
-    setDraft('');
-    setEditingId(null);
-    await load();
   };
 
   const startEdit = (comment: CommentRow) => {
@@ -135,6 +149,7 @@ export function CommentsSheet({
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
         <ScrollView
+          ref={listRef}
           style={[styles.list, lift > 0 && styles.listCompact]}
           keyboardShouldPersistTaps="handled"
         >
@@ -171,11 +186,13 @@ export function CommentsSheet({
           <Pressable
             style={[
               styles.sendButton,
-              (!draft.trim() || draft.trim().length > MAX_COMMENT_LENGTH) && styles.sendDisabled,
-              { backgroundColor: draft.trim() ? accent : colors.disabled },
+              (!draft.trim() || draft.trim().length > MAX_COMMENT_LENGTH || submitting) &&
+                styles.sendDisabled,
+              { backgroundColor: draft.trim() && !submitting ? accent : colors.disabled },
             ]}
             onPress={() => void submit()}
-            disabled={!draft.trim()}
+            disabled={!draft.trim() || submitting}
+            accessibilityRole="button"
             accessibilityLabel={strings.send}
           >
             <Icon name={editingId != null ? 'checkmark' : 'send'} size={22} />

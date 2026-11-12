@@ -243,6 +243,8 @@ export const strings = {
   queueItemQueued: 'في الانتظار',
   queueItemResolving: 'جارٍ التحليل…',
   queueItemDone: 'تم التنزيل',
+  // v5.6 — ملخص الطابور أعلى القائمة
+  queueSummary: 'قيد التنزيل: %1 · في الانتظار: %2 · تمّ: %3',
   queueItemCancelled: 'أُلغي',
   queueItemFailed: 'فشل',
   queueCancelItemLabel: 'إلغاء هذا العنصر',
@@ -465,6 +467,7 @@ export const strings = {
   preparing: 'جارٍ التهيئة…',
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
   sendErrorLog: 'إرسال سجل الأخطاء',
+  errorLogEmptyToast: 'لا يوجد سجل أخطاء بعد — لا شيء لمشاركته',
 
   // v3.0 — settings sub-pages (grouped, tappable sections)
   settingsGroupsSection: 'الأقسام',
@@ -535,6 +538,9 @@ export const strings = {
   vaultExportFailedToast: 'تعذّرت إعادة الملف إلى المعرض',
   vaultOpenAction: 'مشاركة أو فتح',
   vaultBusyImporting: 'جارٍ النقل إلى داخل التطبيق',
+  // v5.6 — التنقل داخل عارض الصور الخاصة
+  vaultViewerNext: 'الصورة التالية',
+  vaultViewerPrev: 'الصورة السابقة',
 
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',

@@ -5,10 +5,12 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * End-of-feed card: message, Start over (new seed), Back (plan 5.5).
+ * v5.6 — `onBack` is optional: the HOME tab has nothing to go back to, so
+ * the button is hidden there instead of rendering a dead control.
  */
 type EndOfFeedCardProps = {
   onStartOver: () => void;
-  onBack: () => void;
+  onBack?: (() => void) | null;
 };
 
 export function EndOfFeedCard({ onStartOver, onBack }: EndOfFeedCardProps): React.JSX.Element {
@@ -16,12 +18,14 @@ export function EndOfFeedCard({ onStartOver, onBack }: EndOfFeedCardProps): Reac
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{strings.endOfFeed}</Text>
-      <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onStartOver} accessibilityLabel={strings.startOver}>
+      <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onStartOver} accessibilityRole="button" accessibilityLabel={strings.startOver}>
         <Text style={styles.primaryText}>{strings.startOver}</Text>
       </Pressable>
-      <Pressable style={styles.secondaryButton} onPress={onBack} accessibilityLabel={strings.back}>
-        <Text style={styles.secondaryText}>{strings.back}</Text>
-      </Pressable>
+      {onBack ? (
+        <Pressable style={styles.secondaryButton} onPress={onBack} accessibilityRole="button" accessibilityLabel={strings.back}>
+          <Text style={styles.secondaryText}>{strings.back}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

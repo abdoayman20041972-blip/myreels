@@ -33,6 +33,8 @@ import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon } from '@/ui/Icon';
+import { useAccent } from '@/ui/useAccent';
+import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 
 /**
@@ -50,6 +52,7 @@ import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme
 export default function FoldersTab() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
   const folders = useLibraryStore((s) => s.folders);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
@@ -149,8 +152,13 @@ export default function FoldersTab() {
 
   // Phase 5 — search results (null = no query, folder grid is the default view).
   // v2.1: hidden videos never show up in search.
+  // v5.6 — the matcher runs on a DEBOUNCED query: typing no longer rescans
+  // the whole library on every keystroke (the raw query still clears the
+  // results instantly). 180ms ≈ two frames of a fast typist.
+  const debouncedQuery = useDebouncedValue(query, 180);
+  const searchQuery = query.trim() === '' ? '' : debouncedQuery;
   const searchResults = useMemo(() => {
-    const q = query.trim();
+    const q = searchQuery.trim();
     if (!q) {
       return null;
     }
@@ -162,7 +170,7 @@ export default function FoldersTab() {
     }
     list.sort((a, b) => b.file_created_at - a.file_created_at);
     return list;
-  }, [videos, query]);
+  }, [videos, searchQuery]);
 
   const isEmpty = videos.size === 0;
   // v3.6 — the header count chip: every visible video, live.
@@ -226,13 +234,15 @@ export default function FoldersTab() {
         <View
           style={[
             styles.searchBar,
-            searchFocused && { borderColor: withAlpha(colors.accent, 0.55) },
+            // v5.6 — the focus ring follows the USER'S accent (it was pinned
+            // to the hardcoded default red before).
+            searchFocused && { borderColor: withAlpha(accent, 0.55) },
           ]}
         >
           <Icon
             name="search"
             size={18}
-            color={searchFocused ? colors.accent : colors.textSecondary}
+            color={searchFocused ? accent : colors.textSecondary}
           />
           <TextInput
             style={styles.searchInput}
@@ -250,6 +260,7 @@ export default function FoldersTab() {
             <Pressable
               onPress={() => setQuery('')}
               hitSlop={10}
+              accessibilityRole="button"
               accessibilityLabel={strings.a11yClearSearch}
             >
               <Icon name="close" size={18} color={colors.textSecondary} />
@@ -286,7 +297,7 @@ export default function FoldersTab() {
         >
           <Text style={styles.emptyTitle}>{strings.emptyLibrary}</Text>
           <Text style={styles.emptyBody}>{strings.emptyLibraryHint}</Text>
-          <Pressable style={styles.rescanButton} onPress={() => void rescan()}>
+          <Pressable style={styles.rescanButton} onPress={() => void rescan()} accessibilityRole="button">
             <Text style={styles.rescanText}>{strings.rescan}</Text>
           </Pressable>
         </ScrollView>

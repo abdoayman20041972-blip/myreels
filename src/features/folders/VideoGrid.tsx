@@ -195,6 +195,7 @@ const GridCell = memo(function GridCell({
       onPress={() => onPress(video.id)}
       onLongPress={onLongPress ? () => onLongPress(video.id) : undefined}
       delayLongPress={350}
+      accessibilityRole="button"
       accessibilityLabel={video.filename}
     >
       <ThumbCell video={video} counts={counts} selectable={selectable} selected={selected} />

@@ -68,6 +68,7 @@ export function FolderCard({
         pressed && styles.cardPressed,
       ]}
       onPress={onPress}
+      accessibilityRole="button"
       accessibilityLabel={`${title}: ${counts.total} ${unit}`}
     >
       <View style={styles.topRow}>

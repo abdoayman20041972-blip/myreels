@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -6,6 +6,8 @@ import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useUiStore } from '@/state/uiStore';
+import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { Icon, type IconName } from '@/ui/Icon';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
@@ -26,7 +28,10 @@ import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const [aboutVersion, setAboutVersion] = useState('1.0.0');
+  const showToast = useUiStore((s) => s.showToast);
+  // v5.6 — read the version eagerly in the state initializer: the old
+  // effect flashed «1.0.0» for one frame before Constants resolved.
+  const [aboutVersion] = useState(() => Constants.expoConfig?.version ?? '1.0.0');
 
   // v3.1 — live library counts (missing rows are not videos anyone can watch).
   const totalCount = useLibraryStore((s) => {
@@ -56,11 +61,6 @@ export default function SettingsTab() {
     }
     return total;
   });
-
-  useEffect(() => {
-    const v = Constants.expoConfig?.version ?? '1.0.0';
-    setAboutVersion(v);
-  }, []);
 
   return (
     <ScrollView
@@ -162,6 +162,20 @@ export default function SettingsTab() {
         <SettingRow
           icon="information-circle-outline"
           label={`${strings.appName} — ${strings.versionLabel} ${aboutVersion}`}
+        />
+        {/* v5.6 — the shareable diagnostic log was reachable only from the
+            crash screen; a row here lets the user send it for ANY issue. */}
+        <SettingRow
+          icon="bug-outline"
+          label={strings.sendErrorLog}
+          variant="action"
+          onPress={() => {
+            void shareErrorLog().then((ok) => {
+              if (!ok) {
+                showToast(strings.errorLogEmptyToast);
+              }
+            });
+          }}
           last
         />
       </SettingsSection>

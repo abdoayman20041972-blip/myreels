@@ -70,6 +70,7 @@ export function MoreSheet({
           onMarkUnseen();
           onClose();
         }}
+        accessibilityRole="button"
         accessibilityLabel={strings.markUnseen}
       >
         <Icon name="refresh" size={22} />
@@ -81,6 +82,7 @@ export function MoreSheet({
           onToggleHidden();
           onClose();
         }}
+        accessibilityRole="button"
         accessibilityLabel={isHidden ? strings.unhide : strings.moveToHidden}
       >
         <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
@@ -93,6 +95,7 @@ export function MoreSheet({
             onMakeAppOnly();
             onClose();
           }}
+          accessibilityRole="button"
           accessibilityLabel={strings.makeAppOnly}
         >
           <Icon name="shield-checkmark-outline" size={22} />
@@ -106,6 +109,7 @@ export function MoreSheet({
             onExportToGallery();
             onClose();
           }}
+          accessibilityRole="button"
           accessibilityLabel={isAppOnly ? strings.backToLibrary : strings.saveToGallery}
         >
           <Icon name="save-outline" size={22} />
@@ -117,8 +121,13 @@ export function MoreSheet({
       <Pressable
         style={styles.option}
         onPress={() => {
+          // v5.6 — close the sheet FIRST: the confirm dialog outlives the
+          // Modal, and a sheet left open behind it used to keep showing a
+          // video that the delete then removed from the queue.
+          onClose();
           onDelete();
         }}
+        accessibilityRole="button"
         accessibilityLabel={strings.a11yDeleteButton}
       >
         <Icon name="trash-outline" size={22} />
@@ -129,6 +138,7 @@ export function MoreSheet({
         onPress={() => {
           onSpeed();
         }}
+        accessibilityRole="button"
         accessibilityLabel={strings.speed}
       >
         <Icon name="speedometer" size={22} />

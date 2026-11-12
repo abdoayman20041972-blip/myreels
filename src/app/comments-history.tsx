@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,11 +31,8 @@ export default function CommentsHistoryScreen() {
     setComments(await commentsRepo.listAllWithVideo(db));
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Return from the feed after tapping a row -> refresh (edits may have happened).
+  // v5.6 — the focus effect alone covers the first mount too; the extra
+  // plain useEffect used to double-read the DB on every open.
   useFocusEffect(
     useCallback(() => {
       void load();

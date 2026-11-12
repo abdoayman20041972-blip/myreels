@@ -22,6 +22,8 @@ export function ColorSwatches({
             key={hex}
             onPress={() => onSelect(hex)}
             style={[styles.swatch, isSelected && styles.swatchSelected, { backgroundColor: hex }]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }}
             accessibilityLabel={hex}
           >
             {isSelected ? <Icon name="checkmark" size={16} color="#FFFFFF" /> : null}

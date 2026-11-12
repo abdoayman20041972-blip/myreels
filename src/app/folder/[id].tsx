@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -65,12 +65,21 @@ export default function FolderDetailScreen() {
 
   const folder = folders.get(folderId);
 
-  const folderVideos = useMemo(() => {
+  // v5.6 — ONE pass over the library builds the visible list AND the
+  // header counts (the screen used to scan every video twice).
+  const { folderVideos, counts } = useMemo(() => {
     const list: VideoRow[] = [];
+    let total = 0;
+    let unseen = 0;
     for (const v of videos.values()) {
-      if (v.folder_id === folderId && isLibraryVisible(v)) {
-        list.push(v);
+      if (v.folder_id !== folderId || !isLibraryVisible(v)) {
+        continue;
       }
+      total += 1;
+      if (v.is_seen === 0) {
+        unseen += 1;
+      }
+      list.push(v);
     }
     let filtered: VideoRow[] = list;
     if (filter === 'unseen') {
@@ -78,22 +87,8 @@ export default function FolderDetailScreen() {
     } else if (filter === 'liked') {
       filtered = list.filter((v) => v.liked === 1);
     }
-    return sortVideos(filtered, sort);
+    return { folderVideos: sortVideos(filtered, sort), counts: { total, unseen } };
   }, [videos, folderId, filter, sort]);
-
-  const counts = useMemo(() => {
-    let total = 0;
-    let unseen = 0;
-    for (const v of videos.values()) {
-      if (v.folder_id === folderId && isLibraryVisible(v)) {
-        total += 1;
-        if (v.is_seen === 0) {
-          unseen += 1;
-        }
-      }
-    }
-    return { total, unseen };
-  }, [videos, folderId]);
 
   const title = folder?.display_name ?? strings.unsorted;
 
@@ -292,6 +287,19 @@ export default function FolderDetailScreen() {
   const allSelected =
     selection.active && folderVideos.length > 0 && selectedIds.length === folderVideos.length;
 
+  // v5.6 — the first hardware back during multi-select EXITS the selection
+  // instead of popping the whole screen and silently losing it.
+  useEffect(() => {
+    if (!selection.active) {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      selection.exit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selection.active, selection.exit]);
+
   // v3.0 — stable grid handlers: identity changes only when the MODE flips,
   // so a checkmark toggle re-renders exactly one memoized cell.
   const handleVideoPress = useCallback(
@@ -360,6 +368,7 @@ export default function FolderDetailScreen() {
             onPress={() => router.back()}
             style={styles.backButton}
             hitSlop={10}
+            accessibilityRole="button"
             accessibilityLabel={strings.back}
           >
             <Icon name="chevron-back" size={28} color={colors.text} />
@@ -375,6 +384,7 @@ export default function FolderDetailScreen() {
           <Pressable
             style={[styles.playButton, { backgroundColor: accent }]}
             onPress={() => router.push(`/feed/${folderId}`)}
+            accessibilityRole="button"
             accessibilityLabel={strings.play}
           >
             <Icon name="play" size={18} color={colors.text} />
@@ -396,6 +406,8 @@ export default function FolderDetailScreen() {
               key={key}
               style={[styles.filterChip, filter === key && styles.filterChipActive, filter === key && { borderColor: accent }]}
               onPress={() => setFilter(key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === key }}
               accessibilityLabel={label}
             >
               <Text
@@ -409,6 +421,7 @@ export default function FolderDetailScreen() {
           <Pressable
             style={[styles.filterChip, styles.sortChip]}
             onPress={() => setSort((mode) => nextSortMode(mode))}
+            accessibilityRole="button"
             accessibilityLabel={strings.a11ySortButton}
           >
             <Icon name="swap-vertical" size={14} color={colors.textSecondary} />
@@ -429,7 +442,13 @@ export default function FolderDetailScreen() {
           onVideoPress={handleVideoPress}
           onVideoLongPress={handleVideoLongPress}
           selection={selection.active ? selection : null}
-          contentContainerStyle={styles.gridWrap}
+          // v5.6 — while the selection/busy bar overlays the bottom, extra
+          // padding keeps the LAST row reachable above it.
+          contentContainerStyle={
+            selection.active || bulkBusy
+              ? [styles.gridWrap, styles.gridWrapClearance]
+              : styles.gridWrap
+          }
           separateAppOnly
         />
       )}
@@ -547,6 +566,10 @@ const styles = StyleSheet.create({
   gridWrap: {
     padding: spacing.sm,
     paddingBottom: spacing.xxl,
+  },
+  /** v5.6 — clearance above the selection/busy bar (~96dp tall). */
+  gridWrapClearance: {
+    paddingBottom: 140,
   },
   gridFlex: {
     flex: 1,

@@ -15,6 +15,7 @@ import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
 import { Icon } from '@/ui/Icon';
 import { noVideoMessage } from '@/ui/downloadMessages';
 import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -59,6 +60,9 @@ function queueStatusText(item: QueueItem): string {
 
 export function DownloadGroup(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
+  // v5.6 — every accent spot in the download center follows the USER'S
+  // accent color (they were pinned to the hardcoded default red before).
+  const accent = useAccent();
 
   const [tab, setTab] = useState<Tab>('link');
 
@@ -433,7 +437,7 @@ export function DownloadGroup(): React.JSX.Element {
 
             {ghRepo != null && ghFiles != null ? (
               <>
-                {ghTruncated ? <Text style={styles.warn}>{strings.ghFilesTruncated}</Text> : null}
+                {ghTruncated ? <Text style={[styles.warn, { color: accent }]}>{strings.ghFilesTruncated}</Text> : null}
                 {ghFiles.length === 0 ? <Text style={styles.hint}>{strings.ghNoFiles}</Text> : null}
                 {ghFiles.length > 0 ? (
                   <>
@@ -465,7 +469,7 @@ export function DownloadGroup(): React.JSX.Element {
                       <Icon
                         name={ghSelected.has(f.url) ? 'checkbox-outline' : 'square-outline'}
                         size={22}
-                        color={ghSelected.has(f.url) ? colors.accent : colors.textSecondary}
+                        color={ghSelected.has(f.url) ? accent : colors.textSecondary}
                       />
                     </Pressable>
                     <View style={styles.rowMain}>
@@ -492,7 +496,7 @@ export function DownloadGroup(): React.JSX.Element {
                       <Icon
                         name={ghSelected.has(f.url) ? 'checkbox-outline' : 'square-outline'}
                         size={22}
-                        color={ghSelected.has(f.url) ? colors.accent : colors.textSecondary}
+                        color={ghSelected.has(f.url) ? accent : colors.textSecondary}
                       />
                     </Pressable>
                     <View style={styles.rowMain}>
@@ -561,7 +565,7 @@ export function DownloadGroup(): React.JSX.Element {
                 {/* v5.3 — the number IS the failover position: 1 is tried
                     first; when it fails or falls mid-transfer the next one
                     takes over automatically. */}
-                <Text style={styles.orderBadge}>{index + 1}</Text>
+                <Text style={[styles.orderBadge, { backgroundColor: accent }]}>{index + 1}</Text>
                 <View style={styles.rowMain}>
                   <Text style={styles.rowTitle} numberOfLines={1}>
                     {server.url}
@@ -596,7 +600,7 @@ export function DownloadGroup(): React.JSX.Element {
                     void removeCobaltServer(server.url).then(() => showToast(strings.serversRemovedToast));
                   }}
                 >
-                  <Icon name="trash-outline" size={20} color={colors.accent} />
+                  <Icon name="trash-outline" size={20} color={accent} />
                 </Pressable>
               </View>
             ))}
@@ -652,6 +656,23 @@ export function DownloadGroup(): React.JSX.Element {
               <Text style={styles.hint}>{strings.queueEmpty}</Text>
             ) : (
               <>
+                {/* v5.6 — one-line summary: the counts at a glance instead of
+                    eyeballing the per-item status rows. */}
+                <Text style={styles.queueSummary}>
+                  {strings.queueSummary
+                    .replace(
+                      '%1',
+                      String(queueItems.filter((i) => i.status === 'downloading').length),
+                    )
+                    .replace(
+                      '%2',
+                      String(queueItems.filter((i) => i.status === 'queued').length),
+                    )
+                    .replace(
+                      '%3',
+                      String(queueItems.filter((i) => i.status === 'done').length),
+                    )}
+                </Text>
                 {queueItems.map((item) => (
                   <View key={item.id} style={styles.row}>
                     <View style={styles.rowMain}>
@@ -661,7 +682,7 @@ export function DownloadGroup(): React.JSX.Element {
                       <Text
                         style={
                           item.status === 'failed'
-                            ? [styles.rowSub, styles.rowSubFailed]
+                            ? [styles.rowSub, styles.rowSubFailed, { color: accent }]
                             : item.status === 'done'
                               ? [styles.rowSub, styles.rowSubDone]
                               : styles.rowSub
@@ -675,7 +696,7 @@ export function DownloadGroup(): React.JSX.Element {
                           <View
                             style={[
                               styles.barFill,
-                              { width: `${Math.max(2, Math.round(item.progress * 100))}%` },
+                              { width: `${Math.max(2, Math.round(item.progress * 100))}%`, backgroundColor: accent },
                             ]}
                           />
                         </View>
@@ -688,7 +709,7 @@ export function DownloadGroup(): React.JSX.Element {
                         accessibilityLabel={strings.queueCancelItemLabel}
                         onPress={() => useDownloadQueueStore.getState().cancelItem(item.id)}
                       >
-                        <Icon name="close-outline" size={22} color={colors.accent} />
+                        <Icon name="close-outline" size={22} color={accent} />
                       </Pressable>
                     ) : item.status === 'failed' || item.status === 'cancelled' ? (
                       <Pressable
@@ -732,7 +753,7 @@ export function DownloadGroup(): React.JSX.Element {
               <Switch
                 value={autoDownloadOnShare}
                 onValueChange={(v) => void setAutoDownloadOnShare(v)}
-                trackColor={{ false: colors.border, true: colors.accent }}
+                trackColor={{ false: colors.border, true: accent }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -756,7 +777,7 @@ export function DownloadGroup(): React.JSX.Element {
                     );
                   }
                 }}
-                trackColor={{ false: colors.border, true: colors.accent }}
+                trackColor={{ false: colors.border, true: accent }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -780,7 +801,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   warn: {
-    color: colors.accent,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     paddingHorizontal: spacing.sm,
@@ -831,14 +851,20 @@ const styles = StyleSheet.create({
   },
   barFill: {
     height: 3,
-    backgroundColor: colors.accent,
     borderRadius: radius.pill,
   },
   rowSubFailed: {
-    color: colors.accent,
+    fontFamily: fonts.semiBold,
   },
   rowSubDone: {
     color: colors.success,
+  },
+  /** v5.6 — the aggregate line above the queue items. */
+  queueSummary: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    paddingHorizontal: spacing.sm,
   },
   card: {
     backgroundColor: colors.elevated,
@@ -890,12 +916,11 @@ const styles = StyleSheet.create({
   rowMain: {
     flex: 1,
   },
-  // v5.3 — the failover position badge + reorder buttons.
+  // v5.6 — the accent fill is applied inline (the user's color).
   orderBadge: {
     minWidth: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: colors.accent,
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,

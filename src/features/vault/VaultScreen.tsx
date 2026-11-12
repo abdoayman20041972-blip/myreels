@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,6 +10,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
@@ -90,7 +92,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const [pickerVisible, setPickerVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyProgress, setBusyProgress] = useState<{ done: number; total: number } | null>(null);
-  const [viewer, setViewer] = useState<VaultEntry | null>(null);
+  // v5.6 — the viewer tracks the OPEN PHOTO's uri (not the whole entry), so
+  // prev/next can walk the listing; the entry is derived from the entries
+  // list so a background refresh never leaves a stale object on screen.
+  const [viewerUri, setViewerUri] = useState<string | null>(null);
   const migratedRef = useRef(false);
 
   // Re-read the directory every time the screen gains focus (imports/deletes
@@ -123,6 +128,48 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
   const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
   const unit = kind === 'images' ? strings.vaultImagesUnit : strings.vaultFilesUnit;
+
+  // ---- v5.6 — multi-photo viewer (derive + step) ----
+  const viewer = viewerUri ? (entries.find((e) => e.uri === viewerUri) ?? null) : null;
+  const viewerIndex = viewer ? entries.findIndex((e) => e.uri === viewer.uri) : -1;
+  const canPrev = viewerIndex > 0;
+  const canNext = viewerIndex >= 0 && viewerIndex < entries.length - 1;
+
+  const stepViewer = useCallback(
+    (delta: number) => {
+      setViewerUri((current) => {
+        if (!current) {
+          return current;
+        }
+        const index = entries.findIndex((e) => e.uri === current);
+        const next = index + delta;
+        if (index < 0 || next < 0 || next >= entries.length) {
+          return current;
+        }
+        return entries[next].uri;
+      });
+    },
+    [entries],
+  );
+
+  // Swipe between photos. RTL convention: dragging the photo toward the
+  // RIGHT reveals the NEXT one (it sits to the left in an RTL flow); a drag
+  // toward the LEFT goes back. The failOffsetY keeps vertical panning out.
+  const viewerPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .activeOffsetX([-24, 24])
+        .failOffsetY([-18, 18])
+        .onEnd((event) => {
+          if (event.translationX > 60) {
+            stepViewer(1);
+          } else if (event.translationX < -60) {
+            stepViewer(-1);
+          }
+        }),
+    [stepViewer],
+  );
 
   const finishImport = useCallback(() => {
     setBusy(false);
@@ -222,7 +269,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           onPress: () => {
             const removed = deleteVaultEntry(entry.uri);
             refresh(kind);
-            setViewer(null);
+            setViewerUri(null);
             showToast(removed ? strings.vaultDeleteDoneToast : strings.vaultDeleteFailedToast);
           },
         },
@@ -237,7 +284,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       void exportVaultEntryToGallery(entry.uri).then((ok) => {
         setBusy(false);
         if (ok) {
-          setViewer(null);
+          setViewerUri(null);
           showToast(strings.vaultExportDoneToast);
         } else {
           showToast(strings.vaultExportFailedToast);
@@ -288,8 +335,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     ({ item }: { item: VaultEntry }) => (
       <Pressable
         style={styles.imageCell}
-        onPress={() => setViewer(item)}
+        onPress={() => setViewerUri(item.uri)}
         onLongPress={() => confirmDelete(item)}
+        accessibilityRole="button"
+        accessibilityLabel={item.filename}
       >
         <VaultThumb entry={item} />
       </Pressable>
@@ -384,6 +433,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           renderItem={renderImageCell}
           numColumns={3}
           contentContainerStyle={styles.gridContent}
+          // v5.6 — a vault of hundreds of photos used to fire ~30 AES
+          // decrypts the moment the screen opened (FlatList defaults);
+          // the tighter window keeps the burst small and the open snappy.
+          initialNumToRender={9}
+          maxToRenderPerBatch={6}
+          windowSize={5}
         />
       ) : (
         <FlatList
@@ -397,33 +452,75 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
       {/* Fullscreen image viewer (private images). v4.2 — the photo is
           decrypted straight to an in-memory data URI; plaintext never hits
-          the disk. */}
-      <Modal visible={viewer != null} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
-        <View style={styles.viewerRoot}>
-          {viewer ? <VaultViewerImage entry={viewer} /> : null}
-          <Pressable
-            style={[styles.viewerClose, { top: insets.top + spacing.md }]}
-            onPress={() => setViewer(null)}
-            accessibilityLabel={strings.close}
-          >
-            <Icon name="close" size={26} color={colors.text} />
-          </Pressable>
-          {viewer ? (
-            <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
-              <Pressable style={styles.viewerButton} onPress={() => exportEntry(viewer)}>
-                <Icon name="share-social" size={20} color={colors.text} />
-                <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
-              </Pressable>
+          the disk. v5.6 — multi-photo: swipe (or the side arrows) walks the
+          listing, and a counter chip shows the position. The Modal carries
+          its own GestureHandlerRootView — RNGH gestures are dead inside a
+          native Modal without one. */}
+      <Modal visible={viewerUri != null} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
+        <GestureHandlerRootView style={styles.viewerRoot}>
+          <GestureDetector gesture={viewerPan}>
+            <View style={styles.viewerRoot}>
+              {viewer ? <VaultViewerImage entry={viewer} /> : null}
+              {viewer && entries.length > 1 ? (
+                <View style={[styles.viewerCounter, { top: insets.top + spacing.md }]} pointerEvents="none">
+                  <Text style={styles.viewerCounterText}>
+                    {viewerIndex + 1} / {entries.length}
+                  </Text>
+                </View>
+              ) : null}
               <Pressable
-                style={[styles.viewerButton, styles.viewerButtonDestructive]}
-                onPress={() => confirmDelete(viewer)}
+                style={[styles.viewerClose, { top: insets.top + spacing.md }]}
+                onPress={() => setViewerUri(null)}
+                accessibilityRole="button"
+                accessibilityLabel={strings.close}
               >
-                <Icon name="trash-outline" size={20} color={colors.text} />
-                <Text style={styles.viewerButtonText}>{strings.delete}</Text>
+                <Icon name="close" size={26} color={colors.text} />
               </Pressable>
+              {/* v5.6 — prev/next arrows (RTL: previous sits on the right,
+                  next on the left), hidden at the ends / for a single photo. */}
+              {canPrev ? (
+                <Pressable
+                  style={[styles.viewerArrow, styles.viewerArrowStart, { top: '50%' }]}
+                  onPress={() => stepViewer(-1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.vaultViewerPrev}
+                >
+                  <Icon name="chevron-forward" size={26} color={colors.text} />
+                </Pressable>
+              ) : null}
+              {canNext ? (
+                <Pressable
+                  style={[styles.viewerArrow, styles.viewerArrowEnd, { top: '50%' }]}
+                  onPress={() => stepViewer(1)}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.vaultViewerNext}
+                >
+                  <Icon name="chevron-back" size={26} color={colors.text} />
+                </Pressable>
+              ) : null}
+              {viewer ? (
+                <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
+                  <Pressable
+                    style={styles.viewerButton}
+                    onPress={() => exportEntry(viewer)}
+                    accessibilityRole="button"
+                  >
+                    <Icon name="share-social" size={20} color={colors.text} />
+                    <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.viewerButton, styles.viewerButtonDestructive]}
+                    onPress={() => confirmDelete(viewer)}
+                    accessibilityRole="button"
+                  >
+                    <Icon name="trash-outline" size={20} color={colors.text} />
+                    <Text style={styles.viewerButtonText}>{strings.delete}</Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-        </View>
+          </GestureDetector>
+        </GestureHandlerRootView>
       </Modal>
 
       {/* The in-app gallery picker (images only). */}
@@ -670,6 +767,41 @@ const styles = StyleSheet.create({
   viewerRoot: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.97)',
+  },
+  /** v5.6 — position chip "3 / 12" (digits stay LTR under the RTL locale). */
+  viewerCounter: {
+    position: 'absolute',
+    alignSelf: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  viewerCounterText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    direction: 'ltr',
+  },
+  /** v5.6 — the side navigation arrows. */
+  viewerArrow: {
+    position: 'absolute',
+    width: hitTarget,
+    height: hitTarget,
+    borderRadius: 24,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  viewerArrowStart: {
+    start: spacing.sm,
+  },
+  viewerArrowEnd: {
+    end: spacing.sm,
   },
   viewerImage: {
     flex: 1,

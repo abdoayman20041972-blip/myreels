@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -63,6 +63,19 @@ export default function HiddenFolderScreen() {
     },
     [],
   );
+
+  // v5.6 — the first hardware back during multi-select EXITS the selection
+  // instead of popping the whole screen and silently losing it.
+  useEffect(() => {
+    if (!selection.active) {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      selection.exit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selection.active, selection.exit]);
 
   const hiddenVideos = useMemo(() => {
     const list = [];
@@ -186,6 +199,7 @@ export default function HiddenFolderScreen() {
           onPress={() => (selection.active ? selection.exit() : router.back())}
           style={styles.backButton}
           hitSlop={10}
+          accessibilityRole="button"
           accessibilityLabel={selection.active ? strings.exitSelection : strings.back}
         >
           <Icon
@@ -242,7 +256,13 @@ export default function HiddenFolderScreen() {
           onVideoPress={handleVideoPress}
           onVideoLongPress={handleVideoLongPress}
           selection={selection.active ? selection : null}
-          contentContainerStyle={styles.gridWrap}
+          // v5.6 — clearance above the selection/busy bar keeps the LAST row
+          // reachable while it overlays the bottom.
+          contentContainerStyle={
+            selection.active || bulkBusy
+              ? [styles.gridWrap, styles.gridWrapClearance]
+              : styles.gridWrap
+          }
         />
       )}
 
@@ -305,6 +325,10 @@ const styles = StyleSheet.create({
   gridWrap: {
     padding: spacing.sm,
     paddingBottom: spacing.xxl,
+  },
+  /** v5.6 — clearance above the selection/busy bar (~96dp tall). */
+  gridWrapClearance: {
+    paddingBottom: 140,
   },
   gridFlex: {
     flex: 1,

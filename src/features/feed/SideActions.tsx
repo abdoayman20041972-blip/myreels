@@ -51,7 +51,12 @@ function ActionButton({
   a11yLabel: string;
 }): React.JSX.Element {
   return (
-    <Pressable onPress={onPress} style={styles.action} accessibilityLabel={a11yLabel}>
+    <Pressable
+      onPress={onPress}
+      style={styles.action}
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+    >
       <View style={styles.circle}>
         <Icon name={icon} size={26} />
       </View>
@@ -94,6 +99,7 @@ export function SideActions({
           onLike();
         }}
         style={styles.action}
+        accessibilityRole="button"
         accessibilityLabel={liked ? strings.a11yUnlikeButton : strings.a11yLikeButton}
       >
         <View style={styles.circle}>
@@ -111,6 +117,7 @@ export function SideActions({
       <Pressable
         onPress={onComments}
         style={styles.action}
+        accessibilityRole="button"
         accessibilityLabel={strings.a11yCommentsButton}
       >
         <View style={styles.circle}>

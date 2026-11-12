@@ -37,6 +37,7 @@ export function TopBar({
             style={styles.chip}
             onPress={onSpeedPress}
             hitSlop={6}
+            accessibilityRole="button"
             accessibilityLabel={strings.a11ySpeedChip}
           >
             <Text style={styles.chipText}>{playbackRate}x</Text>
@@ -46,6 +47,7 @@ export function TopBar({
           onPress={onMutePress}
           style={styles.iconButton}
           hitSlop={6}
+          accessibilityRole="button"
           accessibilityLabel={muted ? strings.a11yUnmuteButton : strings.a11yMuteButton}
         >
           <Icon name={muted ? 'volume-mute' : 'volume-high'} size={22} />

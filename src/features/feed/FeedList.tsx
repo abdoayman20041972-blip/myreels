@@ -110,10 +110,9 @@ export function FeedList({
       if (item === END_SENTINEL) {
         return (
           <View style={{ height: itemHeight, width: '100%' }}>
-            <EndOfFeedCard
-              onStartOver={() => store.getState().rebuild()}
-              onBack={onBack ?? (() => {})}
-            />
+            {/* v5.6 — onBack stays null on the home tab: the card then hides
+                its back button instead of rendering a dead control. */}
+            <EndOfFeedCard onStartOver={() => store.getState().rebuild()} onBack={onBack} />
           </View>
         );
       }
