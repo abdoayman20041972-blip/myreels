@@ -50,11 +50,18 @@ function toError(error: unknown): Error {
 
 const PAGE_SIZE = 200;
 const LISTENER_DEBOUNCE_MS = 1500;
+/** v5.7 — a focus-triggered sync within this window of the last COMPLETED
+ *  one is skipped (a media-change event always overrides immediately):
+ *  cold start + AppState transitions + the boot-time gallery operations used
+ *  to queue two/three FULL MediaStore re-paginations back to back. */
+const FOCUS_SYNC_MIN_INTERVAL_MS = 30_000;
 
 let syncing = false;
 let followUpRequested = false;
 let listenersStarted = false;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSyncFinishedAt = 0;
+let mediaChangePending = false;
 
 function assetToScanInput(
   asset: MediaLibrary.Asset,
@@ -303,12 +310,15 @@ export async function syncLibrary(options: SyncOptions = {}): Promise<SyncOutcom
     return { status: 'failed', error: err };
   } finally {
     syncing = false;
+    lastSyncFinishedAt = Date.now();
     libraryStore.getState().setSyncing(false);
     libraryStore.getState().setSyncProgress(null);
     if (followUpRequested) {
       followUpRequested = false;
+      // v5.7 — the follow-up inherits the original options (a busy-scheduled
+      // pull-to-refresh used to lose its progress wiring).
       setTimeout(() => {
-        void syncLibrary();
+        void syncLibrary(options);
       }, 250);
     }
   }
@@ -322,17 +332,27 @@ export function startSyncListeners(): void {
   listenersStarted = true;
 
   AppState.addEventListener('change', (state) => {
-    if (state === 'active') {
-      void syncLibrary();
+    if (state !== 'active') {
+      return;
     }
+    // v5.7 — skip reflex re-syncs when the last completed one is fresh and
+    // no media change is waiting (the MediaLibrary listener below always
+    // wins instantly). AppState fires 'active' during cold-boot transitions
+    // too, which used to double/triple the full scan.
+    if (!mediaChangePending && Date.now() - lastSyncFinishedAt < FOCUS_SYNC_MIN_INTERVAL_MS) {
+      return;
+    }
+    void syncLibrary();
   });
 
   MediaLibrary.addListener(() => {
+    mediaChangePending = true;
     if (debounceTimer) {
       clearTimeout(debounceTimer);
     }
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
+      mediaChangePending = false;
       void syncLibrary();
     }, LISTENER_DEBOUNCE_MS);
   });

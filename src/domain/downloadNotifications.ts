@@ -1,4 +1,8 @@
-import type { QueueStatus } from '../state/downloadQueueStore';
+/** v5.7 — moved from state/downloadQueueStore (a type-only edge that used
+ *  to be the app's ONLY domain→state import, completing a cross-layer cycle:
+ *  services/downloadNotifications → domain/downloadNotifications → state).
+ *  The store re-exports it for compatibility. */
+export type QueueStatus = 'queued' | 'downloading' | 'done' | 'failed' | 'cancelled';
 
 /**
  * Download-result notifications (v5.1.1) — PURE decision logic.

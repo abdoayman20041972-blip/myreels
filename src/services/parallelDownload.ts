@@ -105,6 +105,11 @@ async function concatenateChunks(chunkFiles: File[], dest: File): Promise<void> 
   }
 }
 
+/** v5.7 — sentinel: the server ignored the Range header (answered 200 with
+ *  the WHOLE file for a ranged chunk request). Not retryable — the parallel
+ *  attempt is abandoned instantly for the single-connection fallback. */
+class RangeUnsupportedSignal extends Error {}
+
 export function startParallelFileDownload(
   url: string,
   destUri: string,
@@ -195,6 +200,17 @@ export function startParallelFileDownload(
             if (!result || result.status < 200 || result.status >= 300) {
               throw new Error(`HTTP ${result?.status ?? 'unknown'} (chunk ${i + 1}/${plan.length})`);
             }
+            if (result.status === 200 && plan.length > 1) {
+              // v5.7 — a plain 200 for a ranged request means the server
+              // ignored Range and streamed the WHOLE file. The size check
+              // would catch it only AFTER the transfer, and the v5.5 retry
+              // loop used to repeat that once per chunk per attempt (up to
+              // 18 full-file downloads on a metered connection). Abort the
+              // parallel attempt NOW; the single connection takes over.
+              throw new RangeUnsupportedSignal(
+                `server ignored Range (chunk ${i + 1}/${plan.length} got 200, not 206)`,
+              );
+            }
             const info = await LegacyFS.getInfoAsync(chunkFile.uri);
             const size = info.exists && 'size' in info ? info.size : 0;
             if (size !== expected) {
@@ -208,7 +224,11 @@ export function startParallelFileDownload(
             emit(true);
             return;
           } catch (error) {
-            if (cancelled || attempt >= maxAttempts) {
+            if (
+              cancelled ||
+              error instanceof RangeUnsupportedSignal ||
+              attempt >= maxAttempts
+            ) {
               throw error;
             }
             // v5.5 — exponential backoff with jitter: hammering a struggling
@@ -227,6 +247,10 @@ export function startParallelFileDownload(
         // Stop the sibling downloads immediately — their chunk files are
         // about to be cleaned up with the work directory.
         await finishCancel();
+        // v5.7 — Range ignored: not a failure, an unsupported feature.
+        if (error instanceof RangeUnsupportedSignal) {
+          return { status: 'unsupported' };
+        }
         throw error;
       }
       if (cancelled) {

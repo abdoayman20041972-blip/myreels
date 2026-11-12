@@ -44,10 +44,19 @@ export async function shareVideoFile(
     }
     // v2.4: private rows (downloads/vault) point straight at the sandbox file;
     // gallery rows resolve through MediaStore (localUri is the readable path).
-    const localUri =
-      video.storage === 'private'
-        ? video.uri
-        : (await MediaLibrary.getAssetInfoAsync(video.id)).localUri ?? video.uri;
+    // v5.7: getAssetInfoAsync can THROW on some devices (its native side
+    // re-reads the file and resolves full EXIF — the missing
+    // ACCESS_MEDIA_LOCATION permission and cloud-synced rows both fail it).
+    // The row's own content:// address is a perfectly shareable fallback —
+    // the cache-copy path below handles whatever FileProvider cannot expose.
+    let localUri = video.uri;
+    if (video.storage !== 'private') {
+      try {
+        localUri = (await MediaLibrary.getAssetInfoAsync(video.id)).localUri ?? video.uri;
+      } catch {
+        // fall back to the uri the library already holds
+      }
+    }
     const mimeType = mimeForFilename(video.filename);
 
     try {

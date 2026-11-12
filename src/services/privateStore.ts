@@ -188,14 +188,38 @@ async function verifyCopyIntegrity(
  * the async native one so a big file never blocks the JS thread. Throws when
  * the copy cannot be produced or fails the v3.2 integrity gate — the caller
  * aborts the move and nothing is lost.
+ *
+ * v5.7 — `fallbackUri`: on devices where getAssetInfoAsync throws for every
+ * row (its native side re-reads the file and resolves full EXIF — needs the
+ * ACCESS_MEDIA_LOCATION permission we block on purpose, and cloud-synced /
+ * OEM-mangled rows fail it too; see the v3.6 note in mediaVault.ts), the
+ * caller's own content:// address is used instead — the new File API copies
+ * straight from content providers (the exact pattern the v3.6 photo-import
+ * fix proved). Without a fallback the hide / «خاص بالتطبيق» move failed for
+ * EVERY selected video on such devices.
  */
 export async function copyGalleryFileToPrivate(
   assetId: string,
   filename: string,
   area: 'vault' | 'private',
+  fallbackUri?: string | null,
 ): Promise<{ uri: string; filename: string }> {
-  const info = await MediaLibrary.getAssetInfoAsync(assetId);
-  const source = info.localUri ?? info.uri;
+  let source: string;
+  let sourceDurationSec = 0;
+  try {
+    const info = await MediaLibrary.getAssetInfoAsync(assetId);
+    source = info.localUri ?? info.uri;
+    sourceDurationSec = info.duration ?? 0;
+  } catch (error) {
+    if (!fallbackUri) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    appendErrorLog({
+      message: `[privateStore] getAssetInfoAsync failed for ${assetId} — copying from the fallback uri (${(error as Error).message})`,
+      at: Date.now(),
+    });
+    source = fallbackUri;
+  }
   const dir = privateDir(area);
   const name = uniqueNameIn(dir, filename);
   const target = new File(dir, name);
@@ -237,11 +261,65 @@ export async function copyGalleryFileToPrivate(
   if (!target.exists || target.size < MIN_VIDEO_BYTES) {
     rejectCopy('too small to be a video');
   }
-  const verified = await verifyCopyIntegrity(source, target, info.duration ?? 0);
+  const verified = await verifyCopyIntegrity(source, target, sourceDurationSec);
   if (!verified.ok) {
     rejectCopy(verified.reason ?? 'integrity check failed');
   }
   return { uri: target.uri, filename: name };
+}
+
+export type GalleryDeleteOutcome = {
+  /** Ids confirmed gone (or reasonably assumed gone) from MediaStore. */
+  deleted: string[];
+  /** Ids still alive in MediaStore — callers holding private copies must
+   *  roll back exactly THESE and keep every other copy (v5.7). */
+  survivors: string[];
+};
+
+/**
+ * v5.7 — deletes gallery assets and reports, PER ID, what actually
+ * happened. The native `deleteAssets` walks the batch id-by-id and throws on
+ * the FIRST failure, so "3 of 20 deleted, then error" is a real shape; the
+ * old all-or-nothing contract made callers delete the private copies of
+ * already-deleted originals — destroying the user's only remaining copy.
+ *
+ * Never throws: a denied system dialog simply reports every id as a
+ * survivor. Callers that keep private copies (hide / app-only / vault
+ * imports / the hidden→vault migration) MUST use this and roll back only
+ * `survivors`.
+ */
+export async function deleteFromGalleryWithSurvivors(
+  assetIds: string[],
+): Promise<GalleryDeleteOutcome> {
+  if (assetIds.length === 0) {
+    return { deleted: [], survivors: [] };
+  }
+  try {
+    const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
+    if (ok === false) {
+      appendErrorLog({
+        message: '[privateStore] deleteAssetsAsync returned false (batch silently failed)',
+        at: Date.now(),
+      });
+    }
+  } catch (error) {
+    // Which ids died before the throw is answered by the re-query below —
+    // the batch is NOT assumed all-or-nothing.
+    appendErrorLog({
+      message: `[privateStore] deleteAssetsAsync threw: ${(error as Error).message}`,
+      at: Date.now(),
+    });
+  }
+  const survivors = await survivingAssetIds(assetIds);
+  const survivorSet = new Set(survivors);
+  const deleted = assetIds.filter((id) => !survivorSet.has(id));
+  if (survivors.length > 0) {
+    appendErrorLog({
+      message: `[privateStore] delete incomplete: ${survivors.length}/${assetIds.length} still in MediaStore`,
+      at: Date.now(),
+    });
+  }
+  return { deleted, survivors };
 }
 
 /**
@@ -251,6 +329,10 @@ export async function copyGalleryFileToPrivate(
  *  - deleteAssetsAsync resolved `false` (some OEM builds do this instead of
  *    throwing on partial failures), or
  *  - a post-delete re-query still finds any of the ids alive and un-trashed.
+ *
+ * v5.7 — thin strict wrapper over deleteFromGalleryWithSurvivors for callers
+ * with NOTHING to roll back (leak cleanup, delete recovery, explicit
+ * device deletes): "anything survived" stays an error for them.
  *
  *  v3.2 — this is the ROOT fix for the Google-Photos leak: the caller flips
  *  DB rows to `private` BEFORE this call, so a silently-ignored failure used
@@ -262,23 +344,8 @@ export async function copyGalleryFileToPrivate(
  *  app for a moment, which must NEVER re-engage the app lock.
  */
 export async function deleteFromGallery(assetIds: string[]): Promise<void> {
-  if (assetIds.length === 0) {
-    return;
-  }
-  const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
-  if (ok === false) {
-    appendErrorLog({
-      message: '[privateStore] deleteAssetsAsync returned false (batch silently failed)',
-      at: Date.now(),
-    });
-    throw new Error('gallery delete failed (deleteAssetsAsync returned false)');
-  }
-  const survivors = await survivingAssetIds(assetIds);
+  const { survivors } = await deleteFromGalleryWithSurvivors(assetIds);
   if (survivors.length > 0) {
-    appendErrorLog({
-      message: `[privateStore] delete incomplete: ${survivors.length}/${assetIds.length} still in MediaStore`,
-      at: Date.now(),
-    });
     throw new Error(`gallery delete incomplete (${survivors.length} of ${assetIds.length} survived)`);
   }
 }

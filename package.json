@@ -1,6 +1,6 @@
 {
   "name": "myreels",
-  "version": "5.2.0",
+  "version": "5.7.0",
   "main": "expo-router/entry",
   "private": true,
   "scripts": {
@@ -66,5 +66,8 @@
     "prettier": "^3.6.2",
     "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

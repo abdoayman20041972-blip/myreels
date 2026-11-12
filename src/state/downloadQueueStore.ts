@@ -5,6 +5,7 @@ import {
   MAX_QUEUE_CONCURRENT,
   type QueueSource,
 } from '../domain/downloadQueue';
+import type { QueueStatus } from '../domain/downloadNotifications';
 import type { VideoCandidate } from '../domain/videoUrl';
 import {
   startDownload,
@@ -36,7 +37,9 @@ import { useUiStore } from './uiStore';
  *   (uiStore.downloadActive), exactly like the single-link flow.
  */
 
-export type QueueStatus = 'queued' | 'downloading' | 'done' | 'failed' | 'cancelled';
+// v5.7 — QueueStatus lives in domain/downloadNotifications now (the
+// re-export keeps every existing import working).
+export type { QueueStatus };
 
 export type QueueItem = {
   id: string;
@@ -47,6 +50,10 @@ export type QueueItem = {
   label: string;
   /** Direct candidate when known upfront (GitHub file, carousel item). */
   candidate?: VideoCandidate;
+  /** v5.7 — this item already split its carousel tail into fresh queue
+   *  entries. Failover passes re-resolve the same link and MUST NOT enqueue
+   *  the tail a second time (done/failed children are not deduped). */
+  carouselSplit?: boolean;
   status: QueueStatus;
   progress: number | null;
   speedBps: number | null;
@@ -136,16 +143,28 @@ export const useDownloadQueueStore = create<DownloadQueueState>()((set, get) => 
         patchItem(item.id, { progress: ratio, speedBps: speedBps ?? null });
       });
       handles.set(item.id, handle);
+      // v5.7 — HANDLE IDENTITY: a cancel→retry that raced this run put a NEW
+      // handle in the map; this run then owns nothing. Its outcome (including
+      // the cancelled patch) is dropped entirely instead of clobbering the
+      // fresh run's status, and it never deletes the new handle.
+      let superseded = false;
       let outcome: Awaited<DownloadHandle['result']>;
       try {
         outcome = await handle.result;
       } finally {
-        handles.delete(item.id);
+        if (handles.get(item.id) === handle) {
+          handles.delete(item.id);
+        } else {
+          superseded = true;
+        }
+      }
+      if (superseded) {
+        return; // a newer run owns this item — drop the stale outcome
       }
       if (outcome.status === 'ok') {
         settle({ status: 'done', progress: 1, speedBps: null });
       } else if (outcome.status === 'cancelled') {
-        patchItem(item.id, { status: 'cancelled' });
+        settle({ status: 'cancelled' });
       } else if (outcome.status === 'no-permission') {
         settle({ status: 'failed', error: strings.downloadNoPermissionToast });
       } else {
@@ -165,10 +184,15 @@ export const useDownloadQueueStore = create<DownloadQueueState>()((set, get) => 
       onResolved: ({ candidates }) => {
         if (isPickerCarousel(candidates)) {
           // A social carousel: this item takes the first entry (and adopts
-          // its «فيديو N» label); the rest become fresh queued items.
+          // its «فيديو N» label); the rest become fresh queued items — ONCE
+          // (v5.7: every failover pass re-resolves the same link, and the
+          // old code re-enqueued the tail each time, duplicating rows for
+          // children that had already finished or failed).
           const [first, ...rest] = candidates;
           patchItem(item.id, { label: first.label });
-          if (rest.length > 0) {
+          const alreadySplit = get().items.find((i) => i.id === item.id)?.carouselSplit === true;
+          if (rest.length > 0 && !alreadySplit) {
+            patchItem(item.id, { carouselSplit: true });
             get().enqueue(
               rest.map((c) => ({ input: c.url, label: c.label, candidate: c, source: item.source })),
             );
@@ -183,16 +207,25 @@ export const useDownloadQueueStore = create<DownloadQueueState>()((set, get) => 
       },
     });
     handles.set(item.id, handle);
+    // v5.7 — HANDLE IDENTITY (same guard as the direct-candidate path).
+    let superseded = false;
     let outcome: LinkDownloadOutcome;
     try {
       outcome = await handle.result;
     } finally {
-      handles.delete(item.id);
+      if (handles.get(item.id) === handle) {
+        handles.delete(item.id);
+      } else {
+        superseded = true;
+      }
+    }
+    if (superseded) {
+      return; // a newer run owns this item — drop the stale outcome
     }
     if (outcome.status === 'ok') {
       settle({ status: 'done', progress: 1, speedBps: null });
     } else if (outcome.status === 'cancelled') {
-      patchItem(item.id, { status: 'cancelled' });
+      settle({ status: 'cancelled' });
     } else if (outcome.status === 'invalid-url') {
       settle({ status: 'failed', error: strings.downloadInvalidToast });
     } else if (outcome.status === 'no-video') {

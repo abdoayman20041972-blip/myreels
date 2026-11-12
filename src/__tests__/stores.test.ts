@@ -63,6 +63,10 @@ jest.mock('../services/privateStore', () => ({
     filename,
   })),
   deleteFromGallery: jest.fn(async () => {}),
+  deleteFromGalleryWithSurvivors: jest.fn(async (ids: string[]) => ({
+    deleted: ids,
+    survivors: [] as string[],
+  })),
   deletePrivateFile: jest.fn(),
   exportPrivateToGallery: jest.fn(async (uri: string) => ({
     id: 'new-asset-1',
@@ -494,14 +498,14 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
     seedStore([makeVideo()]);
     const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
     expect(outcome).toBe('ok');
-    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'vault');
+    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'vault', 'file://v1.mp4');
     expect(videosRepo.convertToPrivate).toHaveBeenCalledWith(fakeDb, 'v1', {
       uri: 'file://vault/v1.mp4',
       filename: 'v1.mp4',
       hidden: true,
       appOnly: false,
     });
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['v1']);
+    expect(privateStore.deleteFromGalleryWithSurvivors).toHaveBeenCalledWith(['v1']);
     const row = useLibraryStore.getState().videos.get('v1');
     expect(row?.is_hidden).toBe(1);
     expect(row?.storage).toBe('private');
@@ -510,7 +514,10 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
 
   it('rolls everything back when the system delete dialog is denied', async () => {
     seedStore([makeVideo()]);
-    (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
+    (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: [],
+      survivors: ['v1'],
+    });
     const outcome = await useLibraryStore.getState().setVideoHidden('v1', true);
     expect(outcome).toBe('denied');
     expect(videosRepo.revertToGallery).toHaveBeenCalledWith(fakeDb, 'v1', {

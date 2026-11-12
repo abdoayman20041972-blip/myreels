@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './net';
+import { fetchTextWithTimeout } from './net';
 import {
   githubReleasesUrl,
   githubRepoUrl,
@@ -42,10 +42,12 @@ function toError(error: unknown): Error {
 async function ghFetchJson(
   url: string,
 ): Promise<{ status: number; json: unknown; rateLimited: boolean }> {
-  const res = await fetchWithTimeout(url, GH_TIMEOUT_MS, undefined, {
+  // v5.7 — fetchTextWithTimeout: the abort timer stays armed through the
+  // body read (a stalled body used to hang past the 15s header timeout).
+  const res = await fetchTextWithTimeout(url, GH_TIMEOUT_MS, undefined, {
     headers: { Accept: GH_ACCEPT },
   });
-  const text = await res.text();
+  const text = res.text;
   let json: unknown = null;
   try {
     json = JSON.parse(text);

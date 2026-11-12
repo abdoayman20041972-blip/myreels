@@ -30,7 +30,12 @@ type FileEntry = { size: number };
 
 const mockFsFiles = new Map<string, FileEntry>();
 const mockCopyFailures = new Set<string>();
-let mockDeleteFromGalleryImpl: (ids: string[]) => Promise<void> = async () => {};
+let mockDeleteFromGalleryImpl: (
+  ids: string[],
+) => Promise<{ deleted: string[]; survivors: string[] }> = async (ids) => ({
+  deleted: ids,
+  survivors: [],
+});
 
 jest.mock('expo-file-system', () => {
   class FakeFile {
@@ -129,7 +134,7 @@ const mockMediaLibrary = jest.requireMock('expo-media-library/legacy') as {
 };
 
 jest.mock('../services/privateStore', () => ({
-  deleteFromGallery: jest.fn((ids: string[]) => mockDeleteFromGalleryImpl(ids)),
+  deleteFromGalleryWithSurvivors: jest.fn((ids: string[]) => mockDeleteFromGalleryImpl(ids)),
   exportPrivateToGallery: jest.fn(async () => ({})),
 }));
 
@@ -165,7 +170,7 @@ function pick(id: string, overrides: Partial<PhotoPickAsset> = {}): PhotoPickAss
 beforeEach(() => {
   mockFsFiles.clear();
   mockCopyFailures.clear();
-  mockDeleteFromGalleryImpl = async () => {};
+  mockDeleteFromGalleryImpl = async (ids: string[]) => ({ deleted: ids, survivors: [] });
   mockMediaLibrary.getAssetInfoAsync.mockClear();
 });
 
@@ -198,6 +203,7 @@ describe('importPhotosToVault (v3.6)', () => {
     const deleted: string[][] = [];
     mockDeleteFromGalleryImpl = async (ids) => {
       deleted.push(ids);
+      return { deleted: ids, survivors: [] };
     };
 
     const outcome = await importPhotosToVault([pick('1'), pick('2')]);
@@ -236,9 +242,7 @@ describe('importPhotosToVault (v3.6)', () => {
 
   it('rolls every copy back when the original-delete is denied', async () => {
     mockFsFiles.set('content://media/external/images/media/4', { size: 40 });
-    mockDeleteFromGalleryImpl = async () => {
-      throw new Error('denied');
-    };
+    mockDeleteFromGalleryImpl = async (ids: string[]) => ({ deleted: [] as string[], survivors: ids });
 
     const outcome = await importPhotosToVault([pick('4')]);
 
@@ -246,5 +250,28 @@ describe('importPhotosToVault (v3.6)', () => {
     expect(outcome.imported).toBe(0);
     // The vault copy was rolled back — nothing half-private survives.
     expect(mockFsFiles.has('file:///docs/myreels-vault-images/4.jpg')).toBe(false);
+  });
+});
+
+describe('importPhotosToVault (v5.7 — partial original-delete)', () => {
+  it('keeps the copies of deleted originals and rolls back only the survivors', async () => {
+    mockFsFiles.set('content://media/external/images/media/21', { size: 210 });
+    mockFsFiles.set('content://media/external/images/media/22', { size: 220 });
+    // The native delete died midway: 21's original is gone, 22's survived.
+    mockDeleteFromGalleryImpl = async (ids: string[]) => ({
+      deleted: ids.filter((id) => id === '21'),
+      survivors: ids.filter((id) => id === '22'),
+    });
+
+    const outcome = await importPhotosToVault([pick('21'), pick('22')]);
+
+    expect(outcome.imported).toBe(1);
+    expect(outcome.failed).toBe(1);
+    expect(outcome.denied).toBe(false);
+    // 21's copy SURVIVED as an imported vault entry (its original is gone —
+    // deleting the copy would destroy the only remaining photo).
+    expect(mockFsFiles.has('file:///docs/myreels-vault-images/21.jpg')).toBe(true);
+    // 22's copy was rolled back — the original stayed in the gallery.
+    expect(mockFsFiles.has('file:///docs/myreels-vault-images/22.jpg')).toBe(false);
   });
 });

@@ -317,3 +317,76 @@ describe('downloadQueueStore — item control', () => {
     expect(items[0].status).toBe('downloading');
   });
 });
+
+describe('v5.7 — superseded runs (cancel → retry race)', () => {
+  it('drops the OLD run\'s outcome instead of clobbering the fresh one', async () => {
+    const first = deferredLink();
+    const second = deferredLink();
+    const cancels: number[] = [];
+    let i = 0;
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const d = [first, second][i++];
+      options?.onResolved?.({ candidates: [fileCandidate('https://dl.dev/v')], viaServerUrl: null });
+      return {
+        result: d.handle.result,
+        cancel: async () => {
+          cancels.push(i);
+        },
+      } as LinkDownloadHandle;
+    });
+
+    useDownloadQueueStore
+      .getState()
+      .enqueue([{ input: 'https://a.dev/race', source: 'links' }]);
+    const id = useDownloadQueueStore.getState().items[0].id;
+    expect(useDownloadQueueStore.getState().items[0].status).toBe('downloading');
+
+    // Cancel, then retry BEFORE the old run finishes winding down.
+    useDownloadQueueStore.getState().cancelItem(id);
+    expect(useDownloadQueueStore.getState().items[0].status).toBe('cancelled');
+    useDownloadQueueStore.getState().retryItem(id);
+    expect(useDownloadQueueStore.getState().items[0].status).toBe('downloading');
+
+    // The OLD run settles cancelled — it must NOT flip the fresh run back.
+    first.resolve({ status: 'cancelled' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useDownloadQueueStore.getState().items[0].status).toBe('downloading');
+
+    // The new handle is still cancelable (the old run never deleted it):
+    // cancel #1 reached the OLD handle, cancel #2 reaches the NEW one.
+    useDownloadQueueStore.getState().cancelItem(id);
+    expect(useDownloadQueueStore.getState().items[0].status).toBe('cancelled');
+    expect(cancels).toEqual([1, 2]);
+  });
+});
+
+describe('v5.7 — carousel split happens once per item', () => {
+  it('a failover pass that re-resolves the same carousel does not duplicate the tail', async () => {
+    const carousel: VideoCandidate[] = [
+      { url: 'https://cdn.dev/1', label: 'فيديو 1', height: null, kind: 'file' },
+      { url: 'https://cdn.dev/2', label: 'فيديو 2', height: null, kind: 'file' },
+      { url: 'https://cdn.dev/3', label: 'فيديو 3', height: null, kind: 'file' },
+    ];
+    startLinkMock.mockImplementation((_input, _servers, options) => {
+      const { handle, resolve } = deferredLink();
+      // The REAL failover chain re-resolves the link on a later pass and
+      // fires onResolved again with an equivalent carousel — twice here.
+      options?.onResolved?.({ candidates: carousel, viaServerUrl: 'https://s1.dev' });
+      options?.onResolved?.({ candidates: carousel, viaServerUrl: 'https://s2.dev' });
+      pending = resolve;
+      return handle;
+    });
+
+    useDownloadQueueStore
+      .getState()
+      .enqueue([{ input: 'https://a.dev/carousel', source: 'links' }]);
+
+    await waitFor(() => {
+      // Parent + 2 children — the second pass did NOT enqueue the tail again.
+      expect(useDownloadQueueStore.getState().items).toHaveLength(3);
+    });
+    const items = useDownloadQueueStore.getState().items;
+    expect(items.map((x) => x.input).filter((x) => x === 'https://cdn.dev/2')).toHaveLength(1);
+  });
+});

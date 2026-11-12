@@ -23,7 +23,7 @@ import {
 } from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { withSystemDialogGuard } from '../state/uiStore';
-import { deleteFromGallery, exportPrivateToGallery } from './privateStore';
+import { deleteFromGalleryWithSurvivors, exportPrivateToGallery } from './privateStore';
 
 /**
  * v3.5 — the app-private media vault (file plumbing).
@@ -366,20 +366,31 @@ export async function importPhotosToVault(
     return outcome; // nothing copied — nothing to delete
   }
   // Delete the originals only now that every copy proved byte-identical.
-  try {
-    await deleteFromGallery(assetIds);
-    outcome.imported = copied.length;
-  } catch (error) {
-    // Denied / failed delete: roll the copies back. The photos stay in the
-    // gallery exactly as they were — no duplication, no false "private" badge.
-    for (const { uri } of copied) {
-      deleteVaultEntry(uri);
+  // v5.7 — PARTIAL-DELETE-SAFE: the native batch delete can die midway, and
+  // the old all-or-nothing rollback deleted the copies of already-deleted
+  // originals — destroying the only remaining copy of those photos. Copies
+  // whose original is CONFIRMED gone stay imported; only survivors' copies
+  // roll back (the photos stay in the gallery exactly as they were).
+  const deleteOutcome = await deleteFromGalleryWithSurvivors(assetIds);
+  const survivorIds = new Set(deleteOutcome.survivors);
+  const keptCopies: string[] = [];
+  const rolledBackCopies: string[] = [];
+  copied.forEach((c, index) => {
+    if (survivorIds.has(assetIds[index])) {
+      rolledBackCopies.push(c.uri);
+    } else {
+      keptCopies.push(c.uri);
     }
-    outcome.denied = true;
+  });
+  for (const uri of rolledBackCopies) {
+    deleteVaultEntry(uri);
+  }
+  outcome.imported = keptCopies.length;
+  outcome.failed += rolledBackCopies.length;
+  outcome.denied = keptCopies.length === 0 && rolledBackCopies.length > 0;
+  if (rolledBackCopies.length > 0) {
     appendErrorLog({
-      message: `[mediaVault] image originals delete failed (rolled back ${
-        copied.length
-      } copies): ${(error as Error).message}`,
+      message: `[mediaVault] image originals delete incomplete (kept ${keptCopies.length} copies, rolled back ${rolledBackCopies.length})`,
       at: Date.now(),
     });
   }
@@ -421,13 +432,12 @@ export async function importDocumentsToVault(
   }
   onProgress?.(docs.length, docs.length);
   // Best-effort original deletion — a denial never undoes the import (the
-  // user's primary intent is having the file inside the app).
+  // user's primary intent is having the file inside the app). v5.7: the
+  // survivor-aware variant reports how many originals ACTUALLY stayed
+  // (a midway failure used to count every id as kept).
   if (deletableIds.length > 0) {
-    try {
-      await deleteFromGallery(deletableIds);
-    } catch {
-      outcome.originalsKept = deletableIds.length;
-    }
+    const { survivors } = await deleteFromGalleryWithSurvivors(deletableIds);
+    outcome.originalsKept += survivors.length;
   }
   const pickedFromNonMediaProviders = docs.filter((d) => !mediaIdFromContentUri(d.uri)).length;
   outcome.originalsKept += pickedFromNonMediaProviders;

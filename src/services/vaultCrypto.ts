@@ -57,6 +57,19 @@ async function getMasterKey(): Promise<Uint8Array> {
     masterKeyCache = hexToBytes(stored);
     return masterKeyCache;
   }
+  // v5.7 — a PRESENT but wrong-length entry means the stored key is corrupt:
+  // overwriting it re-keys the vault (every existing ciphertext fails GCM
+  // auth from then on). Regeneration is still the only recoverable path
+  // forward, but the event is now on the diagnostic log so a bricked vault
+  // is attributable instead of mysterious.
+  if (stored) {
+    appendErrorLog({
+      message: `[vaultCrypto] stored master key has wrong length (${stored.length} hex chars, expected ${
+        MASTER_KEY_BYTES * 2
+      }) — regenerating; existing encrypted entries will fail to decrypt`,
+      at: Date.now(),
+    });
+  }
   const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
   await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
   masterKeyCache = fresh;
@@ -113,7 +126,21 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
   const temp = new File(dirUri, `${finalName}.tmp`);
   try {
     await temp.write(await encryptBytes(await source.bytes()));
-    if (!temp.exists || !hasVaultMagic(await temp.bytes())) {
+    // v5.7 — verify the magic by reading just the HEADER, not the whole
+    // ciphertext: the old full re-read meant a ~3x file-size memory peak
+    // (plain + sealed + verify buffers) on a 50 MB entry.
+    let headOk = false;
+    try {
+      const h = temp.open();
+      try {
+        headOk = hasVaultMagic(h.readBytesSync(VAULT_MAGIC.length));
+      } finally {
+        h.close();
+      }
+    } catch {
+      headOk = false;
+    }
+    if (!temp.exists || !headOk) {
       throw new Error('ciphertext verify failed');
     }
     await temp.move(target);
@@ -283,6 +310,11 @@ export async function migrateVaultToEncrypted(
   if (!dir.exists) {
     return outcome;
   }
+  // v5.7 — interrupted runs used to leave `.mrlc.tmp` / `.thumb.mrlc.tmp`
+  // files behind FOREVER (filtered out of listings and migration, but never
+  // deleted). Anything older than the grace window is a crashed run's
+  // leftover: sweep it while we are here anyway.
+  sweepStaleVaultTemps(dir);
   const plainFiles: File[] = [];
   for (const item of dir.list()) {
     if (
@@ -316,4 +348,28 @@ export async function migrateVaultToEncrypted(
     onProgress?.(i + 1, total);
   }
   return outcome;
+}
+
+/** v5.7 — deletes `*.tmp` files older than the grace window from a vault
+ *  directory (best effort, silent). In-flight writes are younger than the
+ *  window and stay untouched. */
+const STALE_TMP_GRACE_MS = 60_000;
+function sweepStaleVaultTemps(dir: Directory): void {
+  try {
+    const now = Date.now();
+    for (const item of dir.list()) {
+      if (item instanceof File && item.name.endsWith('.tmp')) {
+        try {
+          const mtime = item.modificationTime ?? item.creationTime ?? 0;
+          if (now - mtime > STALE_TMP_GRACE_MS) {
+            item.delete();
+          }
+        } catch {
+          /* stat failed — leave it alone */
+        }
+      }
+    }
+  } catch {
+    /* best effort */
+  }
 }

@@ -72,6 +72,10 @@ jest.mock('../services/privateStore', () => {
       filename,
     })),
     deleteFromGallery: jest.fn(async () => {}),
+    deleteFromGalleryWithSurvivors: jest.fn(async (ids: string[]) => ({
+      deleted: ids,
+      survivors: [] as string[],
+    })),
     deletePrivateFile: jest.fn(),
     exportPrivateToGallery: jest.fn(async () => {
       assetCounter += 1;
@@ -183,11 +187,11 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
 
     expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledTimes(2);
-    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g1', 'g1.mp4', 'private');
-    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g2', 'g2.mp4', 'private');
+    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g1', 'g1.mp4', 'private', 'file://g1.mp4');
+    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g2', 'g2.mp4', 'private', 'file://g2.mp4');
     // THE core bulk promise: exactly ONE system dialog for the whole batch.
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledTimes(1);
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['g1', 'g2']);
+    expect(privateStore.deleteFromGalleryWithSurvivors).toHaveBeenCalledTimes(1);
+    expect(privateStore.deleteFromGalleryWithSurvivors).toHaveBeenCalledWith(['g1', 'g2']);
     // THE v2.6 promise: the rows stay in their folder, marked app-only.
     const state = useLibraryStore.getState();
     expect(state.videos.get('g1')).toMatchObject({
@@ -216,7 +220,10 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
       makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4', folder_id: 'cam' }),
     ]);
-    (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
+    (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: [],
+      survivors: ['g1', 'g2'],
+    });
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
@@ -252,7 +259,10 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
         folder_id: 'downloads',
       }),
     ]);
-    (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('denied'));
+    (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: [],
+      survivors: ['g1', 'g2'],
+    });
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['d1', 'g1']);
 
@@ -288,7 +298,7 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['p1']);
     expect(outcome).toEqual({ moved: 0, denied: false, failed: 0, noOp: 1, noPermission: false });
     expect(privateStore.moveWithinPrivate).not.toHaveBeenCalled();
-    expect(privateStore.deleteFromGallery).not.toHaveBeenCalled();
+    expect(privateStore.deleteFromGalleryWithSurvivors).not.toHaveBeenCalled();
   });
 
   it('a failed copy skips its row without losing anything', async () => {
@@ -310,7 +320,7 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
     expect(outcome.moved).toBe(1);
     expect(outcome.failed).toBe(1);
     // Only the successful copy's original is deleted.
-    expect(privateStore.deleteFromGallery).toHaveBeenCalledWith(['good']);
+    expect(privateStore.deleteFromGalleryWithSurvivors).toHaveBeenCalledWith(['good']);
     expect(useLibraryStore.getState().videos.get('bad')?.storage).toBe('gallery');
   });
 });
@@ -322,7 +332,7 @@ describe('setVideoAppOnly (single video from the reels More sheet)', () => {
     seedStore([makeVideo({ folder_id: 'cam' })]);
     const outcome = await useLibraryStore.getState().setVideoAppOnly('v1');
     expect(outcome).toBe('ok');
-    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'private');
+    expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('v1', 'v1.mp4', 'private', 'file://v1.mp4');
     expect(useLibraryStore.getState().videos.get('v1')).toMatchObject({
       folder_id: 'cam',
       is_private: 1,
@@ -339,7 +349,10 @@ describe('setVideoAppOnly (single video from the reels More sheet)', () => {
 
   it('denial maps to the denied outcome', async () => {
     seedStore([makeVideo()]);
-    (privateStore.deleteFromGallery as jest.Mock).mockRejectedValueOnce(new Error('no'));
+    (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: [],
+      survivors: ['v1'],
+    });
     expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('denied');
   });
 });

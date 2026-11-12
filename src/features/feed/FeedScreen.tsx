@@ -104,6 +104,11 @@ function FeedScreenInner({
   );
 
   const activeIndex = useFeedStore((s) => s.activeIndex);
+  // v5.7 — the home-tab feed stays MOUNTED while a scoped feed is pushed on
+  // top; both used to render the globally-driven sheets (duplicate DB reads,
+  // duplicate BackHandlers) and both gesture layers tracked the same seek.
+  // Only the FOCUSED screen owns the chrome now.
+  const screenFocused = useFeedStore((s) => s.screenFocused);
 
   // Open (freeze) the queue once per mount.
   useEffect(() => {
@@ -301,7 +306,7 @@ function FeedScreenInner({
       ) : null}
 
       <SpeedSheet
-        visible={activeSheet === 'speed'}
+        visible={screenFocused && activeSheet === 'speed'}
         currentRate={
           sheetVideo
             ? effectivePlaybackRate(
@@ -321,13 +326,13 @@ function FeedScreenInner({
       />
 
       <CommentsSheet
-        visible={activeSheet === 'comments'}
+        visible={screenFocused && activeSheet === 'comments'}
         videoId={sheetVideoId}
         onClose={() => useUiStore.getState().closeSheet()}
       />
 
       <MoreSheet
-        visible={activeSheet === 'more'}
+        visible={screenFocused && activeSheet === 'more'}
         video={sheetVideo}
         folderName={sheetFolderName}
         onClose={() => useUiStore.getState().closeSheet()}

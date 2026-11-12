@@ -31,10 +31,31 @@ jest.mock('expo-file-system/legacy', () => ({
   })),
 }));
 
-jest.mock('../services/net', () => ({
-  UA: 'test-agent',
-  fetchWithTimeout: jest.fn(),
-}));
+jest.mock('../services/net', () => {
+  const fetchWithTimeout = jest.fn();
+  // v5.7 — the downloader resolves via fetchTextWithTimeout now; route it
+  // through the SAME mock so every per-test server script keeps driving it.
+  const fetchTextWithTimeout = jest.fn(
+    async (url: string, timeoutMs: number, signal: AbortSignal, init: unknown) => {
+      const res = (await fetchWithTimeout(url, timeoutMs, signal, init)) as {
+        status?: number;
+        ok?: boolean;
+        url?: string;
+        headers?: Headers;
+        text: () => Promise<string>;
+      } | null;
+      const text = res ? await res.text() : '';
+      return {
+        status: res?.status ?? (res?.ok ? 200 : 0),
+        ok: res?.ok ?? false,
+        url: res?.url ?? url,
+        headers: res?.headers ?? new Headers(),
+        text,
+      };
+    },
+  );
+  return { UA: 'test-agent', fetchWithTimeout, fetchTextWithTimeout };
+});
 
 jest.mock('../services/parallelDownload', () => ({
   startParallelFileDownload: jest.fn(),

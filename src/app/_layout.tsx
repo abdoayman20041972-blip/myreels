@@ -35,6 +35,7 @@ import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
+import { sweepStaleDownloadCache } from '@/services/downloader';
 import { startDownloadNotifications } from '@/services/downloadNotifications';
 import { useShareInStore } from '@/state/shareInStore';
 
@@ -61,6 +62,10 @@ export default function RootLayout() {
         await useLibraryStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
+        // v5.7 — a process kill mid-download used to strand partials in the
+        // downloads cache forever (temp files, HLS `video-*.ts`, whole
+        // `par-*` chunk dirs). Nothing legit lives there at boot.
+        sweepStaleDownloadCache();
         startSyncListeners();
         // v5.1.1 — heads-up local notifications for downloads that settle
         // while the user is back inside another app (share-in flow).
@@ -261,15 +266,19 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
+        {/* v5.7 — the lock gate and the toast host sit ABOVE the error
+            boundary: a render crash used to unmount them along with the
+            crashed content, leaving a locked app with no unlock UI and no
+            way to show a toast about the crash. */}
         <View style={{ flex: 1, backgroundColor: colors.background }}>
           <ErrorBoundary>
             <StatusBar style="light" />
             {renderContent()}
-            {/* v5.1.1 — the share-in overlay became a full page; the lock
-                gate still covers everything while the app is locked. */}
-            <AppLockGate />
-            <ToastHost />
           </ErrorBoundary>
+          {/* v5.1.1 — the share-in overlay became a full page; the lock
+              gate still covers everything while the app is locked. */}
+          <AppLockGate />
+          <ToastHost />
         </View>
       </SafeAreaProvider>
     </GestureHandlerRootView>

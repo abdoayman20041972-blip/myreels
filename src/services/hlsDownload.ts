@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { parseHls } from '../domain/hls';
-import { fetchWithTimeout } from './net';
+import { fetchTextWithTimeout, fetchWithTimeout } from './net';
 
 /**
  * Downloads an unencrypted VOD HLS media playlist by fetching its segments and
@@ -47,8 +47,10 @@ export function downloadHlsToCache(
     let handle: { writeBytes: (bytes: Uint8Array) => Promise<void>; close: () => void } | null = null;
     let succeeded = false;
     try {
-      const res = await fetchWithTimeout(mediaUrl, 15_000, controller.signal);
-      const playlist = parseHls(await res.text(), res.url || mediaUrl);
+      // v5.7 — full-body timeout: a playlist that answers and then stalls
+      // used to hang this read forever.
+      const res = await fetchTextWithTimeout(mediaUrl, 15_000, controller.signal);
+      const playlist = parseHls(res.text, res.url || mediaUrl);
       if (!playlist || playlist.kind !== 'media') {
         throw new Error('not a media playlist');
       }

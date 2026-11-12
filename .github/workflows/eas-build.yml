@@ -62,6 +62,16 @@ jobs:
         if: steps.dedup.outputs.skip != 'true'
         run: npm ci
 
+      # v5.7 — quality gate: the 500+ test suite and the strict typecheck used
+      # to run ONLY on a dev machine. A red test or a type error could ship
+      # straight to EAS. ~25s on the runner, no EAS quota spent on a broken
+      # commit.
+      - name: Quality gate (typecheck + tests)
+        if: steps.dedup.outputs.skip != 'true'
+        run: |
+          npm run typecheck
+          npx jest --ci --silent
+
       - name: Setup EAS
         if: steps.dedup.outputs.skip != 'true'
         uses: expo/expo-github-action@v8

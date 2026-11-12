@@ -1,4 +1,5 @@
 import * as LegacyFS from 'expo-file-system/legacy';
+import { Directory, File, Paths } from 'expo-file-system';
 import { parseHls } from '../domain/hls';
 import {
   ORIGINAL_LABEL,
@@ -28,12 +29,11 @@ import {
   partitionServersByHealth,
   recordHealthFailure,
   recordHealthSuccess,
-  type ServerHealthMap,
 } from '../domain/serverHealth';
 import { loadServerHealth, saveServerHealth } from './serverHealthStore';
 import { isPickerCarousel, pickBestCandidate } from '../domain/downloadQueue';
 import { downloadHlsToCache } from './hlsDownload';
-import { UA, fetchWithTimeout } from './net';
+import { UA, fetchTextWithTimeout } from './net';
 import { moveIntoPrivate, probeDimensions, probeDurationMs, deletePrivateFile } from './privateStore';
 import { startParallelFileDownload } from './parallelDownload';
 import { useLibraryStore } from '../state/libraryStore';
@@ -106,7 +106,7 @@ function single(url: string): VideoCandidate[] {
 type ExpandResult = { candidates: VideoCandidate[]; reason: NoVideoReason | null };
 
 /** Replaces each HLS playlist candidate by its downloadable quality variants. */
-async function expandHls(input: VideoCandidate[]): Promise<ExpandResult> {
+async function expandHls(input: VideoCandidate[], signal?: AbortSignal): Promise<ExpandResult> {
   const out: VideoCandidate[] = [];
   let reason: NoVideoReason | null = null;
   for (const c of input) {
@@ -115,8 +115,9 @@ async function expandHls(input: VideoCandidate[]): Promise<ExpandResult> {
       continue;
     }
     try {
-      const res = await fetchWithTimeout(c.url);
-      const playlist = parseHls(await res.text(), res.url || c.url);
+      // v5.7 — full-body timeout: a stalled playlist body used to hang here.
+      const res = await fetchTextWithTimeout(c.url, 15_000, signal);
+      const playlist = parseHls(res.text, res.url || c.url);
       if (!playlist) {
         reason ??= 'hls-unsupported';
       } else if (playlist.kind === 'master') {
@@ -143,8 +144,12 @@ async function expandHls(input: VideoCandidate[]): Promise<ExpandResult> {
   return { candidates: out, reason };
 }
 
-async function finishResolve(found: VideoCandidate[], html: string | null): Promise<ResolveOutcome> {
-  const { candidates, reason } = await expandHls(found);
+async function finishResolve(
+  found: VideoCandidate[],
+  html: string | null,
+  signal?: AbortSignal,
+): Promise<ResolveOutcome> {
+  const { candidates, reason } = await expandHls(found, signal);
   if (candidates.length > 0) {
     return { status: 'ok', candidates };
   }
@@ -152,14 +157,17 @@ async function finishResolve(found: VideoCandidate[], html: string | null): Prom
 }
 
 /** Layers 1+2: everything the app can resolve on its own, no server needed. */
-async function resolveLocally(parsed: URL): Promise<ResolveOutcome> {
+async function resolveLocally(parsed: URL, signal?: AbortSignal): Promise<ResolveOutcome> {
   if (isHlsUrl(parsed)) {
-    return await finishResolve([{ url: parsed.toString(), label: ORIGINAL_LABEL, height: null, kind: 'hls' }], null);
+    return await finishResolve([{ url: parsed.toString(), label: ORIGINAL_LABEL, height: null, kind: 'hls' }], null, signal);
   }
   if (videoExtensionOf(parsed)) {
     return { status: 'ok', candidates: single(parsed.toString()) };
   }
-  const res = await fetchWithTimeout(parsed.toString());
+  // v5.7 — fetchTextWithTimeout: the abort timer stays armed through the
+  // body read, so a server that answers headers and then stalls can no
+  // longer wedge the resolution (and the queue slot behind it) forever.
+  const res = await fetchTextWithTimeout(parsed.toString(), 15_000, signal);
   const type = res.headers.get('content-type') ?? '';
   if (type.startsWith('video/')) {
     return { status: 'ok', candidates: single(parsed.toString()) };
@@ -170,9 +178,9 @@ async function resolveLocally(parsed: URL): Promise<ResolveOutcome> {
   if (Number(res.headers.get('content-length') ?? 0) > MAX_HTML_BYTES) {
     return { status: 'no-video', reason: 'unknown' };
   }
-  const html = await res.text();
+  const html = res.text;
   const found = extractVideoCandidatesFromHtml(html, res.url || parsed.toString());
-  return await finishResolve(found, html);
+  return await finishResolve(found, html, signal);
 }
 
 /** Asks ONE cobalt server to resolve the link. `signal` (v5.5) lets the
@@ -190,12 +198,12 @@ async function resolveViaCobalt(link: string, cfg: CobaltConfig, signal?: AbortS
     if (cfg.apiKey?.trim()) {
       headers['Api-Key'] = cfg.apiKey.trim();
     }
-    const res = await fetchWithTimeout(`${base}/`, 20_000, signal, {
+    const res = await fetchTextWithTimeout(`${base}/`, 20_000, signal, {
       method: 'POST',
       headers,
       body: JSON.stringify(cobaltRequestBody(link)),
     });
-    const text = await res.text();
+    const text = res.text;
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -248,12 +256,35 @@ type LaunchedResolution = {
   settled: Promise<ServerAttempt>;
 };
 
-/** Launches one server's resolution; it never rejects and flags aborts. */
-function launchResolution(link: string, server: CobaltServer): LaunchedResolution {
+/** Launches one server's resolution; it never rejects and flags aborts.
+ *  v5.7 — `externalSignal` (the download's own cancel) aborts this attempt
+ *  too, so cancelling DURING resolution actually stops the fetches. */
+function launchResolution(
+  link: string,
+  server: CobaltServer,
+  externalSignal?: AbortSignal,
+): LaunchedResolution {
   const controller = new AbortController();
-  const settled = resolveViaCobalt(link, { serverUrl: server.url, apiKey: server.apiKey }, controller.signal)
-    .then((mapped): ServerAttempt => ({ url: server.url, mapped, aborted: controller.signal.aborted }))
-    .catch((): ServerAttempt => ({ url: server.url, mapped: null, aborted: controller.signal.aborted }));
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal?.aborted) {
+    controller.abort();
+  } else {
+    externalSignal?.addEventListener('abort', onExternalAbort);
+  }
+  const settled = (async (): Promise<ServerAttempt> => {
+    try {
+      const mapped = await resolveViaCobalt(
+        link,
+        { serverUrl: server.url, apiKey: server.apiKey },
+        controller.signal,
+      );
+      return { url: server.url, mapped, aborted: controller.signal.aborted };
+    } catch {
+      return { url: server.url, mapped: null, aborted: controller.signal.aborted };
+    } finally {
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    }
+  })();
   return { url: server.url, controller, settled };
 }
 
@@ -269,7 +300,36 @@ function waitForHedgeWindow(p: Promise<ServerAttempt>): Promise<ServerAttempt | 
   });
 }
 
-async function resolveViaServers(link: string, servers: readonly CobaltServer[]): Promise<ServersOutcome> {
+/** v5.7 — serializes health load→record→save across the two concurrent
+ *  queue slots: two interleaved saves used to overwrite each other's
+ *  failure counts, so the breaker needed 2× the failures to trip. */
+let healthPersistQueue: Promise<void> = Promise.resolve();
+function persistHealthUpdates(
+  updates: readonly { url: string; kind: 'success' | 'failure' }[],
+): Promise<void> {
+  const run = async (): Promise<void> => {
+    if (updates.length === 0) {
+      return;
+    }
+    const now = Date.now();
+    let health = await loadServerHealth();
+    for (const u of updates) {
+      health =
+        u.kind === 'success'
+          ? recordHealthSuccess(health, u.url)
+          : recordHealthFailure(health, u.url, now);
+    }
+    await saveServerHealth(health, now);
+  };
+  healthPersistQueue = healthPersistQueue.then(run, run);
+  return healthPersistQueue;
+}
+
+async function resolveViaServers(
+  link: string,
+  servers: readonly CobaltServer[],
+  signal?: AbortSignal,
+): Promise<ServersOutcome> {
   if (servers.length === 0) {
     return { status: 'error', reasons: [], deadUrls: [] };
   }
@@ -284,7 +344,7 @@ async function resolveViaServers(link: string, servers: readonly CobaltServer[])
   let winnerResult: ServerAttempt | null = null;
 
   for (const server of chain) {
-    const attempt = launchResolution(link, server);
+    const attempt = launchResolution(link, server, signal);
     launched.push(attempt);
     const early = await waitForHedgeWindow(attempt.settled);
     if (early && !early.aborted && early.mapped?.status === 'ok') {
@@ -320,21 +380,20 @@ async function resolveViaServers(link: string, servers: readonly CobaltServer[])
 
   // Health updates: a success clears the entry; a connectivity failure
   // counts toward the cooldown. Aborted attempts and content-level errors
-  // (auth / rate limit / …) say nothing about reachability.
-  let nextHealth: ServerHealthMap = health;
+  // (auth / rate limit / …) say nothing about reachability. v5.7: persisted
+  // through a mutex against the concurrent queue slot.
+  const healthUpdates: { url: string; kind: 'success' | 'failure' }[] = [];
   for (const attempt of finished) {
     if (attempt.aborted || attempt.mapped === null) {
       continue;
     }
     if (attempt.mapped.status === 'ok') {
-      nextHealth = recordHealthSuccess(nextHealth, attempt.url);
+      healthUpdates.push({ url: attempt.url, kind: 'success' });
     } else if (isConnectivityReason(attempt.mapped.reason)) {
-      nextHealth = recordHealthFailure(nextHealth, attempt.url, Date.now());
+      healthUpdates.push({ url: attempt.url, kind: 'failure' });
     }
   }
-  if (nextHealth !== health) {
-    await saveServerHealth(nextHealth, Date.now());
-  }
+  await persistHealthUpdates(healthUpdates);
 
   return aggregated.status === 'ok'
     ? { status: 'ok', candidates: aggregated.candidates, viaServerUrl: aggregated.viaServerUrl, deadUrls: aggregated.deadUrls }
@@ -379,6 +438,7 @@ async function saveToPrivateDownloads(tempUri: string, preferredName: string): P
 export async function resolveVideoOptions(
   input: string,
   servers?: CobaltServer[],
+  signal?: AbortSignal,
 ): Promise<ResolveOutcome> {
   const parsed = parseHttpUrl(input);
   if (!parsed) {
@@ -391,11 +451,11 @@ export async function resolveVideoOptions(
     // Social platforms build their players with JavaScript — the cobalt
     // servers are the only layer that can see through them, so they go first.
     if (chain && isSocialVideoHost(parsed.hostname)) {
-      const viaServers = await resolveViaServers(link, chain);
+      const viaServers = await resolveViaServers(link, chain, signal);
       if (viaServers.status === 'ok') {
         return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl, viaDeadUrls: viaServers.deadUrls };
       }
-      const local = await resolveLocally(parsed);
+      const local = await resolveLocally(parsed, signal);
       if (local.status === 'ok') {
         return local;
       }
@@ -406,14 +466,14 @@ export async function resolveVideoOptions(
         : local;
     }
 
-    const local = await resolveLocally(parsed);
+    const local = await resolveLocally(parsed, signal);
     if (local.status !== 'no-video' || !chain) {
       return local;
     }
     // The page published nothing downloadable — give the servers a chance
     // before giving up, and let their specific reason replace a generic
     // "unknown" (e.g. private content, rate limit, bad API key).
-    const viaServers = await resolveViaServers(link, chain);
+    const viaServers = await resolveViaServers(link, chain, signal);
     if (viaServers.status === 'ok') {
       return { status: 'ok', candidates: viaServers.candidates, viaServerUrl: viaServers.viaServerUrl, viaDeadUrls: viaServers.deadUrls };
     }
@@ -535,6 +595,59 @@ function startFileDownload(candidate: VideoCandidate, onProgress?: DownloadProgr
   };
 }
 
+/**
+ * v5.7 — boot-time sweep of the downloads cache. A process kill mid-download
+ * stranded partials forever: single-connection temp files, HLS `video-*.ts`
+ * outputs and whole `par-<ts>/` chunk directories (up to the full file size
+ * each) — nothing else ever cleaned them, so repeated kills grew the cache
+ * without bound. Nothing legitimate lives in this directory longer than a
+ * download, and the queue is memory-only, so at boot everything older than
+ * the grace window is a crashed run's leftover.
+ */
+const STALE_DOWNLOAD_CACHE_MS = 10 * 60 * 1000;
+export function sweepStaleDownloadCache(): void {
+  try {
+    const dir = new Directory(Paths.cache, 'myreels-downloads');
+    if (!dir.exists) {
+      return;
+    }
+    const now = Date.now();
+    for (const item of dir.list()) {
+      try {
+        if (item instanceof File) {
+          const mtime = item.modificationTime ?? item.creationTime ?? 0;
+          if (now - mtime > STALE_DOWNLOAD_CACHE_MS) {
+            item.delete();
+          }
+        } else if (item instanceof Directory) {
+          // Chunk workdirs (`par-*`): Directory exposes no mtime, so probe
+          // a child's. The sweep runs at BOOT only (the queue is
+          // memory-only — nothing is in flight), and the grace window
+          // keeps this conservative anyway.
+          let mtime = 0;
+          try {
+            for (const child of item.list()) {
+              if (child instanceof File) {
+                mtime = child.modificationTime ?? child.creationTime ?? 0;
+                break;
+              }
+            }
+          } catch {
+            /* unreadable — treat as stale */
+          }
+          if (now - mtime > STALE_DOWNLOAD_CACHE_MS) {
+            item.delete();
+          }
+        }
+      } catch {
+        /* one stubborn entry must not abort the sweep */
+      }
+    }
+  } catch {
+    /* best effort */
+  }
+}
+
 function startHlsDownload(mediaUrl: string, onProgress?: DownloadProgress): DownloadHandle {
   const job = downloadHlsToCache(mediaUrl, onProgress);
   const run = async (): Promise<DownloadOutcome> => {
@@ -622,6 +735,10 @@ export function startLinkDownload(
 ): LinkDownloadHandle {
   let cancelled = false;
   let activeCancel: (() => Promise<void>) | null = null;
+  // v5.7 — reaches INTO the resolution phase: cancelling while the link is
+  // still being resolved now aborts the in-flight fetches instead of
+  // waiting out their timeouts with a dead queue slot.
+  const resolveAbort = new AbortController();
 
   const run = async (): Promise<LinkDownloadOutcome> => {
     const deadServers = new Set<string>();
@@ -642,6 +759,7 @@ export function startLinkDownload(
         const resolved = await resolveVideoOptions(
           input,
           servers.filter((s) => !deadServers.has(s.url)),
+          resolveAbort.signal,
         );
         if (resolved.status !== 'ok') {
           return resolved; // invalid-url / no-video / no-permission / failed
@@ -695,6 +813,7 @@ export function startLinkDownload(
     result: run(),
     cancel: async () => {
       cancelled = true;
+      resolveAbort.abort();
       await activeCancel?.();
     },
   };

@@ -44,6 +44,7 @@ import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { ImagePickerModal } from './ImagePickerModal';
+import { ZoomableImage } from './ZoomableImage';
 
 /**
  * v3.5 — the app-private vault screens (images / files).
@@ -96,6 +97,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   // prev/next can walk the listing; the entry is derived from the entries
   // list so a background refresh never leaves a stale object on screen.
   const [viewerUri, setViewerUri] = useState<string | null>(null);
+  // v5.7 — «تكبير الصور»: while the photo is zoomed the nav chrome (arrows,
+  // counter, actions) hides so nothing sits on top of the dragged photo, and
+  // the swipe-to-navigate pan stays off.
+  const [viewerZoomed, setViewerZoomed] = useState(false);
   const migratedRef = useRef(false);
 
   // Re-read the directory every time the screen gains focus (imports/deletes
@@ -155,10 +160,15 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   // Swipe between photos. RTL convention: dragging the photo toward the
   // RIGHT reveals the NEXT one (it sits to the left in an RTL flow); a drag
   // toward the LEFT goes back. The failOffsetY keeps vertical panning out.
+  // v5.7: single-finger only (two fingers = a pinch on the photo) and
+  // disabled while zoomed so the pan belongs to the photo, not the pager.
   const viewerPan = useMemo(
     () =>
       Gesture.Pan()
         .runOnJS(true)
+        .enabled(!viewerZoomed)
+        .minPointers(1)
+        .maxPointers(1)
         .activeOffsetX([-24, 24])
         .failOffsetY([-18, 18])
         .onEnd((event) => {
@@ -168,7 +178,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
             stepViewer(-1);
           }
         }),
-    [stepViewer],
+    [stepViewer, viewerZoomed],
   );
 
   const finishImport = useCallback(() => {
@@ -460,8 +470,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         <GestureHandlerRootView style={styles.viewerRoot}>
           <GestureDetector gesture={viewerPan}>
             <View style={styles.viewerRoot}>
-              {viewer ? <VaultViewerImage entry={viewer} /> : null}
-              {viewer && entries.length > 1 ? (
+              {viewer ? (
+                <VaultViewerImage entry={viewer} onZoomChange={setViewerZoomed} />
+              ) : null}
+              {viewer && entries.length > 1 && !viewerZoomed ? (
                 <View style={[styles.viewerCounter, { top: insets.top + spacing.md }]} pointerEvents="none">
                   <Text style={styles.viewerCounterText}>
                     {viewerIndex + 1} / {entries.length}
@@ -477,8 +489,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
                 <Icon name="close" size={26} color={colors.text} />
               </Pressable>
               {/* v5.6 — prev/next arrows (RTL: previous sits on the right,
-                  next on the left), hidden at the ends / for a single photo. */}
-              {canPrev ? (
+                  next on the left), hidden at the ends / for a single photo.
+                  v5.7: hidden while zoomed — the whole surface belongs to the
+                  dragged photo then. */}
+              {canPrev && !viewerZoomed ? (
                 <Pressable
                   style={[styles.viewerArrow, styles.viewerArrowStart, { top: '50%' }]}
                   onPress={() => stepViewer(-1)}
@@ -488,7 +502,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
                   <Icon name="chevron-forward" size={26} color={colors.text} />
                 </Pressable>
               ) : null}
-              {canNext ? (
+              {canNext && !viewerZoomed ? (
                 <Pressable
                   style={[styles.viewerArrow, styles.viewerArrowEnd, { top: '50%' }]}
                   onPress={() => stepViewer(1)}
@@ -498,7 +512,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
                   <Icon name="chevron-back" size={26} color={colors.text} />
                 </Pressable>
               ) : null}
-              {viewer ? (
+              {viewer && !viewerZoomed ? (
                 <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
                   <Pressable
                     style={styles.viewerButton}
@@ -593,8 +607,16 @@ function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
 }
 
 /** v4.2 — fullscreen photo with in-memory decryption + a spinner while it
- *  works (a 10MP photo takes a moment to unseal). */
-function VaultViewerImage({ entry }: { entry: VaultEntry }): React.JSX.Element {
+ *  works (a 10MP photo takes a moment to unseal). v5.7 — the rendered photo
+ *  is a ZoomableImage: pinch 1x-4x anchored at the fingers, clamped pan,
+ *  double-tap toggle (domain/imageZoom.ts owns the math). */
+function VaultViewerImage({
+  entry,
+  onZoomChange,
+}: {
+  entry: VaultEntry;
+  onZoomChange?: (zoomed: boolean) => void;
+}): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
 
   useEffect(() => {
@@ -623,7 +645,11 @@ function VaultViewerImage({ entry }: { entry: VaultEntry }): React.JSX.Element {
       </View>
     );
   }
-  return <Image source={{ uri }} style={styles.viewerImage} resizeMode="contain" />;
+  return (
+    <View style={styles.viewerImage}>
+      <ZoomableImage uri={uri} photoKey={entry.uri} onZoomChange={onZoomChange} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

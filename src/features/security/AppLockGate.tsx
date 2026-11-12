@@ -5,6 +5,7 @@ import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { authenticateUser, authBusy } from '@/services/appLock';
+import { clearDecryptedUriCache } from '@/services/vaultCrypto';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
@@ -86,6 +87,15 @@ export function AppLockGate(): React.JSX.Element | null {
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
+  }, [locked]);
+
+  // v5.7 — engaging the lock wipes the decrypted-uri LRU: plaintext vault
+  // photos must not outlive the lock overlay in memory (the 24 MB cache
+  // survived before — a privacy gap in a privacy-focused app).
+  useEffect(() => {
+    if (locked) {
+      clearDecryptedUriCache();
+    }
   }, [locked]);
 
   if (!locked || !appLockEnabled) {

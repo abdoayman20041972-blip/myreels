@@ -449,8 +449,16 @@ async function moveVideosToArea(
       continue;
     }
     // Gallery row: copy now, delete the original after the whole batch.
+    // v5.7 — row.uri is passed as the copy FALLBACK: on devices where
+    // getAssetInfoAsync throws for every row (EXIF re-read), the move used
+    // to fail wholesale; the content:// address copies just as well.
     try {
-      const copy = await privateStore.copyGalleryFileToPrivate(row.id, row.filename, area);
+      const copy = await privateStore.copyGalleryFileToPrivate(
+        row.id,
+        row.filename,
+        area,
+        row.uri,
+      );
       await videosRepo.convertToPrivate(db, row.id, {
         uri: copy.uri,
         filename: copy.filename,
@@ -506,21 +514,26 @@ async function moveVideosToArea(
         }
       });
     } else {
-      try {
-        // ONE call = ONE system dialog for the entire batch. (v3.0: the dialog
-        // itself is lock-guarded inside privateStore.deleteFromGallery;
-        // v3.2: the call now also VERIFIES the deletion happened — a `false`
-        // resolution or a surviving asset throws and rolls the batch back.)
-        await privateStore.deleteFromGallery(galleryCopies.map((g) => g.id));
-        await removePendingDeletes(galleryCopies.map((g) => g.id));
-        result.moved += galleryCopies.length;
-      } catch {
-        // Dialog denied/cancelled/failed — roll the gallery part back
-        // untouched and un-journal the batch.
-        result.denied = true;
-        await removePendingDeletes(galleryCopies.map((g) => g.id));
+      // v5.7 — PARTIAL-DELETE-SAFE batch delete. The native deleteAssets
+      // walks id-by-id and can die midway ("3 of 20 deleted, then error").
+      // Copies whose original is CONFIRMED gone keep their private state —
+      // deleting those would destroy the user's only remaining copy — and
+      // only the SURVIVORS roll back to their gallery rows.
+      const outcome = await privateStore.deleteFromGalleryWithSurvivors(
+        galleryCopies.map((g) => g.id),
+      );
+      await removePendingDeletes(galleryCopies.map((g) => g.id));
+      const survivorIds = new Set(outcome.survivors);
+      const keepPrivate = galleryCopies.filter((g) => !survivorIds.has(g.id));
+      const rollBack = galleryCopies.filter((g) => survivorIds.has(g.id));
+      result.moved += keepPrivate.length;
+      if (rollBack.length > 0) {
+        // Full denial keeps the old "denied" signal (nothing moved);
+        // a partial failure counts the survivors as per-file failures.
+        result.denied = keepPrivate.length === 0;
+        result.failed += rollBack.length;
         await db.withTransactionAsync(async () => {
-          for (const g of galleryCopies) {
+          for (const g of rollBack) {
             await videosRepo.revertToGallery(db, g.id, {
               uri: g.original.uri,
               filename: g.original.filename,
