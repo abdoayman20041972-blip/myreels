@@ -12,7 +12,6 @@
 import type { VideoRow } from '../data/types';
 import { useLibraryStore } from '../state/libraryStore';
 import * as videosRepo from '../data/videosRepo';
-import * as privateStore from '../services/privateStore';
 
 const mockFakeDb = { withTransactionAsync: jest.fn(async (fn: () => Promise<void>) => fn()) };
 

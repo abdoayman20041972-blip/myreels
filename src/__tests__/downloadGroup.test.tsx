@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { DownloadGroup } from '../features/settings/groups/DownloadGroup';
-import { resolveVideoOptions, startDownload, startLinkDownload } from '../services/downloader';
+import { resolveVideoOptions, startLinkDownload } from '../services/downloader';
 import { listRepoVideoFiles, searchGithubRepos } from '../services/github';
 import { useDownloadQueueStore } from '../state/downloadQueueStore';
 import { useSettingsStore } from '../state/settingsStore';
@@ -46,7 +46,6 @@ jest.mock('../services/github', () => ({
   listRepoVideoFiles: jest.fn(),
 }));
 
-const startDownloadMock = startDownload as jest.MockedFunction<typeof startDownload>;
 const resolveMock = resolveVideoOptions as jest.MockedFunction<typeof resolveVideoOptions>;
 const startLinkMock = startLinkDownload as jest.MockedFunction<typeof startLinkDownload>;
 const searchMock = searchGithubRepos as jest.MockedFunction<typeof searchGithubRepos>;

@@ -85,8 +85,3 @@ export const useLeakStore = create<LeakState>()((set, get) => ({
     }
   },
 }));
-
-export const leakStore = {
-  getState: useLeakStore.getState,
-  setState: useLeakStore.setState,
-};

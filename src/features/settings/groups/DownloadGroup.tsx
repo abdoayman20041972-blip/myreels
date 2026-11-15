@@ -11,7 +11,7 @@ import { COBALT_SERVERS_LIMIT } from '@/domain/cobaltServers';
 import { formatByteSize, formatSpeed } from '@/domain/downloadPlan';
 import { splitLinkLines } from '@/domain/downloadQueue';
 import { useDownloadQueueStore, type QueueItem } from '@/state/downloadQueueStore';
-import type { NoVideoReason, VideoCandidate } from '@/domain/videoUrl';
+import type { VideoCandidate } from '@/domain/videoUrl';
 import { Icon } from '@/ui/Icon';
 import { noVideoMessage } from '@/ui/downloadMessages';
 import { strings } from '@/ui/strings.ar';

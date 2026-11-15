@@ -100,8 +100,3 @@ export async function withSystemDialogGuard<T>(fn: () => Promise<T>): Promise<T>
     useUiStore.getState().setSystemDialogActive(false);
   }
 }
-
-export const uiStore = {
-  getState: useUiStore.getState,
-  setState: useUiStore.setState,
-};

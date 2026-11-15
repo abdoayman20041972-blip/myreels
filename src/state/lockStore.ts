@@ -13,8 +13,3 @@ export const useLockStore = create<LockState>()((set) => ({
   locked: false,
   setLocked: (locked) => set({ locked }),
 }));
-
-export const lockStore = {
-  getState: useLockStore.getState,
-  setState: useLockStore.setState,
-};

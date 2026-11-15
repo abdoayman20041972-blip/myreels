@@ -25,8 +25,6 @@ const THUMB_SUFFIX = '.thumb.mrlc';
 export const VAULT_MAGIC = new Uint8Array([0x4d, 0x52, 0x4c, 0x43, 0x01]);
 /** GCM nonce length (NIST recommendation for AES-GCM). */
 export const GCM_NONCE_BYTES = 12;
-/** GCM tag length in bytes (128-bit). */
-const GCM_TAG_BYTES = 16;
 /** Master key length (AES-256). */
 export const MASTER_KEY_BYTES = 32;
 

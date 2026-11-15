@@ -551,11 +551,6 @@ async function migrateCobaltServers(
   return migrated;
 }
 
-/** Derived: a hidden-folder password exists. */
-export function hiddenHasPassword(s: Pick<SettingsState, 'hiddenPwHash'>): boolean {
-  return s.hiddenPwHash != null;
-}
-
 export const settingsStore = {
   getState: useSettingsStore.getState,
   setState: useSettingsStore.setState,

@@ -18,7 +18,6 @@ export const strings = {
   play: 'تشغيل',
   back: 'رجوع',
   cancel: 'إلغاء',
-  save: 'حفظ',
   delete: 'حذف',
   edit: 'تعديل',
   send: 'إرسال',
@@ -26,8 +25,6 @@ export const strings = {
   ok: 'حسناً',
 
   // Feed
-  unseen: 'غير مشاهد',
-  all: 'الكل',
   endOfFeed: 'خلصت الفيديوهات الجديدة',
   startOver: 'ابدأ من جديد',
   playError: 'تعذر تشغيل هذا الفيديو',
@@ -38,26 +35,17 @@ export const strings = {
   commentHint: 'اكتب ملاحظتك على هذا الفيديو',
   share: 'مشاركة',
   speed: 'السرعة',
-  mute: 'كتم',
-  unmute: 'إلغاء الكتم',
-  cleanMode: 'الشاشة الخالية',
-  exitCleanMode: 'إظهار الواجهة',
   more: 'المزيد',
   markUnseen: 'تعليم كغير مشاهدة',
   videoInfo: 'معلومات الفيديو',
-  speedShortcut: 'السرعة',
   infoFilename: 'اسم الملف',
   infoFolder: 'المجلد',
   infoDuration: 'المدة',
   infoResolution: 'الدقة',
   infoDate: 'التاريخ',
   markedUnseenToast: 'تم تعليم الفيديو كغير مشاهدة',
-  shareStartedToast: 'جارٍ تحضير الملف للمشاركة…',
   shareDoneToast: 'تمت المشاركة',
   shareFailedToast: 'تعذرت المشاركة',
-  like: 'إعجاب',
-  unlike: 'إلغاء الإعجاب',
-  loadingFeed: 'جارٍ التحميل…',
 
   // Empty states
   emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',
@@ -65,7 +53,6 @@ export const strings = {
   // v4.1 — folder grid section divider (app-only group)
   appOnlySectionTitle: 'فيديوهات خاصة بالتطبيق',
   emptyLiked: 'لم تعجب بأي فيديو بعد. اضغط على القلب في الفيد.',
-  emptyUnseenFolder: 'شاهدت كل فيديوهات هذا المجلد.',
   emptyUnseenGeneral:
     'شاهدت كل الفيديوهات. عطّل «إخفاء المشاهدة» من الإعدادات أو أعد تعيين سجل المشاهدة.',
 
@@ -73,7 +60,6 @@ export const strings = {
   deleteCommentTitle: 'حذف التعليق',
   deleteCommentBody: 'هل تريد حذف هذا التعليق؟',
   editComment: 'تعديل التعليق',
-  commentEmptyHint: 'اكتب شيئاً أولاً',
   commentTooLong: 'التعليق أطول من 2000 حرف',
 
   // Folders
@@ -87,9 +73,6 @@ export const strings = {
   filterAll: 'الكل',
   filterUnseen: 'غير مشاهد',
   filterLiked: 'المعجب بها',
-  commentBadge: 'فيديو عليه ملاحظة',
-  unseenDot: 'غير مشاهد',
-  likedBadge: 'معجب به',
 
   // Search (Phase 5)
   searchPlaceholder: 'بحث في الفيديوهات',
@@ -117,7 +100,6 @@ export const strings = {
   gesturePinchHint: 'تكبير حتى 4x مع سحب للتحريك',
 
   // Folder detail
-  runFolder: 'تشغيل',
 
   // Settings
   settingsTitle: 'الإعدادات',
@@ -132,7 +114,6 @@ export const strings = {
   hideWatchedSettingHint: 'عرض غير المشاهدة فقط في الفيد الرئيسي',
   defaultSpeedSetting: 'السرعة الافتراضية',
   defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
-  permissionSection: 'الوصول للفيديوهات',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
   permissionLimited: 'مسموح — وصول محدد لجزء من الفيديوهات',
   permissionDenied: 'غير مسموح — اضغط للسماح',
@@ -145,8 +126,6 @@ export const strings = {
   statsLiked: 'إعجاب',
   // v3.1 — library counts in Settings
   libraryStatsSection: 'إحصائيات المكتبة',
-  totalVideosLabel: 'إجمالي الفيديوهات',
-  totalVideosHint: 'كل الفيديوهات المتوفرة داخل التطبيق',
   appOnlyCountLabel: 'خاصة بالتطبيق',
   appOnlyCountHint: 'فيديوهات داخل التطبيق فقط — تبقى في مجلدها ولا تظهر في معرض الهاتف',
   hiddenCountLabel: 'المجلد المخفي',
@@ -203,7 +182,6 @@ export const strings = {
   ghSearchFailedToast: 'تعذّر البحث في GitHub — تحقق من الاتصال',
   ghRateLimitedToast: 'وصلت إلى حد GitHub المؤقت (نحو 10 عمليات بحث في الدقيقة) — انتظر قليلًا ثم أعد المحاولة',
   ghNoResults: 'لا نتائج — جرّب كلمات أخرى',
-  ghStars: 'نجمة',
   ghLoadingFiles: 'جارٍ فحص ملفات المستودع…',
   ghFilesFailedToast: 'تعذّر فحص المستودع',
   ghRepoNotFound: 'المستودع غير موجود أو أنه خاص',
@@ -263,23 +241,11 @@ export const strings = {
   downloadNotifications: 'إشعارات التنزيل',
   downloadNotificationsHint: 'تنبيه يظهر فوق التطبيقات الأخرى عند اكتمال أي تنزيل أو فشله وأنت خارج التطبيق',
   shareInTitle: 'تنزيل إلى MyReels',
-  shareInSubtitle: 'وصلت هذه الروابط من تطبيق آخر — تأكد منها ثم اضغط تنزيل، ويمكنك العودة إلى تطبيقك فورًا وسيستمر التنزيل',
   shareInDownload: 'تنزيل',
   shareInDownloadN: 'تنزيل (%1)',
-  shareInDownloading: 'جارٍ التنزيل',
-  shareInProgressOf: 'تم %1 من %2',
   shareInMoreUrls: '+ %1 روابط أخرى',
-  shareInDone: 'تم الحفظ في مجلد «التنزيلات»',
-  shareInFailed: 'فشل %1 عنصرًا — أعد المحاولة أو راجع الطابور',
-  shareInCancel: 'إلغاء',
-  shareInCancelAll: 'إلغاء الكل',
   shareInClose: 'إغلاق',
   shareInNoLink: 'لم يتم العثور على رابط في المحتوى المشترك',
-  shareInOpenQueue: 'فتح مركز التنزيلات',
-  shareInEmptyTitle: 'لا توجد مشاركة حالية',
-  shareInGoHome: 'الذهاب للرئيسية',
-  shareInItemWaiting: 'في الانتظار',
-  shareInRetryFailed: 'إعادة محاولة الفاشلة',
   shareInPillAdded: 'أُضيف إلى الطابور — سيصلك الإشعار في انستجرام',
   shareInPillHint: 'اضغط تنزيل ثم أكمل في انستجرام — سيصلك إشعار عند الانتهاء أو الفشل',
   notifChannelFailName: 'فشل التنزيل',
@@ -369,7 +335,6 @@ export const strings = {
   vaultEncryption: 'تشفير ملفات الفولت',
   vaultEncryptionAllDone: 'كل ملفات الفولت مشفّرة (AES-256)',
   vaultEncryptionStatus: 'مشفّر %1 من %2 · غير مشفّر %3',
-  vaultEncryptionMigrate: 'تشفير الملفات غير المشفرة الآن',
   vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
   vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح الفولت',
@@ -377,11 +342,9 @@ export const strings = {
   backupProtection: 'النسخ الاحتياطي معطّل',
   backupProtectionHint:
     'لا يمكن استخراج ملفات التطبيق عبر ADB أو النسخ الاحتياطي السحابي (مفعّل دائمًا)',
-  pwLockoutMessage: 'محاولات كثيرة خاطئة — انتظر %1 ثانية',
   pwLockoutShort: 'انتظر %1 ثانية قبل المحاولة مجددًا',
 
   // Private downloads (v2.4)
-  downloadsFolder: 'التنزيلات',
   saveToGallery: 'حفظ في المعرض',
   saveToGalleryToast: 'تم حفظ الفيديو في معرض الهاتف',
   saveToGalleryFailedToast: 'تعذر حفظ الفيديو في المعرض',
@@ -480,7 +443,6 @@ export const strings = {
   downloadGroupHint: 'روابط مباشرة، بحث GitHub، وخوادم cobalt للمنصات',
   dataGroupHint: 'إعادة تعيين سجل المشاهدة والحذف اليومي',
   commentsGroupHint: 'كل تعليقاتك وعلى أي فيديو كانت',
-  unknownSettingsGroup: 'قسم غير معروف',
   backToSettings: 'العودة إلى الإعدادات',
 
   // v3.2 — gallery-leak banner + one-tap fix (exposed originals)
@@ -498,8 +460,6 @@ export const strings = {
   edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
   edgeGesturesHint:
     'اسحب عموديًا عند الحافة اليسرى لتغيير الإضاءة، وعند الحافة اليمنى لتغيير الصوت — داخل التطبيق فقط',
-  a11yEdgeBrightness: 'شريط الإضاءة',
-  a11yEdgeVolume: 'شريط الصوت',
 
   // v3.5 — app-private vaults (الصور/الملفات الخاصة)
   vaultImagesTitle: 'الصور الخاصة',
@@ -555,5 +515,4 @@ export const strings = {
   a11yUnmuteButton: 'إلغاء كتم الصوت',
   a11ySpeedChip: 'تغيير سرعة التشغيل',
   a11yFullscreenButton: 'عرض بملء الشاشة',
-  a11yPlayPause: 'تشغيل أو إيقاف',
 } as const;
