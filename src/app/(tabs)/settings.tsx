@@ -134,13 +134,6 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/library')}
         />
         <SettingRow
-          icon="cloud-download-outline"
-          label={strings.downloadSection}
-          hint={strings.downloadGroupHint}
-          variant="action"
-          onPress={() => router.push('/settings/download')}
-        />
-        <SettingRow
           icon="server-outline"
           label={strings.dataSection}
           hint={strings.dataGroupHint}

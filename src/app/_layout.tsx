@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import * as Linking from 'expo-linking';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -35,9 +34,7 @@ import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
-import { sweepStaleDownloadCache } from '@/services/downloader';
-import { startDownloadNotifications } from '@/services/downloadNotifications';
-import { useShareInStore } from '@/state/shareInStore';
+import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -62,14 +59,11 @@ export default function RootLayout() {
         await useLibraryStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
-        // v5.7 — a process kill mid-download used to strand partials in the
-        // downloads cache forever (temp files, HLS `video-*.ts`, whole
-        // `par-*` chunk dirs). Nothing legit lives there at boot.
-        sweepStaleDownloadCache();
+        // v6.0 — the download feature is GONE: purge the legacy downloads
+        // folder rows and wipe the app-private myreels-downloads directory
+        // so no downloaded leftover survives the feature removal.
+        await purgeLegacyDownloads();
         startSyncListeners();
-        // v5.1.1 — heads-up local notifications for downloads that settle
-        // while the user is back inside another app (share-in flow).
-        startDownloadNotifications();
         // v3.5 — vault listing for the folders-tab cards (photos/files).
         // Pure sandbox directory reads: no scanner, no auto-import — the
         // vault fills ONLY through its in-screen add button.
@@ -147,51 +141,6 @@ export default function RootLayout() {
     }
   }, [booted, fontsLoaded]);
 
-  // v5.1.1 — links shared INTO the app: the native ShareReceiverActivity
-  // card (plugins/share-intent.js) hands a myreels://share-in?go=1&text=…
-  // deep link to MainActivity, and the root layout feeds it to the store.
-  // The window itself is a normal OPAQUE window (v5.4).
-  useEffect(() => {
-    const handle = (url: string) => useShareInStore.getState().handleIncomingUrl(url);
-    void Linking.getInitialURL().then((url) => {
-      if (url) {
-        handle(url);
-      }
-    });
-    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
-    return () => sub.remove();
-  }, []);
-
-  const router = useRouter();
-  // v5.3 — the share-in route is entered on SHARE EVENTS only (a fresh visible
-  // transition or a new URL batch), never from stale store state, so a
-  // later launcher/recents resume lands on the app home instead of
-  // resurrecting a pill session that was already showing.
-  useEffect(() => {
-    const unsub = useShareInStore.subscribe((state, prev) => {
-      const fresh = state.visible && state.urls.length > 0;
-      const arrived = !prev.visible || prev.urls !== state.urls;
-      if (fresh && arrived) {
-        // v5.3.1 — replace (not navigate): dismissAll pops pushed screens
-        // back to the root, then replace swaps the root — share-in becomes
-        // the ONLY screen in the stack, so the exit's router.replace('/')
-        // (and any later resume) always lands on a clean app home.
-        router.dismissAll();
-        router.replace('/share-in');
-      }
-    });
-    return unsub;
-  }, [router]);
-
-  // Shares that arrived while the app was locked are replayed on unlock
-  // (previously owned by the removed ShareInOverlay).
-  const locked = useLockStore((s) => s.locked);
-  useEffect(() => {
-    if (!locked) {
-      useShareInStore.getState().releasePending();
-    }
-  }, [locked]);
-
   // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
   // the app content renders BLACK in screenshots, screen recording and
   // screen mirroring. Toggling it off lets the user screenshot reels again.
@@ -255,9 +204,6 @@ export default function RootLayout() {
           <Stack.Screen name="comments-history" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
-          {/* v5.4 — the share-in page: a normal opaque page in the stack
-              (the native ShareReceiverActivity card did the overlay work). */}
-          <Stack.Screen name="share-in" />
         </Stack>
       </>
     );
@@ -275,8 +221,6 @@ export default function RootLayout() {
             <StatusBar style="light" />
             {renderContent()}
           </ErrorBoundary>
-          {/* v5.1.1 — the share-in overlay became a full page; the lock
-              gate still covers everything while the app is locked. */}
           <AppLockGate />
           <ToastHost />
         </View>

@@ -1,7 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import * as VideoThumbnails from 'expo-video-thumbnails';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
@@ -392,25 +391,6 @@ export async function exportPrivateToGallery(
     return info ?? asset;
   } catch {
     return asset; // metadata probe failed — the asset itself is enough
-  }
-}
-
-/** Best-effort width/height probe (also warms nothing else — the thumbnail
- *  file it creates is a throwaway in the cache dir). */
-export async function probeDimensions(
-  uri: string,
-): Promise<{ width: number | null; height: number | null }> {
-  try {
-    const result = await VideoThumbnails.getThumbnailAsync(uri, {
-      time: 1000,
-      quality: 0.2,
-    });
-    return {
-      width: result.width > 0 ? result.width : null,
-      height: result.height > 0 ? result.height : null,
-    };
-  } catch {
-    return { width: null, height: null };
   }
 }
 

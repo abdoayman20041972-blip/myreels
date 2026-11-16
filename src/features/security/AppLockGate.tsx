@@ -21,9 +21,7 @@ import { absoluteFill, colors, fonts, fontSizes, radius, spacing } from '@/ui/th
  * - AppState: on background store the timestamp + relock the hidden-folder
  *   session; on active re-lock per the timeout policy (ignoring events while
  *   a system auth prompt is on screen).
- * - v2.3.2: a link download in flight SUPPRESSES re-locking — link downloads
- *   mean hopping out to copy the URL and straight back, and a fingerprint
- *   prompt on every hop was the complaint.
+ * - v2.3.2: (removed with the download feature) —
  * - v3.0: a SYSTEM dialog in flight (bulk delete/export confirm on Android
  *   13+) suppresses re-locking too, plus a 2.5s grace window after it closes
  *   — the fingerprint is ONLY for app entry and hidden-folder entry, never
@@ -48,7 +46,6 @@ export function AppLockGate(): React.JSX.Element | null {
         if (
           s.appLockEnabled &&
           !authBusy &&
-          !ui.downloadActive &&
           !isLockSuppressed(ui.systemDialogActive, ui.lockSuppressedUntil, Date.now()) &&
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
         ) {

@@ -6,8 +6,6 @@ import * as foldersRepo from '../data/foldersRepo';
 import { SETTINGS_KEYS, setSetting } from '../data/settingsRepo';
 import type { VideoRow, VideoScanInput } from '../data/types';
 import {
-  DOWNLOADS_DISPLAY_NAME,
-  DOWNLOADS_FOLDER_ID,
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
   mapAlbumTitleToDisplayName,
@@ -201,12 +199,6 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
     id: UNSORTED_FOLDER_ID,
     album_title: 'Unsorted',
     display_name: UNSORTED_DISPLAY_NAME,
-    created_at: Date.now(),
-  });
-  folderInputs.push({
-    id: DOWNLOADS_FOLDER_ID,
-    album_title: 'Downloads',
-    display_name: DOWNLOADS_DISPLAY_NAME,
     created_at: Date.now(),
   });
   // v2.6 — NO private folder anymore: "خاص بالتطبيق" is a per-video mark

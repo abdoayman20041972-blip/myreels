@@ -5,15 +5,15 @@ TikTok-style vertical feed. Arabic UI, dark theme, portrait only.
 
 **Hard rules baked into the design:** the app never moves, renames or deletes
 gallery media (hiding copies the file into the app sandbox first). No analytics.
-All data stays on the device. The only network use is what the user explicitly
-triggers: downloading by link, or browsing/searching GitHub.
+All data stays on the device. The app works 100% offline — it performs no
+network requests at all (the download feature was removed in v6.0).
 
 ## Features
 
 - **Vertical video feed** from the device gallery (MediaStore videos), synced automatically
   (app start / foreground / gallery change listener / manual rescan).
-- **Folders built automatically** from gallery albums (TikTok, WhatsApp Video, Download,
-  Camera… mapped to Arabic display names). One video belongs to exactly one folder.
+- **Folders built automatically** from gallery albums (TikTok, WhatsApp Video, Camera…
+  mapped to Arabic display names). One video belongs to exactly one folder.
   Unmatched videos go to **غير مصنف**.
 - **Feed scopes**: general feed (mixed, seeded shuffle, unseen first) or a single-folder
   feed (unseen newest first, then seen).
@@ -30,22 +30,6 @@ triggers: downloading by link, or browsing/searching GitHub.
   pinch 1x–4x, pan while zoomed with edge clamping, vertical swipe = next/previous.
 - **Clean screen mode**, **fullscreen for landscape videos**, loop playback,
   keep-awake while playing, immersive navigation bar in the feed.
-- **Download center (v5.0)** — settings → تنزيل برابط, three tabs:
-  - **رابط**: paste any direct video / page / m3u8 link; large range-capable files
-    download through a **parallel multi-connection engine** (up to 6 Range
-    requests, live speed readout, automatic single-connection fallback).
-  - **GitHub**: search repositories, browse their video files (git tree + release
-    assets) and download them straight into the app (public unauthenticated API,
-    rate limits phrased in Arabic).
-  - **الخوادم**: an ordered list of self-hosted **cobalt** servers (up to 5) with
-    automatic failover — the on-phone Termux instance (`127.0.0.1:9000`) plus
-    any backups can coexist. Social links (TikTok/Instagram/X/YouTube…) are
-    resolved by the servers; everything else is parsed locally first. If the
-    resolving server falls mid-transfer, the next live server re-resolves and
-    finishes the download (v5.2).
-    The persistent-Termux setup guide lives in [`deploy/termux/`](deploy/termux/).
-  - Finished downloads land in the **app-private sandbox** (folder «التنزيلات»)
-    and never touch the phone gallery.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
 ## Tech stack
@@ -121,6 +105,5 @@ array of video ids; new sync arrivals are inserted at activeIndex+3.
 ## Privacy
 
 Read-only video access (`READ_MEDIA_VIDEO`, blocked: write/images/audio/location).
-Nothing ever leaves the device on its own — no analytics, no telemetry. The only
-outbound requests are the ones the user starts themselves: link resolution and
-downloads (including the user's own cobalt servers), and GitHub search/browse.
+Nothing ever leaves the device — no analytics, no telemetry, no network requests
+at all.

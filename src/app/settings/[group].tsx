@@ -7,7 +7,6 @@ import { AppearanceGroup } from '@/features/settings/groups/AppearanceGroup';
 import { GesturesGroup } from '@/features/settings/groups/GesturesGroup';
 import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
-import { DownloadGroup } from '@/features/settings/groups/DownloadGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
@@ -27,7 +26,6 @@ const GROUPS = {
   gestures: { title: strings.gesturesSection, render: () => <GesturesGroup /> },
   privacy: { title: strings.privacySecurity, render: () => <PrivacyGroup /> },
   library: { title: strings.librarySection, render: () => <LibraryGroup /> },
-  download: { title: strings.downloadSection, render: () => <DownloadGroup /> },
   data: { title: strings.dataSection, render: () => <DataGroup /> },
 } as const;
 

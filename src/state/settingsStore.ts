@@ -14,14 +14,6 @@ import {
 import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPassword, verifyPassword } from '../services/hiddenFolder';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
-import { normalizeCobaltServerUrl } from '../domain/cobalt';
-import {
-  COBALT_SERVERS_LIMIT,
-  legacyToServers,
-  parseServersJson,
-  serversToJson,
-  type CobaltServer,
-} from '../domain/cobaltServers';
 
 /**
  * Global settings (Phase 2): haptics, default speed and hide-watched are
@@ -116,20 +108,6 @@ type SettingsState = {
   hiddenPwFails: number;
   hiddenPwLockUntil: number;
 
-  // v5.0 — download servers (ordered failover chain)
-  /** The user's cobalt servers, tried in order until one resolves the link.
-   * An empty list disables the server layer entirely. */
-  cobaltServers: CobaltServer[];
-
-  /** v5.1 — shares from other apps start downloading immediately, without
-   * waiting for the share page's download button. Persisted, default OFF. */
-  autoDownloadOnShare: boolean;
-
-  /** v5.1.1 — local notifications for downloads that finish or fail while
-   * the user is inside ANOTHER app (e.g. a heads-up «فشل التنزيل» banner
-   * over Instagram). Persisted, default ON. */
-  downloadNotificationsEnabled: boolean;
-
   hydrate: () => Promise<void>;
   /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
    *  the only thing that returns the app to its muted cold start. */
@@ -151,20 +129,6 @@ type SettingsState = {
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
   setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
-
-  /** Adds a normalized, non-duplicate server to the end of the chain.
-   * Returns false (and persists nothing) for an invalid URL, a duplicate
-   * or a full list. */
-  addCobaltServer: (url: string, apiKey?: string) => Promise<boolean>;
-  /** Removes the server with this exact (normalized) URL. */
-  removeCobaltServer: (url: string) => Promise<void>;
-  /** v5.3 — moves a server up (−1) or down (+1) the chain. The persisted
-   * order IS the failover order: server 1 is tried first; when it fails
-   * (or falls mid-transfer) the next one takes over automatically. */
-  moveCobaltServer: (url: string, delta: number) => Promise<void>;
-
-  setAutoDownloadOnShare: (on: boolean) => Promise<void>;
-  setDownloadNotificationsEnabled: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -214,12 +178,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
-  cobaltServers: [],
-
-  autoDownloadOnShare: false, // v5.1 — default OFF
-
-  downloadNotificationsEnabled: true, // v5.1.1 — default ON
-
   hydrate: async () => {
     const db = await openDatabase();
     // Deterministic order — tests rely on it:
@@ -248,11 +206,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteRaw,
       edgeGesturesRaw,
       blockScreenshotsRaw,
-      cobaltServersRaw,
-      legacyServerRaw,
-      legacyKeyRaw,
-      autoShareRaw,
-      downloadNotifRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -271,11 +224,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
-      getSetting(db, SETTINGS_KEYS.cobaltServers),
-      getSetting(db, SETTINGS_KEYS.cobaltServerUrl),
-      getSetting(db, SETTINGS_KEYS.cobaltApiKey),
-      getSetting(db, SETTINGS_KEYS.autoDownloadOnShare),
-      getSetting(db, SETTINGS_KEYS.downloadNotificationsEnabled),
     ]);
     set({
       hydrated: true,
@@ -296,10 +244,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
-      // v5.0 — the server list; a pre-v5 single server migrates in.
-      cobaltServers: await migrateCobaltServers(db, cobaltServersRaw, legacyServerRaw, legacyKeyRaw),
-      autoDownloadOnShare: autoShareRaw === '1', // v5.1 — default OFF
-      downloadNotificationsEnabled: downloadNotifRaw !== '0', // v5.1.1 — default ON
     });
   },
 
@@ -413,66 +357,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await setSetting(db, SETTINGS_KEYS.edgeGesturesEnabled, on ? '1' : '0');
   },
 
-  addCobaltServer: async (url, apiKey) => {
-    const normalized = normalizeCobaltServerUrl(url);
-    if (!normalized) {
-      return false;
-    }
-    const list = get().cobaltServers;
-    if (list.some((s) => s.url === normalized) || list.length >= COBALT_SERVERS_LIMIT) {
-      return false;
-    }
-    const key = apiKey?.trim();
-    const next = [...list, key ? { url: normalized, apiKey: key } : { url: normalized }];
-    set({ cobaltServers: next });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(next));
-    return true;
-  },
-
-  removeCobaltServer: async (url) => {
-    const next = get().cobaltServers.filter((s) => s.url !== url);
-    if (next.length === get().cobaltServers.length) {
-      return;
-    }
-    set({ cobaltServers: next });
-    const db = await openDatabase();
-    if (next.length > 0) {
-      await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(next));
-    } else {
-      await deleteSetting(db, SETTINGS_KEYS.cobaltServers);
-    }
-  },
-
-  moveCobaltServer: async (url, delta) => {
-    if (delta !== -1 && delta !== 1) {
-      return; // only single-step moves from the UI
-    }
-    const list = [...get().cobaltServers];
-    const from = list.findIndex((s) => s.url === url);
-    const to = from + delta;
-    if (from < 0 || to < 0 || to >= list.length) {
-      return; // not found, or already at that edge
-    }
-    const [moved] = list.splice(from, 1);
-    list.splice(to, 0, moved);
-    set({ cobaltServers: list });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(list));
-  },
-
-  setAutoDownloadOnShare: async (on) => {
-    set({ autoDownloadOnShare: on });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.autoDownloadOnShare, on ? '1' : '0');
-  },
-
-  setDownloadNotificationsEnabled: async (on) => {
-    set({ downloadNotificationsEnabled: on });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.downloadNotificationsEnabled, on ? '1' : '0');
-  },
-
   setHiddenPassword: async (pw) => {
     const trimmed = pw.trim();
     if (trimmed.length < 4) {
@@ -532,25 +416,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
 }));
 
-/** Parses the stored list; the very first run after v2.3–v4.2 migrates the
- * old single-server settings into it (and persists the result). */
-async function migrateCobaltServers(
-  db: Parameters<typeof setSetting>[0],
-  raw: string | null,
-  legacyUrl: string | null,
-  legacyKey: string | null,
-): Promise<CobaltServer[]> {
-  const stored = parseServersJson(raw);
-  if (stored.length > 0 || !legacyUrl) {
-    return stored;
-  }
-  const migrated = legacyToServers(legacyUrl, legacyKey);
-  if (migrated.length > 0) {
-    await setSetting(db, SETTINGS_KEYS.cobaltServers, serversToJson(migrated)).catch(() => {});
-  }
-  return migrated;
-}
-
+/** v6.0 — the download feature was removed outright; its settings keys are
+ *  simply ignored (leftover rows in old installs are never read). */
 export const settingsStore = {
   getState: useSettingsStore.getState,
   setState: useSettingsStore.setState,

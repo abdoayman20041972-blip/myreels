@@ -17,11 +17,6 @@ type UiState = {
   /** v2.1: the hidden folder is unlocked for this session (until the app
    *  goes to background or the hidden screen is left). Memory only. */
   hiddenUnlocked: boolean;
-  /** v2.3.2: a link download is in flight (analyze→fetch). While true, the
-   *  app lock must NOT engage on app resume — grabbing a link means hopping
-   *  to another app and back, and a fingerprint prompt on every hop is exactly
-   *  what the user asked us to remove. Memory only. */
-  downloadActive: boolean;
   /** v3.0: a SYSTEM dialog is on screen (Android 13+ delete/export confirm).
    *  The app counts as "backgrounded" while it shows, so without this flag
    *  the lock would re-engage the moment the dialog closes — demanding a
@@ -40,7 +35,6 @@ type UiState = {
   hideToast: () => void;
   setShareBusy: (busy: boolean) => void;
   setHiddenUnlocked: (unlocked: boolean) => void;
-  setDownloadActive: (active: boolean) => void;
   setSystemDialogActive: (active: boolean) => void;
 };
 
@@ -53,7 +47,6 @@ export const useUiStore = create<UiState>()((set, get) => ({
   toast: null,
   shareBusy: false,
   hiddenUnlocked: false,
-  downloadActive: false,
   systemDialogActive: false,
   lockSuppressedUntil: 0,
 
@@ -72,8 +65,6 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setShareBusy: (busy) => set({ shareBusy: busy }),
 
   setHiddenUnlocked: (unlocked) => set({ hiddenUnlocked: unlocked }),
-
-  setDownloadActive: (active) => set({ downloadActive: active }),
 
   // Clearing the flag arms the grace window: the AppState 'active' event that
   // follows a closing system dialog can land a tick after the dialog promise

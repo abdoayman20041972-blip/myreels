@@ -48,7 +48,3 @@ export function mapAlbumTitleToDisplayName(albumTitle: string): string {
 export const UNSORTED_FOLDER_ID = 'unsorted';
 export const UNSORTED_DISPLAY_NAME = 'غير مصنف';
 
-/** v2.4 — app-private link downloads live here (never in the phone gallery). */
-export const DOWNLOADS_FOLDER_ID = 'downloads';
-export const DOWNLOADS_DISPLAY_NAME = 'التنزيلات';
-

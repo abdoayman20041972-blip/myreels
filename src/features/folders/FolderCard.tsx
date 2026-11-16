@@ -9,23 +9,22 @@ import type { FolderCounts } from '@/state/libraryStore';
  * Folder card — v3.6 REDESIGN (the "main board" polish).
  *
  * Each variant now owns a TINT (all=cyan, liked=pink, hidden=amber,
- * downloads=green, images=violet, files=blue, plain folders=the accent):
+ * images=violet, files=blue, plain folders=the accent):
  * the icon sits in a tinted rounded chip, the unseen badge floats on the
  * chip's corner, and the pressed state tints the border too — the grid
  * reads as a colorful board instead of a wall of identical grey cards.
  *
- * Variants: folder / all / liked / hidden / downloads / images / files
+ * Variants: folder / all / liked / hidden / images / files
  * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
  * removed the separate «الفيديوهات الخاصة» folder — app-only is a
- * per-video badge now.
+ * per-video badge now. v6.0 removed the downloads folder with the feature.
  */
-type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
 
 const TINTS: Record<FolderCardVariant, string> = {
   all: '#22D3EE',
   liked: '#F472B6',
   hidden: '#FBBF24',
-  downloads: '#34D399',
   images: '#A78BFA',
   files: '#60A5FA',
   folder: '#FF3B5C', // replaced by the live accent at render time
@@ -35,7 +34,6 @@ const ICONS: Record<FolderCardVariant, IconName> = {
   liked: 'heart',
   all: 'film',
   hidden: 'lock-closed',
-  downloads: 'download',
   images: 'images',
   files: 'folder-open',
   folder: 'folder',

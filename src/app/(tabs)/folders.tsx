@@ -27,7 +27,6 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
-import { DOWNLOADS_FOLDER_ID } from '@/domain/folderMapping';
 import { matchesQuery } from '@/domain/search';
 import type { VideoRow } from '@/data/types';
 import { strings } from '@/ui/strings.ar';
@@ -76,7 +75,7 @@ export default function FoldersTab() {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'downloads' | 'images' | 'files';
+      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
       countUnit?: string;
     };
     const list: FolderCardEntry[] = [
@@ -124,10 +123,7 @@ export default function FoldersTab() {
         id: entry.folder.id,
         title: entry.folder.display_name,
         counts: entry.counts,
-        variant:
-          entry.folder.id === DOWNLOADS_FOLDER_ID
-            ? ('downloads' as const)
-            : ('folder' as const),
+        variant: 'folder' as const,
       }));
     real.sort((a, b) => {
       if (b.counts.unseen !== a.counts.unseen) {

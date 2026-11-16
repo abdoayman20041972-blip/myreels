@@ -9,8 +9,6 @@ import type { FolderRow, VideoRow, VideoScanInput } from '../data/types';
 import { isSeen as domainIsSeen, stepWatch } from '../domain/seenRules';
 import { isLibraryVisible } from '../domain/visibility';
 import {
-  DOWNLOADS_DISPLAY_NAME,
-  DOWNLOADS_FOLDER_ID,
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
   mapAlbumTitleToDisplayName,
@@ -54,15 +52,6 @@ type BulkRestoreOutcome = {
   ok: number;
   failed: number;
   noPermission: boolean;
-};
-
-/** Input for a finished link download being added to the library. */
-type DownloadedVideoInput = {
-  uri: string;
-  filename: string;
-  durationMs: number;
-  width: number | null;
-  height: number | null;
 };
 
 // Serializes addWatchTime calls: two flushes racing each other would both read
@@ -117,7 +106,6 @@ type LibraryState = {
   /** v2.4: move a private (non-hidden) download back into the phone gallery. */
   movePrivateToGallery: (videoId: string) => Promise<PrivateMoveOutcome>;
   /** v2.4: register a finished link download in the private downloads folder. */
-  addDownloadedVideo: (input: DownloadedVideoInput) => Promise<VideoRow | null>;
   /** v2.4: one-shot duration back-fill for rows created without metadata. */
   backfillDuration: (videoId: string, durationMs: number) => Promise<void>;
   /** v2.2: files were deleted from the DEVICE — soft-miss the rows so the
@@ -847,64 +835,6 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       return 'no-op';
     }
     return await privateToGallery(current);
-  },
-
-  addDownloadedVideo: async (input) => {
-    const db = await openDatabase();
-    const now = Date.now();
-    const id = `dl_${now}_${Math.random().toString(36).slice(2, 8)}`;
-    const folder: FolderRow = {
-      id: DOWNLOADS_FOLDER_ID,
-      album_title: 'Downloads',
-      display_name: DOWNLOADS_DISPLAY_NAME,
-      created_at: now,
-    };
-    // FK: the folder row must exist before the video row references it.
-    await foldersRepo.upsertFolders(db, [folder]);
-    await videosRepo.insertPrivateVideo(db, {
-      id,
-      uri: input.uri,
-      filename: input.filename,
-      folder_id: DOWNLOADS_FOLDER_ID,
-      duration_ms: input.durationMs,
-      width: input.width,
-      height: input.height,
-      file_created_at: now,
-      file_modified_at: now,
-    });
-    const row: VideoRow = {
-      id,
-      uri: input.uri,
-      filename: input.filename,
-      folder_id: DOWNLOADS_FOLDER_ID,
-      storage: 'private',
-      duration_ms: input.durationMs,
-      width: input.width,
-      height: input.height,
-      file_created_at: now,
-      file_modified_at: now,
-      added_to_library_at: now,
-      is_missing: 0,
-      is_hidden: 0,
-      is_private: 0,
-      watched_ms: 0,
-      is_seen: 0,
-      seen_at: null,
-      liked: 0,
-      liked_at: null,
-      playback_rate: 1,
-      playback_rate_custom: 0,
-      category: null,
-    };
-    const nextVideos = cloneMap(get().videos);
-    nextVideos.set(id, row);
-    const nextFolders = cloneMap(get().folders);
-    nextFolders.set(DOWNLOADS_FOLDER_ID, folder);
-    // In-memory lastSyncAt bump (NOT persisted): the open feeds diff on this
-    // timestamp to insert new arrivals, and a finished download must appear
-    // in the mounted home feed without waiting for a gallery rescan.
-    set({ videos: nextVideos, folders: nextFolders, lastSyncAt: Date.now() });
-    return row;
   },
 
   backfillDuration: async (videoId, durationMs) => {
