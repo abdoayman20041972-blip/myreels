@@ -56,13 +56,14 @@ export default function RootLayout() {
         // v2.1 — decide the cold-start lock BEFORE any content renders, so
         // nothing flashes behind the gate.
         useLockStore.getState().setLocked(useSettingsStore.getState().appLockEnabled);
+        // v6.0 — the download feature is GONE: purge the legacy downloads
+        // folder rows and wipe the app-private myreels-downloads directory
+        // BEFORE the library hydrates, so the in-memory store never carries
+        // a row whose file was just wiped.
+        await purgeLegacyDownloads();
         await useLibraryStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
-        // v6.0 — the download feature is GONE: purge the legacy downloads
-        // folder rows and wipe the app-private myreels-downloads directory
-        // so no downloaded leftover survives the feature removal.
-        await purgeLegacyDownloads();
         startSyncListeners();
         // v3.5 — vault listing for the folders-tab cards (photos/files).
         // Pure sandbox directory reads: no scanner, no auto-import — the
