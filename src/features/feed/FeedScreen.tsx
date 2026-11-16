@@ -325,6 +325,11 @@ function FeedScreenInner({
         registerPlayer={registerPlayer}
         refreshing={refreshing}
         onRefresh={() => void doRefresh()}
+        emptyAction={
+          scope === 'general'
+            ? { label: strings.rescanLibraryAction, onPress: () => void doRefresh() }
+            : null
+        }
       />
 
       {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}

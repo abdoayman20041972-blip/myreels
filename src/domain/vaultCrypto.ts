@@ -191,3 +191,10 @@ export function pwLockRemainingMs(lockedUntil: number, now: number): number {
   return Math.max(0, lockedUntil - now);
 }
 
+/** v6.0 — remaining lockout ms measured from NOW. A thin convenience for UI
+ * code: keeps Date.now() out of component bodies (the react-compiler purity
+ * rule forbids impure calls in render-adjacent component code). */
+export function pwLockRemainingFromNow(lockedUntil: number): number {
+  return pwLockRemainingMs(lockedUntil, Date.now());
+}
+

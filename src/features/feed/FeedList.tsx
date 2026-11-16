@@ -49,6 +49,8 @@ type FeedListProps = {
   /** v6.0 — pull-to-refresh state + handler (library rescan + queue rebuild). */
   refreshing: boolean;
   onRefresh: () => void;
+  /** v6.0 — optional action on the empty-state card (home: rescan). */
+  emptyAction?: { label: string; onPress: () => void } | null;
 };
 
 export function FeedList({
@@ -58,6 +60,7 @@ export function FeedList({
   registerPlayer,
   refreshing,
   onRefresh,
+  emptyAction = null,
 }: FeedListProps): React.JSX.Element {
   const store = useFeedStoreInstance();
   const queue = useFeedStore((s) => s.queue);
@@ -153,7 +156,11 @@ export function FeedList({
   if (queue.length === 0) {
     return (
       <View style={{ flex: 1 }} onLayout={(e) => setItemHeight(e.nativeEvent.layout.height)}>
-        <EmptyScopeCard message={emptyMessage} />
+        <EmptyScopeCard
+          message={emptyMessage}
+          actionLabel={emptyAction?.label}
+          onAction={emptyAction?.onPress}
+        />
       </View>
     );
   }

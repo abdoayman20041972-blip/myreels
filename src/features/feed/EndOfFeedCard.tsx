@@ -76,11 +76,31 @@ const styles = StyleSheet.create({
   },
 });
 
-/** Empty-state card used when a scope has no videos at all. */
-export function EmptyScopeCard({ message }: { message: string }): React.JSX.Element {
+/** Empty-state card used when a scope has no videos at all. v6.0 — an
+ * optional action button (the home feed offers a one-tap library rescan
+ * instead of sending the user digging through tabs). */
+export function EmptyScopeCard({
+  message,
+  actionLabel,
+  onAction,
+}: {
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}): React.JSX.Element {
   return (
     <View style={styles.container}>
       <Text style={styles.emptyText}>{message}</Text>
+      {actionLabel != null && onAction != null ? (
+        <Pressable
+          style={styles.secondaryButton}
+          onPress={onAction}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+        >
+          <Text style={styles.secondaryText}>{actionLabel}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

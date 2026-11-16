@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { Icon, type IconName } from '@/ui/Icon';
 import { unseenBadgeLabel, useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
+import { hapticSelect } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, withAlpha } from '@/ui/theme';
@@ -47,6 +48,9 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
             <Pressable
               key={route.key}
               onPress={() => {
+                // v6.0 — a subtle tick on every tab change (respects the
+                // haptics setting); the Videos re-press refresh adds it too.
+                hapticSelect();
                 // v6.0 — pressing the Videos tab while ALREADY on it refreshes
                 // the library and restarts the feed (user request). Pressing it
                 // from another tab is a plain switch, like before.

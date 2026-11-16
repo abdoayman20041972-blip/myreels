@@ -143,6 +143,7 @@ export const strings = {
 
   // (v6.0 — the download feature and all its strings were removed.)
   rescanDoneToast: 'تم فحص المكتبة',
+  rescanLibraryAction: 'فحص المكتبة الآن',
   syncFailedToast: 'تعذّر فحص المكتبة',
   syncBusyToast: 'الفحص قيد التنفيذ بالفعل',
 

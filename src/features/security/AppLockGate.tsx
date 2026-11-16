@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { isLockSuppressed, shouldLockOnResume } from '@/domain/lockLogic';
-import { pwLockRemainingMs } from '@/domain/vaultCrypto';
+import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -182,9 +182,7 @@ function AppLockPinScreen({
 
   // Seed + tick the lockout countdown (session state survives re-locks).
   useEffect(() => {
-    setLockRemainingMs(
-      pwLockRemainingMs(useSettingsStore.getState().appLockPinLockUntil, Date.now()),
-    );
+    setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
     setDigits('');
     setError(null);
   }, []);
@@ -193,9 +191,7 @@ function AppLockPinScreen({
       return undefined;
     }
     const timer = setInterval(() => {
-      setLockRemainingMs(
-        pwLockRemainingMs(useSettingsStore.getState().appLockPinLockUntil, Date.now()),
-      );
+      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
     }, 500);
     return () => clearInterval(timer);
   }, [locked]);
@@ -225,7 +221,7 @@ function AppLockPinScreen({
     }
     const next = useSettingsStore.getState().registerAppLockPinFailure();
     if (next.lockedUntil > 0) {
-      setLockRemainingMs(pwLockRemainingMs(next.lockedUntil, Date.now()));
+      setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
     }
     showError(strings.appPinWrong);
     setDigits('');
