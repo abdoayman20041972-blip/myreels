@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import {
+  RefreshControl,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { GestureType } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
@@ -41,6 +46,9 @@ type FeedListProps = {
   /** Screen-local player registry (sheet pause/resume + focus pause/resume). */
   players: PlayerRegistry;
   registerPlayer: (index: number, player: VideoPlayer | null) => void;
+  /** v6.0 — pull-to-refresh state + handler (library rescan + queue rebuild). */
+  refreshing: boolean;
+  onRefresh: () => void;
 };
 
 export function FeedList({
@@ -48,6 +56,8 @@ export function FeedList({
   onBack,
   players,
   registerPlayer,
+  refreshing,
+  onRefresh,
 }: FeedListProps): React.JSX.Element {
   const store = useFeedStoreInstance();
   const queue = useFeedStore((s) => s.queue);
@@ -177,6 +187,16 @@ export function FeedList({
             removeClippedSubviews
             showsVerticalScrollIndicator={false}
             scrollEnabled={scrollEnabled}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor="#FFFFFF"
+                colors={['#FFFFFF']}
+                progressBackgroundColor="#1C1C22"
+                progressViewOffset={12}
+              />
+            }
             onMomentumScrollEnd={onMomentumScrollEnd}
             initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
             style={{ backgroundColor: '#000000' }}

@@ -25,11 +25,13 @@ export function PlaybackGroup(): React.JSX.Element {
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
+  const autoScrollEnabled = useSettingsStore((s) => s.autoScrollEnabled);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
   const setHideWatched = useSettingsStore((s) => s.setHideWatched);
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
+  const setAutoScrollEnabled = useSettingsStore((s) => s.setAutoScrollEnabled);
 
   return (
     <SettingsSection title={strings.playbackSection}>
@@ -56,6 +58,16 @@ export function PlaybackGroup(): React.JSX.Element {
         variant="switch"
         value={hideWatched}
         onValueChange={(next) => void setHideWatched(next)}
+      />
+      {/* v6.0 — auto-scroll: advance to the next reel when the current one
+          ends instead of looping it. */}
+      <SettingRow
+        icon="arrow-down-circle-outline"
+        label={strings.autoScrollSetting}
+        hint={strings.autoScrollSettingHint}
+        variant="switch"
+        value={autoScrollEnabled}
+        onValueChange={(next) => void setAutoScrollEnabled(next)}
       />
       <SettingRow
         icon="speedometer"

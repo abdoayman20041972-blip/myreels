@@ -13,12 +13,18 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 /** What the prompt is being used for. */
 export type PasswordPromptMode = 'verify' | 'set' | 'change' | 'remove';
 
+/** v6.0 — which secret the prompt edits: the hidden-folder password (the
+ * original owner) or the app-lock PIN. */
+export type PasswordPromptTarget = 'hidden' | 'app';
+
 type PasswordPromptProps = {
   visible: boolean;
   mode: PasswordPromptMode;
   onClose: () => void;
   /** Called once the flow completes; true = the action succeeded. */
   onDone: (ok: boolean) => void;
+  /** v6.0 — hidden-folder password (default) or app-lock PIN. */
+  target?: PasswordPromptTarget;
 };
 
 const MIN_LENGTH = 4;
@@ -34,8 +40,10 @@ const MIN_LENGTH = 4;
  * The «نسيت كلمة السر؟» link runs the device biometric/PIN; on success the
  * user may set a NEW password directly (or finish the removal).
  */
-export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromptProps): React.JSX.Element {
+export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidden' }: PasswordPromptProps): React.JSX.Element {
   const accent = useAccent();
+  const isApp = target === 'app';
+  const maxLength = isApp ? 4 : 32;
   const [step, setStep] = useState<'entry' | 'new'>('entry');
   const [value, setValue] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -58,9 +66,14 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     // Seed the countdown from the session store (a lock survives closing
     // and reopening the sheet — that is the point of a lockout).
     setLockRemainingMs(
-      pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
+      pwLockRemainingMs(
+        isApp
+          ? useSettingsStore.getState().appLockPinLockUntil
+          : useSettingsStore.getState().hiddenPwLockUntil,
+        Date.now(),
+      ),
     );
-  }, [visible, mode]);
+  }, [visible, mode, isApp]);
 
   // Countdown ticker — one interval while locked, none when free.
   const lockedNow = lockRemainingMs > 0;
@@ -70,11 +83,16 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     }
     const timer = setInterval(() => {
       setLockRemainingMs(
-        pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
+        pwLockRemainingMs(
+          isApp
+            ? useSettingsStore.getState().appLockPinLockUntil
+            : useSettingsStore.getState().hiddenPwLockUntil,
+          Date.now(),
+        ),
       );
     }, 500);
     return () => clearInterval(timer);
-  }, [lockedNow]);
+  }, [lockedNow, isApp]);
 
   const showError = (message: string) => {
     setError(message);
@@ -100,26 +118,38 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       return;
     }
     setBusy(true);
-    const ok = await useSettingsStore.getState().verifyHiddenPassword(pw);
+    const ok = isApp
+      ? await useSettingsStore.getState().verifyAppLockPin(pw)
+      : await useSettingsStore.getState().verifyHiddenPassword(pw);
     setBusy(false);
     if (!ok) {
       // v4.2 — register the miss; the 5th consecutive one engages the 30s
       // cooldown (stored in the session state, so closing the sheet does
       // not reset the attempt counter).
-      const next = useSettingsStore.getState().registerHiddenPwFailure();
+      const next = isApp
+        ? useSettingsStore.getState().registerAppLockPinFailure()
+        : useSettingsStore.getState().registerHiddenPwFailure();
       if (next.lockedUntil > 0) {
         setLockRemainingMs(pwLockRemainingMs(next.lockedUntil, Date.now()));
       }
       showError(strings.wrongPassword);
       return;
     }
-    useSettingsStore.getState().resetHiddenPwFailures();
+    if (isApp) {
+      useSettingsStore.getState().resetAppLockPinFailures();
+    } else {
+      useSettingsStore.getState().resetHiddenPwFailures();
+    }
     setLockRemainingMs(0);
     if (mode === 'verify') {
       finish(true);
     } else if (mode === 'remove') {
       setBusy(true);
-      await useSettingsStore.getState().clearHiddenPassword();
+      if (isApp) {
+        await useSettingsStore.getState().clearAppLockPin();
+      } else {
+        await useSettingsStore.getState().clearHiddenPassword();
+      }
       setBusy(false);
       finish(true);
     } else {
@@ -134,8 +164,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const submitNew = async () => {
     const pw = value.trim();
     const pw2 = confirm.trim();
-    if (pw.length < MIN_LENGTH) {
-      showError(strings.passwordTooShort);
+    if (isApp ? !/^\d{4}$/.test(pw) : pw.length < MIN_LENGTH) {
+      showError(isApp ? strings.appPinMustBe4 : strings.passwordTooShort);
       return;
     }
     if (pw !== pw2) {
@@ -143,7 +173,11 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       return;
     }
     setBusy(true);
-    await useSettingsStore.getState().setHiddenPassword(pw);
+    if (isApp) {
+      await useSettingsStore.getState().setAppLockPin(pw);
+    } else {
+      await useSettingsStore.getState().setHiddenPassword(pw);
+    }
     setBusy(false);
     finish(true);
   };
@@ -159,7 +193,11 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     if (mode === 'verify' || mode === 'remove') {
       if (mode === 'remove') {
         setBusy(true);
-        await useSettingsStore.getState().clearHiddenPassword();
+        if (isApp) {
+          await useSettingsStore.getState().clearAppLockPin();
+        } else {
+          await useSettingsStore.getState().clearHiddenPassword();
+        }
         setBusy(false);
       }
       finish(true);
@@ -179,7 +217,21 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       <View ref={wrapRef} style={[styles.wrap, { paddingBottom: lift }]}>
         <SheetHandle />
         <Text style={styles.title}>
-          {mode === 'set' ? strings.setPassword : mode === 'change' ? strings.changePassword : mode === 'remove' ? strings.removePassword : strings.hiddenPassword}
+          {isApp
+            ? mode === 'set'
+              ? strings.appPinSet
+              : mode === 'change'
+                ? strings.appPinChange
+                : mode === 'remove'
+                  ? strings.appPinRemove
+                  : strings.appPinEnter
+            : mode === 'set'
+              ? strings.setPassword
+              : mode === 'change'
+                ? strings.changePassword
+                : mode === 'remove'
+                  ? strings.removePassword
+                  : strings.hiddenPassword}
         </Text>
         <Animated.View style={{ transform: [{ translateX: shake }] }}>
           <TextInput
@@ -189,13 +241,13 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
               setValue(t);
               setError(null);
             }}
-            placeholder={isEntry ? strings.enterPassword : strings.setPassword}
+            placeholder={isEntry ? (isApp ? strings.appPinEnter : strings.enterPassword) : isApp ? strings.appPinSet : strings.setPassword}
             placeholderTextColor={colors.textSecondary}
             secureTextEntry
             keyboardType="number-pad"
             autoCorrect={false}
             autoCapitalize="none"
-            maxLength={32}
+            maxLength={maxLength}
             editable={!busy}
             accessibilityLabel={isEntry ? strings.enterPassword : strings.setPassword}
           />
@@ -213,7 +265,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
               keyboardType="number-pad"
               autoCorrect={false}
               autoCapitalize="none"
-              maxLength={32}
+              maxLength={maxLength}
               editable={!busy}
               accessibilityLabel={strings.confirmPassword}
             />

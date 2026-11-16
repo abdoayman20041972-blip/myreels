@@ -28,6 +28,12 @@ export const SETTINGS_KEYS = {
   edgeGesturesEnabled: 'edge_gestures_enabled',
   // v4.2 — super security: FLAG_SECURE screenshot blocking (default ON)
   blockScreenshots: 'block_screenshots',
+  // v6.0 — auto-scroll to the next reel when a video ends (default OFF)
+  autoScrollEnabled: 'auto_scroll_enabled',
+  // v6.0 — app-lock PIN (4 digits, PBKDF2 salt + hash; separate from the
+  // hidden-folder password)
+  appLockPinSalt: 'app_lock_pin_salt',
+  appLockPinHash: 'app_lock_pin_hash',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
   // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery

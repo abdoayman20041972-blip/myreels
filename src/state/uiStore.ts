@@ -26,6 +26,10 @@ type UiState = {
    *  AppState 'active' event arrives a moment AFTER the dialog's promise
    *  resolves, so the flag alone is not enough. Memory only. */
   lockSuppressedUntil: number;
+  /** v6.0: timestamp of the last «press the Videos tab again to refresh»
+   *  request. The home feed watches it and re-syncs + rebuilds on change.
+   *  Memory only. */
+  videosRefreshAt: number;
 
   toggleCleanMode: () => void;
   setCleanMode: (on: boolean) => void;
@@ -36,6 +40,8 @@ type UiState = {
   setShareBusy: (busy: boolean) => void;
   setHiddenUnlocked: (unlocked: boolean) => void;
   setSystemDialogActive: (active: boolean) => void;
+  /** v6.0 — bumps videosRefreshAt (tab re-press refresh signal). */
+  requestVideosRefresh: () => void;
 };
 
 let toastCounter = 0;
@@ -49,6 +55,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   hiddenUnlocked: false,
   systemDialogActive: false,
   lockSuppressedUntil: 0,
+  videosRefreshAt: 0,
 
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
@@ -65,6 +72,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setShareBusy: (busy) => set({ shareBusy: busy }),
 
   setHiddenUnlocked: (unlocked) => set({ hiddenUnlocked: unlocked }),
+
+  requestVideosRefresh: () => set({ videosRefreshAt: Date.now() }),
 
   // Clearing the flag arms the grace window: the AppState 'active' event that
   // follows a closing system dialog can land a tick after the dialog promise

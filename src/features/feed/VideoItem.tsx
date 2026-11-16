@@ -15,6 +15,7 @@ import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
+import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
@@ -73,6 +74,7 @@ export const VideoItem = memo(function VideoItem({
   const commentCount = useLibraryStore((s) => s.commentCounts[videoId] ?? 0);
   const muted = useSettingsStore((s) => s.muted);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
+  const autoScrollEnabled = useSettingsStore((s) => s.autoScrollEnabled);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
@@ -124,7 +126,9 @@ export const VideoItem = memo(function VideoItem({
   const player = useVideoPlayer(
     video ? { uri: video.uri } : null,
     (p) => {
-      p.loop = true;
+      // v6.0 — loop only when auto-scroll is OFF: with it ON the player
+      // parks at the end and the timeUpdate listener advances the feed.
+      p.loop = !useSettingsStore.getState().autoScrollEnabled;
       p.muted = useSettingsStore.getState().muted;
       p.preservesPitch = true;
       p.timeUpdateEventInterval = 0.5;
@@ -135,6 +139,23 @@ export const VideoItem = memo(function VideoItem({
       p.bufferOptions = bufferPolicyForDuration(video ? video.duration_ms : 0);
     },
   );
+
+  // v6.0 — auto-scroll latch: fires the skip ONCE per video end; a seek back
+  // (or a new activation) re-arms it so a replay can advance again.
+  const advanceFiredRef = useRef(false);
+  const isActiveRef = useRef(isActive);
+  useEffect(() => {
+    isActiveRef.current = isActive;
+    if (isActive) {
+      advanceFiredRef.current = false;
+    }
+  }, [isActive]);
+  // The timeUpdate listener's effect re-runs only on [player]; onSkip must
+  // ride a ref so a stale closure never swallows an advance.
+  const onSkipRef = useRef(onSkip);
+  useEffect(() => {
+    onSkipRef.current = onSkip;
+  }, [onSkip]);
 
   // Register/unregister for sheet pause/resume control.
   useEffect(() => {
@@ -197,9 +218,31 @@ export const VideoItem = memo(function VideoItem({
     const playingSub = player.addListener('playingChange', ({ isPlaying: playing }) => {
       setIsPlaying(playing);
     });
+    // v6.0 — auto-scroll end detection: the player's last timeUpdate before
+    // parking at the end can land ~0.5s short, so the domain tolerance covers
+    // a full interval. The latch guarantees exactly one skip per video end.
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const duration = Number.isFinite(player.duration) ? player.duration : 0;
+      if (shouldResetAdvanceLatch(currentTime, duration)) {
+        advanceFiredRef.current = false;
+      }
+      if (
+        shouldAutoAdvance(
+          useSettingsStore.getState().autoScrollEnabled,
+          isActiveRef.current,
+          advanceFiredRef.current,
+          currentTime,
+          duration,
+        )
+      ) {
+        advanceFiredRef.current = true;
+        onSkipRef.current();
+      }
+    });
     return () => {
       statusSub.remove();
       playingSub.remove();
+      timeSub.remove();
     };
   }, [player]);
 
@@ -217,6 +260,7 @@ export const VideoItem = memo(function VideoItem({
     setStalled(false);
     setTrackSize(null);
     resumedRef.current = false;
+    advanceFiredRef.current = false; // v6.0 — a fresh video can auto-advance
     heartOpacity.setValue(0); // Phase 5: never leak a burst into the next video
   }, [videoId, heartOpacity]);
 
@@ -243,7 +287,8 @@ export const VideoItem = memo(function VideoItem({
       // Re-apply the creation props too: a source replace (app-only toggle)
       // must not leave a stale loop/pitch/update-interval/buffer policy
       // behind. v4.1: the buffer policy follows the (possibly changed) row.
-      player.loop = true;
+      // v6.0: the loop flag follows the live auto-scroll setting.
+      player.loop = !useSettingsStore.getState().autoScrollEnabled;
       player.preservesPitch = true;
       player.timeUpdateEventInterval = 0.5;
       player.bufferOptions = bufferPolicyForDuration(video.duration_ms);
@@ -257,6 +302,14 @@ export const VideoItem = memo(function VideoItem({
   }, [isActive, locked, player, videoId, video?.uri, effectiveRate]);
 
   // Live updates: speed (per video or global default) + global mute (plan 5.8/5.9).
+  // v6.0 — live loop updates: flipping auto-scroll mid-playback takes effect
+  // immediately (no need to leave and re-enter the feed).
+  useEffect(() => {
+    if (player) {
+      player.loop = !autoScrollEnabled;
+    }
+  }, [player, autoScrollEnabled]);
+
   useEffect(() => {
     if (player && isActive) {
       player.playbackRate = effectiveRate;

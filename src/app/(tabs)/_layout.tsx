@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Icon, type IconName } from '@/ui/Icon';
 import { unseenBadgeLabel, useLibraryStore } from '@/state/libraryStore';
+import { useUiStore } from '@/state/uiStore';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, withAlpha } from '@/ui/theme';
@@ -45,7 +46,15 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
           return (
             <Pressable
               key={route.key}
-              onPress={() => navigateToTab(route.key)}
+              onPress={() => {
+                // v6.0 — pressing the Videos tab while ALREADY on it refreshes
+                // the library and restarts the feed (user request). Pressing it
+                // from another tab is a plain switch, like before.
+                if (route.name === 'index' && focused) {
+                  useUiStore.getState().requestVideosRefresh();
+                }
+                navigateToTab(route.key);
+              }}
               style={({ pressed }) => [
                 styles.tab,
                 focused && { backgroundColor: withAlpha(accent, 0.16) },

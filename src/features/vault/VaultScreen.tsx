@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,8 +9,8 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -93,13 +93,14 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const [pickerVisible, setPickerVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyProgress, setBusyProgress] = useState<{ done: number; total: number } | null>(null);
-  // v5.6 — the viewer tracks the OPEN PHOTO's uri (not the whole entry), so
-  // prev/next can walk the listing; the entry is derived from the entries
-  // list so a background refresh never leaves a stale object on screen.
-  const [viewerUri, setViewerUri] = useState<string | null>(null);
-  // v5.7 — «تكبير الصور»: while the photo is zoomed the nav chrome (arrows,
-  // counter, actions) hides so nothing sits on top of the dragged photo, and
-  // the swipe-to-navigate pan stays off.
+  // v6.0 — the viewer is a true horizontal PAGER opened at the tapped photo's
+  // INDEX: swipe-only navigation (the old arrows are gone), neighbor cells
+  // pre-decrypt through the decrypted-URI LRU so flipping feels instant, and
+  // the decrypt spinner sits OUTSIDE the photo frame (the frame itself stays
+  // a clean empty rounded surface while the photo unseals).
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // v6.0 — while the CURRENT photo is zoomed the pager does not scroll (the
+  // horizontal drag belongs to the photo pan, not to page flipping).
   const [viewerZoomed, setViewerZoomed] = useState(false);
   const migratedRef = useRef(false);
 
@@ -134,52 +135,34 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
   const unit = kind === 'images' ? strings.vaultImagesUnit : strings.vaultFilesUnit;
 
-  // ---- v5.6 — multi-photo viewer (derive + step) ----
-  const viewer = viewerUri ? (entries.find((e) => e.uri === viewerUri) ?? null) : null;
-  const viewerIndex = viewer ? entries.findIndex((e) => e.uri === viewer.uri) : -1;
-  const canPrev = viewerIndex > 0;
-  const canNext = viewerIndex >= 0 && viewerIndex < entries.length - 1;
+  // ---- v6.0 — the pager viewer ----
+  const window = useWindowDimensions();
+  const viewerOpen = viewerIndex != null && viewerIndex >= 0 && viewerIndex < entries.length;
+  const viewer = viewerOpen ? entries[viewerIndex] : null;
 
-  const stepViewer = useCallback(
-    (delta: number) => {
-      setViewerUri((current) => {
-        if (!current) {
-          return current;
-        }
-        const index = entries.findIndex((e) => e.uri === current);
-        const next = index + delta;
-        if (index < 0 || next < 0 || next >= entries.length) {
-          return current;
-        }
-        return entries[next].uri;
-      });
+  const openViewer = useCallback((index: number) => {
+    setViewerZoomed(false);
+    setViewerIndex(index);
+  }, []);
+
+  const closeViewer = useCallback(() => {
+    setViewerIndex(null);
+    setViewerZoomed(false);
+  }, []);
+
+  // Index tracking rides VIEWABILITY (RTL-safe — no contentOffset math): the
+  // item that covers more than half the width is "the photo you are looking
+  // at", and it flips the counter/actions/zoom-ownership as soon as it is
+  // crossed, mid-gesture.
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: Array<{ index?: number | null }> }) => {
+      const first = viewableItems[0];
+      if (first && first.index != null) {
+        setViewerIndex(first.index);
+      }
     },
-    [entries],
   );
-
-  // Swipe between photos. RTL convention: dragging the photo toward the
-  // RIGHT reveals the NEXT one (it sits to the left in an RTL flow); a drag
-  // toward the LEFT goes back. The failOffsetY keeps vertical panning out.
-  // v5.7: single-finger only (two fingers = a pinch on the photo) and
-  // disabled while zoomed so the pan belongs to the photo, not the pager.
-  const viewerPan = useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .enabled(!viewerZoomed)
-        .minPointers(1)
-        .maxPointers(1)
-        .activeOffsetX([-24, 24])
-        .failOffsetY([-18, 18])
-        .onEnd((event) => {
-          if (event.translationX > 60) {
-            stepViewer(1);
-          } else if (event.translationX < -60) {
-            stepViewer(-1);
-          }
-        }),
-    [stepViewer, viewerZoomed],
-  );
+  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 51 }).current;
 
   const finishImport = useCallback(() => {
     setBusy(false);
@@ -279,13 +262,24 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           onPress: () => {
             const removed = deleteVaultEntry(entry.uri);
             refresh(kind);
-            setViewerUri(null);
+            // v6.0 — keep the viewer open on the nearest surviving photo
+            // (clamped), close it when the vault emptied.
+            setViewerIndex((current) => {
+              if (current == null) {
+                return null;
+              }
+              const remaining = entries.length - 1;
+              if (remaining <= 0) {
+                return null;
+              }
+              return Math.min(current, remaining - 1);
+            });
             showToast(removed ? strings.vaultDeleteDoneToast : strings.vaultDeleteFailedToast);
           },
         },
       ]);
     },
-    [refresh, kind, showToast],
+    [refresh, kind, showToast, entries.length],
   );
 
   const exportEntry = useCallback(
@@ -294,7 +288,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       void exportVaultEntryToGallery(entry.uri).then((ok) => {
         setBusy(false);
         if (ok) {
-          setViewerUri(null);
           showToast(strings.vaultExportDoneToast);
         } else {
           showToast(strings.vaultExportFailedToast);
@@ -342,10 +335,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   // ---- grids ----
 
   const renderImageCell = useCallback(
-    ({ item }: { item: VaultEntry }) => (
+    ({ item, index }: { item: VaultEntry; index: number }) => (
       <Pressable
         style={styles.imageCell}
-        onPress={() => setViewerUri(item.uri)}
+        onPress={() => openViewer(index)}
         onLongPress={() => confirmDelete(item)}
         accessibilityRole="button"
         accessibilityLabel={item.filename}
@@ -353,7 +346,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         <VaultThumb entry={item} />
       </Pressable>
     ),
-    [confirmDelete],
+    [confirmDelete, openViewer],
   );
 
   const renderFileRow = useCallback(
@@ -462,78 +455,90 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
       {/* Fullscreen image viewer (private images). v4.2 — the photo is
           decrypted straight to an in-memory data URI; plaintext never hits
-          the disk. v5.6 — multi-photo: swipe (or the side arrows) walks the
-          listing, and a counter chip shows the position. The Modal carries
-          its own GestureHandlerRootView — RNGH gestures are dead inside a
-          native Modal without one. */}
-      <Modal visible={viewerUri != null} transparent animationType="fade" onRequestClose={() => setViewerUri(null)}>
+          the disk. v6.0 — SWIPE-ONLY horizontal pager: momentum flipping like
+          the system gallery, neighbor cells pre-decrypt through the LRU, the
+          decrypt spinner sits OUTSIDE the photo frame, and the pager freezes
+          while the current photo is zoomed. The Modal carries its own
+          GestureHandlerRootView — RNGH gestures are dead inside a native
+          Modal without one. */}
+      <Modal visible={viewerOpen} transparent animationType="fade" onRequestClose={closeViewer}>
         <GestureHandlerRootView style={styles.viewerRoot}>
-          <GestureDetector gesture={viewerPan}>
-            <View style={styles.viewerRoot}>
-              {viewer ? (
-                <VaultViewerImage entry={viewer} onZoomChange={setViewerZoomed} />
-              ) : null}
-              {viewer && entries.length > 1 && !viewerZoomed ? (
-                <View style={[styles.viewerCounter, { top: insets.top + spacing.md }]} pointerEvents="none">
-                  <Text style={styles.viewerCounterText}>
-                    {viewerIndex + 1} / {entries.length}
-                  </Text>
-                </View>
-              ) : null}
-              <Pressable
-                style={[styles.viewerClose, { top: insets.top + spacing.md }]}
-                onPress={() => setViewerUri(null)}
-                accessibilityRole="button"
-                accessibilityLabel={strings.close}
-              >
-                <Icon name="close" size={26} color={colors.text} />
-              </Pressable>
-              {/* v5.6 — prev/next arrows (RTL: previous sits on the right,
-                  next on the left), hidden at the ends / for a single photo.
-                  v5.7: hidden while zoomed — the whole surface belongs to the
-                  dragged photo then. */}
-              {canPrev && !viewerZoomed ? (
-                <Pressable
-                  style={[styles.viewerArrow, styles.viewerArrowStart, { top: '50%' }]}
-                  onPress={() => stepViewer(-1)}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.vaultViewerPrev}
-                >
-                  <Icon name="chevron-forward" size={26} color={colors.text} />
-                </Pressable>
-              ) : null}
-              {canNext && !viewerZoomed ? (
-                <Pressable
-                  style={[styles.viewerArrow, styles.viewerArrowEnd, { top: '50%' }]}
-                  onPress={() => stepViewer(1)}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.vaultViewerNext}
-                >
-                  <Icon name="chevron-back" size={26} color={colors.text} />
-                </Pressable>
-              ) : null}
-              {viewer && !viewerZoomed ? (
-                <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
-                  <Pressable
-                    style={styles.viewerButton}
-                    onPress={() => exportEntry(viewer)}
-                    accessibilityRole="button"
-                  >
-                    <Icon name="share-social" size={20} color={colors.text} />
-                    <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[styles.viewerButton, styles.viewerButtonDestructive]}
-                    onPress={() => confirmDelete(viewer)}
-                    accessibilityRole="button"
-                  >
-                    <Icon name="trash-outline" size={20} color={colors.text} />
-                    <Text style={styles.viewerButtonText}>{strings.delete}</Text>
-                  </Pressable>
-                </View>
-              ) : null}
+          {viewerOpen && viewerIndex != null ? (
+            <FlatList
+              data={entries}
+              keyExtractor={(item) => item.uri}
+              renderItem={({ item, index }) => (
+                <VaultViewerCell
+                  entry={item}
+                  isActive={index === viewerIndex}
+                  width={window.width}
+                  onZoomChange={setViewerZoomed}
+                />
+              )}
+              horizontal
+              pagingEnabled
+              snapToAlignment="start"
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              // The neighbors pre-render (and pre-decrypt) one screen ahead:
+              // flipping to them is instant, and going back hits the LRU.
+              initialNumToRender={1}
+              maxToRenderPerBatch={2}
+              windowSize={3}
+              initialScrollIndex={viewerIndex}
+              getItemLayout={(_data, index) => ({
+                length: window.width,
+                offset: window.width * index,
+                index,
+              })}
+              onScrollToIndexFailed={(info) => {
+                // A delete can momentarily shrink the data under the pager;
+                // clamp instead of crashing.
+                const clamped = Math.min(info.index, Math.max(0, entries.length - 1));
+                setViewerIndex(clamped);
+              }}
+              onViewableItemsChanged={onViewableItemsChangedRef.current}
+              viewabilityConfig={viewabilityConfigRef}
+              scrollEnabled={!viewerZoomed}
+              style={styles.viewerPager}
+              extraData={viewerIndex}
+            />
+          ) : null}
+          {viewer && entries.length > 1 && !viewerZoomed ? (
+            <View style={[styles.viewerCounter, { top: insets.top + spacing.md }]} pointerEvents="none">
+              <Text style={styles.viewerCounterText}>
+                {viewerIndex! + 1} / {entries.length}
+              </Text>
             </View>
-          </GestureDetector>
+          ) : null}
+          <Pressable
+            style={[styles.viewerClose, { top: insets.top + spacing.md }]}
+            onPress={closeViewer}
+            accessibilityRole="button"
+            accessibilityLabel={strings.close}
+          >
+            <Icon name="close" size={26} color={colors.text} />
+          </Pressable>
+          {viewer && !viewerZoomed ? (
+            <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
+              <Pressable
+                style={styles.viewerButton}
+                onPress={() => exportEntry(viewer)}
+                accessibilityRole="button"
+              >
+                <Icon name="share-social" size={20} color={colors.text} />
+                <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.viewerButton, styles.viewerButtonDestructive]}
+                onPress={() => confirmDelete(viewer)}
+                accessibilityRole="button"
+              >
+                <Icon name="trash-outline" size={20} color={colors.text} />
+                <Text style={styles.viewerButtonText}>{strings.delete}</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </GestureHandlerRootView>
       </Modal>
 
@@ -606,16 +611,21 @@ function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
   return <Image source={{ uri }} style={styles.imageThumb} resizeMode="cover" />;
 }
 
-/** v4.2 — fullscreen photo with in-memory decryption + a spinner while it
- *  works (a 10MP photo takes a moment to unseal). v5.7 — the rendered photo
- *  is a ZoomableImage: pinch 1x-4x anchored at the fingers, clamped pan,
- *  double-tap toggle (domain/imageZoom.ts owns the math). */
-function VaultViewerImage({
+/** v6.0 — one pager cell: decrypts its photo (via the shared LRU) and owns
+ * its zoom surface. While decrypting, the frame stays a CLEAN empty rounded
+ * surface and a small spinner sits BELOW it — outside the photo frame, as
+ * requested. Only the ACTIVE cell reports zoom state to the pager (the
+ * neighbors are pre-decrypt dummies until they become active). */
+function VaultViewerCell({
   entry,
+  isActive,
+  width,
   onZoomChange,
 }: {
   entry: VaultEntry;
-  onZoomChange?: (zoomed: boolean) => void;
+  isActive: boolean;
+  width: number;
+  onZoomChange: (zoomed: boolean) => void;
 }): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
 
@@ -638,16 +648,23 @@ function VaultViewerImage({
     };
   }, [entry.uri]);
 
-  if (!uri) {
-    return (
-      <View style={[styles.viewerImage, styles.thumbLoading]}>
-        <ActivityIndicator size="large" color={colors.textSecondary} />
-      </View>
-    );
-  }
   return (
-    <View style={styles.viewerImage}>
-      <ZoomableImage uri={uri} photoKey={entry.uri} onZoomChange={onZoomChange} />
+    <View style={[styles.viewerCell, { width }]}>
+      <View style={styles.viewerFrame}>
+        {uri ? (
+          <ZoomableImage
+            uri={uri}
+            photoKey={entry.uri}
+            onZoomChange={isActive ? onZoomChange : undefined}
+          />
+        ) : (
+          <View style={styles.viewerFrameEmpty} />
+        )}
+      </View>
+      {/* The decrypt indicator — OUTSIDE the photo frame (below it). */}
+      <View style={styles.viewerLoadingRow} pointerEvents="none">
+        {uri ? null : <ActivityIndicator size="small" color={colors.textSecondary} />}
+      </View>
     </View>
   );
 }
@@ -794,6 +811,35 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.97)',
   },
+  /** v6.0 — the horizontal swipe pager. */
+  viewerPager: {
+    flex: 1,
+  },
+  viewerCell: {
+    flex: 1,
+  },
+  /** v6.0 — the photo's rounded frame; while the photo unseals it stays a
+   *  clean dark surface (the spinner lives BELOW, outside the frame). */
+  viewerFrame: {
+    flex: 1,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xl + 28,
+    marginBottom: spacing.xs,
+    borderRadius: radius.card,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  viewerFrameEmpty: {
+    flex: 1,
+  },
+  /** v6.0 — the decrypt spinner row, OUTSIDE the frame (below it). */
+  viewerLoadingRow: {
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   /** v5.6 — position chip "3 / 12" (digits stay LTR under the RTL locale). */
   viewerCounter: {
     position: 'absolute',
@@ -810,24 +856,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     direction: 'ltr',
-  },
-  /** v5.6 — the side navigation arrows. */
-  viewerArrow: {
-    position: 'absolute',
-    width: hitTarget,
-    height: hitTarget,
-    borderRadius: 24,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  viewerArrowStart: {
-    start: spacing.sm,
-  },
-  viewerArrowEnd: {
-    end: spacing.sm,
   },
   viewerImage: {
     flex: 1,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useLockStore } from '@/state/lockStore';
 import { useUiStore } from '@/state/uiStore';
@@ -40,6 +40,7 @@ export function PrivacyGroup(): React.JSX.Element {
   const hiddenPwHash = useSettingsStore((s) => s.hiddenPwHash);
   const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
   const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
+  const appLockPinHash = useSettingsStore((s) => s.appLockPinHash);
 
   const setAppLockEnabled = useSettingsStore((s) => s.setAppLockEnabled);
   const setLockTimeoutSec = useSettingsStore((s) => s.setLockTimeoutSec);
@@ -53,6 +54,10 @@ export function PrivacyGroup(): React.JSX.Element {
   const [migrating, setMigrating] = useState<{ done: number; total: number } | null>(null);
 
   const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
+  // v6.0 — app-lock PIN flows (set / change / remove / verify-on-disable).
+  const [pinMode, setPinMode] = useState<PasswordPromptMode | null>(null);
+  // Pending "enable the lock once the PIN is set" continuation.
+  const enableAfterPinRef = useRef(false);
 
   const plainVaultCount =
     vaultImages.filter((e) => !e.encrypted).length + vaultFiles.filter((e) => !e.encrypted).length;
@@ -85,23 +90,36 @@ export function PrivacyGroup(): React.JSX.Element {
     }
   };
 
-  // ── App lock toggle: enabling/disabling both require a biometric proof. ──
+  // ── App lock toggle: enabling/disabling require proof — biometric when
+  // the device has any, otherwise (v6.0) the app-lock PIN itself: on devices
+  // without biometrics the lock can now be enabled by setting a 4-digit PIN. ──
   const toggleAppLock = async (next: boolean) => {
+    const available = await isBiometricAvailable();
     if (next) {
-      const available = await isBiometricAvailable();
-      if (!available) {
-        showToast(strings.lockNotAvailable);
-        return;
-      }
-      const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
-      if (ok) {
+      if (available) {
+        const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
+        if (ok) {
+          await setAppLockEnabled(true);
+        }
+      } else if (useSettingsStore.getState().appLockPinHash != null) {
+        // No biometrics, but a PIN exists: the PIN pad IS the proof.
         await setAppLockEnabled(true);
+      } else {
+        // No biometrics and no PIN: walk the user through setting a PIN first,
+        // then enable the lock automatically.
+        enableAfterPinRef.current = true;
+        setPinMode('set');
       }
     } else {
-      const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
-      if (ok) {
-        await setAppLockEnabled(false);
-        useLockStore.getState().setLocked(false);
+      if (available) {
+        const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
+        if (ok) {
+          await setAppLockEnabled(false);
+          useLockStore.getState().setLocked(false);
+        }
+      } else {
+        // PIN-only device: verify the PIN before turning the lock off.
+        setPinMode('verify');
       }
     }
   };
@@ -125,6 +143,33 @@ export function PrivacyGroup(): React.JSX.Element {
             options={LOCK_TIMEOUT_OPTIONS}
             selected={lockTimeoutSec}
             onSelect={(sec) => void setLockTimeoutSec(sec as 0 | 30 | 60 | 300)}
+          />
+        ) : null}
+        {/* v6.0 — the app-lock PIN: an alternative unlock method that also
+            enables the lock on devices WITHOUT biometrics. */}
+        {appLockPinHash == null ? (
+          <SettingRow
+            icon="keypad-outline"
+            label={strings.appLockPinSetting}
+            hint={strings.appLockPinSettingHint}
+            variant="action"
+            onPress={() => setPinMode('set')}
+          />
+        ) : (
+          <SettingRow
+            icon="keypad-outline"
+            label={strings.appLockPinSetting}
+            hint={strings.appLockPinSettingHint}
+            variant="action"
+            onPress={() => setPinMode('change')}
+          />
+        )}
+        {appLockPinHash != null ? (
+          <SettingRow
+            icon="close-circle-outline"
+            label={strings.appPinRemove}
+            variant="danger"
+            onPress={() => setPinMode('remove')}
           />
         ) : null}
         <SettingRow
@@ -234,6 +279,36 @@ export function PrivacyGroup(): React.JSX.Element {
           setPwMode(null);
           if (ok) {
             showToast(strings.confirm);
+          }
+        }}
+      />
+      {/* v6.0 — app-lock PIN flows (set / change / remove / verify). */}
+      <PasswordPrompt
+        visible={pinMode != null}
+        mode={pinMode ?? 'set'}
+        target="app"
+        onClose={() => {
+          enableAfterPinRef.current = false;
+          setPinMode(null);
+        }}
+        onDone={(ok) => {
+          const finishingEnable = enableAfterPinRef.current;
+          const finishingMode = pinMode;
+          enableAfterPinRef.current = false;
+          setPinMode(null);
+          if (ok) {
+            if (finishingEnable) {
+              // The "no biometrics, no PIN" path: the PIN was just set —
+              // turn the lock on now.
+              void setAppLockEnabled(true);
+            } else if (finishingMode === 'verify') {
+              // Disabling on a PIN-only device: the PIN just checked out.
+              void setAppLockEnabled(false).then(() => {
+                useLockStore.getState().setLocked(false);
+              });
+            } else {
+              showToast(strings.confirm);
+            }
           }
         }}
       />

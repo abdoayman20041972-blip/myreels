@@ -89,6 +89,14 @@ type SettingsState = {
    *  (password prompt stays as the fallback). */
   hiddenBiometricUnlock: boolean;
 
+  // v6.0 — app-lock PIN (works WITH or WITHOUT biometrics)
+  /** PBKDF2 salt + hash of the app-lock PIN (4 digits). Null = no PIN. */
+  appLockPinSalt: string | null;
+  appLockPinHash: string | null;
+  /** Session-only wrong-PIN lockout for the lock screen (5 fails → 30s). */
+  appLockPinFails: number;
+  appLockPinLockUntil: number;
+
   // v2.2 — daily deletion
   /** When ON: at the first app open of each day, fully-watched videos are
    *  deleted from the DEVICE gallery (library rows survive as missing). */
@@ -102,6 +110,10 @@ type SettingsState = {
   /** v4.2 — super security: FLAG_SECURE blocks screenshots/recording of the
    * app (default ON). Persisted. */
   blockScreenshots: boolean;
+
+  /** v6.0 — auto-scroll: when ON, a video that ends advances the feed to the
+   *  next item instead of looping. Persisted, default OFF. */
+  autoScrollEnabled: boolean;
 
   /** v4.2 — session-only hidden-password lockout (super security): wrong
    * attempts + the cooldown deadline. Never persisted. */
@@ -129,10 +141,19 @@ type SettingsState = {
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
   setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
+  setAutoScrollEnabled: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
   verifyHiddenPassword: (pw: string) => Promise<boolean>;
+
+  /** v6.0 — app-lock PIN lifecycle. The PIN is exactly 4 digits. */
+  setAppLockPin: (pin: string) => Promise<boolean>;
+  clearAppLockPin: () => Promise<void>;
+  verifyAppLockPin: (pin: string) => Promise<boolean>;
+  /** Records a wrong PIN; returns the new lockout state (5th miss = 30s). */
+  registerAppLockPinFailure: () => PwLockoutState;
+  resetAppLockPinFailures: () => void;
   setBlockScreenshots: (on: boolean) => Promise<void>;
   /** v4.2 — records a WRONG hidden-password attempt; returns the new lockout
    * state (engages the 30s cooldown at the 5th consecutive miss). */
@@ -170,11 +191,17 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hiddenPwHash: null,
   hiddenBiometricUnlock: true,
 
+  appLockPinSalt: null,
+  appLockPinHash: null,
+  appLockPinFails: 0,
+  appLockPinLockUntil: 0,
+
   dailyDeleteEnabled: false,
 
   edgeGesturesEnabled: true,
 
   blockScreenshots: true, // v4.2 — super security default: ON
+  autoScrollEnabled: false, // v6.0 — default OFF
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
@@ -206,6 +233,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteRaw,
       edgeGesturesRaw,
       blockScreenshotsRaw,
+      autoScrollRaw,
+      appPinSaltRaw,
+      appPinHashRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -224,6 +254,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
+      getSetting(db, SETTINGS_KEYS.autoScrollEnabled),
+      getSetting(db, SETTINGS_KEYS.appLockPinSalt),
+      getSetting(db, SETTINGS_KEYS.appLockPinHash),
     ]);
     set({
       hydrated: true,
@@ -241,9 +274,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       showFilename: filenameRaw !== '0',
       progressThickness: parseThickness(thicknessRaw),
       hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
+      appLockPinSalt: appPinSaltRaw || null,
+      appLockPinHash: appPinHashRaw || null,
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
+      autoScrollEnabled: autoScrollRaw === '1', // v6.0 — default OFF
     });
   },
 
@@ -357,6 +393,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await setSetting(db, SETTINGS_KEYS.edgeGesturesEnabled, on ? '1' : '0');
   },
 
+  setAutoScrollEnabled: async (on) => {
+    set({ autoScrollEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.autoScrollEnabled, on ? '1' : '0');
+  },
+
   setHiddenPassword: async (pw) => {
     const trimmed = pw.trim();
     if (trimmed.length < 4) {
@@ -413,6 +455,51 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   resetHiddenPwFailures: () => {
     set({ hiddenPwFails: 0, hiddenPwLockUntil: 0 });
+  },
+
+  // v6.0 — app-lock PIN lifecycle (4 digits, PBKDF2, same KDF as the hidden
+  // password but a SEPARATE salt+hash so the two secrets stay independent).
+  setAppLockPin: async (pin) => {
+    const trimmed = pin.trim();
+    if (!/^\d{4}$/.test(trimmed)) {
+      return false; // the app-lock PIN is EXACTLY 4 digits
+    }
+    const { salt, hash } = await hashPassword(trimmed);
+    set({ appLockPinSalt: salt, appLockPinHash: hash, appLockPinFails: 0, appLockPinLockUntil: 0 });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockPinSalt, salt);
+    await setSetting(db, SETTINGS_KEYS.appLockPinHash, hash);
+    return true;
+  },
+
+  clearAppLockPin: async () => {
+    set({ appLockPinSalt: null, appLockPinHash: null, appLockPinFails: 0, appLockPinLockUntil: 0 });
+    const db = await openDatabase();
+    await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
+  },
+
+  verifyAppLockPin: async (pin) => {
+    const { appLockPinSalt, appLockPinHash } = get();
+    if (appLockPinSalt == null || appLockPinHash == null) {
+      return false;
+    }
+    const result = await verifyPassword(pin.trim(), appLockPinSalt, appLockPinHash);
+    return result.ok;
+  },
+
+  registerAppLockPinFailure: () => {
+    const current: PwLockoutState = {
+      fails: get().appLockPinFails,
+      lockedUntil: get().appLockPinLockUntil,
+    };
+    const next = nextPwLockoutState(current, Date.now(), false);
+    set({ appLockPinFails: next.fails, appLockPinLockUntil: next.lockedUntil });
+    return next;
+  },
+
+  resetAppLockPinFailures: () => {
+    set({ appLockPinFails: 0, appLockPinLockUntil: 0 });
   },
 }));
 

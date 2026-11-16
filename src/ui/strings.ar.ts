@@ -112,6 +112,9 @@ export const strings = {
   hapticsSettingHint: 'اهتزاز خفيف عند الإعجاب والمشاركة والاختيار',
   hideWatchedSetting: 'إخفاء المشاهدة',
   hideWatchedSettingHint: 'عرض غير المشاهدة فقط في الفيد الرئيسي',
+  // v6.0 — auto-scroll (advance to the next reel on end)
+  autoScrollSetting: 'التمرير التلقائي',
+  autoScrollSettingHint: 'الانتقال تلقائيًا للفيديو التالي عند انتهاء الحالي بدل تكراره',
   defaultSpeedSetting: 'السرعة الافتراضية',
   defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
@@ -196,6 +199,17 @@ export const strings = {
   passwordsDontMatch: 'كلمتا السر غير متطابقتين',
   wrongPassword: 'كلمة السر غير صحيحة',
   forgotPassword: 'نسيت كلمة السر؟',
+  // v6.0 — app-lock PIN (works with or without biometrics)
+  appLockPinSetting: 'رمز قفل التطبيق',
+  appLockPinSettingHint: 'رمز من 4 أرقام لفتح التطبيق — يعمل مع البصمة أو بدلها على الأجهزة بلا بصمة',
+  appPinEnter: 'أدخل رمز القفل',
+  appPinSet: 'تعيين رمز القفل (4 أرقام)',
+  appPinChange: 'تغيير رمز القفل',
+  appPinRemove: 'إزالة رمز القفل',
+  appPinMustBe4: 'الرمز يجب أن يكون 4 أرقام بالضبط',
+  appPinWrong: 'الرمز غير صحيح',
+  appPinUnlock: 'فتح',
+  appPinDeleteDigit: 'حذف رقم',
   confirm: 'تأكيد',
   moveToHidden: 'نقل إلى المجلد الخفي',
   unhide: 'إظهار (إرجاع للمكتبة)',
@@ -380,8 +394,6 @@ export const strings = {
   vaultOpenAction: 'مشاركة أو فتح',
   vaultBusyImporting: 'جارٍ النقل إلى داخل التطبيق',
   // v5.6 — التنقل داخل عارض الصور الخاصة
-  vaultViewerNext: 'الصورة التالية',
-  vaultViewerPrev: 'الصورة السابقة',
 
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',

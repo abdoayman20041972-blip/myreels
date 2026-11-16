@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import type { VideoPlayer } from 'expo-video';
@@ -18,6 +18,7 @@ import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { syncLibrary } from '@/services/mediaSync';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
@@ -223,6 +224,43 @@ function FeedScreenInner({
     }
   }, [hideWatched, scope, store]);
 
+  // v6.0 — REFRESH: pull-to-refresh on the feed, and re-pressing the Videos
+  // (home) tab, re-scan the library and rebuild the queue. A failed scan
+  // surfaces the same toast the Folders tab uses; a busy scan is silent
+  // (the spinner simply ends).
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const doRefresh = useCallback(async () => {
+    if (refreshingRef.current) {
+      return;
+    }
+    refreshingRef.current = true;
+    setRefreshing(true);
+    try {
+      const outcome = await syncLibrary({ manual: true });
+      if (outcome.status === 'failed') {
+        useUiStore.getState().showToast(strings.syncFailedToast);
+      } else if (outcome.status === 'ok') {
+        store.getState().rebuild();
+      }
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
+    }
+  }, [store]);
+
+  // The tab re-press signal (only the home tab owns the general feed).
+  const videosRefreshAt = useUiStore((s) => s.videosRefreshAt);
+  const refreshSeqRef = useRef(videosRefreshAt);
+  useEffect(() => {
+    if (videosRefreshAt !== refreshSeqRef.current) {
+      refreshSeqRef.current = videosRefreshAt;
+      if (scope === 'general') {
+        void doRefresh();
+      }
+    }
+  }, [videosRefreshAt, scope, doRefresh]);
+
   // Opening a sheet pauses the video; closing resumes only if it was playing.
   useEffect(() => {
     const player = playersRef.current.get(activeIndex) ?? null;
@@ -285,6 +323,8 @@ function FeedScreenInner({
         onBack={canGoBack ? () => router.back() : null}
         players={playersRef.current}
         registerPlayer={registerPlayer}
+        refreshing={refreshing}
+        onRefresh={() => void doRefresh()}
       />
 
       {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
