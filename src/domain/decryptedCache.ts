@@ -75,3 +75,14 @@ export class ByteBudgetLru {
     return [...this.map.keys()];
   }
 }
+
+/** v6.2 — photos bigger than this (bytes of PLAINTEXT) get downsampled to
+ * the target width before display. Below it the file is shown as-is: small
+ * images decode to small bitmaps anyway, and forcing them through the
+ * manipulator would re-encode (quality loss) or even upscale them. */
+export const DOWNSAMPLE_THRESHOLD_BYTES = 700 * 1024;
+
+/** True when the decrypted photo is big enough to be worth a resize pass. */
+export function shouldDownsample(plainSizeBytes: number): boolean {
+  return plainSizeBytes > DOWNSAMPLE_THRESHOLD_BYTES;
+}

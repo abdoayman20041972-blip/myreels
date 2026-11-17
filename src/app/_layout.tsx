@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
@@ -35,6 +35,7 @@ import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
+import { purgeViewerDisplayCache } from '@/services/vaultCrypto';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -61,6 +62,9 @@ export default function RootLayout() {
         // BEFORE the library hydrates, so the in-memory store never carries
         // a row whose file was just wiped.
         await purgeLegacyDownloads();
+        // v6.2 — wipe any decrypted display files a crashed/killed run left
+        // in the cache dir (the in-run purges below cover the normal exits).
+        purgeViewerDisplayCache();
         await useLibraryStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
@@ -168,6 +172,18 @@ export default function RootLayout() {
     }
     return startVolumeUnmuteListener();
   }, [showApp]);
+
+  // v6.2 — privacy: the vault viewer's decrypted display files live only in
+  // the app-private cache; they are wiped whenever the app leaves the
+  // foreground (the lock gate wipes them again when it engages).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        purgeViewerDisplayCache();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const renderContent = useCallback(() => {
     if (!booted || !fontsLoaded) {

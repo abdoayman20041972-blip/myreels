@@ -1,6 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
+import {
+  ActivityIndicator,
+  Animated,
+  AppState,
+  Platform,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useVideoPlayer, VideoView, isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
 import { TopBar } from './TopBar';
@@ -16,6 +24,7 @@ import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
+import { shouldEnterPipOnBackground } from '@/domain/pip';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
@@ -165,6 +174,46 @@ export const VideoItem = memo(function VideoItem({
     }
     return () => registerPlayer(index, null);
   }, [player, index, registerPlayer]);
+
+  // v6.2 — PiP on Android 8–11 («ميزة pip لا تعمل لاني اندرويد ١١»):
+  // expo-video's startsPictureInPictureAutomatically maps to
+  // setAutoEnterEnabled — Android 12+ ONLY. Below that the system never
+  // auto-enters, so the app itself calls startPictureInPicture() the moment
+  // it backgrounds while THIS item is the active, playing one. On 12+ the
+  // native auto-enter owns the transition (the manual call is skipped, it
+  // would double-fire).
+  const playerRef = useRef(player);
+  useEffect(() => {
+    playerRef.current = player;
+  }, [player]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') {
+      return undefined;
+    }
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'background') {
+        return;
+      }
+      const p = playerRef.current;
+      if (
+        !shouldEnterPipOnBackground(
+          // On Android Platform.Version is the SDK int (the string case is
+          // web-only; this listener never mounts there).
+          Number(Platform.Version),
+          isActiveRef.current,
+          useSettingsStore.getState().pipEnabled,
+          p?.playing ?? false,
+          isPictureInPictureSupported(),
+        )
+      ) {
+        return;
+      }
+      viewRef.current?.startPictureInPicture().catch(() => {
+        /* entering PiP is best-effort — never crash on the way out */
+      });
+    });
+    return () => sub.remove();
+  }, []);
 
   // Player event wiring (refs, no stale closures).
   useEffect(() => {

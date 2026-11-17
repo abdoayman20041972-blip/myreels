@@ -4,6 +4,7 @@ import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import { ColorSwatches } from '@/features/settings/ColorSwatches';
 import { strings } from '@/ui/strings.ar';
+import { tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: المظهر والتخصيص (accent color, labels,
@@ -30,10 +31,12 @@ export function AppearanceGroup(): React.JSX.Element {
 
   return (
     <SettingsSection title={strings.settingsAppearance}>
-      <SettingRow icon="color-palette" label={strings.accentColor} variant="info" last />
+      <SettingRow icon="color-palette"
+        tint={tints.pink} label={strings.accentColor} variant="info" last />
       <ColorSwatches selected={accentColor} onSelect={(hex) => void setAccentColor(hex)} />
       <SettingRow
         icon="text"
+        tint={tints.violet}
         label={strings.showActionLabels}
         hint={strings.showActionLabelsHint}
         variant="switch"
@@ -42,6 +45,7 @@ export function AppearanceGroup(): React.JSX.Element {
       />
       <SettingRow
         icon="folder-outline"
+        tint={tints.blue}
         label={strings.showFolderChip}
         hint={strings.showFolderChipHint}
         variant="switch"
@@ -50,13 +54,15 @@ export function AppearanceGroup(): React.JSX.Element {
       />
       <SettingRow
         icon="document-text-outline"
+        tint={tints.cyan}
         label={strings.showFilename}
         hint={strings.showFilenameHint}
         variant="switch"
         value={showFilename}
         onValueChange={(next) => void setShowFilename(next)}
       />
-      <SettingRow icon="reorder-four" label={strings.progressThickness} variant="info" last />
+      <SettingRow icon="reorder-four"
+        tint={tints.amber} label={strings.progressThickness} variant="info" last />
       <SegmentedControl
         options={THICKNESS_OPTIONS}
         selected={progressThickness}

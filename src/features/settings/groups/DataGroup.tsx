@@ -8,6 +8,7 @@ import { SettingRow } from '@/features/settings/SettingRow';
 import { openDatabase } from '@/data/db';
 import { SETTINGS_KEYS, getSetting } from '@/data/settingsRepo';
 import { strings } from '@/ui/strings.ar';
+import { tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: البيانات والحذف (reset watch history,
@@ -78,6 +79,7 @@ export function DataGroup(): React.JSX.Element {
       <SettingsSection title={strings.deleteVideosSection}>
         <SettingRow
           icon="trash-outline"
+          tint={tints.red}
           label={strings.dailyDeleteSetting}
           hint={strings.dailyDeleteHint}
           variant="switch"
@@ -86,6 +88,7 @@ export function DataGroup(): React.JSX.Element {
         />
         <SettingRow
           icon="calendar-clear-outline"
+          tint={tints.amber}
           label={strings.lastDailyDelete}
           hint={lastDailyDelete ?? strings.never}
           last
@@ -95,6 +98,7 @@ export function DataGroup(): React.JSX.Element {
       <SettingsSection title={strings.resetWatch}>
         <SettingRow
           icon="time-outline"
+          tint={tints.violet}
           label={strings.resetWatch}
           variant="danger"
           onPress={confirmReset}

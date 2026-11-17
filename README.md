@@ -32,10 +32,37 @@ network requests at all (the download feature was removed in v6.0).
   keep-awake while playing, immersive navigation bar in the feed.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
+### v6.2 additions
+
+- **Photo viewer crash fixed + instant loads** — the vault pager's gesture math
+  ran on the UI thread and called imported plain functions, which
+  react-native-worklets treats as a fatal "Remote Function" error in release
+  builds: the app DIED on every swipe. The pan now runs on the JS thread
+  (runOnJS, the same proven pattern as the feed gestures). Photos also decrypt
+  to a small SCREEN-WIDTH display file (native downsample) instead of a
+  multi-megabyte base64 string — opens are near-instant and the memory peak is
+  one screen-sized bitmap. Neighbors prefetch sequentially (±1 first). The
+  display cache is app-private and wiped on background, lock and boot.
+- **Freeze-free app-lock PIN** — the 100k-round PBKDF2 used to block the JS
+  thread for the whole verify (dead keypad, "the lock doesn't work"). It now
+  runs on @noble's async-tick engine (yields every 10 ms) and the submit can
+  never strand the screen in "verifying". All settings PIN flows (set / change
+  / remove / verify-on-disable) live on the SAME custom keypad as the lock
+  screen (new PinPadSheet) — no more system-keyboard prompt.
+- **PiP on Android 8–11** — expo-video's auto-enter uses setAutoEnterEnabled
+  (Android 12+ only). Below 12 the app now enters PiP itself when it
+  backgrounds while the active video is playing.
+- **Radical redesign** — a real structural pass, not colors: gradient hero +
+  two-column dashboard tile grid in settings, tinted sub-page headers, new
+  SettingRow (bigger tinted chips, live value badges), floating pill tab bar,
+  glassy keypad + gradient lock chip, folder cards with tinted glow bands,
+  layered surface ladder, 20dp radii, expo-linear-gradient brand ramp.
+
 ### v6.1 additions
 
 - **Picture-in-Picture** — the playing video shrinks into a floating window when
-  you leave the app (Android 12+; toggle in التشغيل).
+  you leave the app (Android 8+; the app enters PiP itself below Android 12).
+  toggle in التشغيل).
 - **In-app rename** — «إعادة تسمية» in the video's «المزيد» sheet changes the
   DISPLAY name only (stored in the DB, survives rescans). Files on disk are
   never touched — gallery media stays exactly as the system sees it.

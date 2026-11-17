@@ -104,6 +104,8 @@ export const strings = {
   // Settings
   playbackSection: 'التشغيل',
   muteSetting: 'كتم الصوت',
+  muteBadgeMuted: 'مكتوم',
+  muteBadgeSound: 'الصوت يعمل',
   // v3.1 — the session-mute policy hint
   muteSessionHint:
     'لجلسة التشغيل الحالية فقط: يبدأ التطبيق دائمًا مكتومًا — ارفع أو اخفض الصوت من أزرار الجهاز لتشغيله، ويستمر الصوت معك حتى إغلاق التطبيق نهائيًا (وليس مجرد خروجه للخلفية)',
@@ -115,7 +117,7 @@ export const strings = {
   autoScrollSetting: 'التمرير التلقائي',
   autoScrollSettingHint: 'الانتقال تلقائيًا للفيديو التالي عند انتهاء الحالي بدل تكراره',
   pipSetting: 'الصورة داخل الصورة',
-  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (أندرويد 12 وأحدث)',
+  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (أندرويد ٨ وأحدث)',
   defaultSpeedSetting: 'السرعة الافتراضية',
   defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
@@ -214,6 +216,9 @@ export const strings = {
   appPinDeleteDigit: 'حذف رقم',
   appPinHint: 'يُفتح تلقائيًا عند إدخال الرقم الرابع',
   appPinChecking: 'جارٍ التحقق…',
+  appPinError: 'تعذّر التحقق، حاول مرة أخرى',
+  appPinConfirmNew: 'أعد إدخال الرمز الجديد',
+  appPinSetNew: 'أدخل الرمز الجديد (4 أرقام)',
   renameVideo: 'إعادة تسمية',
   renameDoneToast: 'تم تغيير الاسم',
   renameClearedToast: 'أُعيد الاسم الأصلي',

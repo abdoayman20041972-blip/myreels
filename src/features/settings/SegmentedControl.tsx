@@ -1,11 +1,12 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, spacing } from '@/ui/theme';
 
 /**
  * v2.1 — segmented control: ALL options in ONE row with equal flex, so five
- * speed options never wrap to a second line. Selected = accent fill (alpha
- * 0.18) + accent border.
+ * speed options never wrap to a second line. v6.2 — the selected segment is
+ * a FILLED pill (accent fill, white text) instead of a tinted outline: far
+ * clearer at a glance on the new raised cards.
  */
 export type SegmentOption<T extends string | number> = {
   value: T;
@@ -31,13 +32,19 @@ export function SegmentedControl<T extends string | number>({
             key={String(option.value)}
             style={[
               styles.segment,
-              isSelected && { backgroundColor: withAlpha(accent, 0.18), borderColor: accent },
+              isSelected && { backgroundColor: accent, borderColor: accent },
             ]}
             onPress={() => onSelect(option.value)}
             accessibilityRole="button"
             accessibilityLabel={option.label}
+            accessibilityState={{ selected: isSelected }}
           >
-            <Text style={[styles.text, isSelected && { color: accent, fontFamily: fonts.bold }]}>
+            <Text
+              style={[
+                styles.text,
+                isSelected && styles.textSelected,
+              ]}
+            >
               {option.label}
             </Text>
           </Pressable>
@@ -51,16 +58,17 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: spacing.sm,
-    paddingHorizontal: 14,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+    paddingBottom: spacing.md,
   },
   segment: {
     flex: 1, // equal width — the whole point of this control
     minHeight: 40,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.elevated,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.raised,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.xs,
@@ -69,5 +77,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: 13,
+  },
+  textSelected: {
+    color: '#FFFFFF',
+    fontFamily: fonts.bold,
   },
 });

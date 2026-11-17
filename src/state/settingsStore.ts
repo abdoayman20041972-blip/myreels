@@ -12,7 +12,7 @@ import {
   type DefaultSpeed,
 } from '../domain/playbackRate';
 import { ACCENT_PRESETS } from '../ui/theme';
-import { hashPassword, verifyPassword } from '../services/hiddenFolder';
+import { hashPasswordAsync, verifyPasswordAsync } from '../services/hiddenFolder';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 
 /**
@@ -420,7 +420,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (trimmed.length < 4) {
       return; // minimum length enforced here too, not only in the UI
     }
-    const { salt, hash } = await hashPassword(trimmed);
+    // v6.2 — chunked KDF: the set/change flow no longer freezes the UI for
+    // the whole 100k rounds.
+    const { salt, hash } = await hashPasswordAsync(trimmed);
     set({ hiddenPwSalt: salt, hiddenPwHash: hash });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
@@ -439,7 +441,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (hiddenPwSalt == null || hiddenPwHash == null) {
       return false;
     }
-    const result = await verifyPassword(pw, hiddenPwSalt, hiddenPwHash);
+    const result = await verifyPasswordAsync(pw, hiddenPwSalt, hiddenPwHash);
     if (!result.ok) {
       return false;
     }
@@ -475,12 +477,14 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   // v6.0 — app-lock PIN lifecycle (4 digits, PBKDF2, same KDF as the hidden
   // password but a SEPARATE salt+hash so the two secrets stay independent).
+  // v6.2 — both paths use the CHUNKED KDF: the v6.1 one-shot froze the whole
+  // app for the duration of the verify (the lock screen «didn't work").
   setAppLockPin: async (pin) => {
     const trimmed = pin.trim();
     if (!/^\d{4}$/.test(trimmed)) {
       return false; // the app-lock PIN is EXACTLY 4 digits
     }
-    const { salt, hash } = await hashPassword(trimmed);
+    const { salt, hash } = await hashPasswordAsync(trimmed);
     set({ appLockPinSalt: salt, appLockPinHash: hash, appLockPinFails: 0, appLockPinLockUntil: 0 });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.appLockPinSalt, salt);
@@ -500,7 +504,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (appLockPinSalt == null || appLockPinHash == null) {
       return false;
     }
-    const result = await verifyPassword(pin.trim(), appLockPinSalt, appLockPinHash);
+    const result = await verifyPasswordAsync(pin.trim(), appLockPinSalt, appLockPinHash);
     return result.ok;
   },
 

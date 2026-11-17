@@ -30,7 +30,11 @@ export type PagerDecision = {
 };
 
 /**
- * Decide the settle page after a horizontal drag on the pager.
+ * Decide the settle page after a horizontal drag on the pager. Runs on the
+ * JS thread (the pager's pan gesture uses runOnJS(true) — see PhotoPager):
+ * an imported PLAIN function called from a UI-thread worklet callback is a
+ * Remote Function, and react-native-worklets throws on the call in release
+ * builds — the fatal "app closes on every swipe" crash of v6.1.
  *
  * @param index  the page the strip is currently resting on
  * @param dx     the pan gesture's total translationX (drag right = positive)
@@ -92,13 +96,16 @@ export function clampIndex(index: number, count: number): number {
   return Math.min(Math.max(0, Math.round(index)), count - 1);
 }
 
-/** The neighbor indices worth pre-decrypting for instant flips. */
+/** The neighbor indices worth pre-decrypting for instant flips.
+ * v6.2 — ±1 FIRST, then ±2: the immediate neighbors are what the next swipe
+ * lands on, so when the (sequential) prefetch is cut short by a fast flip
+ * the pages that mattered were already warm. */
 export function prefetchIndices(index: number, count: number): number[] {
   if (count <= 1) {
     return [];
   }
   const out: number[] = [];
-  for (const i of [index - 2, index - 1, index + 1, index + 2]) {
+  for (const i of [index - 1, index + 1, index - 2, index + 2]) {
     if (i >= 0 && i < count && i !== index) {
       out.push(i);
     }

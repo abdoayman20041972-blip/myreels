@@ -10,6 +10,7 @@ import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { isLibraryVisible } from '@/domain/visibility';
 import { strings } from '@/ui/strings.ar';
+import { tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: المكتبة (sync progress, counts, stats,
@@ -104,22 +105,27 @@ export function LibraryGroup(): React.JSX.Element {
       <SyncProgressBar />
       <SettingRow
         icon="videocam-outline"
+          tint={tints.cyan}
         label={`${videosCount} ${strings.videosCount}`}
         hint={`${strings.lastSync}: ${lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}`}
       />
       <SettingRow
         icon="shield-checkmark-outline"
+          tint={tints.green}
         label={`${appOnlyCount} ${strings.videosCount} — ${strings.appOnlyCountLabel}`}
         hint={strings.appOnlyCountHint}
       />
       <SettingRow
         icon="eye-off-outline"
+          tint={tints.amber}
         label={`${hiddenCount} ${strings.videosCount} — ${strings.hiddenCountLabel}`}
         hint={strings.hiddenCountHint}
       />
-      <SettingRow icon="stats-chart-outline" label={watchStats} />
+      <SettingRow icon="stats-chart-outline"
+          tint={tints.violet} label={watchStats} />
       <SettingRow
         icon="chatbubbles-outline"
+          tint={tints.pink}
         label={strings.myCommentsRow}
         hint={`${commentCount} ${strings.myCommentsCountHint} — ${strings.myCommentsHint}`}
         variant="action"
@@ -127,6 +133,7 @@ export function LibraryGroup(): React.JSX.Element {
       />
       <SettingRow
         icon="sync-outline"
+          tint={tints.blue}
         label={rescanning ? strings.rescaning : strings.rescan}
         variant="action"
         onPress={() => void rescan()}
@@ -139,6 +146,7 @@ export function LibraryGroup(): React.JSX.Element {
       {permission && !permission.granted ? (
         <SettingRow
           icon="refresh-outline"
+          tint={tints.blue}
           label={strings.fixPermission}
           variant="action"
           onPress={() => void readVideoPermission()}
@@ -147,6 +155,7 @@ export function LibraryGroup(): React.JSX.Element {
       {permission && !permission.granted ? (
         <SettingRow
           icon="settings-outline"
+          tint={tints.red}
           label={strings.openSettings}
           variant="action"
           onPress={openSystemSettings}

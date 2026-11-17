@@ -2,17 +2,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
 import type { FolderCounts } from '@/state/libraryStore';
 
 /**
- * Folder card — v3.6 REDESIGN (the "main board" polish).
- *
- * Each variant now owns a TINT (all=cyan, liked=pink, hidden=amber,
- * images=violet, files=blue, plain folders=the accent):
- * the icon sits in a tinted rounded chip, the unseen badge floats on the
- * chip's corner, and the pressed state tints the border too — the grid
- * reads as a colorful board instead of a wall of identical grey cards.
+ * Folder card — v3.6 gave each variant a TINT; v6.2 (radical pass) turns the
+ * tint into a full VISUAL LANGUAGE: a soft tinted GLOW band washes the top
+ * of the card behind the icon chip (every folder reads as its own color at
+ * a glance), the card grew to the 20dp radius + the signature soft shadow,
+ * and the unseen badge floats on the chip's corner.
  *
  * Variants: folder / all / liked / hidden / images / files
  * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
@@ -62,15 +60,17 @@ export function FolderCard({
     <Pressable
       style={({ pressed }) => [
         styles.card,
-        { borderColor: withAlpha(tint, pressed ? 0.55 : 0.16) },
+        { borderColor: withAlpha(tint, pressed ? 0.55 : 0.18) },
         pressed && styles.cardPressed,
       ]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${title}: ${counts.total} ${unit}`}
     >
+      {/* v6.2 — the tinted glow band behind the icon. */}
+      <View style={[styles.glowBand, { backgroundColor: withAlpha(tint, 0.10) }]} />
       <View style={styles.topRow}>
-        <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.16) }]}>
+        <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.20) }]}>
           <Icon name={ICONS[variant]} size={22} color={tint} />
         </View>
         {counts.unseen > 0 ? (
@@ -93,11 +93,21 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
-    height: 116,
+    height: 122,
     justifyContent: 'space-between',
+    overflow: 'hidden',
+    ...softShadow,
+  },
+  /** v6.2 — the tinted wash at the top of the card. */
+  glowBand: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 58,
   },
   cardPressed: {
     backgroundColor: colors.elevated,
@@ -111,7 +121,7 @@ const styles = StyleSheet.create({
   iconChip: {
     width: 42,
     height: 42,
-    borderRadius: 13,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

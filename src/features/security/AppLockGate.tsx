@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { isLockSuppressed, shouldLockOnResume } from '@/domain/lockLogic';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { useLockStore } from '@/state/lockStore';
@@ -18,8 +19,9 @@ import { clearDecryptedUriCache } from '@/services/vaultCrypto';
 import { Icon } from '@/ui/Icon';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, withAlpha } from '@/ui/useAccent';
-import { absoluteFill, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { useAccent } from '@/ui/useAccent';
+import { withAlpha } from '@/ui/theme';
+import { absoluteFill, brandGradient, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * v2.1 — full-screen lock overlay.
@@ -229,18 +231,26 @@ function AppLockPinScreen({
       return;
     }
     setPhase('verifying');
-    const ok = await useSettingsStore.getState().verifyAppLockPin(pin);
-    if (ok) {
-      useSettingsStore.getState().resetAppLockPinFailures();
-      hapticSuccess();
-      onUnlocked();
-      return;
+    try {
+      // v6.2 — the chunked KDF keeps the UI alive while this grinds
+      // (the one-shot version froze the app and the unlock «never came»).
+      const ok = await useSettingsStore.getState().verifyAppLockPin(pin);
+      if (ok) {
+        useSettingsStore.getState().resetAppLockPinFailures();
+        hapticSuccess();
+        onUnlocked();
+        return;
+      }
+      const next = useSettingsStore.getState().registerAppLockPinFailure();
+      if (next.lockedUntil > 0) {
+        setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+      }
+      showError(strings.appPinWrong);
+    } catch {
+      // v6.2 — a failed verify must NEVER strand the screen in 'verifying'
+      // (dead keypad, dimmed dots) — recover to a tappable state.
+      showError(strings.appPinError);
     }
-    const next = useSettingsStore.getState().registerAppLockPinFailure();
-    if (next.lockedUntil > 0) {
-      setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
-    }
-    showError(strings.appPinWrong);
   };
 
   const pressDigit = (d: string) => {
@@ -278,7 +288,23 @@ function AppLockPinScreen({
 
   return (
     <View style={styles.overlay}>
-      <Icon name="lock-closed" size={44} color={accent} />
+      {/* v6.2 — the premium lock look: the brand gradient glows behind the
+          lock chip and bleeds into the black. */}
+      <LinearGradient
+        colors={['rgba(139,92,246,0.28)', 'rgba(236,72,153,0.16)', 'rgba(7,7,12,0)']}
+        style={styles.lockGlow}
+      />
+      <View style={styles.lockChip}>
+        <LinearGradient
+          colors={[...brandGradient]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.lockChipInner}>
+          <Icon name="lock-closed" size={30} color="#FFFFFF" />
+        </View>
+      </View>
       <Text style={styles.title}>{strings.appName}</Text>
       <Text style={styles.message}>{strings.appPinEnter}</Text>
 
@@ -372,7 +398,7 @@ function AppLockPinScreen({
 const styles = StyleSheet.create({
   overlay: {
     ...absoluteFill,
-    backgroundColor: '#000000',
+    backgroundColor: '#07070C',
     zIndex: 1000,
     elevation: 1000,
     alignItems: 'center',
@@ -380,11 +406,33 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     paddingHorizontal: spacing.xl,
   },
+  /** v6.2 — the gradient glow behind the lock chip (top area). */
+  lockGlow: {
+    position: 'absolute',
+    top: -60,
+    left: -80,
+    right: -80,
+    height: 320,
+  },
+  /** v6.2 — gradient-bordered lock chip. */
+  lockChip: {
+    width: 74,
+    height: 74,
+    borderRadius: 24,
+    padding: 2.5,
+  },
+  lockChipInner: {
+    flex: 1,
+    borderRadius: 22,
+    backgroundColor: '#0C0C13',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: {
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
-    marginTop: spacing.sm,
+    marginTop: -spacing.xs,
   },
   message: {
     color: colors.textSecondary,
@@ -406,7 +454,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
   },
-  // ── v6.0 PIN screen ──
+  // ── v6.2 PIN screen — glass keys ──
   dotsRow: {
     flexDirection: 'row',
     gap: spacing.md,
@@ -441,18 +489,19 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginTop: spacing.xs,
   },
+  /** v6.2 — GLASS keys: translucent fill, brighter hairline. */
   key: {
     width: 80,
     height: 80,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: 'rgba(255,255,255,0.055)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.10)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   keyPressed: {
-    backgroundColor: withAlpha('#FFFFFF', 0.14),
+    backgroundColor: withAlpha('#FFFFFF', 0.16),
     transform: [{ scale: 0.94 }],
   },
   /** v6.1 — the CONFIRM key: accent-filled only when it can fire. */

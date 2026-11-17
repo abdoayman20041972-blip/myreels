@@ -97,8 +97,10 @@ describe('domain/photoPager — deterministic one-page flips (v6.1)', () => {
   });
 
   describe('prefetchIndices: the ±2 neighbor ring', () => {
-    it('prefetches both sides in the middle', () => {
-      expect(prefetchIndices(2, COUNT)).toEqual([0, 1, 3, 4]);
+    it('prefetches both sides in the middle, NEAREST FIRST (v6.2 order)', () => {
+      // v6.2 — the prefetch is sequential now, so the immediate neighbors
+      // (what the next swipe lands on) must come before the ±2 ring.
+      expect(prefetchIndices(2, COUNT)).toEqual([1, 3, 0, 4]);
     });
 
     it('clamps at the start', () => {
@@ -106,7 +108,7 @@ describe('domain/photoPager — deterministic one-page flips (v6.1)', () => {
     });
 
     it('clamps at the end', () => {
-      expect(prefetchIndices(COUNT - 1, COUNT)).toEqual([COUNT - 3, COUNT - 2]);
+      expect(prefetchIndices(COUNT - 1, COUNT)).toEqual([COUNT - 2, COUNT - 3]);
     });
 
     it('single photo needs nothing', () => {

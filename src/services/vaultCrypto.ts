@@ -4,6 +4,10 @@ import * as Crypto from 'expo-crypto';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { gcm } from '@noble/ciphers/aes.js';
 import {
+  DOWNSAMPLE_THRESHOLD_BYTES,
+  shouldDownsample,
+} from '../domain/decryptedCache';
+import {
   ENCRYPTED_SUFFIX,
   GCM_NONCE_BYTES,
   MASTER_KEY_BYTES,
@@ -252,11 +256,159 @@ export async function decryptToDataUri(uri: string): Promise<string> {
 export function evictDecryptedUri(uri: string): void {
   decryptedUriCache.delete(uri);
   decryptedUriCache.delete(thumbUriFor(uri));
+  // v6.2 — the display-file cache must follow (the decrypted photo file
+  // would otherwise outlive its ciphertext).
+  evictDisplayFile(uri);
 }
 
 /** v5.5 — drops every decrypted uri (lock teardown / diagnostics). */
 export function clearDecryptedUriCache(): void {
   decryptedUriCache.clear();
+  // v6.2 — engaging the lock also wipes the on-disk display cache.
+  purgeViewerDisplayCache();
+}
+
+// ── v6.2 — the FILE-BASED display pipeline ─────────────────────────────────
+//
+// The v6.1 viewer decrypted every photo straight to a base64 DATA URI: a
+// multi-megabyte string through the JS bridge, then a FULL-RESOLUTION
+// bitmap decode by Fresco — on a modern phone camera that is 5-10 s of
+// string churn and a 48-200 MB bitmap per photo. Opening was slow and a
+// fast flip could OOM the process outright (the app died mid-swipe).
+//
+// The new path: decrypt → plaintext temp file in the app-private cache →
+// downsample to the target width with the native image manipulator →
+// hand <Image> a SMALL file uri. Bitmaps cap at screen size (~6 MB), the
+// bridge never sees a base64 blob, and flips are instant. The cache dir
+// lives under Paths.cache (app-private, OS-purgeable) and is wiped on
+// viewer close, on backgrounding and whenever the lock engages.
+
+/** The dedicated cache directory for decrypted-and-downsampled display files. */
+const displayCacheDir = new Directory(Paths.cache, 'viewer-display');
+
+/** entry uri → display file uri (bounded; the files are small). */
+const displayFileCache = new Map<string, string>();
+const DISPLAY_FILE_CACHE_MAX = 12;
+
+/** In-flight renders: parallel calls for the same uri share one promise. */
+const displayInFlight = new Map<string, Promise<string>>();
+
+/** Render + seal one display file for `uri`. Returns its file uri. */
+async function renderDisplayFile(uri: string, targetWidth: number): Promise<string> {
+  const plain = await decryptBytes(await new File(uri).bytes());
+  const display = displayNameOf(uri.slice(uri.lastIndexOf('/') + 1));
+  const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  ensureDisplayDir();
+  const plainFile = new File(displayCacheDir, `p-${stamp}-${display}`);
+  await plainFile.write(plain);
+  if (shouldDownsample(plain.length)) {
+    // A camera photo (multi-MB): shrink to the target width natively —
+    // inSampleSize decoding keeps the peak memory tiny and the displayed
+    // bitmap caps at screen size. JPEG q0.9 keeps zoom crisp.
+    try {
+      const rendered = await manipulateAsync(
+        plainFile.uri,
+        [{ resize: { width: Math.max(320, Math.round(targetWidth)) } }],
+        { compress: 0.9, format: SaveFormat.JPEG },
+      );
+      if (new File(rendered.uri).exists) {
+        // The small JPEG is the display file — the plaintext temp goes now.
+        safeDelete(plainFile.uri);
+        return rendered.uri;
+      }
+      safeDelete(rendered.uri);
+    } catch {
+      /* manipulator failed — show the plaintext file itself */
+    }
+  }
+  // Small image (or the manipulator failed): the plaintext temp file IS
+  // the display file — no re-encode, no upscaling.
+  return plainFile.uri;
+}
+
+/** Best-effort delete, silent. */
+function safeDelete(uri: string): void {
+  try {
+    const f = new File(uri);
+    if (f.exists) {
+      f.delete();
+    }
+  } catch {
+    /* best effort */
+  }
+}
+
+function ensureDisplayDir(): void {
+  try {
+    if (!displayCacheDir.exists) {
+      displayCacheDir.create();
+    }
+  } catch {
+    /* best effort — renderDisplayFile will fail loudly downstream */
+  }
+}
+
+/** Deletes one entry's display file (delete/evict path). */
+function evictDisplayFile(uri: string): void {
+  const file = displayFileCache.get(uri);
+  if (file != null) {
+    displayFileCache.delete(uri);
+    safeDelete(file);
+  }
+}
+
+/**
+ * v6.2 — decrypts a vault photo into a SMALL display file (screen-width
+ * JPEG, or the plaintext itself when it is already tiny) and returns its
+ * file uri. This is what the fullscreen viewer shows — instant loads, no
+ * multi-MB base64 strings, no full-res bitmaps.
+ */
+export async function decryptToDisplayUri(uri: string, targetWidth: number): Promise<string> {
+  const cached = displayFileCache.get(uri);
+  if (cached != null) {
+    // LRU touch.
+    displayFileCache.delete(uri);
+    displayFileCache.set(uri, cached);
+    return cached;
+  }
+  const name = uri.slice(uri.lastIndexOf('/') + 1);
+  if (!isEncryptedName(name)) {
+    return uri; // plaintext entry — the file uri is directly usable
+  }
+  // Share one render across parallel callers (open + prefetch together).
+  let render = displayInFlight.get(uri);
+  if (render == null) {
+    render = renderDisplayFile(uri, targetWidth).finally(() => {
+      displayInFlight.delete(uri);
+    });
+    displayInFlight.set(uri, render);
+  }
+  const file = await render;
+  while (displayFileCache.size >= DISPLAY_FILE_CACHE_MAX) {
+    const oldest = displayFileCache.keys().next().value;
+    if (oldest == null) {
+      break;
+    }
+    evictDisplayFile(oldest);
+  }
+  displayFileCache.set(uri, file);
+  return file;
+}
+
+/** v6.2 — wipes the whole display-file cache (files + map). Safe anytime. */
+export function purgeViewerDisplayCache(): void {
+  for (const file of displayFileCache.values()) {
+    safeDelete(file);
+  }
+  displayFileCache.clear();
+  try {
+    if (displayCacheDir.exists) {
+      // Crash leftovers from a previous run (files we lost track of).
+      displayCacheDir.delete();
+    }
+  } catch {
+    /* best effort */
+  }
 }
 
 /**

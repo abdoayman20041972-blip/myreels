@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -35,9 +34,11 @@ import { useVaultStore } from '@/state/vaultStore';
 import { useUiStore } from '@/state/uiStore';
 import {
   decryptToDataUri,
+  decryptToDisplayUri,
   migrateVaultToEncrypted,
   thumbUriFor,
 } from '@/services/vaultCrypto';
+import { THUMB_WIDTH_PX } from '@/domain/vaultCrypto';
 import {
   formatVaultBytes,
   vaultFileCategory,
@@ -118,18 +119,35 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     setViewerIndex(next);
   }, []);
 
-  // v6.1 — fast flips: warm the decrypted-URI LRU for the neighbors ±2 the
-  // moment the index changes (or the viewer opens), so landing on a page is
-  // instant and the NEXT flip usually finds its target already decrypted.
+  // ---- v6.0 — the pager viewer ----
+  // (declared BEFORE the prefetch effect — the effect reads window.width.)
+  const window = useWindowDimensions();
+
+  // v6.2 — fast flips: warm the DISPLAY-FILE cache for the neighbors (±1
+  // first, then ±2) SEQUENTIALLY — one decrypt+downsample at a time keeps
+  // the JS thread responsive and the memory peak at ONE photo, and the
+  // immediate neighbors (what the next swipe lands on) are warm first.
   useEffect(() => {
     if (viewerIndex == null) {
       return;
     }
-    for (const i of prefetchIndices(viewerIndex, entries.length)) {
-      void decryptToDataUri(entries[i].uri).catch(() => {
-        /* a failed prefetch is not fatal — the cell shows its own error */
-      });
-    }
+    let cancelled = false;
+    void (async () => {
+      for (const i of prefetchIndices(viewerIndex, entries.length)) {
+        if (cancelled) {
+          return;
+        }
+        try {
+          await decryptToDisplayUri(entries[i].uri, window.width);
+        } catch {
+          /* a failed prefetch is not fatal — the cell shows its own error */
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewerIndex, entries]);
 
   // Re-read the directory every time the screen gains focus (imports/deletes
@@ -163,8 +181,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
   const unit = kind === 'images' ? strings.vaultImagesUnit : strings.vaultFilesUnit;
 
-  // ---- v6.0 — the pager viewer ----
-  const window = useWindowDimensions();
   const viewerOpen = viewerIndex != null && viewerIndex >= 0 && viewerIndex < entries.length;
   const viewer = viewerOpen ? entries[viewerIndex] : null;
 
@@ -570,7 +586,7 @@ function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
     setUri(null);
     setFailed(false);
     decryptToDataUri(thumbUriFor(entry.uri))
-      .catch(() => decryptToDataUri(entry.uri))
+      .catch(() => decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX))
       .then((data) => {
         if (!cancelled) {
           setUri(data);
@@ -624,7 +640,7 @@ function VaultViewerCell({
   useEffect(() => {
     let cancelled = false;
     setUri(null);
-    decryptToDataUri(entry.uri)
+    decryptToDisplayUri(entry.uri, width)
       .then((data) => {
         if (!cancelled) {
           setUri(data);
@@ -638,7 +654,7 @@ function VaultViewerCell({
     return () => {
       cancelled = true;
     };
-  }, [entry.uri]);
+  }, [entry.uri, width]);
 
   return (
     <View style={[styles.viewerCell, { width }]}>
@@ -714,6 +730,15 @@ function PhotoPager({
   }, [safeIndex, width]);
 
   const pan = Gesture.Pan()
+    // v6.2 — CRITICAL FIX: runOnJS(true). Without it the callbacks execute
+    // as UI-thread worklets, and the imported domain helpers
+    // (dampOffset/pagerTarget) become REMOTE functions — react-native-worklets
+    // throws «Tried to synchronously call a Remote Function» on the call,
+    // which in a release build is a FATAL native crash: the app died on
+    // EVERY swipe (user report, v6.1). On the JS thread the helpers are
+    // plain functions; shared-value writes still animate on the UI thread.
+    // (Same proven pattern as ZoomableImage / PowerGestureLayer.)
+    .runOnJS(true)
     .enabled(!zoomed)
     .activeOffsetX([-14, 14])
     .failOffsetY([-22, 22])
@@ -735,7 +760,7 @@ function PhotoPager({
       );
       offsetX.value = withSpring(-decision.target * width, SPRING);
       if (decision.changed) {
-        runOnJS(onCommitIndex)(decision.target);
+        onCommitIndex(decision.target);
       }
     })
     .onFinalize((_e, success) => {

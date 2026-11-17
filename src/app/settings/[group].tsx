@@ -9,26 +9,76 @@ import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
 import { StatsGroup } from '@/features/settings/groups/StatsGroup';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, hitTarget, spacing } from '@/ui/theme';
+import {
+  colors,
+  fonts,
+  fontSizes,
+  hitTarget,
+  spacing,
+  tints,
+  withAlpha,
+} from '@/ui/theme';
 
 /**
- * v3.0 — settings SUB-PAGE. The main settings tab became a short list of
- * group entries; tapping one lands here with the shared shell (back button,
- * page title, scrolling body) and the matching group component.
- *
- * Unknown ids (stale deep link) bounce back to the settings tab.
+ * v3.0 — settings SUB-PAGE shell. v6.2 RADICAL REDESIGN: the page opens with
+ * a big tinted icon chip + title + one-line description on a soft gradient
+ * band (every group owns its hue — the hub tile it came from), and the body
+ * floats in cards below. Unknown ids (stale deep link) bounce back to the
+ * settings tab.
  */
 
 const GROUPS = {
-  playback: { title: strings.playbackSection, render: () => <PlaybackGroup /> },
-  stats: { title: strings.watchStatsSection, render: () => <StatsGroup /> },
-  appearance: { title: strings.settingsAppearance, render: () => <AppearanceGroup /> },
-  gestures: { title: strings.gesturesSection, render: () => <GesturesGroup /> },
-  privacy: { title: strings.privacySecurity, render: () => <PrivacyGroup /> },
-  library: { title: strings.librarySection, render: () => <LibraryGroup /> },
-  data: { title: strings.dataSection, render: () => <DataGroup /> },
+  playback: {
+    title: strings.playbackSection,
+    desc: strings.playbackGroupHint,
+    icon: 'play-circle-outline' as IconName,
+    tint: tints.cyan,
+    render: () => <PlaybackGroup />,
+  },
+  stats: {
+    title: strings.watchStatsSection,
+    desc: strings.watchStatsGroupHint,
+    icon: 'bar-chart-outline' as IconName,
+    tint: tints.violet,
+    render: () => <StatsGroup />,
+  },
+  appearance: {
+    title: strings.settingsAppearance,
+    desc: strings.appearanceGroupHint,
+    icon: 'color-palette-outline' as IconName,
+    tint: tints.pink,
+    render: () => <AppearanceGroup />,
+  },
+  gestures: {
+    title: strings.gesturesSection,
+    desc: strings.gesturesGroupHint,
+    icon: 'hand-left-outline' as IconName,
+    tint: tints.amber,
+    render: () => <GesturesGroup />,
+  },
+  privacy: {
+    title: strings.privacySecurity,
+    desc: strings.privacyGroupHint,
+    icon: 'shield-checkmark-outline' as IconName,
+    tint: tints.green,
+    render: () => <PrivacyGroup />,
+  },
+  library: {
+    title: strings.librarySection,
+    desc: strings.libraryGroupHint,
+    icon: 'folder-open-outline' as IconName,
+    tint: tints.blue,
+    render: () => <LibraryGroup />,
+  },
+  data: {
+    title: strings.dataSection,
+    desc: strings.dataGroupHint,
+    icon: 'server-outline' as IconName,
+    tint: tints.red,
+    render: () => <DataGroup />,
+  },
 } as const;
 
 type SettingsGroupId = keyof typeof GROUPS;
@@ -54,25 +104,36 @@ export default function SettingsGroupScreen() {
   const entry = GROUPS[group];
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
-      <View style={styles.headerRow}>
+    <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
+      {/* v6.2 — the branded page header: back key, tinted icon chip, title
+          and the one-line description. */}
+      <View style={styles.headerCard}>
         <Pressable
           onPress={() => router.back()}
           style={styles.backButton}
           hitSlop={10}
           accessibilityLabel={strings.backToSettings}
         >
-          <Icon name="chevron-back" size={28} color={colors.text} />
+          <Icon name="chevron-back" size={26} color={colors.text} />
         </Pressable>
+        <View style={[styles.headerIcon, { backgroundColor: withAlpha(entry.tint, 0.16) }]}>
+          <Icon name={entry.icon} size={24} color={entry.tint} />
+        </View>
         <View style={styles.headerInfo}>
           <Text style={styles.title} numberOfLines={1}>
             {entry.title}
           </Text>
+          {entry.desc ? (
+            <Text style={styles.desc} numberOfLines={2}>
+              {entry.desc}
+            </Text>
+          ) : null}
         </View>
       </View>
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 24 + 58 + insets.bottom,
+          paddingBottom: 32 + 78 + insets.bottom,
         }}
       >
         {entry.render()}
@@ -86,12 +147,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  headerRow: {
+  headerCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
     gap: spacing.md,
-    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
   },
   backButton: {
     width: hitTarget,
@@ -100,12 +162,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerInfo: {
     flex: 1,
+    gap: 2,
   },
   title: {
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+  },
+  desc: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    lineHeight: 15,
   },
 });

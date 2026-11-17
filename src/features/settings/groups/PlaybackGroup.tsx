@@ -4,14 +4,16 @@ import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import { strings } from '@/ui/strings.ar';
+import { tints } from '@/ui/theme';
 
 /**
  * v3.1 — settings sub-page body: التشغيل (sound, haptics, hide-watched,
- * default speed).
+ * default speed). v6.2 — every row carries its tint and the speed row shows
+ * the LIVE value as a badge.
  *
- * The mute row is a LIVE SESSION toggle now (not a persisted preference):
- * the app always starts muted, the volume keys / this switch release the
- * sound once, and only a full app kill brings the silence back.
+ * The mute row is a LIVE SESSION toggle (not a persisted preference): the
+ * app always starts muted, the volume keys / this switch release the sound
+ * once, and only a full app kill brings the silence back.
  */
 
 /** Speed options in ONE row (fixes the old wrapping layout). */
@@ -39,14 +41,17 @@ export function PlaybackGroup(): React.JSX.Element {
     <SettingsSection title={strings.playbackSection}>
       <SettingRow
         icon="volume-medium"
+        tint={tints.cyan}
         label={strings.muteSetting}
         hint={strings.muteSessionHint}
+        valueText={muted ? strings.muteBadgeMuted : strings.muteBadgeSound}
         variant="switch"
         value={muted}
         onValueChange={(next) => setMuted(next)}
       />
       <SettingRow
         icon="pulse"
+        tint={tints.pink}
         label={strings.hapticsSetting}
         hint={strings.hapticsSettingHint}
         variant="switch"
@@ -55,6 +60,7 @@ export function PlaybackGroup(): React.JSX.Element {
       />
       <SettingRow
         icon="eye-off-outline"
+        tint={tints.blue}
         label={strings.hideWatchedSetting}
         hint={strings.hideWatchedSettingHint}
         variant="switch"
@@ -65,6 +71,7 @@ export function PlaybackGroup(): React.JSX.Element {
           ends instead of looping it. */}
       <SettingRow
         icon="arrow-down-circle-outline"
+        tint={tints.green}
         label={strings.autoScrollSetting}
         hint={strings.autoScrollSettingHint}
         variant="switch"
@@ -72,9 +79,12 @@ export function PlaybackGroup(): React.JSX.Element {
         onValueChange={(next) => void setAutoScrollEnabled(next)}
       />
       {/* v6.1 — picture-in-picture: the video shrinks into a floating window
-          when the app goes to the background (Android 12+). */}
+          when the app goes to the background. v6.2 — works on Android 8+
+          (the app enters PiP itself on 8–11; 12+ uses the native
+          auto-enter). */}
       <SettingRow
         icon="expand-outline"
+        tint={tints.violet}
         label={strings.pipSetting}
         hint={strings.pipSettingHint}
         variant="switch"
@@ -83,8 +93,10 @@ export function PlaybackGroup(): React.JSX.Element {
       />
       <SettingRow
         icon="speedometer"
+        tint={tints.amber}
         label={strings.defaultSpeedSetting}
         hint={strings.defaultSpeedSettingHint}
+        valueText={`${defaultSpeed}x`}
         variant="info"
         last
       />

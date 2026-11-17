@@ -2,16 +2,17 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/ui/Icon';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, spacing } from '@/ui/theme';
+import { colors, fonts, radius, spacing } from '@/ui/theme';
 
 /**
- * v2.1 — one settings row: a 36dp accent-tinted icon tile at the START, then
- * the label + hint, with the control at the END (Switch / chevron / custom).
- * A hairline divider runs between rows, inset by the icon tile width.
+ * v2.1 — one settings row: an accent-tinted icon tile at the START, then the
+ * label + hint, with the control at the END (Switch / chevron / custom).
  *
- * v6.1 — REDESIGN: the icon tile carries its OWN tint (iOS-settings style,
- * `tint` prop; defaults to the accent). Tiles grew to 38dp with a softer
- * radius, rows breathe at 62dp minimum, and the label sits a notch larger.
+ * v6.2 — RADICAL REDESIGN: the tile grew to a 40dp rounded-square chip with
+ * its own tint, rows breathe at 68dp, the hint can show a live VALUE (e.g.
+ * the current speed) in the tint color, the pressed state is a full-row
+ * wash, and the divider insets by the chip. The Switch tracks take the row
+ * tint so the whole row reads as one colored object.
  *
  * Variants:
  * - switch: static row + trailing Switch
@@ -29,8 +30,10 @@ type SettingRowProps = {
   onValueChange?: (next: boolean) => void;
   onPress?: () => void;
   control?: ReactNode;
-  /** v6.1 — the row's own tint for the icon tile (default: the accent). */
+  /** The row's own tint for the icon tile (default: the accent). */
   tint?: string;
+  /** A live VALUE shown at the END of the hint line (e.g. "1x", "3pt"). */
+  valueText?: string;
   /** Omit the divider below (last row in a card). */
   last?: boolean;
   /** Tests find rows by label — keep it stable. */
@@ -47,6 +50,7 @@ export function SettingRow({
   onPress,
   control,
   tint,
+  valueText,
   last = false,
   testID,
 }: SettingRowProps): React.JSX.Element {
@@ -61,18 +65,33 @@ export function SettingRow({
       </View>
       <View style={styles.textWrap}>
         <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>{label}</Text>
-        {hint ? <Text style={styles.hint} numberOfLines={2}>{hint}</Text> : null}
+        {hint || valueText != null ? (
+          <View style={styles.hintRow}>
+            {hint ? (
+              <Text style={styles.hint} numberOfLines={2}>
+                {hint}
+              </Text>
+            ) : null}
+            {valueText != null ? (
+              <View style={[styles.valueBadge, { backgroundColor: withAlpha(hue, 0.16) }]}>
+                <Text style={[styles.valueBadgeText, { color: hue }]} numberOfLines={1}>
+                  {valueText}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </View>
       {variant === 'switch' ? (
         <Switch
           value={value ?? false}
           onValueChange={onValueChange}
-          trackColor={{ false: colors.disabled, true: accent }}
+          trackColor={{ false: colors.disabled, true: hue }}
           thumbColor={colors.text}
         />
       ) : null}
       {variant === 'action' || variant === 'danger' ? (
-        <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
+        <Icon name="chevron-forward" size={18} color={colors.textTertiary} />
       ) : null}
       {variant === 'custom' ? control : null}
     </>
@@ -105,38 +124,54 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: 62,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    minHeight: 68,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
   },
   rowPressed: {
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.raised,
   },
   tile: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textWrap: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
   label: {
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: 15.5,
   },
+  hintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   hint: {
+    flexShrink: 1,
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: 12,
+    lineHeight: 16,
   },
-  /** Inset by the icon tile width (14 padding + 38 tile + 12 gap). */
+  valueBadge: {
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+  },
+  valueBadgeText: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+  },
+  /** Inset by the icon tile width (16 padding + 40 tile + 12 gap). */
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
-    marginStart: 64,
+    marginStart: 68,
   },
 });

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useLockStore } from '@/state/lockStore';
 import { useUiStore } from '@/state/uiStore';
@@ -11,9 +11,11 @@ import {
   PasswordPrompt,
   type PasswordPromptMode,
 } from '@/features/security/PasswordPrompt';
+import { PinPadSheet, type PinPadMode } from '@/features/security/PinPadSheet';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
 import { strings } from '@/ui/strings.ar';
+import { tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: الخصوصية والأمان (app lock + timeout,
@@ -54,10 +56,9 @@ export function PrivacyGroup(): React.JSX.Element {
   const [migrating, setMigrating] = useState<{ done: number; total: number } | null>(null);
 
   const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
-  // v6.0 — app-lock PIN flows (set / change / remove / verify-on-disable).
-  const [pinMode, setPinMode] = useState<PasswordPromptMode | null>(null);
-  // Pending "enable the lock once the PIN is set" continuation.
-  const enableAfterPinRef = useRef(false);
+  // v6.2 — ALL app-lock PIN flows live on the custom keypad sheet now (the
+  // old system-keyboard prompt was the «ux سئ جدا» the user reported).
+  const [pinMode, setPinMode] = useState<PinPadMode | null>(null);
 
   const plainVaultCount =
     vaultImages.filter((e) => !e.encrypted).length + vaultFiles.filter((e) => !e.encrypted).length;
@@ -92,7 +93,9 @@ export function PrivacyGroup(): React.JSX.Element {
 
   // ── App lock toggle: enabling/disabling require proof — biometric when
   // the device has any, otherwise (v6.0) the app-lock PIN itself: on devices
-  // without biometrics the lock can now be enabled by setting a 4-digit PIN. ──
+  // without biometrics the lock can now be enabled by setting a 4-digit PIN.
+  // v6.2 — every PIN hop is the custom keypad sheet, and the sheet's
+  // completion carries the intended follow-up (enable / disable). ──
   const toggleAppLock = async (next: boolean) => {
     const available = await isBiometricAvailable();
     if (next) {
@@ -105,22 +108,19 @@ export function PrivacyGroup(): React.JSX.Element {
         // No biometrics, but a PIN exists: the PIN pad IS the proof.
         await setAppLockEnabled(true);
       } else {
-        // No biometrics and no PIN: walk the user through setting a PIN first,
-        // then enable the lock automatically.
-        enableAfterPinRef.current = true;
+        // No biometrics and no PIN: walk the user through setting a PIN
+        // first (custom keypad), then enable the lock automatically.
         setPinMode('set');
       }
-    } else {
-      if (available) {
-        const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
-        if (ok) {
-          await setAppLockEnabled(false);
-          useLockStore.getState().setLocked(false);
-        }
-      } else {
-        // PIN-only device: verify the PIN before turning the lock off.
-        setPinMode('verify');
+    } else if (available) {
+      const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
+      if (ok) {
+        await setAppLockEnabled(false);
+        useLockStore.getState().setLocked(false);
       }
+    } else {
+      // PIN-only device: prove the PIN before turning the lock off.
+      setPinMode('verify');
     }
   };
 
@@ -129,6 +129,7 @@ export function PrivacyGroup(): React.JSX.Element {
       <SettingsSection title={strings.privacySecurity}>
         <SettingRow
           icon="lock-closed-outline"
+          tint={tints.green}
           label={strings.appLock}
           hint={strings.appLockHint}
           variant="switch"
@@ -136,7 +137,7 @@ export function PrivacyGroup(): React.JSX.Element {
           onValueChange={(next) => void toggleAppLock(next)}
         />
         {appLockEnabled ? (
-          <SettingRow icon="timer-outline" label={strings.lockTimeout} variant="info" last />
+          <SettingRow icon="timer-outline" label={strings.lockTimeout} variant="info" tint={tints.violet} last />
         ) : null}
         {appLockEnabled ? (
           <SegmentedControl
@@ -150,6 +151,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {appLockPinHash == null ? (
           <SettingRow
             icon="keypad-outline"
+            tint={tints.violet}
             label={strings.appLockPinSetting}
             hint={strings.appLockPinSettingHint}
             variant="action"
@@ -158,6 +160,7 @@ export function PrivacyGroup(): React.JSX.Element {
         ) : (
           <SettingRow
             icon="keypad-outline"
+            tint={tints.violet}
             label={strings.appLockPinSetting}
             hint={strings.appLockPinSettingHint}
             variant="action"
@@ -167,6 +170,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {appLockPinHash != null ? (
           <SettingRow
             icon="close-circle-outline"
+            tint={tints.red}
             label={strings.appPinRemove}
             variant="danger"
             onPress={() => setPinMode('remove')}
@@ -174,6 +178,7 @@ export function PrivacyGroup(): React.JSX.Element {
         ) : null}
         <SettingRow
           icon="eye-off"
+          tint={tints.amber}
           label={strings.showHiddenInFolders}
           hint={strings.hiddenNote}
           variant="switch"
@@ -182,6 +187,7 @@ export function PrivacyGroup(): React.JSX.Element {
         />
         <SettingRow
           icon="lock-closed"
+          tint={tints.violet}
           label={strings.openHiddenFolder}
           variant="action"
           onPress={openHidden}
@@ -189,6 +195,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {hiddenPwHash == null ? (
           <SettingRow
             icon="key-outline"
+            tint={tints.cyan}
             label={strings.setPassword}
             variant="action"
             onPress={() => setPwMode('set')}
@@ -197,6 +204,7 @@ export function PrivacyGroup(): React.JSX.Element {
         ) : (
           <SettingRow
             icon="key-outline"
+            tint={tints.cyan}
             label={strings.hiddenPassword}
             variant="action"
             onPress={() => setPwMode('change')}
@@ -206,6 +214,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {hiddenPwHash != null ? (
           <SettingRow
             icon="close-circle-outline"
+            tint={tints.red}
             label={strings.removePassword}
             variant="danger"
             onPress={() => setPwMode('remove')}
@@ -214,6 +223,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {hiddenPwHash != null ? (
           <SettingRow
             icon="finger-print-outline"
+            tint={tints.green}
             label={strings.hiddenBiometric}
             hint={strings.hiddenBiometricHint}
             variant="switch"
@@ -229,6 +239,7 @@ export function PrivacyGroup(): React.JSX.Element {
       <SettingsSection title={strings.superSecuritySection}>
         <SettingRow
           icon="aperture-outline"
+          tint={tints.pink}
           label={strings.blockScreenshots}
           hint={strings.blockScreenshotsHint}
           variant="switch"
@@ -237,6 +248,7 @@ export function PrivacyGroup(): React.JSX.Element {
         />
         <SettingRow
           icon="cloud-offline-outline"
+          tint={tints.blue}
           label={strings.backupProtection}
           hint={strings.backupProtectionHint}
           variant="info"
@@ -244,6 +256,7 @@ export function PrivacyGroup(): React.JSX.Element {
         {totalVaultCount === 0 || plainVaultCount === 0 ? (
           <SettingRow
             icon="lock-closed-outline"
+            tint={tints.violet}
             label={strings.vaultEncryption}
             hint={strings.vaultEncryptionAllDone}
             variant="info"
@@ -252,6 +265,7 @@ export function PrivacyGroup(): React.JSX.Element {
         ) : (
           <SettingRow
             icon="lock-closed-outline"
+            tint={tints.violet}
             label={strings.vaultEncryption}
             hint={
               migrating
@@ -282,33 +296,31 @@ export function PrivacyGroup(): React.JSX.Element {
           }
         }}
       />
-      {/* v6.0 — app-lock PIN flows (set / change / remove / verify). */}
-      <PasswordPrompt
+      {/* v6.2 — app-lock PIN flows on the CUSTOM keypad (set / change /
+          remove; 'verify' only via the toggle's disable path). The key makes
+          every flow start from a FRESH sheet instance (rule-clean reset). */}
+      <PinPadSheet
+        key={pinMode ?? 'closed'}
         visible={pinMode != null}
         mode={pinMode ?? 'set'}
-        target="app"
-        onClose={() => {
-          enableAfterPinRef.current = false;
-          setPinMode(null);
-        }}
+        onClose={() => setPinMode(null)}
         onDone={(ok) => {
-          const finishingEnable = enableAfterPinRef.current;
           const finishingMode = pinMode;
-          enableAfterPinRef.current = false;
           setPinMode(null);
-          if (ok) {
-            if (finishingEnable) {
-              // The "no biometrics, no PIN" path: the PIN was just set —
-              // turn the lock on now.
-              void setAppLockEnabled(true);
-            } else if (finishingMode === 'verify') {
-              // Disabling on a PIN-only device: the PIN just checked out.
-              void setAppLockEnabled(false).then(() => {
-                useLockStore.getState().setLocked(false);
-              });
-            } else {
-              showToast(strings.confirm);
-            }
+          if (!ok) {
+            return;
+          }
+          if (finishingMode === 'set' && !appLockEnabled) {
+            // The "no biometrics, no PIN" path: the PIN was just set — turn
+            // the lock on now.
+            void setAppLockEnabled(true);
+          } else if (finishingMode === 'verify' && appLockEnabled) {
+            // Disabling on a PIN-only device: the PIN just checked out.
+            void setAppLockEnabled(false).then(() => {
+              useLockStore.getState().setLocked(false);
+            });
+          } else {
+            showToast(strings.confirm);
           }
         }}
       />

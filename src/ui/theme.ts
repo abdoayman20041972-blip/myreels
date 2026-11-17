@@ -1,17 +1,22 @@
 /**
  * Design tokens — dark theme only (plan 6.1).
  *
- * v6.1 — the surfaces picked up a subtle blue-violet undertone (pure grey
- * reads flat under OLED black) and every card radius grew one step: the
- * whole app feels softer and more premium without moving a single layout.
+ * v6.2 — the RADICAL redesign pass. v6.1 softened colors and called it a
+ * redesign; the user was right to push back. This time the STRUCTURE moved:
+ * a layered surface ladder (bg → surface → raised → overlay), 20-24dp card
+ * radii, tinted icon chips, the brand gradient, and floating/elevated
+ * components (tab bar, tiles, hero) replace the flat single-card look.
  */
 export const colors = {
-  background: '#000000',
-  surface: '#141419',
-  elevated: '#1E1E25',
-  border: '#2B2B36',
+  background: '#07070C',
+  surface: '#101017',
+  elevated: '#181822',
+  raised: '#20202C',
+  border: '#262633',
+  borderStrong: '#333341',
   text: '#FFFFFF',
-  textSecondary: '#A1A1AA',
+  textSecondary: '#9B9BA6',
+  textTertiary: '#6B6B77',
   accent: '#FF3B5C',
   success: '#34D399',
   scrim: 'rgba(0,0,0,0.60)',
@@ -19,7 +24,12 @@ export const colors = {
   disabled: '#55555B',
 } as const;
 
-/** v6.1 — per-section tints (iOS-settings style): settings groups, stat
+/** v6.2 — the BRAND gradient (violet → pink → amber) used on the hero band,
+ * tiles, the lock mark and primary CTAs. `as const` keeps it tuple-typed
+ * for LinearGradient. */
+export const brandGradient = ['#8B5CF6', '#EC4899', '#F59E0B'] as const;
+
+/** v6.2 — per-section tints (iOS-settings style): settings groups, stat
  * cards and the stats screen each own a hue so the app stops being a wall
  * of one accent color. Values are hex so withAlpha() can tint with them. */
 export const tints = {
@@ -42,9 +52,11 @@ export const spacing = {
   xxl: 32,
 } as const;
 
+/** v6.2 — the radius ladder grew a step: cards 20, sheets 24, tiles 16. */
 export const radius = {
-  card: 14,
-  sheet: 20,
+  card: 20,
+  sheet: 24,
+  tile: 16,
   pill: 999,
 } as const;
 
@@ -54,17 +66,28 @@ export const fonts = {
   bold: 'Cairo_700Bold',
 } as const;
 
+/** v6.2 — the type scale: bigger titles, a clearer hierarchy. */
 export const fontSizes = {
   xs: 11,
   sm: 13,
   md: 15,
   lg: 17,
-  xl: 21,
-  title: 24,
+  xl: 22,
+  title: 26,
 } as const;
 
 /** Minimum touch target in dp. */
 export const hitTarget = 48;
+
+/** v6.2 — the signature soft shadow for floating surfaces (tab bar, tiles,
+ * hero cards). ShadowColor needs the #rrggbb form on Android. */
+export const softShadow = {
+  shadowColor: '#000000',
+  shadowOffset: { width: 0, height: 8 },
+  shadowOpacity: 0.35,
+  shadowRadius: 16,
+  elevation: 12,
+} as const;
 
 /** Overlay fill helper (RN 0.88 types dropped absoluteFillObject). */
 export const absoluteFill = {

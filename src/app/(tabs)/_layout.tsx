@@ -5,28 +5,27 @@ import { unseenBadgeLabel, useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
-import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, withAlpha } from '@/ui/theme';
+import { useAccent, withAlpha } from '@/ui/useAccent';
+import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
- *  does not re-export its BottomTabBarProps publicly). It carries state /
- *  descriptors / insets / navigateToTab — everything the bar needs. */
+ * does not re-export its BottomTabBarProps publicly). It carries state /
+ * descriptors / insets / navigateToTab — everything the bar needs. */
 type TabBarFn = NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>;
 type CustomTabBarProps = Parameters<TabBarFn>[0];
 
 /**
- * Tab bar — v3.6 REDESIGN (the "main board" polish).
+ * Tab bar — v6.2 RADICAL REDESIGN.
  *
- * A custom bar replaces the default one: same FIXED inset-aware height as
- * v2.1 (60 + bottom inset — the Reels tab never changes the inset, so the
- * bar never jumps), but the active tab now sits in a soft accent-tinted
- * PILL with its icon and label side by side, and the unseen badge rides the
- * icon's corner instead of overlapping the label. The layout stays a plain
- * row, so RN's RTL mirroring keeps الرئيسية exactly where it has always
- * been.
+ * v3.6 made the active tab a soft pill inside a full-width bar. v6.2 floats
+ * the whole bar: it detaches from the screen edges (12dp margins, 26dp
+ * radius, the signature soft shadow) and sits ABOVE the content, so the
+ * reels run edge-to-edge underneath it. The active tab keeps the accent
+ * pill but grows a brighter tint fill; the unseen badge rides the icon's
+ * corner. Same FIXED inset-aware height as always — the bar never jumps.
  */
 
-const BAR_CONTENT_HEIGHT = 60;
+const BAR_CONTENT_HEIGHT = 62;
 
 function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBarProps) {
   const accent = useAccent();
@@ -35,7 +34,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
 
   return (
     <View style={[styles.bar, { height: BAR_CONTENT_HEIGHT + insets.bottom }]}>
-      <View style={[styles.row, { paddingBottom: insets.bottom + 8 }]}>
+      <View style={[styles.row, { paddingBottom: insets.bottom + 10 }]}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
           const focused = state.index === index;
@@ -61,7 +60,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
               }}
               style={({ pressed }) => [
                 styles.tab,
-                focused && { backgroundColor: withAlpha(accent, 0.16) },
+                focused && { backgroundColor: withAlpha(accent, 0.2), borderColor: withAlpha(accent, 0.45) },
                 pressed && styles.tabPressed,
               ]}
               accessibilityRole="tab"
@@ -95,16 +94,23 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
 }
 
 const styles = StyleSheet.create({
+  /** v6.2 — the FLOATING pill: detached from the edges, 26dp radius, the
+   *  signature soft shadow — but still IN FLOW so no screen content is
+   *  ever covered (the feed's bottom overlays keep their clearance). */
   bar: {
-    backgroundColor: '#0C0C10',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: colors.background,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    paddingTop: 8,
+    marginHorizontal: spacing.md,
+    paddingTop: 10,
+    borderRadius: 26,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(14,14,20,0.94)',
     paddingHorizontal: 6,
+    ...softShadow,
   },
   tab: {
     flex: 1,
@@ -116,6 +122,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 4,
     minHeight: 44,
     paddingHorizontal: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
   },
   tabPressed: {
     opacity: 0.7,

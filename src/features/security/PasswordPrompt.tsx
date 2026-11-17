@@ -13,18 +13,12 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 /** What the prompt is being used for. */
 export type PasswordPromptMode = 'verify' | 'set' | 'change' | 'remove';
 
-/** v6.0 — which secret the prompt edits: the hidden-folder password (the
- * original owner) or the app-lock PIN. */
-export type PasswordPromptTarget = 'hidden' | 'app';
-
 type PasswordPromptProps = {
   visible: boolean;
   mode: PasswordPromptMode;
   onClose: () => void;
   /** Called once the flow completes; true = the action succeeded. */
   onDone: (ok: boolean) => void;
-  /** v6.0 — hidden-folder password (default) or app-lock PIN. */
-  target?: PasswordPromptTarget;
 };
 
 const MIN_LENGTH = 4;
@@ -39,11 +33,13 @@ const MIN_LENGTH = 4;
  *
  * The «نسيت كلمة السر؟» link runs the device biometric/PIN; on success the
  * user may set a NEW password directly (or finish the removal).
+ *
+ * v6.2 — the APP-LOCK PIN flows moved to the custom-keypad PinPadSheet
+ * (this prompt is now hidden-folder-only, so the app-target code is gone).
  */
-export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidden' }: PasswordPromptProps): React.JSX.Element {
+export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromptProps): React.JSX.Element {
   const accent = useAccent();
-  const isApp = target === 'app';
-  const maxLength = isApp ? 4 : 32;
+  const maxLength = 32;
   const [step, setStep] = useState<'entry' | 'new'>('entry');
   const [value, setValue] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -66,14 +62,9 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
     // Seed the countdown from the session store (a lock survives closing
     // and reopening the sheet — that is the point of a lockout).
     setLockRemainingMs(
-      pwLockRemainingMs(
-        isApp
-          ? useSettingsStore.getState().appLockPinLockUntil
-          : useSettingsStore.getState().hiddenPwLockUntil,
-        Date.now(),
-      ),
+      pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
     );
-  }, [visible, mode, isApp]);
+  }, [visible, mode]);
 
   // Countdown ticker — one interval while locked, none when free.
   const lockedNow = lockRemainingMs > 0;
@@ -83,16 +74,11 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
     }
     const timer = setInterval(() => {
       setLockRemainingMs(
-        pwLockRemainingMs(
-          isApp
-            ? useSettingsStore.getState().appLockPinLockUntil
-            : useSettingsStore.getState().hiddenPwLockUntil,
-          Date.now(),
-        ),
+        pwLockRemainingMs(useSettingsStore.getState().hiddenPwLockUntil, Date.now()),
       );
     }, 500);
     return () => clearInterval(timer);
-  }, [lockedNow, isApp]);
+  }, [lockedNow]);
 
   const showError = (message: string) => {
     setError(message);
@@ -118,38 +104,26 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
       return;
     }
     setBusy(true);
-    const ok = isApp
-      ? await useSettingsStore.getState().verifyAppLockPin(pw)
-      : await useSettingsStore.getState().verifyHiddenPassword(pw);
+    const ok = await useSettingsStore.getState().verifyHiddenPassword(pw);
     setBusy(false);
     if (!ok) {
       // v4.2 — register the miss; the 5th consecutive one engages the 30s
       // cooldown (stored in the session state, so closing the sheet does
       // not reset the attempt counter).
-      const next = isApp
-        ? useSettingsStore.getState().registerAppLockPinFailure()
-        : useSettingsStore.getState().registerHiddenPwFailure();
+      const next = useSettingsStore.getState().registerHiddenPwFailure();
       if (next.lockedUntil > 0) {
         setLockRemainingMs(pwLockRemainingMs(next.lockedUntil, Date.now()));
       }
       showError(strings.wrongPassword);
       return;
     }
-    if (isApp) {
-      useSettingsStore.getState().resetAppLockPinFailures();
-    } else {
-      useSettingsStore.getState().resetHiddenPwFailures();
-    }
+    useSettingsStore.getState().resetHiddenPwFailures();
     setLockRemainingMs(0);
     if (mode === 'verify') {
       finish(true);
     } else if (mode === 'remove') {
       setBusy(true);
-      if (isApp) {
-        await useSettingsStore.getState().clearAppLockPin();
-      } else {
-        await useSettingsStore.getState().clearHiddenPassword();
-      }
+      await useSettingsStore.getState().clearHiddenPassword();
       setBusy(false);
       finish(true);
     } else {
@@ -164,8 +138,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
   const submitNew = async () => {
     const pw = value.trim();
     const pw2 = confirm.trim();
-    if (isApp ? !/^\d{4}$/.test(pw) : pw.length < MIN_LENGTH) {
-      showError(isApp ? strings.appPinMustBe4 : strings.passwordTooShort);
+    if (pw.length < MIN_LENGTH) {
+      showError(strings.passwordTooShort);
       return;
     }
     if (pw !== pw2) {
@@ -173,11 +147,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
       return;
     }
     setBusy(true);
-    if (isApp) {
-      await useSettingsStore.getState().setAppLockPin(pw);
-    } else {
-      await useSettingsStore.getState().setHiddenPassword(pw);
-    }
+    await useSettingsStore.getState().setHiddenPassword(pw);
     setBusy(false);
     finish(true);
   };
@@ -193,11 +163,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
     if (mode === 'verify' || mode === 'remove') {
       if (mode === 'remove') {
         setBusy(true);
-        if (isApp) {
-          await useSettingsStore.getState().clearAppLockPin();
-        } else {
-          await useSettingsStore.getState().clearHiddenPassword();
-        }
+        await useSettingsStore.getState().clearHiddenPassword();
         setBusy(false);
       }
       finish(true);
@@ -217,21 +183,13 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
       <View ref={wrapRef} style={[styles.wrap, { paddingBottom: lift }]}>
         <SheetHandle />
         <Text style={styles.title}>
-          {isApp
-            ? mode === 'set'
-              ? strings.appPinSet
-              : mode === 'change'
-                ? strings.appPinChange
-                : mode === 'remove'
-                  ? strings.appPinRemove
-                  : strings.appPinEnter
-            : mode === 'set'
-              ? strings.setPassword
-              : mode === 'change'
-                ? strings.changePassword
-                : mode === 'remove'
-                  ? strings.removePassword
-                  : strings.hiddenPassword}
+          {mode === 'set'
+            ? strings.setPassword
+            : mode === 'change'
+              ? strings.changePassword
+              : mode === 'remove'
+                ? strings.removePassword
+                : strings.hiddenPassword}
         </Text>
         <Animated.View style={{ transform: [{ translateX: shake }] }}>
           <TextInput
@@ -241,10 +199,9 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
               setValue(t);
               setError(null);
             }}
-            placeholder={isEntry ? (isApp ? strings.appPinEnter : strings.enterPassword) : isApp ? strings.appPinSet : strings.setPassword}
+            placeholder={isEntry ? strings.enterPassword : strings.setPassword}
             placeholderTextColor={colors.textSecondary}
             secureTextEntry
-            keyboardType="number-pad"
             autoCorrect={false}
             autoCapitalize="none"
             maxLength={maxLength}
@@ -262,7 +219,6 @@ export function PasswordPrompt({ visible, mode, onClose, onDone, target = 'hidde
               placeholder={strings.confirmPassword}
               placeholderTextColor={colors.textSecondary}
               secureTextEntry
-              keyboardType="number-pad"
               autoCorrect={false}
               autoCapitalize="none"
               maxLength={maxLength}
