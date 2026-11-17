@@ -1,4 +1,11 @@
-import { SORT_MODES, nextSortMode, sortVideos, partitionAppOnly, type SortMode } from '../domain/videoSort';
+import {
+  SORT_MODES,
+  nextSortMode,
+  sortVideos,
+  partitionAppOnly,
+  prioritizeSelectionIds,
+  type SortMode,
+} from '../domain/videoSort';
 
 /**
  * Phase 5 — folder-detail sorting. 'newest' must reproduce the previous
@@ -118,5 +125,54 @@ describe('partitionAppOnly (v4.1 folder sectioning)', () => {
       { id: 'a', is_private: 1 },
       { id: 'b', is_private: 0 },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v6.3 — SELECTION PRIORITY (request #3): "تحديد الكل" fills the 20-slot
+// batch from the ANCHOR's own section first (خاص بالتطبيق vs عادية).
+// ---------------------------------------------------------------------------
+
+describe('prioritizeSelectionIds (v6.3 — section-aware select-all)', () => {
+  const regular = ['r1', 'r2', 'r3'];
+  const appOnly = ['p1', 'p2', 'p3'];
+
+  it('an app-only anchor leads, its section follows, regular videos only fill the tail', () => {
+    expect(prioritizeSelectionIds(regular, appOnly, 'p2')).toEqual([
+      'p2', 'p1', 'p3', 'r1', 'r2', 'r3',
+    ]);
+  });
+
+  it('a regular anchor leads, regular videos follow, app-only fills the tail', () => {
+    expect(prioritizeSelectionIds(regular, appOnly, 'r3')).toEqual([
+      'r3', 'r1', 'r2', 'p1', 'p2', 'p3',
+    ]);
+  });
+
+  it('no anchor keeps the grid order (regular first) — previous behavior', () => {
+    expect(prioritizeSelectionIds(regular, appOnly, null)).toEqual([
+      'r1', 'r2', 'r3', 'p1', 'p2', 'p3',
+    ]);
+  });
+
+  it('an anchor that appears in neither list is treated as regular-side', () => {
+    expect(prioritizeSelectionIds(regular, appOnly, 'stranger')).toEqual([
+      'stranger', 'r1', 'r2', 'r3', 'p1', 'p2', 'p3',
+    ]);
+  });
+
+  it('an anchor among 30+ app-only videos still lands inside the first 20 (the cap keeps the head)', () => {
+    const manyAppOnly = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    const ordered = prioritizeSelectionIds(regular, manyAppOnly, 'p25');
+    expect(ordered[0]).toBe('p25'); // the long-pressed video is never dropped
+    expect(ordered.slice(0, 20).every((id) => id.startsWith('p'))).toBe(true); // all 20 from its section
+  });
+
+  it('never mutates the input arrays', () => {
+    const r = [...regular];
+    const p = [...appOnly];
+    prioritizeSelectionIds(r, p, 'p1');
+    expect(r).toEqual(regular);
+    expect(p).toEqual(appOnly);
   });
 });

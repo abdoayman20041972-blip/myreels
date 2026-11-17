@@ -29,6 +29,7 @@ import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
 import { matchesQuery } from '@/domain/search';
 import type { VideoRow } from '@/data/types';
+import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon } from '@/ui/Icon';
@@ -44,9 +45,14 @@ import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme
  *
  * Phase 5: library search — a query replaces the folder grid with a video grid
  * of filename matches (Arabic-normalized: tashkeel/tatweel/case/whitespace).
- * Tapping a result opens that video inside its own folder's feed, so the
- * queue has full context (neighbors from the same folder) and never depends
- * on the hide-watched filter the general feed applies.
+ *
+ * v6.3 — SEQUENTIAL SEARCH PLAYBACK (request #1): tapping a result stages
+ * the WHOLE result list (in its displayed order, newest first) as the feed
+ * queue, so every video under the same search plays back-to-back — the
+ * tapped one first, its result-neighbors one swipe away, auto-advance
+ * walking the list. The route still targets the video's own folder, so a
+ * remount without the staged queue (state restore) falls back to the
+ * folder feed like before.
  */
 export default function FoldersTab() {
   const router = useRouter();
@@ -192,14 +198,19 @@ export default function FoldersTab() {
   );
 
   // v3.0 — stable handler for search-result taps (keeps grid cells memoized).
+  // v6.3 — stage the SEARCH RESULTS as the queue (request #1): videos under
+  // the same search play one after another, in the displayed order.
   const openVideoInItsFolder = useCallback(
     (videoId: string) => {
-      // Open inside the video's own folder feed (full context,
-      // immune to the general feed's hide-watched filter).
+      if (searchResults) {
+        stagePendingFeedQueue(searchResults.map((v) => v.id));
+      }
+      // Route through the video's own folder (full context for the fallback
+      // path, immune to the general feed's hide-watched filter).
       const folderId = videos.get(videoId)?.folder_id ?? 'unsorted';
       router.push(`/feed/${folderId}?startVideoId=${videoId}`);
     },
-    [videos, router],
+    [videos, router, searchResults],
   );
 
   return (

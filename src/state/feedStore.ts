@@ -1,7 +1,14 @@
 import { createContext, useContext } from 'react';
 import { create, useStore } from 'zustand';
 import type { VideoRow } from '../data/types';
-import { buildQueue, insertIntoQueue, type FeedScopeType, type QueueVideo } from '../domain/feedOrder';
+import {
+  buildQueue,
+  filterOrderedIds,
+  insertIntoQueue,
+  orderedStartIndex,
+  type FeedScopeType,
+  type QueueVideo,
+} from '../domain/feedOrder';
 import { useLibraryStore } from './libraryStore';
 import { useSettingsStore } from './settingsStore';
 
@@ -35,6 +42,10 @@ type OpenFeedParams = {
   scope: FeedScope;
   folderId?: string | null;
   startVideoId?: string | null;
+  /** v6.3 — explicit ordered queue (search results / folder grid snapshot).
+   *  When non-empty the queue is EXACTLY these ids in this order; the scope
+   *  rules below only decide the fallback and which rows stay playable. */
+  orderedIds?: readonly string[] | null;
 };
 
 type FeedState = {
@@ -44,6 +55,11 @@ type FeedState = {
   activeIndex: number;
   seed: number;
   startVideoId: string | null;
+  /** v6.3 — the explicit ordered snapshot this queue was built from (search
+   *  results / folder grid), or null for a scope-built queue. Kept in state
+   *  so rebuild() can re-filter the SAME list after a rescan instead of
+   *  silently switching the user back to the whole folder. */
+  orderedIds: string[] | null;
   /** Disabled while zoomed so panning never flips the video (plan 5.11). */
   scrollEnabled: boolean;
   /** v3.1 — is THIS screen currently focused? The home-tab feed stays
@@ -77,6 +93,15 @@ function toQueueVideo(v: VideoRow): QueueVideo {
   };
 }
 
+/** v6.3 — the library as the ordered-queue filter sees it (QueueVideo map). */
+function queueVideoMap(): Map<string, QueueVideo> {
+  const out = new Map<string, QueueVideo>();
+  for (const v of useLibraryStore.getState().videos.values()) {
+    out.set(v.id, toQueueVideo(v));
+  }
+  return out;
+}
+
 /** Videos matching the open scope (new arrivals from sync). v2.1: hidden
  *  videos only enter the 'hidden' feed; every other scope excludes them. */
 function matchesScope(v: VideoRow, scope: FeedScope, folderId: string | null): boolean {
@@ -106,6 +131,7 @@ export function createFeedStore() {
     activeIndex: 0,
     seed: 0,
     startVideoId: null,
+    orderedIds: null,
     scrollEnabled: true,
     // Optimistic default: the screen that owns this store is focused when it
     // mounts (the focus effect confirms/clears it right away). Children mount
@@ -113,7 +139,29 @@ export function createFeedStore() {
     // miss the first activation.
     screenFocused: true,
 
-    openFeed: ({ scope, folderId = null, startVideoId = null }) => {
+    openFeed: ({ scope, folderId = null, startVideoId = null, orderedIds = null }) => {
+      const seed = Date.now();
+      if (orderedIds && orderedIds.length > 0) {
+        // v6.3 — EXPLICIT ORDER: the display list IS the playback order.
+        // Keep it exactly (drop only gone/unplayable rows) and let the tapped
+        // video keep its natural position: play #5 -> #4 before, #6 after.
+        const queue = filterOrderedIds(queueVideoMap(), orderedIds, scope);
+        if (queue.length > 0) {
+          set({
+            scope,
+            folderId,
+            queue,
+            seed,
+            startVideoId,
+            orderedIds: [...orderedIds],
+            activeIndex: orderedStartIndex(queue, startVideoId),
+            scrollEnabled: true,
+          });
+          return;
+        }
+        // Everything in the snapshot vanished (mass delete?): fall through
+        // to the scope rules rather than showing an empty feed.
+      }
       const videos = useLibraryStore.getState().videos;
       const queueVideos: QueueVideo[] = [];
       for (const v of videos.values()) {
@@ -121,7 +169,6 @@ export function createFeedStore() {
           queueVideos.push(toQueueVideo(v));
         }
       }
-      const seed = Date.now();
       const queue = buildQueue(queueVideos, scope, seed, startVideoId, {
         hideWatched: useSettingsStore.getState().hideWatched,
       });
@@ -132,6 +179,7 @@ export function createFeedStore() {
         queue,
         seed,
         startVideoId,
+        orderedIds: null,
         activeIndex: startIndex,
         scrollEnabled: true,
       });
@@ -156,8 +204,13 @@ export function createFeedStore() {
     },
 
     insertNewVideos: (videoIds) => {
-      const { scope, folderId, queue, activeIndex } = get();
+      const { scope, folderId, queue, activeIndex, orderedIds } = get();
       if (!scope || videoIds.length === 0) {
+        return;
+      }
+      // v6.3 — an explicitly ordered queue (search results / grid snapshot)
+      // is a FROZEN list: new arrivals must not jump into the middle of it.
+      if (orderedIds) {
         return;
       }
       const videos = useLibraryStore.getState().videos;
@@ -196,11 +249,14 @@ export function createFeedStore() {
     },
 
     rebuild: () => {
-      const { scope, folderId } = get();
+      const { scope, folderId, orderedIds } = get();
       if (!scope) {
         return;
       }
-      get().openFeed({ scope, folderId, startVideoId: null });
+      // v6.3 — rebuild keeps the SAME ordered snapshot (re-filtered against
+      // the current library) when one is active; only scope-built queues
+      // fall back to the scope rules.
+      get().openFeed({ scope, folderId, startVideoId: null, orderedIds });
     },
 
     reset: () => {
@@ -211,6 +267,7 @@ export function createFeedStore() {
         activeIndex: 0,
         seed: 0,
         startVideoId: null,
+        orderedIds: null,
         scrollEnabled: true,
         screenFocused: true,
       });

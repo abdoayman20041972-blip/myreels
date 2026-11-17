@@ -16,6 +16,7 @@ import {
 import { useLibraryStore } from '@/state/libraryStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { takePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { syncLibrary } from '@/services/mediaSync';
@@ -111,9 +112,17 @@ function FeedScreenInner({
   // Only the FOCUSED screen owns the chrome now.
   const screenFocused = useFeedStore((s) => s.screenFocused);
 
-  // Open (freeze) the queue once per mount.
+  // Open (freeze) the queue once per mount. v6.3 — a launcher screen may
+  // have staged an EXPLICITLY ORDERED queue (search results / folder grid
+  // snapshot); consuming it is one-shot, so a remount after state restore
+  // cleanly falls back to the scope-based queue.
   useEffect(() => {
-    store.getState().openFeed({ scope, folderId, startVideoId });
+    store.getState().openFeed({
+      scope,
+      folderId,
+      startVideoId,
+      orderedIds: takePendingFeedQueue()?.ids ?? null,
+    });
     const players = playersRef.current;
     return () => {
       store.getState().reset();

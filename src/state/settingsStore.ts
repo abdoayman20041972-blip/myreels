@@ -112,7 +112,9 @@ type SettingsState = {
   blockScreenshots: boolean;
 
   /** v6.0 — auto-scroll: when ON, a video that ends advances the feed to the
-   *  next item instead of looping. Persisted, default OFF. */
+   *  next item instead of looping. Persisted. v6.3 — default ON: sequential
+   *  playback (search results, folder order) is the product's core ask now;
+   *  users who prefer looping turn it off once from التشغيل. */
   autoScrollEnabled: boolean;
 
   /** v6.1 — picture-in-picture: when ON, the video the user is watching
@@ -207,7 +209,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   edgeGesturesEnabled: true,
 
   blockScreenshots: true, // v4.2 — super security default: ON
-  autoScrollEnabled: false, // v6.0 — default OFF
+  autoScrollEnabled: true, // v6.3 — default ON (sequential playback)
   pipEnabled: true, // v6.1 — default ON (a video app's expected behavior)
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
@@ -288,7 +290,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
-      autoScrollEnabled: autoScrollRaw === '1', // v6.0 — default OFF
+      autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
       pipEnabled: pipRaw !== '0', // v6.1 — default ON
     });
   },

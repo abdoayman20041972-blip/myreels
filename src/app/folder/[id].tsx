@@ -5,10 +5,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
-import { nextSortMode, sortVideos, type SortMode } from '@/domain/videoSort';
+import {
+  nextSortMode,
+  partitionAppOnly,
+  prioritizeSelectionIds,
+  sortVideos,
+  type SortMode,
+} from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
 import type { VideoRow } from '@/data/types';
 import { useLibraryStore } from '@/state/libraryStore';
+import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { Icon } from '@/ui/Icon';
@@ -34,8 +41,15 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  *
  * v3.0 — PERFORMANCE: the grid virtualizes itself now (no outer ScrollView),
  * all grid handlers are useCallback-stable so a selection toggle re-renders
- * one cell, the batch is capped at 20 (useVideoSelection), and the busy bar
+ * one cell, and the batch is capped at 20 (useVideoSelection), and the busy bar
  * shows live progress (n/20) fed by the store's onProgress callbacks.
+ *
+ * v6.3 — SEQUENTIAL PLAYBACK (request #2): tapping a cell (or the play
+ * button) stages the GRID's exact order — filter + sort included — as the
+ * feed queue, and the tapped video keeps its natural position: play #5 and
+ * swiping down reaches #4, up reaches #6. "تحديد الكل" also got
+ * section-aware priority (request #3): the batch fills from the section the
+ * long-pressed video lives in first.
  */
 type Filter = 'all' | 'unseen' | 'liked';
 
@@ -302,11 +316,15 @@ export default function FolderDetailScreen() {
 
   // v3.0 — stable grid handlers: identity changes only when the MODE flips,
   // so a checkmark toggle re-renders exactly one memoized cell.
+  // v6.3 — a press stages the GRID order (folderVideos = filter + sort) as
+  // the feed queue; the tapped video keeps its own slot, so its grid
+  // neighbors are its swipe neighbors.
   const handleVideoPress = useCallback(
     (videoId: string) => {
+      stagePendingFeedQueue(folderVideos.map((v) => v.id));
       router.push(`/feed/${folderId}?startVideoId=${videoId}`);
     },
-    [router, folderId],
+    [router, folderId, folderVideos],
   );
   const handleVideoLongPress = useCallback(
     (videoId: string) => {
@@ -318,6 +336,21 @@ export default function FolderDetailScreen() {
     },
     [selection],
   );
+
+  // v6.3 — "تحديد الكل" with section priority (request #3): the anchor's own
+  // section (خاص بالتطبيق vs عادية) fills the 20-slot batch first, starting
+  // with the anchor itself; the other section only fills what's left.
+  const selectAllInGrid = useCallback(() => {
+    const anchorId = selection.anchorId ?? selectedIds[0] ?? null;
+    const { regular, appOnly } = partitionAppOnly(folderVideos);
+    selection.selectAll(
+      prioritizeSelectionIds(
+        regular.map((v) => v.id),
+        appOnly.map((v) => v.id),
+        anchorId,
+      ),
+    );
+  }, [selection, selectedIds, folderVideos]);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
@@ -344,11 +377,7 @@ export default function FolderDetailScreen() {
           </View>
           <Pressable
             style={[styles.selectToggle, { borderColor: accent }]}
-            onPress={() =>
-              allSelected
-                ? selection.selectAll([])
-                : selection.selectAll(folderVideos.map((v) => v.id))
-            }
+            onPress={() => (allSelected ? selection.selectAll([]) : selectAllInGrid())}
             accessibilityLabel={allSelected ? strings.clearSelection : strings.selectAll}
           >
             <Icon
@@ -383,7 +412,12 @@ export default function FolderDetailScreen() {
           </View>
           <Pressable
             style={[styles.playButton, { backgroundColor: accent }]}
-            onPress={() => router.push(`/feed/${folderId}`)}
+            onPress={() => {
+              // v6.3 — the play button follows the GRID order too (filter +
+              // sort as displayed), starting from the first cell.
+              stagePendingFeedQueue(folderVideos.map((v) => v.id));
+              router.push(`/feed/${folderId}`);
+            }}
             accessibilityRole="button"
             accessibilityLabel={strings.play}
           >

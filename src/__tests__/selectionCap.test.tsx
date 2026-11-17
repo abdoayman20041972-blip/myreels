@@ -116,3 +116,48 @@ describe('useVideoSelection — 20 cap', () => {
     expect(result.current.isSelected('extra')).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// v6.3 — ANCHOR (request #3): the long-pressed video is remembered so
+// "تحديد الكل" can fill the batch from ITS section first.
+// ---------------------------------------------------------------------------
+
+describe('useVideoSelection — anchor (v6.3)', () => {
+  it('enter(id) records the anchor; exit() clears it', async () => {
+    const { result } = await renderHook(() => useVideoSelection());
+    await act(async () => {
+      result.current.enter('p5');
+    });
+    expect(result.current.anchorId).toBe('p5');
+    await act(async () => {
+      result.current.exit();
+    });
+    expect(result.current.anchorId).toBeNull();
+  });
+
+  it('enter() without an id leaves the anchor empty', async () => {
+    const { result } = await renderHook(() => useVideoSelection());
+    await act(async () => {
+      result.current.enter();
+    });
+    expect(result.current.anchorId).toBeNull();
+  });
+
+  it('the anchor survives toggles (it is the section context, not the selection)', async () => {
+    const { result } = await renderHook(() => useVideoSelection());
+    await act(async () => {
+      result.current.enter('p1');
+    });
+    await act(async () => {
+      result.current.onToggle('r1');
+      result.current.onToggle('r2');
+    });
+    expect(result.current.anchorId).toBe('p1');
+    // Even un-toggling the anchor keeps the context — the user STARTED there.
+    await act(async () => {
+      result.current.onToggle('p1');
+    });
+    expect(result.current.anchorId).toBe('p1');
+    expect(result.current.isSelected('p1')).toBe(false);
+  });
+});

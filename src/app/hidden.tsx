@@ -7,6 +7,7 @@ import { SelectionBar, type SelectionAction } from '@/features/folders/Selection
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { isInHiddenFolder } from '@/domain/visibility';
 import { useLibraryStore } from '@/state/libraryStore';
+import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
@@ -175,11 +176,14 @@ export default function HiddenFolderScreen() {
     selection.active && hiddenVideos.length > 0 && selectedIds.length === hiddenVideos.length;
 
   // v3.0 — stable grid handlers (identity flips only on mode change).
+  // v6.3 — a tap stages the grid order (newest first, as displayed) as the
+  // feed queue; the tapped video keeps its natural slot (request #2).
   const handleVideoPress = useCallback(
     (videoId: string) => {
+      stagePendingFeedQueue(hiddenVideos.map((v) => v.id));
       router.push(`/feed/hidden?startVideoId=${videoId}`);
     },
-    [router],
+    [router, hiddenVideos],
   );
   const handleVideoLongPress = useCallback(
     (videoId: string) => {

@@ -47,6 +47,46 @@ export function partitionAppOnly<T extends Pick<VideoRow, 'is_private'>>(
   return { regular, appOnly };
 }
 
+/**
+ * v6.3 — SELECTION PRIORITY (request #3) — PURE logic.
+ *
+ * The folder grid shows regular videos first and «خاص بالتطبيق» videos behind
+ * a divider, but "select all" fills its 20-slot batch from ONE flat list — so
+ * a user long-pressing inside the app-only section and hitting "تحديد الكل"
+ * used to get ~20 REGULAR videos instead. This orders the ids so the ANCHOR's
+ * own section fills the batch first, starting with the anchor itself:
+ *
+ *  - anchor is app-only  -> [anchor, ...other app-only, ...regular]
+ *  - anchor is regular   -> [anchor, ...other regular, ...appOnly]
+ *  - no anchor           -> grid order (regular first), unchanged behavior
+ *
+ * Combined with useVideoSelection's cap (first 20 kept), an anchor among 30
+ * app-only videos selects the anchor + the first 19 app-only siblings; a
+ * small app-only section spills over into regular videos only after it runs
+ * out — "select all" still means all when the folder fits in 20.
+ */
+export function prioritizeSelectionIds(
+  regularIds: readonly string[],
+  appOnlyIds: readonly string[],
+  anchorId: string | null | undefined,
+): string[] {
+  if (!anchorId) {
+    return [...regularIds, ...appOnlyIds];
+  }
+  if (appOnlyIds.includes(anchorId)) {
+    return [
+      anchorId,
+      ...appOnlyIds.filter((id) => id !== anchorId),
+      ...regularIds,
+    ];
+  }
+  return [
+    anchorId,
+    ...regularIds.filter((id) => id !== anchorId),
+    ...appOnlyIds,
+  ];
+}
+
 /** Filename comparison with the app's Arabic locale (matches the folders tab). */
 function byName(a: string, b: string): number {
   return a.localeCompare(b, 'ar', { numeric: true, sensitivity: 'base' });

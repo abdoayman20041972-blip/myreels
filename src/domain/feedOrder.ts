@@ -113,6 +113,63 @@ export function insertionIndex(queueLength: number, activeIndex: number): number
 }
 
 /**
+ * v6.3 — EXPLICITLY ORDERED queues (search results / folder-grid snapshots) —
+ * PURE logic.
+ *
+ * The user asked for two things the unseen-first scope rules above cannot
+ * express:
+ *  1. Tapping a SEARCH result plays the whole result list, in the exact
+ *     order it was displayed (newest first), one video after another.
+ *  2. Tapping cell #5 of a folder plays cell #4 before it and cell #6 after
+ *     it — the feed mirrors the grid, not a re-sorted queue.
+ *
+ * filterOrderedIds keeps an explicit id list EXACTLY as given, dropping only
+ * ids that no longer exist or became unplayable in the target scope (deleted
+ * from the gallery while the launcher screen was open, hidden/unhidden
+ * mid-session). No re-sorting, no unseen/seen split, no move-to-front: the
+ * display order IS the playback order.
+ */
+export function filterOrderedIds(
+  videos: ReadonlyMap<string, QueueVideo>,
+  ids: readonly string[],
+  scope: FeedScopeType,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue; // a staged list must never play the same video twice
+    }
+    const v = videos.get(id);
+    if (!v || v.isMissing) {
+      continue;
+    }
+    if (scope === 'hidden' ? !v.isHidden : v.isHidden) {
+      continue;
+    }
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
+ * v6.3 — the NATURAL start index for an ordered queue: the tapped video
+ * keeps its own position (play #5 -> swipe down reaches #4, up reaches #6).
+ * A missing/unknown start video falls back to the top instead of vanishing.
+ */
+export function orderedStartIndex(
+  queue: readonly string[],
+  startVideoId: string | null | undefined,
+): number {
+  if (!startVideoId) {
+    return 0;
+  }
+  const index = queue.indexOf(startVideoId);
+  return index === -1 ? 0 : index;
+}
+
+/**
  * Insert new video ids into an open queue at the insertion index.
  * Returns a NEW array (the queue stays frozen for the session otherwise).
  */

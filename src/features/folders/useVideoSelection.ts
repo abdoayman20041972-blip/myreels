@@ -13,6 +13,13 @@ import { useCallback, useMemo, useState } from 'react';
  * "select all" on a big folder froze the UI. Toggles beyond the cap are
  * rejected and raise `limitReached` so the screen can toast once; selectAll
  * keeps the FIRST 20 of the given ids.
+ *
+ * v6.3 — ANCHOR: enter(id) remembers the long-pressed video as the
+ * selection's anchor. The folder grid is sectioned (gallery rows first,
+ * app-only rows behind a divider), so "select all" must know WHICH section
+ * the user started in to fill the 20-cap from there first (request #3):
+ * anchor in «خاص بالتطبيق» -> that section fills the batch first, and the
+ * same for regular videos.
  */
 export const MAX_SELECTION = 20;
 
@@ -20,16 +27,20 @@ export function useVideoSelection() {
   const [active, setActive] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [limitReached, setLimitReached] = useState(false);
+  /** v6.3 — the video the selection started from (long-press). */
+  const [anchorId, setAnchorId] = useState<string | null>(null);
 
   const enter = useCallback((id?: string) => {
     setActive(true);
     setSelected(id ? new Set([id]) : new Set());
+    setAnchorId(id ?? null);
     setLimitReached(false);
   }, []);
 
   const exit = useCallback(() => {
     setActive(false);
     setSelected(new Set());
+    setAnchorId(null);
     setLimitReached(false);
   }, []);
 
@@ -70,6 +81,7 @@ export function useVideoSelection() {
       count: selected.size,
       maxCount: MAX_SELECTION,
       limitReached,
+      anchorId,
       onToggle,
       enter,
       exit,
@@ -81,6 +93,7 @@ export function useVideoSelection() {
       active,
       selected,
       limitReached,
+      anchorId,
       onToggle,
       enter,
       exit,
