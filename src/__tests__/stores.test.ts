@@ -101,6 +101,8 @@ jest.mock('../data/settingsRepo', () => ({
     showFolderChip: 'show_folder_chip',
     showFilename: 'show_filename',
     progressThickness: 'progress_thickness',
+    pipEnabled: 'pip_enabled',
+    autoScrollEnabled: 'auto_scroll_enabled',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
@@ -371,6 +373,14 @@ describe('settingsStore v2.1 fields', () => {
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().progressThickness).toBe(3);
     expect(useSettingsStore.getState().lockTimeoutSec).toBe(0);
+  });
+
+  it('v6.1: pipEnabled defaults ON and its setter persists (PiP)', async () => {
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().pipEnabled).toBe(true);
+    await useSettingsStore.getState().setPipEnabled(false);
+    expect(settingsRepo.setSetting).toHaveBeenCalledWith(fakeDb, 'pip_enabled', '0');
+    expect(useSettingsStore.getState().pipEnabled).toBe(false);
   });
 
   it('v2.1 setters persist their values', async () => {
