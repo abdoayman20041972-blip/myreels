@@ -63,9 +63,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        if: steps.dedup.outputs.skip != 'true'
-        uses: android-actions/setup-android@v3
+      # (No setup-android step: ubuntu-latest ships a preinstalled Android
+      # SDK with cmdline-tools; EAS's local build installs anything missing
+      # itself. android-actions/setup-android is currently BROKEN — it asks
+      # sdkmanager for the removed legacy 'tools' package.)
 
       - name: Install dependencies
         if: steps.dedup.outputs.skip != 'true'
