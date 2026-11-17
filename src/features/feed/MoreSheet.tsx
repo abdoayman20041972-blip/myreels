@@ -6,6 +6,7 @@ import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { formatDateArabic } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 
 /**
@@ -246,10 +247,10 @@ export function MoreSheet({
             label={strings.infoResolution}
             value={video.width && video.height ? `${video.width} × ${video.height}` : '-'}
           />
-          <InfoRow
-            label={strings.infoDate}
-            value={new Date(video.file_created_at).toLocaleString('ar')}
-          />
+          {/* v6.5.2 — normalized epoch + fixed "2026/11/17" format: the raw
+              value used to hit `new Date()` as seconds-or-double-ms and render
+              a corrupted far-future year. */}
+          <InfoRow label={strings.infoDate} value={formatDateArabic(video.file_created_at)} />
         </View>
       ) : null}
     </Sheet>

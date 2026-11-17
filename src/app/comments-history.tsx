@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { formatDateTimeArabic } from '@/domain/timestamp';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -126,7 +127,7 @@ export default function CommentsHistoryScreen() {
                     {comment.video_filename}
                   </Text>
                 </View>
-                <Text style={styles.date}>{new Date(comment.created_at).toLocaleString('ar')}</Text>
+                <Text style={styles.date}>{formatDateTimeArabic(comment.created_at)}</Text>
               </Pressable>
             );
           })}

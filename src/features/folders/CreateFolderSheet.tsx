@@ -162,7 +162,12 @@ export function CreateFolderSheet({
   }
 
   return (
-    <Sheet visible onClose={onClose}>
+    /* v6.5.2 — FIXED panel height: with the old content-sized sheet the
+       `flex: 1` video grid had no height to resolve against on Android and
+       collapsed to zero, so the user saw only the search bar + «التالي».
+       A fixed 80% panel gives the grid a real flex box; the bottom action
+       bar stays pinned and the sheet stays responsive to screen size. */
+    <Sheet visible onClose={onClose} height="80%">
       <SheetHandle />
       <Text style={styles.title}>{strings.createFolderTitle}</Text>
       <Text style={styles.stepHint}>{strings.createFolderPickHint}</Text>

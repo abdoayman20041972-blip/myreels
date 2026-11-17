@@ -7,6 +7,7 @@ import * as foldersRepo from '../data/foldersRepo';
 import * as commentsRepo from '../data/commentsRepo';
 import type { FolderRow, VideoRow, VideoScanInput } from '../data/types';
 import { isSeen as domainIsSeen, stepWatch } from '../domain/seenRules';
+import { normalizeEpochMs } from '../domain/timestamp';
 import { isLibraryVisible } from '../domain/visibility';
 import {
   UNSORTED_DISPLAY_NAME,
@@ -189,11 +190,12 @@ async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
     duration_ms: asset.duration > 0 ? Math.round(asset.duration * 1000) : row.duration_ms,
     width: asset.width > 0 ? asset.width : row.width,
     height: asset.height > 0 ? asset.height : row.height,
+    // v6.5.2 — same normalization as mediaSync (see the note there).
     file_created_at:
-      asset.creationTime > 0 ? Math.round(asset.creationTime * 1000) : row.file_created_at,
+      asset.creationTime > 0 ? normalizeEpochMs(asset.creationTime) : row.file_created_at,
     file_modified_at:
       asset.modificationTime != null && asset.modificationTime > 0
-        ? Math.round(asset.modificationTime * 1000)
+        ? normalizeEpochMs(asset.modificationTime)
         : null,
   };
 

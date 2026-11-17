@@ -11,6 +11,7 @@ import {
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { formatDateTimeArabic } from '@/domain/timestamp';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { useAccent } from '@/ui/useAccent';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
@@ -166,7 +167,7 @@ export function CommentsSheet({
               >
                 <Text style={styles.commentBody}>{comment.body}</Text>
                 <Text style={styles.commentDate}>
-                  {new Date(comment.created_at).toLocaleString('ar')}
+                  {formatDateTimeArabic(comment.created_at)}
                 </Text>
               </Pressable>
             ))

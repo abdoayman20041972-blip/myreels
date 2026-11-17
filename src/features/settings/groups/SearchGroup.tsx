@@ -64,10 +64,14 @@ export function SearchGroup(): React.JSX.Element {
           </Text>
         </View>
       ) : null}
+      {/* v6.5.2 — the info row used to repeat the page subtitle verbatim;
+          it now carries a real answer: WHERE in the app these rows appear. */}
       <SettingRow
         icon="information-circle-outline"
         tint={tints.blue}
-        label={strings.searchGroupHint}
+        label={strings.searchSettingsWhereTitle}
+        hint={strings.searchSettingsWhereHint}
+        last
       />
     </SettingsSection>
   );

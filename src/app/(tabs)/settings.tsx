@@ -80,7 +80,10 @@ export default function SettingsTab() {
       style={styles.root}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        paddingBottom: 32 + 78 + insets.bottom,
+        /* v6.5.2 — decisive clearance under the floating tab bar: the old
+           32+78+insets still let the bottom tiles sit cut in half behind it
+           on the reported device. */
+        paddingBottom: insets.bottom + 160,
       }}
     >
       {/* ── v6.2 — gradient hero: the brand ramp, full bleed ── */}
@@ -206,13 +209,11 @@ export default function SettingsTab() {
         />
       </View>
 
-      {/* ── حول ─────────────────────────────────────────────────── */}
+      {/* ── حول ───────────────────────────────────────────────────
+       * v6.5.2 — the version row is GONE from here: it duplicated the hero
+       * chip verbatim («6.5.0» twice on one screen). The hero version chip
+       * at the top is now the single place the build number appears. */}
       <SettingsSection title={strings.aboutSection}>
-        <SettingRow
-          icon="information-circle-outline"
-          tint={tints.blue}
-          label={`${strings.appName} — ${strings.versionLabel} ${aboutVersion}`}
-        />
         {/* v5.6 — the shareable diagnostic log was reachable only from the
             crash screen; a row here lets the user send it for ANY issue. */}
         <SettingRow

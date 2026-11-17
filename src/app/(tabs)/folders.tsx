@@ -357,11 +357,18 @@ export default function FoldersTab() {
 
       {/* v6.5 — SUGGESTIONS (typing) / HASHTAG ROW (idle). Tapping a chip
           commits it as the query; both rows hide entirely from settings
-          (البحث ← الاقتراحات / الهاشتاقات). */}
+          (البحث ← الاقتراحات / الهاشتاقات).
+          v6.5.2 — the row keeps a compact FIXED-ish height: the old bare
+          content container let `alignItems: stretch` (Yoga's default) blow
+          the chips up into tall columns, and on font remounts the row could
+          also collapse below the glyphs and clip them top & bottom.
+          minHeight + centering pins a capsule row that neither stretches
+          nor clips. */}
       {typingSuggestions.length > 0 || idleChips.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.chipsScroll}
           contentContainerStyle={styles.chipsRow}
           keyboardShouldPersistTaps="handled"
         >
@@ -596,11 +603,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  /** v6.5 — the suggestion/hashtag chip row under the search bar. */
+  /** v6.5.2 — the chips strip itself: compact (wrap_content ≥ 44dp),
+   *  never allowed to grow into the content area below. */
+  chipsScroll: {
+    minHeight: 44,
+    flexGrow: 0,
+    marginBottom: spacing.sm,
+  },
+  /** v6.5 — the suggestion/hashtag chip row under the search bar.
+   *  v6.5.2 — `alignItems: 'center'` replaces the stretch default (the
+   *  tall-columns bug) and the fixed strip height guarantees the glyphs
+   *  are never clipped top & bottom. */
   chipsRow: {
+    alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    paddingVertical: spacing.xs,
   },
   chip: {
     flexDirection: 'row',

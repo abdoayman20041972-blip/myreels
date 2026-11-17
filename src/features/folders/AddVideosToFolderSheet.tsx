@@ -112,7 +112,9 @@ export function AddVideosToFolderSheet({
   }
 
   return (
-    <Sheet visible onClose={onClose}>
+    /* v6.5.2 — same fixed-height fix as CreateFolderSheet: the flex:1 grid
+       needs a definite panel height or it collapses to zero on Android. */
+    <Sheet visible onClose={onClose} height="80%">
       <SheetHandle />
       <Text style={styles.title}>{strings.userFolderAddVideos}</Text>
       <Text style={styles.stepHint}>{strings.createFolderPickHint}</Text>

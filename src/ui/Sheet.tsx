@@ -1,17 +1,22 @@
 import { useEffect, type PropsWithChildren } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, Modal, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
   onClose: () => void;
+  /** v6.5.2 — a FIXED panel height (e.g. '80%') for sheets whose body
+   *  must flex (the video pickers): a content-sized sheet (maxHeight only)
+   *  gives a `flex: 1` child nothing to resolve against, so the grid
+   *  collapses to zero height on Android and the list never shows. */
+  height?: DimensionValue;
 }>;
 
 /**
  * Bottom sheet: drag handle, backdrop tap to close, Android back closes the sheet first (plan 6.6).
  */
-export function Sheet({ visible, onClose, children }: SheetProps): React.JSX.Element | null {
+export function Sheet({ visible, onClose, height, children }: SheetProps): React.JSX.Element | null {
   useEffect(() => {
     if (!visible) {
       return;
@@ -42,7 +47,7 @@ export function Sheet({ visible, onClose, children }: SheetProps): React.JSX.Ele
           onPress={onClose}
           accessibilityLabel={strings.close}
         />
-        <View style={styles.sheet}>{children}</View>
+        <View style={[styles.sheet, height != null && { height }]}>{children}</View>
       </View>
     </Modal>
   );

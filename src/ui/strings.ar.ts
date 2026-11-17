@@ -127,6 +127,11 @@ export const strings = {
   searchHashtagsSettingHint: 'أكثر الأسماء تكرارًا وآخر عمليات البحث تحت خانة البحث',
   clearSearchHistorySetting: 'مسح سجل البحث',
   clearSearchHistoryDoneToast: 'تم مسح سجل عمليات البحث',
+  // v6.5.2 — the search settings info row: the old hint repeated the page
+  // subtitle verbatim; this one tells the user WHERE the features appear.
+  searchSettingsWhereTitle: 'أين تظهر هذه العناصر؟',
+  searchSettingsWhereHint:
+    'أسفل شريط البحث في شاشة المجلدات — الاقتراحات أثناء الكتابة، وصف الهاشتاقات عند إفراغ الحقل',
   recentSearchesLabel: 'آخر عمليات البحث',
   topNamesLabel: 'الأكثر تكرارًا',
   suggestionsLabel: 'اقتراحات',

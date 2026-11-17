@@ -9,6 +9,7 @@ import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { isLibraryVisible } from '@/domain/visibility';
+import { formatDateTimeArabic } from '@/domain/timestamp';
 import { strings } from '@/ui/strings.ar';
 import { tints } from '@/ui/theme';
 
@@ -103,11 +104,15 @@ export function LibraryGroup(): React.JSX.Element {
   return (
     <SettingsSection title={strings.librarySection}>
       <SyncProgressBar />
+      {/* v6.5.2 — "2026/11/17 — 1:51 م": toLocaleString('ar') glued the
+          time straight onto the date with no separator. */}
       <SettingRow
         icon="videocam-outline"
           tint={tints.cyan}
         label={`${videosCount} ${strings.videosCount}`}
-        hint={`${strings.lastSync}: ${lastSyncAt ? new Date(lastSyncAt).toLocaleString('ar') : strings.never}`}
+        hint={`${strings.lastSync}: ${
+          lastSyncAt ? formatDateTimeArabic(lastSyncAt) : strings.never
+        }`}
       />
       <SettingRow
         icon="shield-checkmark-outline"

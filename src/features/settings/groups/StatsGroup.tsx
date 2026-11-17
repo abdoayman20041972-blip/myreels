@@ -74,23 +74,29 @@ export function StatsGroup(): React.JSX.Element {
       ) : null}
 
       {weekly ? (
-        <View style={styles.headlineRow}>
-          <HeadlineCard
-            tint={tints.violet}
-            label={strings.statsTotalWatchTime}
-            value={formatWatchDuration(weekly.totalMs)}
-          />
-          <HeadlineCard
-            tint={tints.cyan}
-            label={strings.statsVideosWatched}
-            value={String(weekly.videosWatched)}
-          />
-          <HeadlineCard
-            tint={tints.green}
-            label={strings.statsSessions}
-            value={String(weekly.sessions)}
-          />
-        </View>
+        <>
+          {/* v6.5.2 — the headline row is now the ALL-TIME total (the card
+              the user actually reads it as). The old bottom «الإجمالي الكلي»
+              section repeated the same three numbers and is gone. */}
+          <Text style={styles.headlineCaption}>{strings.statsAllTime}</Text>
+          <View style={styles.headlineRow}>
+            <HeadlineCard
+              tint={tints.violet}
+              label={strings.statsTotalWatchTime}
+              value={formatWatchDuration(allTime ? allTime.totalMs : 0)}
+            />
+            <HeadlineCard
+              tint={tints.cyan}
+              label={strings.statsVideosWatched}
+              value={String(allTime ? allTime.videosWatched : 0)}
+            />
+            <HeadlineCard
+              tint={tints.green}
+              label={strings.statsSessions}
+              value={String(allTime ? allTime.sessions : 0)}
+            />
+          </View>
+        </>
       ) : null}
 
       {weekly && weekly.totalMs > 0 ? (
@@ -134,24 +140,11 @@ export function StatsGroup(): React.JSX.Element {
         </Section>
       ) : null}
 
-      {allTime && allTime.totalMs > 0 ? (
-        <Section title={strings.statsAllTime}>
-          <View style={styles.allTimeRow}>
-            <Text style={styles.allTimeLabel}>{strings.statsTotalWatchTime}</Text>
-            <Text style={styles.allTimeValue}>{formatWatchDuration(allTime.totalMs)}</Text>
-          </View>
-          <View style={styles.allTimeRow}>
-            <Text style={styles.allTimeLabel}>{strings.statsVideosWatched}</Text>
-            <Text style={styles.allTimeValue}>{String(allTime.videosWatched)}</Text>
-          </View>
-          <View style={styles.allTimeRowLast}>
-            <Text style={styles.allTimeLabel}>{strings.statsSessions}</Text>
-            <Text style={styles.allTimeValue}>{String(allTime.sessions)}</Text>
-          </View>
-        </Section>
-      ) : null}
+      {/* v6.5.2 — the bottom «الإجمالي الكلي» section is REMOVED: it
+          duplicated the headline card above (same three numbers) and the
+          user asked for a single total card at the top. */}
 
-      {weekly && weekly.totalMs === 0 ? (
+      {allTime && allTime.totalMs === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>{strings.statsEmptyTitle}</Text>
           <Text style={styles.emptyBody}>{strings.statsEmptyBody}</Text>
@@ -239,6 +232,11 @@ const styles = StyleSheet.create({
   loading: {
     padding: spacing.xl,
     alignItems: 'center',
+  },
+  headlineCaption: {
+    color: colors.textSecondary,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
   },
   headlineRow: {
     flexDirection: 'row',
@@ -372,28 +370,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
-  },
-  allTimeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingBottom: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  allTimeRowLast: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  allTimeLabel: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.md,
-  },
-  allTimeValue: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.md,
-    direction: 'ltr',
   },
   empty: {
     alignItems: 'center',

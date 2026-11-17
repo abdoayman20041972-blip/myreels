@@ -11,6 +11,7 @@ import {
   mapAlbumTitleToDisplayName,
 } from '../domain/folderMapping';
 import { planSync, type CollectedEntry } from '../domain/syncDiff';
+import { normalizeEpochMs } from '../domain/timestamp';
 import { dropLeakedInserts, findLeakedOriginals } from '../domain/leakScan';
 import type { FingerprintAsset } from '../domain/relink';
 import { libraryStore } from '../state/libraryStore';
@@ -73,8 +74,11 @@ function assetToScanInput(
     duration_ms: Math.round((asset.duration ?? 0) * 1000), // MediaLibrary seconds -> ms
     width: asset.width ?? null,
     height: asset.height ?? null,
-    file_created_at: Math.round((asset.creationTime ?? 0) * 1000),
-    file_modified_at: Math.round((asset.modificationTime ?? 0) * 1000),
+    // v6.5.2 — creationTime is documented in SECONDS but some Android
+    // providers hand it over already in ms; the blind ×1000 corrupted such
+    // rows into far-future years. normalizeEpochMs takes either shape.
+    file_created_at: normalizeEpochMs(asset.creationTime ?? 0),
+    file_modified_at: normalizeEpochMs(asset.modificationTime ?? 0),
   };
 }
 
