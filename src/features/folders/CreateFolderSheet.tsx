@@ -225,7 +225,10 @@ export function CreateFolderSheet({
           accessibilityLabel={strings.createFolderNext}
         >
           <Text style={styles.nextButtonText}>{strings.createFolderNext}</Text>
-          <Icon name="arrow-forward" size={18} color={colors.text} />
+          {/* v6.6 — RTL: «التالي» advances LEFTWARD (the flow runs right→left),
+              so the glyph is arrow-back (←); arrow-forward rendered → and read
+              as "back to the picker". */}
+          <Icon name="arrow-back" size={18} color={colors.text} />
         </Pressable>
       </View>
     </Sheet>

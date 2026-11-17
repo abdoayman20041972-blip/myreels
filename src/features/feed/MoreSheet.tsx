@@ -5,7 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
 import { formatDateArabic } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 
@@ -211,6 +211,11 @@ export function MoreSheet({
           </Text>
         </Pressable>
       ) : null}
+      {/* v6.6 — DESTRUCTIVE ZONE: a divider fences «حذف من الجهاز» off from
+          the safe actions above, and the row itself wears the warning red
+          (icon + label) so a slip of the thumb can't mistake it for a plain
+          option — the same danger red the selection bar uses for deletes. */}
+      <View style={styles.menuDivider} />
       <Pressable
         style={styles.option}
         onPress={() => {
@@ -223,8 +228,10 @@ export function MoreSheet({
         accessibilityRole="button"
         accessibilityLabel={strings.a11yDeleteButton}
       >
-        <Icon name="trash-outline" size={22} />
-        <Text style={styles.optionText}>{strings.deleteFromDevice}</Text>
+        <Icon name="trash-outline" size={22} color={tints.red} />
+        <Text style={[styles.optionText, styles.optionTextDanger]}>
+          {strings.deleteFromDevice}
+        </Text>
       </Pressable>
       <Pressable
         style={styles.option}
@@ -289,6 +296,17 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+  },
+  /** v6.6 — the destructive delete row. */
+  optionTextDanger: {
+    color: tints.red,
+  },
+  /** v6.6 — the divider that separates the destructive zone. */
+  menuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderStrong,
+    marginHorizontal: spacing.lg,
+    marginVertical: 6,
   },
   infoCard: {
     margin: spacing.lg,

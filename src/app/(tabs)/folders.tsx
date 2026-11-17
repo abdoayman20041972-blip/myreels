@@ -466,45 +466,67 @@ export default function FoldersTab() {
           refreshControl={refreshControl}
         >
           {/* v6.5 — «مجلداتي»: the user-created folder cards, horizontal.
-              Gated on the folder store's hydrate so the empty-hint never
-              flashes during the background boot phase. */}
+              Gated on the folder store's hydrate so the section never
+              flashes during the background boot phase.
+              v6.6 — THUMB-ZONE CREATE CARD: «مجلد جديد +» rides at the START
+              of the row (dashed accent border), so creating a folder is a
+              one-tap reach instead of the far-top «+» — the old empty-state
+              hint pointing at that button is retired with it. */}
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.myFoldersRow}
-          >
-            {userFolderCards.length === 0 ? (
-              <Text style={styles.myFoldersEmpty}>{strings.myFoldersEmptyHint}</Text>
-            ) : (
-              userFolderCards.map(({ folder, count }) => (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.myFoldersRow}
+              >
                 <Pressable
-                  key={folder.id}
                   style={({ pressed }) => [
                     styles.myFolderCard,
-                    pressed && { borderColor: withAlpha(accent, 0.55) },
+                    styles.myFolderCreateCard,
+                    { borderColor: withAlpha(accent, pressed ? 0.55 : 0.45) },
                   ]}
-                  onPress={() => router.push(`/user-folder/${folder.id}`)}
+                  onPress={() => setCreateSheetVisible(true)}
                   accessibilityRole="button"
-                  accessibilityLabel={folder.name}
+                  accessibilityLabel={strings.a11yCreateFolder}
                 >
                   <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                    <Icon name={folder.icon as IconName} size={18} color={accent} />
+                    <Icon name="add" size={18} color={accent} />
                   </View>
                   <View style={styles.myFolderInfo}>
                     <Text style={styles.myFolderName} numberOfLines={1}>
-                      {folder.name}
+                      {strings.createFolderTitle}
                     </Text>
-                    <Text style={styles.myFolderCount}>
-                      {pluralizeCount(count, strings.videosCountForms)}
+                    <Text style={styles.myFolderCount} numberOfLines={1}>
+                      {strings.myFoldersCreateCardHint}
                     </Text>
                   </View>
                 </Pressable>
-              ))
-            )}
-          </ScrollView>
+                {userFolderCards.map(({ folder, count }) => (
+                  <Pressable
+                    key={folder.id}
+                    style={({ pressed }) => [
+                      styles.myFolderCard,
+                      pressed && { borderColor: withAlpha(accent, 0.55) },
+                    ]}
+                    onPress={() => router.push(`/user-folder/${folder.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={folder.name}
+                  >
+                    <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
+                      <Icon name={folder.icon as IconName} size={18} color={accent} />
+                    </View>
+                    <View style={styles.myFolderInfo}>
+                      <Text style={styles.myFolderName} numberOfLines={1}>
+                        {folder.name}
+                      </Text>
+                      <Text style={styles.myFolderCount}>
+                        {pluralizeCount(count, strings.videosCountForms)}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
             </>
           ) : null}
 
@@ -652,11 +674,11 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingBottom: spacing.md,
   },
-  myFoldersEmpty: {
-    color: colors.textTertiary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    paddingVertical: spacing.sm,
+  /** v6.6 — the thumb-zone «مجلد جديد +» card: same silhouette as a folder
+   *  card but a DASHED accent border — the universal "add" affordance. */
+  myFolderCreateCard: {
+    borderStyle: 'dashed',
+    borderWidth: 1,
   },
   myFolderCard: {
     flexDirection: 'row',

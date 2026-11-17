@@ -207,8 +207,10 @@ export default function HiddenFolderScreen() {
           accessibilityRole="button"
           accessibilityLabel={selection.active ? strings.exitSelection : strings.back}
         >
+          {/* v6.6 — RTL back chevron points RIGHT (›); close stays for
+              exiting multi-select. */}
           <Icon
-            name={selection.active ? 'close' : 'chevron-back'}
+            name={selection.active ? 'close' : 'chevron-forward'}
             size={28}
             color={colors.text}
           />

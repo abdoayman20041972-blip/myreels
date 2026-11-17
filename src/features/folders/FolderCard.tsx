@@ -19,6 +19,8 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * per-video badge now. v6.0 removed the downloads folder with the feature.
  * v6.5.3 — the subtitle follows Arabic number rules via pluralizeCount:
  * «فيديو واحد» / «فيديوهان» / «3 فيديوهات» / «11 فيديو».
+ * v6.6 — the unseen badge carries its own label («447 جديد») so it can never
+ * be mistaken for a second, conflicting count.
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
 
@@ -60,6 +62,10 @@ export function FolderCard({
   const tint = variant === 'folder' ? accent : TINTS[variant];
   const forms = countForms ?? strings.videosCountForms;
   const countLabel = pluralizeCount(counts.total, forms);
+  // v6.6 — the badge now SAYS what it counts («447 جديد»): two naked numbers
+  // (badge 447 vs «454 فيديو» below) read like a counting error, not as
+  // unseen-vs-total. The label disambiguates in one glance.
+  const unseenLabel = `${counts.unseen} ${strings.folderBadgeNew}`;
   return (
     <Pressable
       style={({ pressed }) => [
@@ -69,7 +75,9 @@ export function FolderCard({
       ]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${countLabel}`}
+      accessibilityLabel={`${title}: ${countLabel}${
+        counts.unseen > 0 ? ` · ${unseenLabel}` : ''
+      }`}
     >
       {/* v6.2 — the tinted glow band behind the icon. */}
       <View style={[styles.glowBand, { backgroundColor: withAlpha(tint, 0.10) }]} />
@@ -79,7 +87,7 @@ export function FolderCard({
         </View>
         {counts.unseen > 0 ? (
           <View style={[styles.badge, { backgroundColor: tint }]}>
-            <Text style={styles.badgeText}>{counts.unseen}</Text>
+            <Text style={styles.badgeText}>{unseenLabel}</Text>
           </View>
         ) : null}
       </View>

@@ -96,8 +96,10 @@ export function SettingRow({
           thumbColor={colors.text}
         />
       ) : null}
+      {/* v6.6 — RTL: the row's entry chevron points LEFT (‹) — the direction
+          a tap deepens into a sub-page; > read as "go back" in RTL. */}
       {variant === 'action' || variant === 'danger' ? (
-        <Icon name="chevron-forward" size={18} color={colors.textTertiary} />
+        <Icon name="chevron-back" size={18} color={colors.textTertiary} />
       ) : null}
       {variant === 'custom' ? control : null}
     </>

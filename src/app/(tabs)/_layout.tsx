@@ -67,7 +67,11 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
               accessibilityLabel={label}
               accessibilityState={{ selected: focused }}
             >
-              <View>
+              {/* v6.6 — a padded icon box gives the unseen badge a CORNER to
+                  sit on (start-side = the OUTER edge for the home tab in RTL)
+                  instead of on top of the glyph; the badge also wears a ring
+                  in the bar's fill so it reads as separate from the icon. */}
+              <View style={styles.iconBox}>
                 <Icon
                   name={iconName}
                   size={21}
@@ -132,14 +136,27 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },
+  /** v6.6 — the icon's padded box: room for a corner badge that neither
+   *  covers the glyph nor squeezes between the icon and its label. */
+  iconBox: {
+    width: 30,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   badge: {
+    // v6.6 — moved to the OUTER top corner (start = screen-right in RTL for
+    // the first tab): it used to hang off the icon's physical-left edge —
+    // the LABEL side in RTL — covering the glyph and crowding the label.
     position: 'absolute',
-    top: -5,
-    left: -8,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
+    top: -6,
+    start: -8,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
     paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: 'rgba(14,14,20,0.94)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -147,7 +164,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: 10,
-    lineHeight: 13,
+    lineHeight: 12,
     textAlign: 'center',
   },
 });

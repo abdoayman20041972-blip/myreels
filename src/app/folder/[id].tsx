@@ -412,7 +412,8 @@ export default function FolderDetailScreen() {
             accessibilityRole="button"
             accessibilityLabel={strings.back}
           >
-            <Icon name="chevron-back" size={28} color={colors.text} />
+            {/* v6.6 — RTL back chevron points RIGHT (›). */}
+            <Icon name="chevron-forward" size={28} color={colors.text} />
           </Pressable>
           <View style={styles.headerInfo}>
             <Text style={styles.title} numberOfLines={1}>

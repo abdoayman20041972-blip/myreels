@@ -144,7 +144,7 @@ function ThumbCell({
       ) : video.is_seen === 0 ? (
         <View style={[styles.unseenDot, { backgroundColor: accent }]} />
       ) : null}
-      {video.is_private === 1 ? (
+      {video.is_private === 1 && !selectable ? (
         <View style={styles.appOnlyPill} pointerEvents="none">
           <Icon name="shield-checkmark" size={12} color={accent} />
         </View>
@@ -404,10 +404,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.25)',
   },
   appOnlyPill: {
+    // v6.6 — moved OFF the top-center (it sat on faces in portrait 9:14
+    // thumbs) to the top-end corner, beside the unseen dot; hidden while
+    // selecting because the check-circle owns that corner.
     position: 'absolute',
     top: spacing.xs,
-    left: '50%',
-    marginLeft: -11,
+    right: spacing.xs + 12,
     width: 22,
     height: 18,
     borderRadius: 9,

@@ -122,7 +122,9 @@ export default function SettingsGroupScreen() {
           hitSlop={10}
           accessibilityLabel={strings.backToSettings}
         >
-          <Icon name="chevron-back" size={26} color={colors.text} />
+          {/* v6.6 — RTL back chevron: points RIGHT (›) toward the start edge
+              where the user came FROM; < was reading as "enter a sub-page". */}
+          <Icon name="chevron-forward" size={26} color={colors.text} />
         </Pressable>
         <IconChip name={entry.icon} size={24} side={46} tint={entry.tint} />
         <View style={styles.headerInfo}>

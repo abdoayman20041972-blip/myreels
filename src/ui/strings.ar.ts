@@ -74,6 +74,9 @@ export const strings = {
   playsCountForms: { one: 'مرة تشغيل واحدة', two: 'مرتا تشغيل', few: 'مرات تشغيل', many: 'مرة تشغيل' },
   commentsCountForms: { one: 'تعليق واحد', two: 'تعليقان', few: 'تعليقات', many: 'تعليق' },
   unseenCount: 'غير مشاهد',
+  // v6.6 — labels the folder card's unseen badge («447 جديد») so it can't
+  // be read as a second, conflicting count next to the total below it.
+  folderBadgeNew: 'جديد',
   rescan: 'إعادة فحص المعرض',
   rescaning: 'جارٍ فحص المعرض…',
   emptyLibrary: 'لا توجد فيديوهات في المكتبة',
@@ -84,7 +87,8 @@ export const strings = {
 
   // v6.5 — user-created folders (مجلداتي)
   myFoldersSection: 'مجلداتي',
-  myFoldersEmptyHint: 'أنشئ مجلدك الخاص بزر +',
+  // v6.6 — the thumb-zone create card's subtitle («مجلد جديد +»).
+  myFoldersCreateCardHint: 'فيديوهات تختارها بنفسك',
   a11yCreateFolder: 'إنشاء مجلد جديد',
   createFolderTitle: 'مجلد جديد',
   createFolderPickStep: 'اختر الفيديوهات',
