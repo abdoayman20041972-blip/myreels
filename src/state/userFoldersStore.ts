@@ -1,0 +1,208 @@
+import { create } from 'zustand';
+import { openDatabase } from '../data/db';
+import * as userFoldersRepo from '../data/userFoldersRepo';
+import type { UserFolderRow } from '../data/types';
+import {
+  DEFAULT_USER_FOLDER_ICON,
+  newUserFolderId,
+  parseUserFolderIcon,
+  sanitizeUserFolderName,
+  type UserFolderIcon,
+} from '../domain/userFolders';
+import { appendErrorLog } from '../ui/errorLog';
+
+/**
+ * v6.5 — USER-CREATED FOLDERS store («مجلداتي»).
+ *
+ * Owns the user-folder list and their ordered membership, write-through to
+ * the DB v7 tables (data/userFoldersRepo). Kept SEPARATE from libraryStore
+ * on purpose: the library store mirrors the device scan and is replace-
+ * wholesale on every sync, while user folders are pure app data that must
+ * survive every resync untouched (the architecture split the «ظبط
+ * المعامارية» pass asked for).
+ *
+ * `videoIds` are the RAW membership ids in add order; screens filter them
+ * through domain/userFolders.usableFolderVideoIds against the library map
+ * (missing/hidden videos drop out of the grid exactly like they do in
+ * feeds, and reappear if they come back).
+ */
+
+export type UserFolderSummary = {
+  id: string;
+  name: string;
+  icon: UserFolderIcon;
+  createdAt: number;
+  videoIds: string[];
+};
+
+type UserFoldersState = {
+  hydrated: boolean;
+  userFolders: UserFolderSummary[];
+
+  hydrate: () => Promise<void>;
+  /** Creates a folder (sanitized name, chosen icon) and returns its id. */
+  createUserFolder: (name: string, icon: UserFolderIcon, videoIds: string[]) => Promise<string | null>;
+  /** Appends non-member ids; returns how many were actually added. */
+  addToUserFolder: (folderId: string, videoIds: string[]) => Promise<number>;
+  removeFromUserFolder: (folderId: string, videoIds: string[]) => Promise<void>;
+  renameUserFolder: (folderId: string, name: string) => Promise<void>;
+  setUserFolderIcon: (folderId: string, icon: UserFolderIcon) => Promise<void>;
+  deleteUserFolder: (folderId: string) => Promise<void>;
+};
+
+function logFolderFailure(where: string, error: unknown): void {
+  const err = error instanceof Error ? error : new Error(String(error));
+  appendErrorLog({
+    message: `[userFolders] ${where}: ${err.message}`,
+    stack: err.stack,
+    at: Date.now(),
+  });
+}
+
+function rowToSummary(row: UserFolderRow, videoIds: string[]): UserFolderSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    icon: parseUserFolderIcon(row.icon),
+    createdAt: row.created_at,
+    videoIds,
+  };
+}
+
+export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
+  hydrated: false,
+  userFolders: [],
+
+  hydrate: async () => {
+    try {
+      const db = await openDatabase();
+      const [folders, items] = await Promise.all([
+        userFoldersRepo.getAllUserFolders(db),
+        userFoldersRepo.getAllUserFolderItems(db),
+      ]);
+      const byFolder = new Map<string, string[]>();
+      for (const item of items) {
+        const list = byFolder.get(item.folder_id);
+        if (list) {
+          list.push(item.video_id);
+        } else {
+          byFolder.set(item.folder_id, [item.video_id]);
+        }
+      }
+      set({
+        hydrated: true,
+        userFolders: folders.map((f) => rowToSummary(f, byFolder.get(f.id) ?? [])),
+      });
+    } catch (error) {
+      logFolderFailure('hydrate', error);
+      set({ hydrated: true, userFolders: [] });
+    }
+  },
+
+  createUserFolder: async (name, icon, videoIds) => {
+    const clean = sanitizeUserFolderName(name);
+    if (!clean) {
+      return null;
+    }
+    const row: UserFolderRow = {
+      id: newUserFolderId(),
+      name: clean,
+      icon: icon ?? DEFAULT_USER_FOLDER_ICON,
+      created_at: Date.now(),
+    };
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.createUserFolder(db, row, videoIds);
+      set({
+        userFolders: [rowToSummary(row, [...videoIds]), ...get().userFolders],
+      });
+      return row.id;
+    } catch (error) {
+      logFolderFailure(`create (${clean})`, error);
+      return null;
+    }
+  },
+
+  addToUserFolder: async (folderId, videoIds) => {
+    const existing = new Set(get().userFolders.find((f) => f.id === folderId)?.videoIds ?? []);
+    const fresh = videoIds.filter((id) => !existing.has(id));
+    if (fresh.length === 0) {
+      return 0;
+    }
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.addUserFolderVideos(db, folderId, fresh);
+    } catch (error) {
+      logFolderFailure(`add (${folderId})`, error);
+      return 0;
+    }
+    set({
+      userFolders: get().userFolders.map((f) =>
+        f.id === folderId ? { ...f, videoIds: [...f.videoIds, ...fresh] } : f,
+      ),
+    });
+    return fresh.length;
+  },
+
+  removeFromUserFolder: async (folderId, videoIds) => {
+    if (videoIds.length === 0) {
+      return;
+    }
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.removeUserFolderVideos(db, folderId, videoIds);
+    } catch (error) {
+      logFolderFailure(`remove (${folderId})`, error);
+      return;
+    }
+    const dropped = new Set(videoIds);
+    set({
+      userFolders: get().userFolders.map((f) =>
+        f.id === folderId
+          ? { ...f, videoIds: f.videoIds.filter((id) => !dropped.has(id)) }
+          : f,
+      ),
+    });
+  },
+
+  renameUserFolder: async (folderId, name) => {
+    const clean = sanitizeUserFolderName(name);
+    if (!clean) {
+      return;
+    }
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.renameUserFolder(db, folderId, clean);
+    } catch (error) {
+      logFolderFailure(`rename (${folderId})`, error);
+      return;
+    }
+    set({
+      userFolders: get().userFolders.map((f) => (f.id === folderId ? { ...f, name: clean } : f)),
+    });
+  },
+
+  setUserFolderIcon: async (folderId, icon) => {
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.setUserFolderIcon(db, folderId, icon);
+    } catch (error) {
+      logFolderFailure(`icon (${folderId})`, error);
+      return;
+    }
+    set({
+      userFolders: get().userFolders.map((f) => (f.id === folderId ? { ...f, icon } : f)),
+    });
+  },
+
+  deleteUserFolder: async (folderId) => {
+    try {
+      const db = await openDatabase();
+      await userFoldersRepo.deleteUserFolder(db, folderId);
+    } catch (error) {
+      logFolderFailure(`delete (${folderId})`, error);
+      return;
+    }
+    set({ userFolders: get().userFolders.filter((f) => f.id !== folderId) });
+  },
+}));

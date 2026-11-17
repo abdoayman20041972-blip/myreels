@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { colors, fonts, radius, spacing } from '@/ui/theme';
 
@@ -60,9 +61,9 @@ export function SettingRow({
 
   const body = (
     <>
-      <View style={[styles.tile, { backgroundColor: withAlpha(hue, 0.16) }]}>
-        <Icon name={icon} size={20} color={hue} />
-      </View>
+      {/* v6.5 — the shared IconChip: follows the «شكل خلفيات الأيقونات»
+          appearance setting (rounded / square / circle). */}
+      <IconChip name={icon} size={20} side={40} tint={hue} iconColor={hue} />
       <View style={styles.textWrap}>
         <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>{label}</Text>
         {hint || valueText != null ? (

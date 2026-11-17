@@ -735,8 +735,13 @@ function PhotoPager({
   const offsetX = useSharedValue(restingOffset(safeIndex, width, count, true));
   const startX = useSharedValue(0);
   const indexSv = useSharedValue(safeIndex);
-  // runOnJS wrapper for the commit callback. The trampoline reads the ref
-  // at CALL time (on the JS thread, after the swipe) — never during render.
+  // v6.5 — the commit trampoline reads the ref at CALL time (JS thread,
+  // after the swipe) — never during render. The worklet calls
+  // `runOnJS(trampoline)` AT THE CALL SITE — the pattern the app's
+  // PowerGestureLayer has run in production since v4.0. The v6.4 build
+  // instead hoisted `const commit = runOnJS(trampoline)` into the worklet's
+  // closure; that hoisted-remote capture is the prime suspect of the
+  // «التنقل بين الصور يعمل crash» report this pass fixes.
   const commitRef = useRef(onCommitIndex);
   useEffect(() => {
     commitRef.current = onCommitIndex;
@@ -744,9 +749,6 @@ function PhotoPager({
   const commitTrampoline = useCallback((next: number) => {
     commitRef.current(next);
   }, []);
-  const commit = useMemo(() => runOnJS(commitTrampoline) as (next: number) => void, [
-    commitTrampoline,
-  ]);
 
   // Keep the shared index in sync with the committed React state (taps,
   // deletes while the viewer is open).
@@ -758,14 +760,23 @@ function PhotoPager({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeIndex, width, count]);
 
-  const pan = Gesture.Pan()
-    // v6.4 — NO runOnJS: the callbacks are UI-thread worklets with the math
-    // inlined (see the component docblock). Only `commit` hops to JS, once
-    // per completed swipe.
-    .enabled(!zoomed)
-    .activeOffsetX([-14, 14])
-    .failOffsetY([-22, 22])
-    .minDistance(10)
+  // v6.5 — the gesture is MEMOIZED (rebuilt only when its captured inputs
+  // change), matching the PowerGestureLayer pattern. The v6.4 build created
+  // a fresh Gesture.Pan() on EVERY render — re-attaching handlers underneath
+  // an in-flight gesture, another crash surface. `zoomed` only flips
+  // `.enabled`; rebuilding on it is cheap and rare.
+  //
+  // eslint immutability/refs: assigning sharedValue.value and calling
+  // runOnJS(...) INSIDE worklet callbacks is the documented reanimated +
+  // RNGH pattern (the same idioms PowerGestureLayer ships since v4.0); the
+  // react-compiler heuristics can't see worklet boundaries and flag them.
+  /* eslint-disable react-hooks/immutability, react-hooks/refs -- worklet bodies (reanimated idioms) */
+  const panBase = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-22, 22])
+        .minDistance(10)
     .onBegin(() => {
       'worklet';
       startX.value = offsetX.value;
@@ -775,6 +786,7 @@ function PhotoPager({
       // Follow the finger 1:1, damped past the physical edges (rubber band).
       // Inlined from domain/photoPager.dampOffset — an imported plain
       // function is a Remote Function inside a worklet (the v6.1 crash).
+      // Plain numbers only; NO captured objects.
       const raw = startX.value + e.translationX;
       const max = 0; // resting offset of the LEFTMOST physical slot
       const min = -(count - 1) * width; // resting offset of the RIGHTMOST slot
@@ -800,7 +812,8 @@ function PhotoPager({
         step = -1;
       }
       const committed =
-        Math.abs(e.translationX) > width * COMMIT_RATIO || Math.abs(e.velocityX) > FLING;
+        Math.abs(e.translationX) > width * COMMIT_RATIO ||
+        Math.abs(e.velocityX) > FLING;
       let target = current;
       let changed = false;
       if (committed && step !== 0) {
@@ -810,11 +823,20 @@ function PhotoPager({
           changed = true;
         }
       }
-      // v6.4 — RTL resting offset: -(count - 1 - target) * width.
-      offsetX.value = withSpring(-(count - 1 - target) * width, SPRING);
+      // v6.4 — RTL resting offset: -(count - 1 - target) * width. v6.5 —
+      // the spring config is an INLINE literal: captured config objects in
+      // worklets are one more remote-capture risk this crash fix drops.
+      offsetX.value = withSpring(-(count - 1 - target) * width, {
+        damping: 30,
+        stiffness: 380,
+        mass: 1,
+        overshootClamping: true,
+      });
       if (changed) {
         indexSv.value = target;
-        commit(target);
+        // v6.5 — the PROVEN hop: runOnJS AT THE CALL SITE inside the
+        // worklet (the PowerGestureLayer pattern), never a hoisted remote.
+        runOnJS(commitTrampoline)(target);
       }
     })
     .onFinalize((_e, success) => {
@@ -822,9 +844,18 @@ function PhotoPager({
       // A cancelled/interrupted gesture (not a completed one) springs back
       // to the current page — never leaves the strip between pages.
       if (!success) {
-        offsetX.value = withSpring(-(count - 1 - indexSv.value) * width, SPRING);
+        offsetX.value = withSpring(-(count - 1 - indexSv.value) * width, {
+          damping: 30,
+          stiffness: 380,
+          mass: 1,
+          overshootClamping: true,
+        });
       }
-    });
+    }),
+    [count, width, commitTrampoline, offsetX, startX, indexSv],
+  );
+  /* eslint-enable react-hooks/immutability, react-hooks/refs */
+  const pan = panBase.enabled(!zoomed);
 
   const stripStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: offsetX.value }],

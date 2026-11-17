@@ -41,6 +41,15 @@ export const SETTINGS_KEYS = {
   // and app-wide font family (cairo/tajawal/almarai/readex).
   iconStyle: 'icon_style',
   fontFamily: 'font_family',
+  // v6.5 — icon customization, round two: a global icon SIZE scale and the
+  // shape of the tinted icon chips (settings rows / tiles / group headers).
+  iconSizeScale: 'icon_size_scale',
+  iconChipStyle: 'icon_chip_style',
+  // v6.5 — search customization: live suggestions while typing, the idle
+  // hashtag/recent-search chip row, and the persisted recent-search history.
+  searchSuggestionsEnabled: 'search_suggestions_enabled',
+  searchHashtagsEnabled: 'search_hashtags_enabled',
+  searchHistory: 'search_history',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
   // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery

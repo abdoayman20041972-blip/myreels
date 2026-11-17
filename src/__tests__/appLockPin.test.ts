@@ -1,15 +1,19 @@
 /**
  * v6.0 — app-lock PIN lifecycle (settingsStore).
  *
- * Mirrors the hidden-password lifecycle: set/verify/clear ride the same
- * PBKDF2 service, but a SEPARATE salt+hash pair, and the PIN is exactly
- * 4 digits. The lockout counters are session-only.
+ * Mirrors the hidden-password lifecycle but a SEPARATE salt+hash pair, and
+ * the PIN is exactly 4 digits. The lockout counters are session-only.
+ *
+ * v6.5 — the PIN rows moved to the INSTANT pin1$ scheme (one native SHA-256;
+ * see services/appPin) — set is instant and a legacy PBKDF2 row upgrades on
+ * its first successful verify.
  */
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => mockDb as never),
 }));
 
 import { create } from 'zustand';
+import { hashPasswordV2 } from '../services/hiddenFolder';
 
 const mockSetSetting = jest.fn(async (_db: unknown, _key: string, _value: string) => {});
 const mockDeleteSetting = jest.fn(async (_db: unknown, _key: string) => {});
@@ -39,6 +43,11 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPinHash: 'app_lock_pin_hash',
     iconStyle: 'icon_style',
     fontFamily: 'font_family',
+    iconSizeScale: 'icon_size_scale',
+    iconChipStyle: 'icon_chip_style',
+    searchSuggestionsEnabled: 'search_suggestions_enabled',
+    searchHashtagsEnabled: 'search_hashtags_enabled',
+    searchHistory: 'search_history',
   },
   getSetting: (...args: unknown[]) => mockGetSetting(...(args as [unknown, string])) as never,
   setSetting: (...args: unknown[]) => mockSetSetting(...(args as [unknown, string, string])) as never,
@@ -67,7 +76,8 @@ describe('settingsStore app-lock PIN (v6.0)', () => {
     expect(ok).toBe(true);
     const s = useSettingsStore.getState();
     expect(s.appLockPinSalt).toMatch(/^[0-9a-f]{32}$/);
-    expect(s.appLockPinHash).toMatch(/^v2\$/);
+    // v6.5 — the instant pin1$ scheme (one native SHA-256).
+    expect(s.appLockPinHash).toMatch(/^pin1\$/);
     const keys = mockSetSetting.mock.calls.map((c) => c[1]);
     expect(keys).toContain('app_lock_pin_salt');
     expect(keys).toContain('app_lock_pin_hash');
@@ -114,6 +124,19 @@ describe('settingsStore app-lock PIN (v6.0)', () => {
     useSettingsStore.getState().resetAppLockPinFailures();
     expect(useSettingsStore.getState().appLockPinFails).toBe(0);
     expect(useSettingsStore.getState().appLockPinLockUntil).toBe(0);
+  });
+
+  it('a legacy v2$ row upgrades to pin1$ after its first successful verify', async () => {
+    // Plant a pre-v6.5 PBKDF2 row (tiny iteration count — tests stay fast).
+    const legacyHash = hashPasswordV2('7777', '0123abcd', 3);
+    useSettingsStore.setState({
+      appLockPinSalt: '0123abcd',
+      appLockPinHash: legacyHash,
+    } as never);
+    await expect(useSettingsStore.getState().verifyAppLockPin('7777')).resolves.toBe(true);
+    const s = useSettingsStore.getState();
+    expect(s.appLockPinHash).toMatch(/^pin1\$/);
+    expect(s.appLockPinSalt).not.toBe('0123abcd'); // a fresh salt ships with it
   });
 
   it('clearAppLockPin wipes the secret and the session counters', async () => {

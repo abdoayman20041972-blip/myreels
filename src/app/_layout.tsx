@@ -13,6 +13,7 @@ import { ToastHost } from '@/ui/Toast';
 import { colors } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -43,6 +44,12 @@ export default function RootLayout() {
   const [fontsReady, setFontsReady] = useState(false);
   const [booted, setBooted] = useState(false);
   const permission = useSettingsStore((s) => s.permission);
+  // v6.5 — the FONT REMOUNT: the root re-mounts (key bump) after a successful
+  // live font swap. Mounted Text views never re-resolve their fontFamily for
+  // an unchanged style — the ONLY way every screen paints the new typeface is
+  // a fresh mount, so the appearance screen bumps the tick once the native
+  // re-registration succeeded. Session-only; 0 = never remount.
+  const fontRemountTick = useSettingsStore((s) => s.fontRemountTick);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +87,9 @@ export default function RootLayout() {
         // in the cache dir (the in-run purges below cover the normal exits).
         purgeViewerDisplayCache();
         await useLibraryStore.getState().hydrate();
+        // v6.5 — user-created folders («مجلداتي») hydrate right after the
+        // library: their membership rows reference video ids only.
+        await useUserFoldersStore.getState().hydrate();
         await readVideoPermission();
         await clearShareCache();
         startSyncListeners();
@@ -239,6 +249,8 @@ export default function RootLayout() {
         >
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="folder/[id]" />
+          {/* v6.5 — user-created folder detail («مجلداتي»). */}
+          <Stack.Screen name="user-folder/[id]" />
           <Stack.Screen name="feed/[scope]" />
           <Stack.Screen name="hidden" />
           {/* v3.5 — app-private vaults (الصور/الملفات الخاصة). */}
@@ -258,7 +270,14 @@ export default function RootLayout() {
             boundary: a render crash used to unmount them along with the
             crashed content, leaving a locked app with no unlock UI and no
             way to show a toast about the crash. */}
-        <View style={{ flex: 1, backgroundColor: colors.background }}>
+        {/* v6.5 — key={fontRemountTick}: a live font switch re-mounts the
+            whole tree so every Text re-resolves its family natively. The
+            navigation state resets with it — the fair, one-time price of a
+            guaranteed app-wide typeface change. */}
+        <View
+          key={`font-${fontRemountTick}`}
+          style={{ flex: 1, backgroundColor: colors.background }}
+        >
           <ErrorBoundary>
             <StatusBar style="light" />
             {renderContent()}

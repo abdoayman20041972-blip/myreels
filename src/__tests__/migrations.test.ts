@@ -6,6 +6,7 @@ import {
   MIGRATION_V4_STATEMENTS,
   MIGRATION_V5_STATEMENTS,
   MIGRATION_V6_STATEMENTS,
+  MIGRATION_V7_STATEMENTS,
   CURRENT_DB_VERSION,
   runMigrations,
 } from '../data/migrations';
@@ -51,6 +52,9 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     for (const statement of MIGRATION_V6_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    for (const statement of MIGRATION_V7_STATEMENTS) {
       expect(executed).toContain(statement);
     }
   });

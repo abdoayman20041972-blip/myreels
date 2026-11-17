@@ -1,4 +1,6 @@
 import * as Font from 'expo-font';
+import { Asset } from 'expo-asset';
+import { requireNativeModule } from 'expo-modules-core';
 import { Cairo_400Regular, Cairo_600SemiBold, Cairo_700Bold } from '@expo-google-fonts/cairo';
 import { Tajawal_400Regular, Tajawal_500Medium, Tajawal_700Bold } from '@expo-google-fonts/tajawal';
 import {
@@ -124,25 +126,79 @@ export function previewFontName(id: FontFamilyId): string {
 }
 
 /**
- * LIVE font switch: unloads the canonical names and re-registers them with
- * the new family's files. expo-font's loadAsync is a SILENT NO-OP for an
- * already-loaded name ("resolves without replacing it"), so the unload must
- * happen for EVERY switch — including the way back to Cairo. Returns false
- * when the runtime refused (the caller then tells the user a restart
- * applies the font — never a silent no-op).
+ * v6.5 — LIVE font switch that ACTUALLY switches on Android.
+ *
+ * The v6.4 attempt unloadAsync'd the canonical names and re-registered them —
+ * but the ANDROID native module (expo-font 58) implements NEITHER unloadAsync
+ * NOR a replacing loadAsync through the JS API: `Font.unloadAsync` throws
+ * UnavailabilityError, and the fallback `Font.loadAsync` is a SILENT NO-OP for
+ * a name the JS cache already marks loaded. The switch therefore never
+ * happened, yet the old code reported success — the exact «لا يتم تغيّر الخط
+ * عندما تغيّره من الداخل» report.
+ *
+ * The way in: the native module's OWN loadAsync(name, localUri) calls
+ * ReactFontManager.addCustomFont(name, typeface) — which REPLACES the
+ * typeface registered under that name. Resolving the ttf asset to a localUri
+ * and calling the native module DIRECTLY bypasses the JS-side no-op, swaps
+ * the typeface natively, and (after the caller remounts the tree so every
+ * Text re-resolves its family) the whole app paints in the new typeface.
+ *
+ * The unload+load path stays as the fallback for runtimes that DO implement
+ * unloadAsync. Returns false only when both paths are refused — the caller
+ * then tells the user a restart applies the font (never a silent no-op).
  */
+
+type NativeFontLoader = {
+  loadAsync: (fontFamilyName: string, localUri: string) => Promise<void>;
+};
+
+/** Lazily-acquired direct handle on the ExpoFontLoader native module. */
+let nativeLoader: NativeFontLoader | null | undefined;
+
+function getNativeFontLoader(): NativeFontLoader | null {
+  if (nativeLoader === undefined) {
+    try {
+      nativeLoader = requireNativeModule('ExpoFontLoader') as NativeFontLoader;
+    } catch {
+      nativeLoader = null;
+    }
+  }
+  return nativeLoader;
+}
+
+/** Re-register ONE canonical name natively with `file`'s typeface. */
+async function forceReloadAlias(name: CanonicalFontName, file: number): Promise<void> {
+  const loader = getNativeFontLoader();
+  if (!loader) {
+    throw new Error('ExpoFontLoader native module unavailable');
+  }
+  const asset = Asset.fromModule(file);
+  await asset.downloadAsync();
+  if (!asset.localUri) {
+    throw new Error(`font asset for ${name} resolved no localUri`);
+  }
+  await loader.loadAsync(name, asset.localUri);
+}
+
 export async function switchAppFont(next: FontFamilyId): Promise<boolean> {
+  const files = ALIASES[next];
+  const entries = Object.entries(files) as [CanonicalFontName, number][];
   try {
-    await Promise.all(CANONICAL_FONT_NAMES.map((name) => Font.unloadAsync(name)));
-    await Font.loadAsync(ALIASES[next]);
+    // Primary path (Android): direct native re-registration.
+    await Promise.all(entries.map(([name, file]) => forceReloadAlias(name, file)));
     return true;
   } catch {
-    // The unload path can fail on some runtimes — reload what we can, then
-    // give up honestly (the caller shows the restart hint).
+    // Fallback: the documented unload+load path (runtimes with unloadAsync).
     try {
+      await Promise.all(CANONICAL_FONT_NAMES.map((name) => Font.unloadAsync(name)));
       await Font.loadAsync(ALIASES[next]);
       return true;
     } catch {
+      try {
+        await Font.loadAsync(ALIASES[next]);
+      } catch {
+        /* both paths refused — report failure honestly */
+      }
       return false;
     }
   }

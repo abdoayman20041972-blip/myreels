@@ -1,0 +1,195 @@
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
+import { Icon, type IconName } from '@/ui/Icon';
+import { useAccent } from '@/ui/useAccent';
+import { useUiStore } from '@/state/uiStore';
+import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
+import { hapticSuccess } from '@/ui/haptics';
+import { canAddToUserFolder, usableFolderVideoIds } from '@/domain/userFolders';
+
+/**
+ * v6.5 — «إضافة إلى مجلد» from the reels feed's more sheet: the app's
+ * reels-page settings menu now carries the option next to delete/hide, and
+ * this sheet lists ONLY the folders the USER created («ويظهر لي المجلدات
+ * التي أنشأتها أنا فقط») + a «مجلد جديد» row that creates one seeded with
+ * the current video.
+ */
+export function AddToFolderSheet({
+  visible,
+  videoId,
+  onClose,
+}: {
+  visible: boolean;
+  videoId: string | null;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  const accent = useAccent();
+  const userFolders = useUserFoldersStore((s) => s.userFolders);
+  const addToUserFolder = useUserFoldersStore((s) => s.addToUserFolder);
+  const videos = useLibraryStore((s) => s.videos);
+  const showToast = useUiStore((s) => s.showToast);
+  const [createVisible, setCreateVisible] = useState(false);
+
+  const canAdd = useMemo(
+    () => (videoId ? canAddToUserFolder(videos.get(videoId)) : false),
+    [videoId, videos],
+  );
+
+  const foldersWithCounts = useMemo(
+    () =>
+      userFolders.map((f) => ({
+        folder: f,
+        count: usableFolderVideoIds(f.videoIds, videos).length,
+      })),
+    [userFolders, videos],
+  );
+
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <>
+      <Sheet visible={visible && !createVisible} onClose={onClose}>
+        <SheetHandle />
+        <Text style={styles.title}>{strings.addToFolderTitle}</Text>
+        {foldersWithCounts.length === 0 ? (
+          <Text style={styles.empty}>{strings.addToFolderEmpty}</Text>
+        ) : (
+          <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+            {foldersWithCounts.map(({ folder, count }) => (
+              <Pressable
+                key={folder.id}
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed && { backgroundColor: withAlpha(accent, 0.10) },
+                ]}
+                onPress={() => {
+                  if (!videoId || !canAdd) {
+                    return;
+                  }
+                  void addToUserFolder(folder.id, [videoId]).then(() => {
+                    hapticSuccess();
+                    showToast(strings.addedToFolderToast.replace('%1', folder.name));
+                    onClose();
+                  });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={folder.name}
+              >
+                <View style={[styles.rowIcon, { backgroundColor: withAlpha(accent, 0.16) }]}>
+                  <Icon name={folder.icon as IconName} size={20} color={accent} />
+                </View>
+                <View style={styles.rowInfo}>
+                  <Text style={styles.rowName} numberOfLines={1}>
+                    {folder.name}
+                  </Text>
+                  <Text style={styles.rowCount}>
+                    {count} {strings.videosCount}
+                  </Text>
+                </View>
+                <Icon name="add" size={22} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+        <Pressable
+          style={({ pressed }) => [
+            styles.newRow,
+            pressed && { backgroundColor: withAlpha(accent, 0.10) },
+          ]}
+          onPress={() => {
+            if (!videoId) {
+              return;
+            }
+            setCreateVisible(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={strings.a11yCreateFolder}
+        >
+          <View style={[styles.rowIcon, { backgroundColor: withAlpha(accent, 0.16) }]}>
+            <Icon name="add" size={20} color={accent} />
+          </View>
+          <Text style={[styles.rowName, { color: accent }]}>{strings.createFolderTitle}</Text>
+        </Pressable>
+      </Sheet>
+      {/* Create seeded with the current video → straight to the name step. */}
+      <CreateFolderSheet
+        visible={createVisible}
+        preselectedIds={videoId && canAdd ? [videoId] : []}
+        startAtNameStep
+        onClose={() => setCreateVisible(false)}
+      />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  empty: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+    lineHeight: 22,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+  },
+  list: {
+    maxHeight: 320,
+  },
+  listContent: {
+    paddingHorizontal: spacing.md,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: hitTarget + 8,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.card,
+  },
+  newRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: hitTarget + 8,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.card,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  rowIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowInfo: {
+    flex: 1,
+  },
+  rowName: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  rowCount: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    marginTop: 1,
+  },
+});

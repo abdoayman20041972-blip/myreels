@@ -63,6 +63,24 @@ export type CommentRow = {
   updated_at: number;
 };
 
+/** v6.5 — a USER-CREATED folder («مجلداتي»): a named, icon-decorated
+ * PLAYLIST. Membership rows live in user_folder_items; videos keep their
+ * real device folder_id and may belong to any number of user folders. */
+export type UserFolderRow = {
+  id: string; // 'uf_<timestamp>_<rand>'
+  name: string;
+  icon: string; // a USER_FOLDER_ICONS id (domain/userFolders)
+  created_at: number;
+};
+
+/** One membership row (order = add order). */
+export type UserFolderItemRow = {
+  folder_id: string;
+  video_id: string;
+  position: number;
+  added_at: number;
+};
+
 /** Input for inserting/updating videos from a MediaLibrary scan. */
 export type VideoScanInput = {
   id: string;

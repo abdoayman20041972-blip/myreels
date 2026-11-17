@@ -164,7 +164,8 @@ function seedStore(videos: VideoRow[]): void {
 
 describe('DB v5 migration (legacy v2.5 private-folder rows)', () => {
   it('v5 adds the is_private column and turns old private-folder rows app-only', () => {
-    expect(CURRENT_DB_VERSION).toBe(6);
+    // v6.5 — DB v7 adds the user-folder tables.
+    expect(CURRENT_DB_VERSION).toBe(7);
     expect(MIGRATION_V5_STATEMENTS[0]).toBe(
       `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
     );

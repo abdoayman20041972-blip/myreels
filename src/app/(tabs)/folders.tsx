@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
+import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
@@ -23,16 +24,18 @@ import {
   computePseudoCounts,
   useLibraryStore,
 } from '@/state/libraryStore';
+import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
-import { matchesQuery } from '@/domain/search';
+import { hashtagRow, matchesQuery, suggestTokens } from '@/domain/search';
+import { usableFolderVideoIds } from '@/domain/userFolders';
 import type { VideoRow } from '@/data/types';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
@@ -70,7 +73,14 @@ export default function FoldersTab() {
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [createSheetVisible, setCreateSheetVisible] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
+  // v6.5 — user-created folders («مجلداتي») + the search-suggestion settings.
+  const userFolders = useUserFoldersStore((s) => s.userFolders);
+  const recordSearchQuery = useSettingsStore((s) => s.recordSearchQuery);
+  const searchSuggestionsEnabled = useSettingsStore((s) => s.searchSuggestionsEnabled);
+  const searchHashtagsEnabled = useSettingsStore((s) => s.searchHashtagsEnabled);
+  const searchHistory = useSettingsStore((s) => s.searchHistory);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
   const pseudo = useMemo(() => computePseudoCounts(videos), [videos]);
@@ -189,6 +199,43 @@ export default function FoldersTab() {
     return n;
   }, [videos]);
 
+  // v6.5 — SUGGESTIONS & HASHTAGS: the display names of every visible
+  // video feed the pure token logic (domain/search). Memoized on the videos
+  // map — the same pass the search itself uses.
+  const displayNames = useMemo(() => {
+    const names: string[] = [];
+    for (const v of videos.values()) {
+      if (isLibraryVisible(v)) {
+        names.push(v.custom_name ?? v.filename);
+      }
+    }
+    return names;
+  }, [videos]);
+  const typingSuggestions = useMemo(
+    () =>
+      searchSuggestionsEnabled && query.trim() !== ''
+        ? suggestTokens(query, displayNames, 8)
+        : [],
+    [searchSuggestionsEnabled, query, displayNames],
+  );
+  const idleChips = useMemo(
+    () =>
+      searchHashtagsEnabled && query.trim() === ''
+        ? hashtagRow(searchHistory, displayNames, 12)
+        : [],
+    [searchHashtagsEnabled, query, searchHistory, displayNames],
+  );
+
+  // v6.5 — the user-folder cards row («مجلداتي»): icon + name + live count.
+  const userFolderCards = useMemo(
+    () =>
+      userFolders.map((f) => ({
+        folder: f,
+        count: usableFolderVideoIds(f.videoIds, videos).length,
+      })),
+    [userFolders, videos],
+  );
+
   const refreshControl = (
     <RefreshControl
       refreshing={rescanning}
@@ -200,17 +247,19 @@ export default function FoldersTab() {
   // v3.0 — stable handler for search-result taps (keeps grid cells memoized).
   // v6.3 — stage the SEARCH RESULTS as the queue (request #1): videos under
   // the same search play one after another, in the displayed order.
+  // v6.5 — a tapped result is a COMMITTED search: it joins the history.
   const openVideoInItsFolder = useCallback(
     (videoId: string) => {
       if (searchResults) {
         stagePendingFeedQueue(searchResults.map((v) => v.id));
+        void recordSearchQuery(query);
       }
       // Route through the video's own folder (full context for the fallback
       // path, immune to the general feed's hide-watched filter).
       const folderId = videos.get(videoId)?.folder_id ?? 'unsorted';
       router.push(`/feed/${folderId}?startVideoId=${videoId}`);
     },
-    [videos, router, searchResults],
+    [videos, router, searchResults, query, recordSearchQuery],
   );
 
   return (
@@ -229,7 +278,21 @@ export default function FoldersTab() {
           <Text style={styles.syncingText}>
             {strings.rescaning} {syncProgress != null ? `(${syncProgress})` : ''}
           </Text>
-        ) : null}
+        ) : (
+          /* v6.5 — «+»: create a user folder (the whole flow starts with
+             the video picker: every app video + a search bar). */
+          <Pressable
+            style={({ pressed }) => [
+              styles.createButton,
+              pressed && { backgroundColor: withAlpha(accent, 0.22) },
+            ]}
+            onPress={() => setCreateSheetVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={strings.a11yCreateFolder}
+          >
+            <Icon name="add" size={22} color={accent} />
+          </Pressable>
+        )}
       </View>
       {/* Scan progress (Phase 3): indeterminate bar under the header; the
           text above carries the live found-count. */}
@@ -264,6 +327,11 @@ export default function FoldersTab() {
             returnKeyType="search"
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
+            onSubmitEditing={() => {
+              if (query.trim()) {
+                void recordSearchQuery(query);
+              }
+            }}
             accessibilityLabel={strings.searchPlaceholder}
           />
           {query.length > 0 ? (
@@ -278,6 +346,65 @@ export default function FoldersTab() {
           ) : null}
         </View>
       </View>
+
+      {/* v6.5 — SUGGESTIONS (typing) / HASHTAG ROW (idle). Tapping a chip
+          commits it as the query; both rows hide entirely from settings
+          (البحث ← الاقتراحات / الهاشتاقات). */}
+      {typingSuggestions.length > 0 || idleChips.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+          keyboardShouldPersistTaps="handled"
+        >
+          {typingSuggestions.length > 0
+            ? typingSuggestions.map((token) => (
+                <Pressable
+                  key={`sug-${token}`}
+                  style={[styles.chip, styles.chipSuggestion]}
+                  onPress={() => {
+                    setQuery(token);
+                    void recordSearchQuery(token);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.a11ySuggestionChip}
+                >
+                  <Icon name="search" size={13} color={accent} />
+                  <Text style={[styles.chipText, { color: accent }]} numberOfLines={1}>
+                    {token}
+                  </Text>
+                </Pressable>
+              ))
+            : idleChips.map((entry, i) => {
+                const isRecent = i < searchHistory.length;
+                return (
+                  <Pressable
+                    key={`tag-${entry}`}
+                    style={styles.chip}
+                    onPress={() => {
+                      setQuery(entry);
+                      if (!isRecent) {
+                        void recordSearchQuery(entry);
+                      }
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isRecent ? strings.a11yRecentChip : strings.a11ySuggestionChip
+                    }
+                  >
+                    <Icon
+                      name={isRecent ? 'time-outline' : 'pricetag-outline'}
+                      size={13}
+                      color={colors.textSecondary}
+                    />
+                    <Text style={styles.chipText} numberOfLines={1}>
+                      {entry}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+        </ScrollView>
+      ) : null}
 
       {searchResults ? (
         // v3.0 — the grid virtualizes itself; the pull-to-refresh control and
@@ -316,6 +443,43 @@ export default function FoldersTab() {
           contentContainerStyle={styles.gridWrap}
           refreshControl={refreshControl}
         >
+          {/* v6.5 — «مجلداتي»: the user-created folder cards, horizontal. */}
+          <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.myFoldersRow}
+          >
+            {userFolderCards.length === 0 ? (
+              <Text style={styles.myFoldersEmpty}>{strings.myFoldersEmptyHint}</Text>
+            ) : (
+              userFolderCards.map(({ folder, count }) => (
+                <Pressable
+                  key={folder.id}
+                  style={({ pressed }) => [
+                    styles.myFolderCard,
+                    pressed && { borderColor: withAlpha(accent, 0.55) },
+                  ]}
+                  onPress={() => router.push(`/user-folder/${folder.id}`)}
+                  accessibilityRole="button"
+                  accessibilityLabel={folder.name}
+                >
+                  <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
+                    <Icon name={folder.icon as IconName} size={18} color={accent} />
+                  </View>
+                  <View style={styles.myFolderInfo}>
+                    <Text style={styles.myFolderName} numberOfLines={1}>
+                      {folder.name}
+                    </Text>
+                    <Text style={styles.myFolderCount}>
+                      {count} {strings.videosCount}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))
+            )}
+          </ScrollView>
+
           <View style={styles.grid}>
             {visibleFolders.map((entry) => (
               <View key={entry.id} style={styles.cell}>
@@ -349,6 +513,12 @@ export default function FoldersTab() {
 
       {/* Hidden-folder password gate (from useHiddenAccess). */}
       {hiddenPrompt}
+
+      {/* v6.5 — the create-folder flow (video picker → name + icon). */}
+      <CreateFolderSheet
+        visible={createSheetVisible}
+        onClose={() => setCreateSheetVisible(false)}
+      />
     </View>
   );
 }
@@ -395,6 +565,93 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
+  },
+  /** v6.5 — the header's «+» create-folder button. */
+  createButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** v6.5 — the suggestion/hashtag chip row under the search bar. */
+  chipsRow: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 7,
+    maxWidth: 200,
+  },
+  chipSuggestion: {
+    borderColor: withAlpha('#FF3B5C', 0), // recolored inline by the accent
+  },
+  chipText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+  },
+  /** v6.5 — «مجلداتي» row. */
+  myFoldersTitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
+    marginBottom: spacing.sm,
+  },
+  myFoldersRow: {
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
+  },
+  myFoldersEmpty: {
+    color: colors.textTertiary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    paddingVertical: spacing.sm,
+  },
+  myFolderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.lg,
+    paddingVertical: spacing.sm,
+    minHeight: 58,
+  },
+  myFolderIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myFolderInfo: {
+    gap: 1,
+  },
+  myFolderName: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    maxWidth: 130,
+  },
+  myFolderCount: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
   },
   syncBar: {
     marginHorizontal: spacing.lg,

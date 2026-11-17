@@ -1,0 +1,224 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { Icon, type IconName } from '@/ui/Icon';
+import { useAccent } from '@/ui/useAccent';
+import { strings } from '@/ui/strings.ar';
+import {
+  USER_FOLDER_ICONS,
+  USER_FOLDER_NAME_MAX,
+  sanitizeUserFolderName,
+  type UserFolderIcon,
+} from '@/domain/userFolders';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+
+/**
+ * v6.5 — the folder NAME + ICON form («سمِّ المجلد واختر أيقونته»).
+ *
+ * Used twice: the create flow's second step (CreateFolderSheet) and the
+ * edit flow on a user-folder screen (rename / change icon). The icon grid
+ * is also exported alone for reuse.
+ */
+
+export function FolderIconGrid({
+  selected,
+  onSelect,
+}: {
+  selected: UserFolderIcon;
+  onSelect: (icon: UserFolderIcon) => void;
+}): React.JSX.Element {
+  const accent = useAccent();
+  return (
+    <View style={styles.iconGrid}>
+      {USER_FOLDER_ICONS.map((icon) => {
+        const isSelected = icon === selected;
+        return (
+          <Pressable
+            key={icon}
+            onPress={() => onSelect(icon)}
+            style={[
+              styles.iconCell,
+              isSelected && { borderColor: accent, backgroundColor: accent },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={icon}
+            accessibilityState={{ selected: isSelected }}
+          >
+            <Icon name={icon as IconName} size={22} color={isSelected ? colors.text : colors.textSecondary} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function FolderMetaForm({
+  initialName = '',
+  initialIcon = 'folder',
+  submitLabel,
+  onSubmit,
+  onBack,
+}: {
+  initialName?: string;
+  initialIcon?: UserFolderIcon;
+  submitLabel: string;
+  onSubmit: (name: string, icon: UserFolderIcon) => void;
+  onBack?: () => void;
+}): React.JSX.Element {
+  const [name, setName] = useState(initialName);
+  const [icon, setIcon] = useState<UserFolderIcon>(initialIcon);
+  const clean = sanitizeUserFolderName(name);
+  return (
+    <View>
+      <TextInput
+        style={styles.nameInput}
+        value={name}
+        onChangeText={setName}
+        placeholder={strings.createFolderNamePlaceholder}
+        placeholderTextColor={colors.textSecondary}
+        maxLength={USER_FOLDER_NAME_MAX}
+        returnKeyType="done"
+        accessibilityLabel={strings.createFolderNamePlaceholder}
+      />
+      <Text style={styles.iconLabel}>{strings.createFolderIconLabel}</Text>
+      <FolderIconGrid selected={icon} onSelect={setIcon} />
+      <View style={styles.formActions}>
+        {onBack ? (
+          <Pressable style={styles.ghostButton} onPress={onBack} accessibilityRole="button">
+            <Text style={styles.ghostButtonText}>{strings.createFolderBack}</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          style={[styles.submitButton, !clean && styles.submitDisabled]}
+          onPress={() => (clean ? onSubmit(clean, icon) : undefined)}
+          disabled={!clean}
+          accessibilityRole="button"
+          accessibilityLabel={submitLabel}
+        >
+          <Text style={styles.submitButtonText}>{submitLabel}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** The sheet wrapper for the edit flow (rename / change icon). */
+export function FolderMetaSheet({
+  visible,
+  title,
+  initialName,
+  initialIcon,
+  submitLabel,
+  onSubmit,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  initialName: string;
+  initialIcon: UserFolderIcon;
+  submitLabel: string;
+  onSubmit: (name: string, icon: UserFolderIcon) => void;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  return (
+    <Sheet visible={visible} onClose={onClose}>
+      <SheetHandle />
+      <Text style={styles.title}>{title}</Text>
+      {/* key: each OPEN re-seeds the form from the CURRENT props (a fresh
+          mount beats a setState-in-effect, which the lint rightly flags). */}
+      <FolderMetaForm
+        key={visible ? `meta-${initialName}-${initialIcon}` : 'meta-closed'}
+        initialName={initialName}
+        initialIcon={initialIcon}
+        submitLabel={submitLabel}
+        onSubmit={onSubmit}
+      />
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  nameInput: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    minHeight: 48,
+    marginHorizontal: spacing.lg,
+  },
+  iconLabel: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  iconGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+  },
+  iconCell: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.tile,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.raised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+  },
+  submitButton: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  submitDisabled: {
+    opacity: 0.45,
+  },
+  submitButtonText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  ghostButton: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ghostButtonText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  hitTargetNote: {
+    minHeight: hitTarget,
+  },
+});

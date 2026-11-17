@@ -11,10 +11,21 @@ import {
   isDefaultSpeedOption,
   type DefaultSpeed,
 } from '../domain/playbackRate';
-import { isIconStyleId, type IconStyleId } from '../domain/iconStyle';
+import {
+  isIconStyleId,
+  isIconChipStyleId,
+  isIconSizeScaleId,
+  parseIconChipStyleId,
+  parseIconSizeScaleId,
+  type IconStyleId,
+  type IconChipStyleId,
+  type IconSizeScaleId,
+} from '../domain/iconStyle';
 import { parseFontFamilyId, type FontFamilyId } from '../domain/fontFamily';
+import { normalizeSearchText } from '../domain/search';
 import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPasswordAsync, verifyPasswordAsync } from '../services/hiddenFolder';
+import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 
 /**
@@ -45,6 +56,25 @@ type ProgressThickness = (typeof PROGRESS_THICKNESSES)[number];
 /** Lock timeout choices (seconds); 0 = lock immediately. */
 const LOCK_TIMEOUTS = [0, 30, 60, 300] as const;
 type LockTimeout = (typeof LOCK_TIMEOUTS)[number];
+
+/** v6.5 — how many recent searches the history keeps (and shows as chips). */
+const SEARCH_HISTORY_LIMIT = 8;
+
+/** Parses a persisted search-history JSON row; corrupt → empty. */
+function parseSearchHistory(raw: string | null): string[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((q): q is string => typeof q === 'string').slice(0, SEARCH_HISTORY_LIMIT);
+  } catch {
+    return [];
+  }
+}
 
 function isAccentPreset(v: string): boolean {
   return (ACCENT_PRESETS as readonly string[]).includes(v);
@@ -83,9 +113,26 @@ type SettingsState = {
   /** v6.4 — one icon SHAPE across the whole app (default keeps the designed
    *  filled/outline mix; outline/filled/sharp impose a single shape). */
   iconStyle: IconStyleId;
+  /** v6.5 — global icon size scale (small/normal/large), applied in <Icon>. */
+  iconSizeScale: IconSizeScaleId;
+  /** v6.5 — the shape of tinted icon chips (rounded/square/circle), applied
+   *  by the shared <IconChip>. */
+  iconChipStyle: IconChipStyleId;
   /** v6.4 — the app-wide font family (applied by re-registering the
    *  canonical Cairo family names with the selected family's files). */
   fontFamily: FontFamilyId;
+  /** v6.5 — SESSION-ONLY remount counter: bumped AFTER a successful live
+   *  font swap so the root re-mounts the tree and every Text re-resolves
+   *  its family in the new typeface. Never persisted. */
+  fontRemountTick: number;
+
+  // v6.5 — search customization
+  /** Live suggestions (chips matching the typed letters) under the search. */
+  searchSuggestionsEnabled: boolean;
+  /** The idle hashtag row (top names + recent searches) under the search. */
+  searchHashtagsEnabled: boolean;
+  /** The persisted recent-search list (newest first, capped). */
+  searchHistory: string[];
 
   // v2.1 — privacy & security
   appLockEnabled: boolean;
@@ -151,10 +198,25 @@ type SettingsState = {
   setProgressThickness: (t: ProgressThickness) => Promise<void>;
   /** v6.4 — persists the icon shape; takes effect on the next render. */
   setIconStyle: (style: IconStyleId) => Promise<void>;
+  /** v6.5 — persists the icon size scale. */
+  setIconSizeScale: (scale: IconSizeScaleId) => Promise<void>;
+  /** v6.5 — persists the icon chip shape. */
+  setIconChipStyle: (style: IconChipStyleId) => Promise<void>;
   /** v6.4 — persists the font family. The LIVE swap (re-registering the
    *  canonical names) is driven by the appearance settings screen; this
    *  setter only owns the stored value. */
   setFontFamily: (family: FontFamilyId) => Promise<void>;
+  /** v6.5 — bumps the font remount counter (call AFTER a successful native
+   *  font swap so the re-mount paints the new typeface everywhere). */
+  bumpFontRemount: () => void;
+
+  // v6.5 — search customization
+  setSearchSuggestionsEnabled: (on: boolean) => Promise<void>;
+  setSearchHashtagsEnabled: (on: boolean) => Promise<void>;
+  /** Records a committed search (submit / suggestion / result tap):
+   *  deduped by the normalized form, newest first, capped. */
+  recordSearchQuery: (query: string) => Promise<void>;
+  clearSearchHistory: () => Promise<void>;
 
   setAppLockEnabled: (on: boolean) => Promise<void>;
   setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
@@ -226,7 +288,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   autoScrollEnabled: true, // v6.3 — default ON (sequential playback)
   pipEnabled: true, // v6.1 — default ON (a video app's expected behavior)
   iconStyle: 'default', // v6.4 — the designed filled/outline mix
+  iconSizeScale: 'normal', // v6.5 — 1:1 glyph sizes
+  iconChipStyle: 'rounded', // v6.5 — the v6.2 rounded-square chip look
   fontFamily: 'cairo', // v6.4 — Cairo is the app's native look
+  fontRemountTick: 0, // v6.5 — session-only; never read from the DB
+  searchSuggestionsEnabled: true, // v6.5 — live suggestions ON by default
+  searchHashtagsEnabled: true, // v6.5 — the idle hashtag row ON by default
+  searchHistory: [], // v6.5 — persisted, capped at 8
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
@@ -264,6 +332,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appPinHashRaw,
       iconStyleRaw,
       fontFamilyRaw,
+      iconSizeScaleRaw,
+      iconChipStyleRaw,
+      searchSuggestionsRaw,
+      searchHashtagsRaw,
+      searchHistoryRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -288,6 +361,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.appLockPinHash),
       getSetting(db, SETTINGS_KEYS.iconStyle),
       getSetting(db, SETTINGS_KEYS.fontFamily),
+      getSetting(db, SETTINGS_KEYS.iconSizeScale),
+      getSetting(db, SETTINGS_KEYS.iconChipStyle),
+      getSetting(db, SETTINGS_KEYS.searchSuggestionsEnabled),
+      getSetting(db, SETTINGS_KEYS.searchHashtagsEnabled),
+      getSetting(db, SETTINGS_KEYS.searchHistory),
     ]);
     set({
       hydrated: true,
@@ -314,6 +392,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       pipEnabled: pipRaw !== '0', // v6.1 — default ON
       iconStyle: isIconStyleId(iconStyleRaw) ? iconStyleRaw : 'default', // v6.4
       fontFamily: parseFontFamilyId(fontFamilyRaw), // v6.4 — unknown → Cairo
+      iconSizeScale: parseIconSizeScaleId(iconSizeScaleRaw), // v6.5
+      iconChipStyle: parseIconChipStyleId(iconChipStyleRaw), // v6.5
+      searchSuggestionsEnabled: searchSuggestionsRaw !== '0', // v6.5 — default ON
+      searchHashtagsEnabled: searchHashtagsRaw !== '0', // v6.5 — default ON
+      searchHistory: parseSearchHistory(searchHistoryRaw), // v6.5
     });
   },
 
@@ -394,10 +477,60 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.iconStyle, style);
   },
+  // v6.5 — icon customization, round two
+  setIconSizeScale: async (scale) => {
+    if (!isIconSizeScaleId(scale)) {
+      return;
+    }
+    set({ iconSizeScale: scale });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.iconSizeScale, scale);
+  },
+  setIconChipStyle: async (style) => {
+    if (!isIconChipStyleId(style)) {
+      return;
+    }
+    set({ iconChipStyle: style });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.iconChipStyle, style);
+  },
   setFontFamily: async (family) => {
     set({ fontFamily: family });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.fontFamily, family);
+  },
+  bumpFontRemount: () => {
+    set({ fontRemountTick: get().fontRemountTick + 1 });
+  },
+
+  // v6.5 — search customization
+  setSearchSuggestionsEnabled: async (on) => {
+    set({ searchSuggestionsEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.searchSuggestionsEnabled, on ? '1' : '0');
+  },
+  setSearchHashtagsEnabled: async (on) => {
+    set({ searchHashtagsEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.searchHashtagsEnabled, on ? '1' : '0');
+  },
+  recordSearchQuery: async (query) => {
+    const clean = query.trim();
+    if (!clean) {
+      return;
+    }
+    const next = [clean, ...get().searchHistory.filter((q) => normalizeSearchText(q) !== normalizeSearchText(clean))].slice(
+      0,
+      SEARCH_HISTORY_LIMIT,
+    );
+    set({ searchHistory: next });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.searchHistory, JSON.stringify(next));
+  },
+  clearSearchHistory: async () => {
+    set({ searchHistory: [] });
+    const db = await openDatabase();
+    await deleteSetting(db, SETTINGS_KEYS.searchHistory);
   },
 
   setAppLockEnabled: async (on) => {
@@ -514,16 +647,20 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ hiddenPwFails: 0, hiddenPwLockUntil: 0 });
   },
 
-  // v6.0 — app-lock PIN lifecycle (4 digits, PBKDF2, same KDF as the hidden
-  // password but a SEPARATE salt+hash so the two secrets stay independent).
-  // v6.2 — both paths use the CHUNKED KDF: the v6.1 one-shot froze the whole
-  // app for the duration of the verify (the lock screen «didn't work").
+  // v6.0 — app-lock PIN lifecycle (4 digits, salted hash, separate from the
+  // hidden-folder password). v6.2 moved the KDF to the chunked grinder;
+  // v6.5 moves the PIN to its OWN scheme (services/appPin): one NATIVE
+  // SHA-256 (pin1$) — a 4-digit secret gains nothing from PBKDF2 (10k
+  // possibilities brute-force offline regardless; the ONLINE 5-tries→‑30s
+  // lockout is the real defense and stays) while JS PBKDF2 on Hermes cost
+  // the user SECONDS per unlock. Legacy rows verify once through the chunked
+  // path and transparently re-hash to pin1$.
   setAppLockPin: async (pin) => {
     const trimmed = pin.trim();
     if (!/^\d{4}$/.test(trimmed)) {
       return false; // the app-lock PIN is EXACTLY 4 digits
     }
-    const { salt, hash } = await hashPasswordAsync(trimmed);
+    const { salt, hash } = await hashAppPinAsync(trimmed);
     set({ appLockPinSalt: salt, appLockPinHash: hash, appLockPinFails: 0, appLockPinLockUntil: 0 });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.appLockPinSalt, salt);
@@ -543,14 +680,15 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (appLockPinSalt == null || appLockPinHash == null) {
       return false;
     }
-    const result = await verifyPasswordAsync(pin.trim(), appLockPinSalt, appLockPinHash);
-    // v6.4 — persist the 20k re-hash so the NEXT unlock is fast (the very
-    // first verify of an old 100k row still pays its own stored count once).
-    const rehash = result.downgrade;
-    if (result.ok && rehash) {
-      set({ appLockPinHash: rehash.hash });
+    const result = await verifyAppPinAsync(pin.trim(), appLockPinSalt, appLockPinHash);
+    // v6.5 — persist the pin1$ re-hash so every unlock after the first is
+    // INSTANT (the very first verify of a pre-v6.5 PBKDF2 row still pays its
+    // own stored iteration count once, then never again).
+    if (result.ok && result.upgrade) {
+      set({ appLockPinSalt: result.upgrade.salt, appLockPinHash: result.upgrade.hash });
       const db = await openDatabase();
-      await setSetting(db, SETTINGS_KEYS.appLockPinHash, rehash.hash);
+      await setSetting(db, SETTINGS_KEYS.appLockPinSalt, result.upgrade.salt);
+      await setSetting(db, SETTINGS_KEYS.appLockPinHash, result.upgrade.hash);
     }
     return result.ok;
   },

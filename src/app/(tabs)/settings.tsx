@@ -11,6 +11,7 @@ import { useUiStore } from '@/state/uiStore';
 import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import {
   brandGradient,
   colors,
@@ -20,7 +21,6 @@ import {
   softShadow,
   spacing,
   tints,
-  withAlpha,
 } from '@/ui/theme';
 
 /**
@@ -132,7 +132,13 @@ export default function SettingsTab() {
         </View>
       </View>
 
-      {/* ── groups index: a two-column tile grid, one tap deep ── */}
+      {/* ── groups index: a two-column tile grid, one tap deep ──
+       *
+       * v6.5 — RESTRUCTURED (the «إعادة هيكلة للإعدادات» request): tiles
+       * ordered by how often a user actually reaches for them — playback
+       * first, then the appearance/customization hub, the NEW search group,
+       * privacy, gestures, library, stats, data. Comments stays a row-tile
+       * at the tail. */}
       <Text style={styles.sectionTitle}>{strings.settingsGroupsSection}</Text>
       <View style={styles.grid}>
         <Tile
@@ -143,13 +149,6 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/playback')}
         />
         <Tile
-          icon="bar-chart-outline"
-          tint={tints.violet}
-          label={strings.watchStatsSection}
-          hint={strings.watchStatsGroupHint}
-          onPress={() => router.push('/settings/stats')}
-        />
-        <Tile
           icon="color-palette-outline"
           tint={tints.pink}
           label={strings.settingsAppearance}
@@ -157,11 +156,11 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/appearance')}
         />
         <Tile
-          icon="hand-left-outline"
-          tint={tints.amber}
-          label={strings.gesturesSection}
-          hint={strings.gesturesGroupHint}
-          onPress={() => router.push('/settings/gestures')}
+          icon="search"
+          tint={tints.cyan}
+          label={strings.searchSection}
+          hint={strings.searchGroupHint}
+          onPress={() => router.push('/settings/search')}
         />
         <Tile
           icon="shield-checkmark-outline"
@@ -171,11 +170,25 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/privacy')}
         />
         <Tile
+          icon="hand-left-outline"
+          tint={tints.amber}
+          label={strings.gesturesSection}
+          hint={strings.gesturesGroupHint}
+          onPress={() => router.push('/settings/gestures')}
+        />
+        <Tile
           icon="folder-open-outline"
           tint={tints.blue}
           label={strings.librarySection}
           hint={strings.libraryGroupHint}
           onPress={() => router.push('/settings/library')}
+        />
+        <Tile
+          icon="bar-chart-outline"
+          tint={tints.violet}
+          label={strings.watchStatsSection}
+          hint={strings.watchStatsGroupHint}
+          onPress={() => router.push('/settings/stats')}
         />
         <Tile
           icon="server-outline"
@@ -263,9 +276,9 @@ function Tile({
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={[styles.tileIcon, { backgroundColor: withAlpha(tint, 0.17) }]}>
-        <Icon name={icon} size={23} color={tint} />
-      </View>
+      {/* v6.5 — the shared IconChip follows the «شكل خلفيات الأيقونات»
+          appearance setting. */}
+      <IconChip name={icon} size={23} side={44} tint={tint} />
       <Text style={styles.tileLabel} numberOfLines={1}>
         {label}
       </Text>

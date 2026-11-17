@@ -3,7 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import glyphMap from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json';
 import type { ComponentProps } from 'react';
 import { colors } from './theme';
-import { mapIconName, type IconStyleId } from '@/domain/iconStyle';
+import { mapIconName, scaleIconSize, type IconStyleId } from '@/domain/iconStyle';
 import { useSettingsStore } from '@/state/settingsStore';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -24,14 +24,28 @@ type IconProps = {
  * The remapped name is checked against the bundled Ionicons glyph map — the
  * ~6% of names without a variant render with their ORIGINAL name instead of
  * a missing-glyph box.
+ *
+ * v6.5 — the iconSizeScale setting multiplies the caller's size here, so all
+ * ~150 call sites scale together («حجم الأيقونات»: صغير/عادي/كبير).
  */
 export function Icon({ name, color, size = 30 }: IconProps) {
   const iconStyle = useSettingsStore((s) => s.iconStyle);
+  const iconSizeScale = useSettingsStore((s) => s.iconSizeScale);
   const mapped = useMemo(
     () => resolveIconName(name, iconStyle),
     [name, iconStyle],
   );
-  return <Ionicons name={mapped} color={(color ?? colors.text) as string} size={size} />;
+  const scaledSize = useMemo(
+    () => scaleIconSize(size, iconSizeScale),
+    [size, iconSizeScale],
+  );
+  return (
+    <Ionicons
+      name={mapped}
+      color={(color ?? colors.text) as string}
+      size={scaledSize}
+    />
+  );
 }
 
 /** mapIconName + the glyph-map existence guard (missing → original name). */

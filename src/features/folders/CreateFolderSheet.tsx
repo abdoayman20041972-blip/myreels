@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { VideoGrid } from '@/features/folders/VideoGrid';
+import { FolderMetaForm } from '@/features/folders/FolderMetaSheet';
+import { Icon } from '@/ui/Icon';
+import { useAccent } from '@/ui/useAccent';
+import { useUiStore } from '@/state/uiStore';
+import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
+import { matchesQuery } from '@/domain/search';
+import { isLibraryVisible } from '@/domain/visibility';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDebouncedValue } from '@/ui/useDebouncedValue';
+import { hapticSuccess } from '@/ui/haptics';
+import type { VideoRow } from '@/data/types';
+
+/**
+ * v6.5 — the CREATE-FOLDER flow («مجلد جديد»), exactly as the user asked:
+ *
+ *  +  → step 1: EVERY app video in one grid + a SEARCH bar to find the ones
+ *              to add (tap = checkmark; no destructive 20-cap here — a
+ *              playlist may hold as many videos as the user wants).
+ *     → step 2: name the folder + pick one of 16 offered icons.
+ *     → create.
+ *
+ * Also supports the second entry the user described: long-press-select
+ * videos anywhere → «مجلد جديد» from the selection bar → preselected, the
+ * flow starts directly at step 2 (name + icon).
+ */
+
+export function CreateFolderSheet({
+  visible,
+  preselectedIds = [],
+  startAtNameStep = false,
+  onClose,
+}: {
+  visible: boolean;
+  /** Videos already chosen (selection-bar entry) — flow starts at the name step. */
+  preselectedIds?: string[];
+  /** Skip the picker (used with preselectedIds). */
+  startAtNameStep?: boolean;
+  onClose: () => void;
+}): React.JSX.Element | null {
+  const insets = useSafeAreaInsets();
+  const accent = useAccent();
+  const videos = useLibraryStore((s) => s.videos);
+  const commentCounts = useLibraryStore((s) => s.commentCounts);
+  const createUserFolder = useUserFoldersStore((s) => s.createUserFolder);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [step, setStep] = useState<'pick' | 'name'>(startAtNameStep ? 'name' : 'pick');
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(preselectedIds));
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Reset the flow once the sheet closes (async hop — the codebase's
+  // set-state-in-effect pattern), so a cancelled create never leaks its
+  // half-picked state into the next open.
+  useEffect(() => {
+    if (visible) {
+      return undefined;
+    }
+    const t = setTimeout(() => {
+      setStep(startAtNameStep ? 'name' : 'pick');
+      setSelected(new Set());
+      setQuery('');
+    }, 0);
+    return () => clearTimeout(t);
+  }, [visible, startAtNameStep]);
+
+  // Same debounced matcher the main search uses.
+  const debouncedQuery = useDebouncedValue(query, 180);
+  const candidates = useMemo(() => {
+    const list: VideoRow[] = [];
+    for (const v of videos.values()) {
+      if (isLibraryVisible(v)) {
+        list.push(v);
+      }
+    }
+    list.sort((a, b) => b.file_created_at - a.file_created_at);
+    return list;
+  }, [videos]);
+  const filtered = useMemo(() => {
+    const q = (query.trim() === '' ? '' : debouncedQuery).trim();
+    if (!q) {
+      return candidates;
+    }
+    return candidates.filter(
+      (v) => matchesQuery(v.custom_name ?? v.filename, q) || matchesQuery(v.filename, q),
+    );
+  }, [candidates, query, debouncedQuery]);
+
+  const toggle = useCallback((id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }, []);
+
+  const submit = useCallback(
+    (name: string, icon: Parameters<typeof createUserFolder>[1]) => {
+      if (busy) {
+        return;
+      }
+      setBusy(true);
+      void (async () => {
+        const id = await createUserFolder(name, icon, [...selected]);
+        setBusy(false);
+        if (id) {
+          hapticSuccess();
+          showToast(
+            strings.createFolderDoneToast
+              .replace('%1', name)
+              .replace('%2', String(selected.size)),
+          );
+          onClose();
+          setStep(startAtNameStep ? 'name' : 'pick');
+          setSelected(new Set());
+          setQuery('');
+        } else {
+          showToast(strings.createFolderFailedToast);
+        }
+      })();
+    },
+    [busy, createUserFolder, selected, showToast, onClose, startAtNameStep],
+  );
+
+  if (!visible) {
+    return null;
+  }
+
+  if (step === 'name') {
+    return (
+      <Sheet visible onClose={onClose}>
+        <SheetHandle />
+        <Text style={styles.title}>{strings.createFolderTitle}</Text>
+        <Text style={styles.stepHint}>{strings.createFolderNameStep}</Text>
+        <Text style={styles.countChipText}>
+          {selected.size} {strings.videosCount}
+        </Text>
+        <FolderMetaForm
+          submitLabel={strings.createFolderDone}
+          onSubmit={submit}
+          onBack={startAtNameStep ? undefined : () => setStep('pick')}
+        />
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet visible onClose={onClose}>
+      <SheetHandle />
+      <Text style={styles.title}>{strings.createFolderTitle}</Text>
+      <Text style={styles.stepHint}>{strings.createFolderPickHint}</Text>
+
+      {/* The picker's search bar (mirrors the main search styling). */}
+      <View style={styles.searchRow}>
+        <View style={[styles.searchBar, query.length > 0 && { borderColor: withAlpha(accent, 0.55) }]}>
+          <Icon name="search" size={18} color={colors.textSecondary} />
+          <TextInput
+            style={styles.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={strings.searchPlaceholder}
+            placeholderTextColor={colors.textSecondary}
+            autoCorrect={false}
+            returnKeyType="search"
+            accessibilityLabel={strings.searchPlaceholder}
+          />
+          {query.length > 0 ? (
+            <Pressable
+              onPress={() => setQuery('')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={strings.a11yClearSearch}
+            >
+              <Icon name="close" size={18} color={colors.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      <VideoGrid
+        style={styles.gridFlex}
+        videos={filtered}
+        commentCounts={commentCounts}
+        onVideoPress={toggle}
+        selection={{ active: true, isSelected: (id) => selected.has(id), onToggle: toggle }}
+        contentContainerStyle={styles.gridContent}
+        keyboardShouldPersistTaps="handled"
+      />
+
+      {/* The bottom action bar: live count + التالي. */}
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
+        <Text style={styles.countText}>
+          {selected.size > 0
+            ? `${selected.size} ${strings.videosCount}`
+            : strings.createFolderNoVideos}
+        </Text>
+        <Pressable
+          style={[styles.nextButton, selected.size === 0 && styles.nextDisabled]}
+          disabled={selected.size === 0}
+          onPress={() => setStep('name')}
+          accessibilityRole="button"
+          accessibilityLabel={strings.createFolderNext}
+        >
+          <Text style={styles.nextButtonText}>{strings.createFolderNext}</Text>
+          <Icon name="arrow-forward" size={18} color={colors.text} />
+        </Pressable>
+      </View>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+  },
+  stepHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    textAlign: 'center',
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  countChipText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    textAlign: 'center',
+    marginBottom: spacing.sm,
+  },
+  searchRow: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    minHeight: 44,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    paddingVertical: 0,
+  },
+  gridFlex: {
+    flex: 1,
+  },
+  gridContent: {
+    padding: spacing.sm,
+    paddingBottom: spacing.xxl,
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.elevated,
+  },
+  countText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+  },
+  nextButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 46,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    paddingHorizontal: spacing.xl,
+  },
+  nextDisabled: {
+    opacity: 0.45,
+  },
+  nextButtonText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+});

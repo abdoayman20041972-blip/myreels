@@ -24,6 +24,8 @@ type MoreSheetProps = {
   onSpeed: () => void;
   /** v2.1: toggle the hidden-folder flag for this video. */
   onToggleHidden: () => void;
+  /** v6.5: open the add-to-folder picker (user folders only). */
+  onAddToFolder: () => void;
   /** v2.6: mark this video "خاص بالتطبيق" (app-only storage + badge). */
   onMakeAppOnly: () => void;
   /** v2.2: delete this video's FILE from the device (confirm lives upstream). */
@@ -53,6 +55,7 @@ export function MoreSheet({
   onMarkUnseen,
   onSpeed,
   onToggleHidden,
+  onAddToFolder,
   onMakeAppOnly,
   onDelete,
   onExportToGallery,
@@ -163,6 +166,19 @@ export function MoreSheet({
       >
         <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
         <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
+      </Pressable>
+      {/* v6.5 — «إضافة إلى مجلد»: sits next to hide/delete, lists ONLY the
+          folders the user created (+ a create-new row). */}
+      <Pressable
+        style={styles.option}
+        onPress={() => {
+          onAddToFolder();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={strings.addToFolder}
+      >
+        <Icon name="folder-open-outline" size={22} />
+        <Text style={styles.optionText}>{strings.addToFolder}</Text>
       </Pressable>
       {canMakeAppOnly ? (
         <Pressable

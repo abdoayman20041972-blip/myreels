@@ -6,6 +6,7 @@ import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
 import { CommentsSheet } from './CommentsSheet';
 import { MoreSheet } from './MoreSheet';
+import { AddToFolderSheet } from '@/features/folders/AddToFolderSheet';
 import {
   createFeedStore,
   FeedStoreContext,
@@ -86,6 +87,9 @@ function FeedScreenInner({
   const cleanMode = useUiStore((s) => s.cleanMode);
   const activeSheet = useUiStore((s) => s.activeSheet);
   const sheetVideoId = useUiStore((s) => s.sheetVideoId);
+  // v6.5 — «إضافة إلى مجلد» overlay state (captures the video id at open
+  // time so closing the more sheet never clears it underneath).
+  const [addToFolderFor, setAddToFolderFor] = useState<string | null>(null);
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const wasPlayingBeforeSheetRef = useRef(false);
@@ -397,6 +401,11 @@ function FeedScreenInner({
           }
         }}
         onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+        onAddToFolder={() => {
+          // v6.5 — capture the video, close the more sheet, show the picker.
+          setAddToFolderFor(sheetVideoId);
+          useUiStore.getState().closeSheet();
+        }}
         onRename={(name) => {
           if (sheetVideoId) {
             void useLibraryStore.getState().setCustomName(sheetVideoId, name);
@@ -520,6 +529,14 @@ function FeedScreenInner({
             }
           });
         }}
+      />
+
+      {/* v6.5 — «إضافة إلى مجلد»: the user-folder picker (opened from the
+          more sheet; the captured id survives the more sheet's close). */}
+      <AddToFolderSheet
+        visible={addToFolderFor != null}
+        videoId={addToFolderFor}
+        onClose={() => setAddToFolderFor(null)}
       />
     </View>
   );

@@ -1,0 +1,102 @@
+/**
+ * v6.5 — USER-CREATED FOLDERS («مجلداتي») — PURE logic.
+ *
+ * A user folder is a PLAYLIST: a name + a chosen icon + an ordered list of
+ * video ids. It never moves files or rewrites folder_id — a video can sit in
+ * any number of user folders while staying in its real device folder.
+ *
+ * Everything here is pure so the unit tests pin the rules the repo and the
+ * UI rely on: which icons are legal, how ids are minted, how names are
+ * sanitized, how membership positions are appended, and how the store
+ * filters stale ids out of a folder's video list.
+ */
+
+import type { IconName } from '@/ui/Icon';
+
+/** The icon choices the create/edit folder sheet offers (Ionicons ids). */
+export const USER_FOLDER_ICONS = [
+  'folder',
+  'heart',
+  'star',
+  'flame',
+  'videocam',
+  'film',
+  'musical-notes',
+  'game-controller',
+  'football',
+  'basketball',
+  'airplane',
+  'car',
+  'tv',
+  'restaurant',
+  'rocket',
+  'sparkles',
+] as const satisfies readonly IconName[];
+
+export type UserFolderIcon = (typeof USER_FOLDER_ICONS)[number];
+
+export function isUserFolderIcon(value: string | null | undefined): value is UserFolderIcon {
+  return value != null && (USER_FOLDER_ICONS as readonly string[]).includes(value);
+}
+
+/** Parses a stored icon row; unknown/missing → 'folder'. */
+export function parseUserFolderIcon(raw: string | null): UserFolderIcon {
+  return isUserFolderIcon(raw) ? raw : 'folder';
+}
+
+/** The default icon for new folders (also the fallback for bad rows). */
+export const DEFAULT_USER_FOLDER_ICON: UserFolderIcon = 'folder';
+
+/** Max folder name length (dp of the UI, not a DB constraint). */
+export const USER_FOLDER_NAME_MAX = 40;
+
+/**
+ * Trims, collapses internal whitespace and caps a folder name. An empty
+ * result means "not submittable" (the sheet keeps its button disabled).
+ */
+export function sanitizeUserFolderName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, USER_FOLDER_NAME_MAX);
+}
+
+/** Mints a collision-safe id (ms timestamp + a random tail). */
+export function newUserFolderId(): string {
+  const rand = Math.floor(Math.random() * 0x10000)
+    .toString(16)
+    .padStart(4, '0');
+  return `uf_${Date.now().toString(36)}_${rand}`;
+}
+
+/**
+ * The next `position` for a batch of new member ids, given the current max.
+ * PURE — the repo supplies the current max from the DB.
+ */
+export function nextPosition(currentMax: number, offsetInBatch: number): number {
+  return currentMax + 1 + offsetInBatch;
+}
+
+/**
+ * Drops ids that no longer resolve to a USABLE library video. The same rule
+ * the feeds apply: missing files are gone, hidden files live in the hidden
+ * world only. Keeps the folder's own order. PURE.
+ */
+export function usableFolderVideoIds(
+  videoIds: readonly string[],
+  videos: ReadonlyMap<string, { is_missing: number; is_hidden: number }>,
+): string[] {
+  const out: string[] = [];
+  for (const id of videoIds) {
+    const v = videos.get(id);
+    if (!v || v.is_missing === 1 || v.is_hidden === 1) {
+      continue;
+    }
+    out.push(id);
+  }
+  return out;
+}
+
+/** True when the video can be ADDED to a user folder (usable, per above). */
+export function canAddToUserFolder(
+  video: { is_missing: number; is_hidden: number } | undefined,
+): boolean {
+  return video != null && video.is_missing === 0 && video.is_hidden === 0;
+}

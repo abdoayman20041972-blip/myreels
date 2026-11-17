@@ -96,7 +96,8 @@ describe('PinPadSheet (v6.2 — custom keypad PIN flows)', () => {
     await waitFor(() => {
       expect(onDone).toHaveBeenCalledWith(true);
     });
-    expect(useSettingsStore.getState().appLockPinHash).toMatch(/^v2\$/);
+    // v6.5 — the PIN row is the instant pin1$ scheme now.
+    expect(useSettingsStore.getState().appLockPinHash).toMatch(/^pin1\$/);
   }, 20000);
 
   it('set: mismatched confirm returns to the new step and does NOT save', async () => {

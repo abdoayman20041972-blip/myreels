@@ -34,8 +34,10 @@ type PinPadSheetProps = {
  * - verify: just prove knowledge of the PIN (e.g. before disabling the lock).
  *
  * The 4th digit auto-submits every step; the check key re-submits; the
- * «نسيت؟» escape runs the device biometric. The chunked PBKDF2 keeps the
- * sheet responsive while a step verifies.
+ * «نسيت؟» escape runs the device biometric. v6.5: the verify itself is one
+ * NATIVE SHA-256 (pin1$ — services/appPin), so every step resolves near-
+ * instantly; the verifying dots only linger for the ONE legacy-row
+ * migration verify after upgrading from a pre-v6.5 install.
  *
  * The parent mounts this with key={mode}: every flow starts from a FRESH
  * component instance (no reset effect needed — that pattern is an error

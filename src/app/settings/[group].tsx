@@ -9,7 +9,9 @@ import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
 import { StatsGroup } from '@/features/settings/groups/StatsGroup';
+import { SearchGroup } from '@/features/settings/groups/SearchGroup';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
 import {
   colors,
@@ -18,7 +20,6 @@ import {
   hitTarget,
   spacing,
   tints,
-  withAlpha,
 } from '@/ui/theme';
 
 /**
@@ -50,6 +51,13 @@ const GROUPS = {
     icon: 'color-palette-outline' as IconName,
     tint: tints.pink,
     render: () => <AppearanceGroup />,
+  },
+  search: {
+    title: strings.searchSection,
+    desc: strings.searchGroupHint,
+    icon: 'search' as IconName,
+    tint: tints.cyan,
+    render: () => <SearchGroup />,
   },
   gestures: {
     title: strings.gesturesSection,
@@ -116,9 +124,7 @@ export default function SettingsGroupScreen() {
         >
           <Icon name="chevron-back" size={26} color={colors.text} />
         </Pressable>
-        <View style={[styles.headerIcon, { backgroundColor: withAlpha(entry.tint, 0.16) }]}>
-          <Icon name={entry.icon} size={24} color={entry.tint} />
-        </View>
+        <IconChip name={entry.icon} size={24} side={46} tint={entry.tint} />
         <View style={styles.headerInfo}>
           <Text style={styles.title} numberOfLines={1}>
             {entry.title}

@@ -6,7 +6,19 @@
  * (existing installs see zero change), and the other styles must be
  * idempotent (strip-then-apply, so a remap of a remap is stable).
  */
-import { ICON_STYLE_IDS, isIconStyleId, mapIconName } from '../domain/iconStyle';
+import {
+  ICON_CHIP_STYLE_IDS,
+  ICON_SIZE_SCALE_IDS,
+  ICON_SIZE_SCALES,
+  iconChipRadius,
+  isIconChipStyleId,
+  mapIconName,
+  parseIconChipStyleId,
+  parseIconSizeScaleId,
+  scaleIconSize,
+  ICON_STYLE_IDS,
+  isIconStyleId,
+} from '../domain/iconStyle';
 
 describe('mapIconName (v6.4)', () => {
   it("'default' is the identity — the designed mix stays untouched", () => {
@@ -58,5 +70,50 @@ describe('isIconStyleId (v6.4)', () => {
     expect(isIconStyleId(null)).toBe(false);
     expect(isIconStyleId(undefined)).toBe(false);
     expect(isIconStyleId('')).toBe(false);
+  });
+});
+
+/* ── v6.5 — icon customization, round two ────────────────────────────── */
+
+
+describe('icon size scale (v6.5)', () => {
+  it('offers small/normal/large with sensible multipliers', () => {
+    expect(ICON_SIZE_SCALE_IDS).toEqual(['small', 'normal', 'large']);
+    expect(ICON_SIZE_SCALES.normal).toBe(1);
+    expect(ICON_SIZE_SCALES.small).toBeLessThan(1);
+    expect(ICON_SIZE_SCALES.large).toBeGreaterThan(1);
+  });
+
+  it('parses stored rows; unknown → normal', () => {
+    expect(parseIconSizeScaleId('large')).toBe('large');
+    expect(parseIconSizeScaleId('huge')).toBe('normal');
+    expect(parseIconSizeScaleId(null)).toBe('normal');
+  });
+
+  it('scales sizes and never drops below the legibility floor', () => {
+    expect(scaleIconSize(20, 'normal')).toBe(20);
+    expect(scaleIconSize(20, 'large')).toBe(23);
+    expect(scaleIconSize(20, 'small')).toBe(17);
+    expect(scaleIconSize(4, 'small')).toBe(8);
+  });
+});
+
+describe('icon chip style (v6.5)', () => {
+  it('accepts exactly the three chip styles', () => {
+    for (const id of ICON_CHIP_STYLE_IDS) {
+      expect(isIconChipStyleId(id)).toBe(true);
+    }
+    expect(isIconChipStyleId('blob')).toBe(false);
+    expect(parseIconChipStyleId('circle')).toBe('circle');
+    expect(parseIconChipStyleId(null)).toBe('rounded');
+  });
+
+  it('the geometry: circle is half-side, square is 6dp, rounded is 32%', () => {
+    expect(iconChipRadius(44, 'circle')).toBe(22);
+    expect(iconChipRadius(44, 'square')).toBe(6);
+    expect(iconChipRadius(44, 'rounded')).toBeCloseTo(14.08);
+    // tiny sides clamp below their half
+    expect(iconChipRadius(8, 'square')).toBe(4);
+    expect(iconChipRadius(0, 'circle')).toBe(0);
   });
 });

@@ -65,8 +65,13 @@ export function hashPasswordV2(pw: string, salt: string, iterations = PBKDF2_ITE
  * one-shot (literally the same code path — the unit tests assert equality)
  * but it hands the JS thread back to the UI every KDF_ASYNC_TICK_MS, so the
  * keypad, animations and haptics keep flowing while the KDF grinds.
+ *
+ * v6.5 — exported: services/appPin.ts reuses this engine for the ONE-OFF
+ * legacy-row migration verify (a PIN row stored before v6.5 still carries
+ * its old PBKDF2 work factor and must be ground once before it upgrades to
+ * the instant pin1$ scheme).
  */
-function runKdf(
+export function runKdf(
   pw: string,
   salt: string,
   iterations: number,

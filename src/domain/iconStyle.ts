@@ -23,6 +23,76 @@ export function isIconStyleId(value: string | null | undefined): value is IconSt
   return value != null && (ICON_STYLE_IDS as readonly string[]).includes(value);
 }
 
+/* ── v6.5 — icon customization, round two ──────────────────────────────
+ *
+ * The user asked for MORE icon options («خيارات أكثر في تغيير الأيقونات»).
+ * Ionicons only ships the three variants above, so the new dimensions are
+ * the ones an icon system actually has left:
+ *
+ *   1. SIZE SCALE — every glyph in the app renders at size × the scale
+ *      (small 0.85 / normal 1 / large 1.15). Applied inside <Icon> so all
+ *      ~150 call sites follow for free.
+ *   2. CHIP SHAPE — the tinted rounded squares icons sit on (settings rows,
+ *      tiles, group headers) render as rounded / square / circle. Applied by
+ *      the shared <IconChip> component.
+ */
+
+export const ICON_SIZE_SCALE_IDS = ['small', 'normal', 'large'] as const;
+export type IconSizeScaleId = (typeof ICON_SIZE_SCALE_IDS)[number];
+
+/** Multiplier each IconSizeScaleId applies to the caller's size. */
+export const ICON_SIZE_SCALES: Record<IconSizeScaleId, number> = {
+  small: 0.85,
+  normal: 1,
+  large: 1.15,
+};
+
+export function isIconSizeScaleId(value: string | null | undefined): value is IconSizeScaleId {
+  return value != null && (ICON_SIZE_SCALE_IDS as readonly string[]).includes(value);
+}
+
+/** Parses a stored size-scale row; unknown → 'normal'. */
+export function parseIconSizeScaleId(raw: string | null): IconSizeScaleId {
+  return isIconSizeScaleId(raw) ? raw : 'normal';
+}
+
+/** Scales a caller-provided icon size (never below 8 — glyphs must stay legible). */
+export function scaleIconSize(size: number, scale: IconSizeScaleId): number {
+  return Math.max(8, Math.round(size * ICON_SIZE_SCALES[scale]));
+}
+
+export const ICON_CHIP_STYLE_IDS = ['rounded', 'square', 'circle'] as const;
+export type IconChipStyleId = (typeof ICON_CHIP_STYLE_IDS)[number];
+
+export function isIconChipStyleId(value: string | null | undefined): value is IconChipStyleId {
+  return value != null && (ICON_CHIP_STYLE_IDS as readonly string[]).includes(value);
+}
+
+/** Parses a stored chip-style row; unknown → 'rounded'. */
+export function parseIconChipStyleId(raw: string | null): IconChipStyleId {
+  return isIconChipStyleId(raw) ? raw : 'rounded';
+}
+
+/**
+ * The border-radius of a chip box for a style, given its side length.
+ * Square keeps a small 6dp soften; circle is half the side. PURE so tests
+ * pin the geometry the shared component renders.
+ */
+export function iconChipRadius(side: number, style: IconChipStyleId): number {
+  if (side <= 0) {
+    return 0;
+  }
+  switch (style) {
+    case 'circle':
+      return side / 2;
+    case 'square':
+      return Math.min(6, side / 2);
+    case 'rounded':
+    default:
+      return Math.min(side * 0.32, side / 2);
+  }
+}
+
 const OUTLINE_SUFFIX = '-outline';
 const SHARP_SUFFIX = '-sharp';
 

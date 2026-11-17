@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
  * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 6;
+export const CURRENT_DB_VERSION = 7;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -120,6 +120,30 @@ const MIGRATION_V6_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_watch_events_video ON watch_events(video_id, occurred_at)`,
 ];
 
+/** v7 (v6.5 user-created folders — «مجلداتي»):
+ * - user_folders: the folders the USER creates in-app (name + a chosen
+ *   icon). Completely separate from the device-album `folders` table — a
+ *   user folder is a PLAYLIST: a video keeps its real folder_id and may sit
+ *   in any number of user folders.
+ * - user_folder_items: the ordered membership rows (position = add order).
+ *   Missing/hidden videos are filtered at read time, exactly like feeds. */
+const MIGRATION_V7_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS user_folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    icon TEXT NOT NULL DEFAULT 'folder',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS user_folder_items (
+    folder_id TEXT NOT NULL REFERENCES user_folders(id) ON DELETE CASCADE,
+    video_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (folder_id, video_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_user_folder_items ON user_folder_items(folder_id, position)`,
+];
+
 /** Applies all pending migrations. Idempotent. */
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -173,10 +197,18 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     version = 6;
   }
 
+  if (version < 7) {
+    for (const statement of MIGRATION_V7_STATEMENTS) {
+      await db.execAsync(statement);
+    }
+    await db.execAsync(`PRAGMA user_version = 7`);
+    version = 7;
+  }
+
   if (version > CURRENT_DB_VERSION) {
     // DB created by a newer app build — do not attempt to downgrade.
     return;
   }
 }
 
-export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS, MIGRATION_V7_STATEMENTS };

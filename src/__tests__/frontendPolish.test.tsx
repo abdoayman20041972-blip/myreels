@@ -132,6 +132,7 @@ describe('MoreSheet delete closes the sheet first', () => {
         onMarkUnseen={() => {}}
         onSpeed={() => {}}
         onToggleHidden={() => {}}
+        onAddToFolder={() => {}}
         onMakeAppOnly={() => {}}
         onDelete={() => order.push('delete')}
         onExportToGallery={() => {}}

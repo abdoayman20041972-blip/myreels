@@ -1,0 +1,517 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  BackHandler,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { VideoGrid } from '@/features/folders/VideoGrid';
+import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
+import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { AddVideosToFolderSheet } from '@/features/folders/AddVideosToFolderSheet';
+import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
+import { usableFolderVideoIds } from '@/domain/userFolders';
+import { isLibraryVisible } from '@/domain/visibility';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { stagePendingFeedQueue } from '@/state/pendingQueue';
+import { useUiStore } from '@/state/uiStore';
+import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { Icon, type IconName } from '@/ui/Icon';
+import { strings } from '@/ui/strings.ar';
+import { useAccent } from '@/ui/useAccent';
+import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
+import type { VideoRow } from '@/data/types';
+
+/**
+ * v6.5 — USER FOLDER detail («مجلداتي»): the ordered playlist grid.
+ *
+ * - playback stages the folder's OWN order (add order) exactly like search
+ *   results and folder grids do since v6.3 — sequential, one swipe to the
+ *   next member (the feed route still targets each video's REAL folder, so
+ *   a remount without the staged queue degrades gracefully),
+ * - multi-select with «إزالة من المجلد» (removes membership only — the
+ *   videos themselves stay untouched in the library) plus delete,
+ * - «إضافة فيديوهات» reopens the full picker in ADD-to-this-folder mode,
+ * - rename / change icon / delete folder from the header buttons.
+ */
+export default function UserFolderScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const accent = useAccent();
+  const params = useLocalSearchParams<{ id: string }>();
+  const folderId = params.id ?? '';
+
+  const videos = useLibraryStore((s) => s.videos);
+  const commentCounts = useLibraryStore((s) => s.commentCounts);
+  const folder = useUserFoldersStore((s) => s.userFolders.find((f) => f.id === folderId));
+  const removeFromUserFolder = useUserFoldersStore((s) => s.removeFromUserFolder);
+  const renameUserFolder = useUserFoldersStore((s) => s.renameUserFolder);
+  const setUserFolderIcon = useUserFoldersStore((s) => s.setUserFolderIcon);
+  const deleteUserFolder = useUserFoldersStore((s) => s.deleteUserFolder);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const selection = useVideoSelection();
+  const [addSheetVisible, setAddSheetVisible] = useState(false);
+  const [metaSheetVisible, setMetaSheetVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // The folder's ordered members, filtered by the same rules feeds use.
+  const folderVideos = useMemo(() => {
+    if (!folder) {
+      return [] as VideoRow[];
+    }
+    const usable = usableFolderVideoIds(folder.videoIds, videos);
+    const out: VideoRow[] = [];
+    for (const id of usable) {
+      const v = videos.get(id);
+      if (v && isLibraryVisible(v)) {
+        out.push(v);
+      }
+    }
+    return out;
+  }, [folder, videos]);
+
+  const counts = useMemo(() => {
+    let unseen = 0;
+    for (const v of folderVideos) {
+      if (v.is_seen === 0) {
+        unseen += 1;
+      }
+    }
+    return { total: folderVideos.length, unseen };
+  }, [folderVideos]);
+
+  const selectedIds = useMemo(() => Array.from(selection.selected), [selection.selected]);
+
+  useEffect(() => {
+    if (selection.limitReached) {
+      showToast(strings.selectionLimitToast);
+      selection.clearLimitReached();
+    }
+    // The selection object changes identity on every toggle; the EFFECT
+    // only cares about the flag itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection.limitReached, selection.clearLimitReached, showToast]);
+
+  // First hardware back during selection exits the selection, not the screen.
+  useEffect(() => {
+    if (!selection.active) {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      selection.exit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selection.active, selection.exit]);
+
+  // A folder deleted from under the screen pops back gracefully.
+  useEffect(() => {
+    if (!folder) {
+      router.back();
+    }
+  }, [folder, router]);
+
+  const handleVideoPress = useCallback(
+    (videoId: string) => {
+      stagePendingFeedQueue(folderVideos.map((v) => v.id));
+      const realFolderId = videos.get(videoId)?.folder_id ?? 'unsorted';
+      router.push(`/feed/${realFolderId}?startVideoId=${videoId}`);
+    },
+    [router, videos, folderVideos],
+  );
+
+  const handleVideoLongPress = useCallback(
+    (videoId: string) => {
+      if (!selection.active) {
+        selection.enter(videoId);
+      }
+    },
+    [selection],
+  );
+
+  const bulkRemoveFromFolder = useCallback(() => {
+    const n = selectedIds.length;
+    setBusy(true);
+    void removeFromUserFolder(folderId, selectedIds).then(() => {
+      setBusy(false);
+      selection.exit();
+      showToast(strings.removeFromFolderToast.replace('%1', String(n)));
+    });
+  }, [selectedIds, folderId, removeFromUserFolder, selection, showToast]);
+
+  const bulkDelete = useCallback(() => {
+    const n = selectedIds.length;
+    Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.delete,
+        style: 'destructive',
+        onPress: () => {
+          setBusy(true);
+          void deleteVideosFromDevice(selectedIds).then((outcome) => {
+            setBusy(false);
+            selection.exit();
+            if (outcome === 'ok') {
+              showToast(`${strings.deleteDoneToast} (${n})`);
+            } else if (outcome === 'denied') {
+              showToast(strings.deleteDeniedToast);
+            } else {
+              showToast(strings.deleteFailedToast);
+            }
+          });
+        },
+      },
+    ]);
+  }, [selectedIds, selection, showToast]);
+
+  const selectionActions = useMemo<SelectionAction[]>(
+    () => [
+      {
+        key: 'removeFromFolder',
+        label: strings.removeFromFolder,
+        icon: 'remove-circle-outline',
+        onPress: bulkRemoveFromFolder,
+      },
+      {
+        key: 'delete',
+        label: strings.bulkDelete,
+        icon: 'trash-outline',
+        destructive: true,
+        onPress: bulkDelete,
+      },
+    ],
+    [bulkRemoveFromFolder, bulkDelete],
+  );
+
+  const confirmDeleteFolder = useCallback(() => {
+    Alert.alert(
+      strings.deleteFolderConfirmTitle,
+      strings.deleteFolderConfirmBody.replace('%1', folder?.name ?? ''),
+      [
+        { text: strings.cancel, style: 'cancel' },
+        {
+          text: strings.delete,
+          style: 'destructive',
+          onPress: () => {
+            void deleteUserFolder(folderId).then(() => {
+              showToast(strings.folderDeletedToast);
+              router.back();
+            });
+          },
+        },
+      ],
+    );
+  }, [folder?.name, deleteUserFolder, folderId, showToast, router]);
+
+  const title = folder?.name ?? '';
+  const folderIcon = (folder?.icon ?? 'folder') as IconName;
+
+  return (
+    <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
+      {selection.active ? (
+        <View style={styles.headerRow}>
+          <Pressable
+            onPress={selection.exit}
+            style={styles.backButton}
+            hitSlop={10}
+            accessibilityLabel={strings.exitSelection}
+          >
+            <Icon name="close" size={26} color={colors.text} />
+          </Pressable>
+          <View style={styles.headerInfo}>
+            <Text style={styles.title} numberOfLines={1}>
+              {selection.count} {strings.selectedCountLabel}
+            </Text>
+            <Text style={styles.subtitle}>
+              {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.headerRow}>
+          <Pressable
+            onPress={() => router.back()}
+            style={styles.backButton}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={strings.back}
+          >
+            <Icon name="chevron-back" size={28} color={colors.text} />
+          </Pressable>
+          <View style={[styles.folderIconChip, { backgroundColor: withAlpha(accent, 0.16) }]}>
+            <Icon name={folderIcon} size={20} color={accent} />
+          </View>
+          <View style={styles.headerInfo}>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
+            </Text>
+            <Text style={styles.subtitle}>
+              {strings.userFolderPlaybackLabel} · {counts.total} {strings.videosCount}
+            </Text>
+          </View>
+          <Pressable
+            style={[styles.menuButton, { borderColor: withAlpha(accent, 0.5) }]}
+            onPress={() => setMetaSheetVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={strings.edit}
+          >
+            <Icon name="create-outline" size={20} color={accent} />
+          </Pressable>
+          <Pressable
+            style={[styles.menuButton, { borderColor: withAlpha('#F87171', 0.5) }]}
+            onPress={confirmDeleteFolder}
+            accessibilityRole="button"
+            accessibilityLabel={strings.deleteFolder}
+          >
+            <Icon name="trash-outline" size={20} color="#F87171" />
+          </Pressable>
+        </View>
+      )}
+
+      {!selection.active && folderVideos.length > 0 ? (
+        <View style={styles.actionsRow}>
+          <Pressable
+            style={[styles.playButton, { backgroundColor: accent }]}
+            onPress={() => {
+              stagePendingFeedQueue(folderVideos.map((v) => v.id));
+              const first = folderVideos[0];
+              router.push(`/feed/${first.folder_id}?startVideoId=${first.id}`);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={strings.play}
+          >
+            <Icon name="play" size={18} color={colors.text} />
+            <Text style={styles.playText}>{strings.play}</Text>
+          </Pressable>
+          <Pressable
+            style={styles.addButton}
+            onPress={() => setAddSheetVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={strings.userFolderAddVideos}
+          >
+            <Icon name="add" size={18} color={accent} />
+            <Text style={styles.addText}>{strings.userFolderAddVideos}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {folderVideos.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <Icon name={folderIcon} size={44} color={colors.textTertiary} />
+          <Text style={styles.emptyTitle}>{strings.userFolderEmptyTitle}</Text>
+          <Text style={styles.emptyBody}>{strings.userFolderEmptyBody}</Text>
+          <Pressable
+            style={styles.emptyButton}
+            onPress={() => setAddSheetVisible(true)}
+            accessibilityRole="button"
+          >
+            <Icon name="add" size={18} color={accent} />
+            <Text style={styles.emptyButtonText}>{strings.userFolderAddVideos}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <VideoGrid
+          style={styles.gridFlex}
+          videos={folderVideos}
+          commentCounts={commentCounts}
+          onVideoPress={handleVideoPress}
+          onVideoLongPress={handleVideoLongPress}
+          selection={selection.active ? selection : null}
+          contentContainerStyle={
+            selection.active || busy
+              ? [styles.gridWrap, styles.gridWrapClearance]
+              : styles.gridWrap
+          }
+        />
+      )}
+
+      {selection.active && selection.count > 0 && !busy ? (
+        <SelectionBar actions={selectionActions} />
+      ) : null}
+      {busy ? (
+        <View style={styles.busyBar} pointerEvents="auto">
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+          <Text style={styles.busyText}>{strings.preparing}</Text>
+        </View>
+      ) : null}
+
+      {/* Add-videos: the full picker, appending to THIS folder. */}
+      <AddVideosToFolderSheet
+        visible={addSheetVisible}
+        folderId={folderId}
+        existingIds={folder?.videoIds ?? []}
+        onClose={() => setAddSheetVisible(false)}
+      />
+      {/* Rename / change icon. */}
+      <FolderMetaSheet
+        visible={metaSheetVisible}
+        title={strings.renameFolder}
+        initialName={title}
+        initialIcon={folder?.icon ?? 'folder'}
+        submitLabel={strings.confirm}
+        onSubmit={(name, icon) => {
+          setMetaSheetVisible(false);
+          void renameUserFolder(folderId, name);
+          void setUserFolderIcon(folderId, icon);
+          showToast(strings.folderRenamedToast);
+        }}
+        onClose={() => setMetaSheetVisible(false)}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  backButton: {
+    width: hitTarget,
+    height: hitTarget,
+    marginLeft: -spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  folderIconChip: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xl,
+  },
+  subtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+  },
+  menuButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  playButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  playText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  addText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  emptyWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+  },
+  emptyBody: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  emptyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xl,
+    minHeight: 48,
+    marginTop: spacing.sm,
+  },
+  emptyButtonText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  gridWrap: {
+    padding: spacing.sm,
+    paddingBottom: spacing.xxl,
+  },
+  gridWrapClearance: {
+    paddingBottom: 140,
+  },
+  gridFlex: {
+    flex: 1,
+  },
+  busyBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.elevated,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+  },
+  busyText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+});

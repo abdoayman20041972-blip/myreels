@@ -111,7 +111,6 @@ export function AppLockGate(): React.JSX.Element | null {
     if (locked && appLockEnabled && biometricAvailable) {
       runPrompt();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locked, appLockEnabled, biometricAvailable]);
 
   // Block the hardware back button while locked.

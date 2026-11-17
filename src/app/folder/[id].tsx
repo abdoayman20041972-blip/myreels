@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import {
   nextSortMode,
   partitionAppOnly,
@@ -74,6 +75,8 @@ export default function FolderDetailScreen() {
   const [sort, setSort] = useState<SortMode>('newest');
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  // v6.5 — «مجلد جديد» from the current selection (straight to name+icon).
+  const [createFolderVisible, setCreateFolderVisible] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
   const selection = useVideoSelection();
 
@@ -275,6 +278,14 @@ export default function FolderDetailScreen() {
       return v != null && v.is_private === 1;
     });
     const actions: SelectionAction[] = [];
+    // v6.5 — «مجلد جديد» first: turns the selected batch into a user
+    // folder (the sheet opens at the name step with these videos in).
+    actions.push({
+      key: 'newFolder',
+      label: strings.newFolderFromSelection,
+      icon: 'folder-open-outline',
+      onPress: () => setCreateFolderVisible(true),
+    });
     if (hasGalleryRow) {
       actions.push({
         key: 'appOnly',
@@ -501,6 +512,17 @@ export default function FolderDetailScreen() {
           </Text>
         </View>
       ) : null}
+
+      {/* v6.5 — create a user folder from the current selection. */}
+      <CreateFolderSheet
+        visible={createFolderVisible}
+        preselectedIds={selectedIds}
+        startAtNameStep
+        onClose={() => {
+          setCreateFolderVisible(false);
+          selection.exit();
+        }}
+      />
     </View>
   );
 }
