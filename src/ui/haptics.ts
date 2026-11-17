@@ -29,3 +29,11 @@ export function hapticSelect(): void {
   }
   Haptics.selectionAsync().catch(() => {});
 }
+
+/** v6.1 — error notification (wrong PIN, failed action). */
+export function hapticError(): void {
+  if (!hapticsOn()) {
+    return;
+  }
+  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+}

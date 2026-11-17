@@ -145,6 +145,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     playback_rate: 1,
     playback_rate_custom: 0,
     category: null,
+    custom_name: null,
     ...overrides,
   };
 }
@@ -163,7 +164,7 @@ function seedStore(videos: VideoRow[]): void {
 
 describe('DB v5 migration (legacy v2.5 private-folder rows)', () => {
   it('v5 adds the is_private column and turns old private-folder rows app-only', () => {
-    expect(CURRENT_DB_VERSION).toBe(5);
+    expect(CURRENT_DB_VERSION).toBe(6);
     expect(MIGRATION_V5_STATEMENTS[0]).toBe(
       `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
     );

@@ -5,6 +5,7 @@ import {
   MIGRATION_V3_STATEMENTS,
   MIGRATION_V4_STATEMENTS,
   MIGRATION_V5_STATEMENTS,
+  MIGRATION_V6_STATEMENTS,
   CURRENT_DB_VERSION,
   runMigrations,
 } from '../data/migrations';
@@ -47,6 +48,9 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     for (const statement of MIGRATION_V5_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    for (const statement of MIGRATION_V6_STATEMENTS) {
       expect(executed).toContain(statement);
     }
   });
@@ -101,6 +105,18 @@ describe('migrations', () => {
       expect(executed).toContain(statement);
     }
     expect(executed).toContain(`PRAGMA user_version = 5`);
+  });
+
+  it('v5 DB upgrades to v6 (custom_name column + watch_events table + indexes)', async () => {
+    const { db, executed } = makeDb(5);
+    await runMigrations(db);
+    for (const statement of MIGRATION_V5_STATEMENTS) {
+      expect(executed).not.toContain(statement);
+    }
+    for (const statement of MIGRATION_V6_STATEMENTS) {
+      expect(executed).toContain(statement);
+    }
+    expect(executed).toContain(`PRAGMA user_version = 6`);
   });
 
   it('re-running on the latest version is idempotent (no statements executed)', async () => {

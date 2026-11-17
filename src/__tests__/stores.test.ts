@@ -25,6 +25,7 @@ jest.mock('../data/db', () => ({
 
 jest.mock('../data/videosRepo', () => ({
   setWatchProgress: jest.fn(async () => {}),
+  recordWatchEvent: jest.fn(async () => {}),
   markUnseen: jest.fn(async () => {}),
   setLiked: jest.fn(async () => {}),
   setPlaybackRate: jest.fn(async () => {}),
@@ -38,6 +39,7 @@ jest.mock('../data/videosRepo', () => ({
   insertPrivateVideo: jest.fn(async () => {}),
   setMissingState: jest.fn(async () => {}),
   backfillDuration: jest.fn(async () => {}),
+  setCustomName: jest.fn(async () => {}),
 }));
 
 jest.mock('../data/foldersRepo', () => ({
@@ -131,6 +133,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     playback_rate: 1,
     playback_rate_custom: 0,
     category: null,
+    custom_name: null,
     ...overrides,
   };
 }
@@ -210,6 +213,31 @@ describe('libraryStore write-through', () => {
   it('unknown video id is a no-op', async () => {
     await useLibraryStore.getState().toggleLike('nope');
     expect(videosRepo.setLiked).not.toHaveBeenCalled();
+  });
+
+  // ── v6.1 — in-app rename (custom_name) ──
+  it('setCustomName trims, caps at 120 chars and updates the row', async () => {
+    const long = 'x'.repeat(300);
+    await useLibraryStore.getState().setCustomName('v1', `  ${long}  `);
+    expect(videosRepo.setCustomName).toHaveBeenCalledWith(fakeDb, 'v1', 'x'.repeat(120));
+    expect(useLibraryStore.getState().videos.get('v1')?.custom_name).toBe('x'.repeat(120));
+  });
+
+  it('setCustomName with an empty string clears the override', async () => {
+    await useLibraryStore.getState().setCustomName('v1', '   ');
+    expect(videosRepo.setCustomName).toHaveBeenCalledWith(fakeDb, 'v1', null);
+    expect(useLibraryStore.getState().videos.get('v1')?.custom_name).toBe(null);
+  });
+
+  // ── v6.1 — watch events feed the stats screen ──
+  it('addWatchTime also records an append-only watch event', async () => {
+    await useLibraryStore.getState().addWatchTime('v1', 5000);
+    expect(videosRepo.recordWatchEvent).toHaveBeenCalledWith(
+      fakeDb,
+      'v1',
+      5000,
+      expect.any(Number),
+    );
   });
 });
 

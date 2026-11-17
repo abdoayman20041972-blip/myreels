@@ -16,6 +16,7 @@ import { useUiStore } from '@/state/uiStore';
 import { authenticateUser, authBusy, isBiometricAvailable } from '@/services/appLock';
 import { clearDecryptedUriCache } from '@/services/vaultCrypto';
 import { Icon } from '@/ui/Icon';
+import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { absoluteFill, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
@@ -162,7 +163,17 @@ export function AppLockGate(): React.JSX.Element | null {
   );
 }
 
-/** The v6.0 PIN lock screen: dots + a custom 3x4 keypad + optional biometrics. */
+/** The v6.1 PIN lock screen — rebuilt for SMOOTHNESS (user feedback: «عملها
+ * غير سهل وسلس ولا يوجد زر انتر»):
+ *
+ * - a haptic tick on every key, success/error notifications,
+ * - the 4th digit AUTO-SUBMITS (no Enter needed for the fast path) AND a
+ *   proper CHECK button sits in the keypad's corner for reassurance or a
+ *   re-submit — enabled exactly when 4 digits are in,
+ * - dots POP as they fill, turn amber while VERIFYING, shake+red on wrong,
+ * - keys scale down under the finger (pressed state),
+ * - the PBKDF2 verify is ~100-300ms; the dots hide that gap instead of the
+ *   whole screen freezing silently. */
 function AppLockPinScreen({
   biometricAvailable,
   onBiometric,
@@ -174,17 +185,18 @@ function AppLockPinScreen({
 }): React.JSX.Element {
   const accent = useAccent();
   const [digits, setDigits] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
   const [lockRemainingMs, setLockRemainingMs] = useState(0);
   const locked = lockRemainingMs > 0;
+  const busy = phase === 'verifying';
   const shake = useRef(new Animated.Value(0)).current;
+  const dotPop = useRef(new Animated.Value(1)).current;
 
   // Seed + tick the lockout countdown (session state survives re-locks).
   useEffect(() => {
     setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
     setDigits('');
-    setError(null);
+    setPhase('idle');
   }, []);
   useEffect(() => {
     if (!locked) {
@@ -197,7 +209,8 @@ function AppLockPinScreen({
   }, [locked]);
 
   const showError = (message: string) => {
-    setError(message);
+    setPhase('error');
+    hapticError();
     shake.setValue(0);
     Animated.sequence([
       Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
@@ -205,17 +218,21 @@ function AppLockPinScreen({
       Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
       Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
     ]).start();
+    setTimeout(() => {
+      setPhase('idle');
+      setDigits('');
+    }, 650);
   };
 
   const submit = async (pin: string) => {
-    if (busy) {
+    if (busy || phase === 'error') {
       return;
     }
-    setBusy(true);
+    setPhase('verifying');
     const ok = await useSettingsStore.getState().verifyAppLockPin(pin);
-    setBusy(false);
     if (ok) {
       useSettingsStore.getState().resetAppLockPinFailures();
+      hapticSuccess();
       onUnlocked();
       return;
     }
@@ -224,28 +241,39 @@ function AppLockPinScreen({
       setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
     }
     showError(strings.appPinWrong);
-    setDigits('');
   };
 
   const pressDigit = (d: string) => {
-    if (locked || busy) {
+    if (locked || busy || phase === 'error') {
       return;
     }
-    setError(null);
+    hapticSelect();
     const next = (digits + d).slice(0, 4);
     setDigits(next);
+    // Pop the newest dot.
+    dotPop.setValue(0.55);
+    Animated.spring(dotPop, { toValue: 1, friction: 4, tension: 200, useNativeDriver: true }).start();
     if (next.length === 4) {
       // Small delay so the 4th dot paints before the (slow) PBKDF2 verify.
-      setTimeout(() => void submit(next), 120);
+      setTimeout(() => void submit(next), 90);
     }
   };
 
   const deleteDigit = () => {
-    if (locked || busy) {
+    if (locked || busy || phase === 'error' || digits.length === 0) {
       return;
     }
-    setError(null);
+    hapticSelect();
     setDigits(digits.slice(0, -1));
+  };
+
+  const canConfirm = digits.length === 4 && !locked && !busy && phase !== 'error';
+
+  const dotFill = (i: number): string | undefined => {
+    if (phase === 'error') {
+      return '#FF3B5C';
+    }
+    return i < digits.length ? accent : undefined;
   };
 
   return (
@@ -254,25 +282,31 @@ function AppLockPinScreen({
       <Text style={styles.title}>{strings.appName}</Text>
       <Text style={styles.message}>{strings.appPinEnter}</Text>
 
-      <Animated.View style={[styles.dotsRow, { transform: [{ translateX: shake }] }]}>
-        {[0, 1, 2, 3].map((i) => (
-          <View
-            key={i}
-            style={[
-              styles.dot,
-              i < digits.length ? { backgroundColor: accent } : null,
-              error != null ? { borderColor: accent } : null,
-            ]}
-          />
-        ))}
+      <Animated.View style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}>
+        {[0, 1, 2, 3].map((i) => {
+          const fill = dotFill(i);
+          return (
+            <Animated.View
+              key={i}
+              style={[
+                styles.dot,
+                fill != null ? { backgroundColor: fill, borderColor: fill } : null,
+                busy && i < digits.length ? { opacity: 0.55 } : null,
+              ]}
+            />
+          );
+        })}
       </Animated.View>
 
-      {error ? <Text style={[styles.errorText, { color: accent }]}>{error}</Text> : null}
-      {locked ? (
-        <Text style={[styles.errorText, { color: accent }]}>
+      {phase === 'error' ? (
+        <Text style={styles.errorText}>‏{strings.appPinWrong}</Text>
+      ) : locked ? (
+        <Text style={styles.errorText}>
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
         </Text>
-      ) : null}
+      ) : (
+        <Text style={styles.hintText}>{busy ? strings.appPinChecking : strings.appPinHint}</Text>
+      )}
 
       <View style={styles.keypad}>
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
@@ -286,7 +320,23 @@ function AppLockPinScreen({
             <Text style={styles.keyText}>{d}</Text>
           </Pressable>
         ))}
-        <View style={styles.key} />
+        <Pressable
+          style={({ pressed }) => [
+            styles.key,
+            canConfirm ? styles.keyConfirm : styles.keyGhost,
+            pressed && styles.keyPressed,
+          ]}
+          onPress={() => (canConfirm ? void submit(digits) : hapticSelect())}
+          disabled={!canConfirm}
+          accessibilityLabel={strings.appPinUnlock}
+          accessibilityRole="button"
+        >
+          <Icon
+            name="checkmark"
+            size={26}
+            color={canConfirm ? '#FFFFFF' : colors.textSecondary}
+          />
+        </Pressable>
         <Pressable
           style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
           onPress={() => pressDigit('0')}
@@ -298,7 +348,7 @@ function AppLockPinScreen({
         <Pressable
           style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
           onPress={deleteDigit}
-          disabled={locked || busy}
+          disabled={locked || busy || digits.length === 0}
           accessibilityLabel={strings.appPinDeleteDigit}
         >
           <Icon name="backspace-outline" size={26} color={colors.text} />
@@ -374,18 +424,26 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     minHeight: 20,
+    color: '#FF6B7F',
+  },
+  /** v6.1 — the quiet hint under the dots (also carries "checking…"). */
+  hintText: {
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    minHeight: 20,
+    color: colors.textSecondary,
   },
   keypad: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    width: 264,
+    width: 276,
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.xs,
   },
   key: {
-    width: 76,
-    height: 76,
+    width: 80,
+    height: 80,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
@@ -395,6 +453,17 @@ const styles = StyleSheet.create({
   },
   keyPressed: {
     backgroundColor: withAlpha('#FFFFFF', 0.14),
+    transform: [{ scale: 0.94 }],
+  },
+  /** v6.1 — the CONFIRM key: accent-filled only when it can fire. */
+  keyConfirm: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  /** v6.1 — the disabled look for the confirm key. */
+  keyGhost: {
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   keyText: {
     color: colors.text,

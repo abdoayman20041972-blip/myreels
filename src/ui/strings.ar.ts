@@ -102,7 +102,6 @@ export const strings = {
   // Folder detail
 
   // Settings
-  settingsTitle: 'الإعدادات',
   playbackSection: 'التشغيل',
   muteSetting: 'كتم الصوت',
   // v3.1 — the session-mute policy hint
@@ -115,6 +114,8 @@ export const strings = {
   // v6.0 — auto-scroll (advance to the next reel on end)
   autoScrollSetting: 'التمرير التلقائي',
   autoScrollSettingHint: 'الانتقال تلقائيًا للفيديو التالي عند انتهاء الحالي بدل تكراره',
+  pipSetting: 'الصورة داخل الصورة',
+  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (أندرويد 12 وأحدث)',
   defaultSpeedSetting: 'السرعة الافتراضية',
   defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
@@ -211,6 +212,22 @@ export const strings = {
   appPinWrong: 'الرمز غير صحيح',
   appPinUnlock: 'فتح',
   appPinDeleteDigit: 'حذف رقم',
+  appPinHint: 'يُفتح تلقائيًا عند إدخال الرقم الرابع',
+  appPinChecking: 'جارٍ التحقق…',
+  renameVideo: 'إعادة تسمية',
+  renameDoneToast: 'تم تغيير الاسم',
+  renameClearedToast: 'أُعيد الاسم الأصلي',
+  watchStatsSection: 'إحصائيات المشاهدة',
+  watchStatsGroupHint: 'وقت المشاهدة والمجلدات والفيديوهات الأكثر تكرارًا',
+  statsTotalWatchTime: 'وقت المشاهدة',
+  statsVideosWatched: 'فيديوهات شُوهدت',
+  statsSessions: 'مرات التشغيل',
+  statsTopFoldersWeekly: 'أكثر المجلدات مشاهدة (آخر ٧ أيام)',
+  statsTopVideosWeekly: 'أكثر الفيديوهات مشاهدة (آخر ٧ أيام)',
+  statsAllTime: 'الإجمالي الكلي',
+  statsPlays: '%1 تشغيل',
+  statsEmptyTitle: 'لا توجد بيانات بعد',
+  statsEmptyBody: 'شاهد بعض الفيديوهات وستظهر إحصائياتك هنا خلال دقائق',
   confirm: 'تأكيد',
   moveToHidden: 'نقل إلى المجلد الخفي',
   unhide: 'إظهار (إرجاع للمكتبة)',

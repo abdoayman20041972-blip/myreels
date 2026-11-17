@@ -1,0 +1,415 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { openDatabase } from '@/data/db';
+import { getWatchAggregatesSince, type WatchAggRow } from '@/data/videosRepo';
+import {
+  buildStats,
+  formatWatchDuration,
+  weekWindow,
+  type WatchStats,
+} from '@/domain/watchStats';
+import { useLibraryStore } from '@/state/libraryStore';
+import { strings } from '@/ui/strings.ar';
+import { colors, fonts, fontSizes, radius, spacing, tints, withAlpha } from '@/ui/theme';
+
+/**
+ * v6.1 — «إحصائيات المشاهدة».
+ *
+ * Reads the append-only watch_events table (written by the feed's watch
+ * tracker) and renders:
+ * - headline numbers for the last 7 days (watch time, videos, sessions),
+ * - the same numbers all-time,
+ * - top folders by watch time with share bars,
+ * - top videos with play counts.
+ *
+ * Pull-to-refresh; every number is computed in domain/watchStats (pure,
+ * unit-tested) from the repo's SQL aggregates.
+ */
+export function StatsGroup(): React.JSX.Element {
+  const folders = useLibraryStore((s) => s.folders);
+  const [weekly, setWeekly] = useState<WatchStats | null>(null);
+  const [allTime, setAllTime] = useState<WatchStats | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const db = await openDatabase();
+      const { since } = weekWindow(Date.now());
+      const [weekRows, everRows] = await Promise.all([
+        getWatchAggregatesSince(db, since),
+        getWatchAggregatesSince(db, 0),
+      ]);
+      setWeekly(buildStats(weekRows));
+      setAllTime(buildStats(everRows));
+    } catch {
+      setWeekly(buildStats([]));
+      setAllTime(buildStats([]));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const folderName = (id: string): string => folders.get(id)?.display_name ?? id;
+
+  return (
+    <ScrollView
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          tintColor={colors.textSecondary}
+          refreshing={loading}
+          onRefresh={() => void load()}
+        />
+      }
+    >
+      {loading && weekly == null ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.textSecondary} />
+        </View>
+      ) : null}
+
+      {weekly ? (
+        <View style={styles.headlineRow}>
+          <HeadlineCard
+            tint={tints.violet}
+            label={strings.statsTotalWatchTime}
+            value={formatWatchDuration(weekly.totalMs)}
+          />
+          <HeadlineCard
+            tint={tints.cyan}
+            label={strings.statsVideosWatched}
+            value={String(weekly.videosWatched)}
+          />
+          <HeadlineCard
+            tint={tints.green}
+            label={strings.statsSessions}
+            value={String(weekly.sessions)}
+          />
+        </View>
+      ) : null}
+
+      {weekly && weekly.totalMs > 0 ? (
+        <Section title={strings.statsTopFoldersWeekly}>
+          {weekly.topFolders.map((f, i) => (
+            <ShareBar
+              key={f.folder_id}
+              rank={i + 1}
+              label={folderName(f.folder_id)}
+              value={formatWatchDuration(f.total_ms)}
+              share={f.share}
+              tint={TINT_CYCLE[i % TINT_CYCLE.length]}
+            />
+          ))}
+        </Section>
+      ) : null}
+
+      {weekly && weekly.totalMs > 0 ? (
+        <Section title={strings.statsTopVideosWeekly}>
+          {weekly.topVideos.map((v, i) => (
+            <View key={v.video_id} style={styles.videoRow}>
+              <View style={[styles.rankChip, { backgroundColor: withAlpha(TINT_CYCLE[(i + 1) % TINT_CYCLE.length], 0.16) }]}>
+                <Text style={[styles.rankText, { color: TINT_CYCLE[(i + 1) % TINT_CYCLE.length] }]}>
+                  {i + 1}
+                </Text>
+              </View>
+              <View style={styles.videoInfo}>
+                <Text style={styles.videoName} numberOfLines={1}>
+                  {v.display}
+                </Text>
+                <Text style={styles.videoMeta}>{folderName(v.folder_id)}</Text>
+              </View>
+              <View style={styles.videoNumbers}>
+                <Text style={styles.videoTime}>{formatWatchDuration(v.total_ms)}</Text>
+                <Text style={styles.videoPlays}>
+                  {strings.statsPlays.replace('%1', String(v.plays))}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </Section>
+      ) : null}
+
+      {allTime && allTime.totalMs > 0 ? (
+        <Section title={strings.statsAllTime}>
+          <View style={styles.allTimeRow}>
+            <Text style={styles.allTimeLabel}>{strings.statsTotalWatchTime}</Text>
+            <Text style={styles.allTimeValue}>{formatWatchDuration(allTime.totalMs)}</Text>
+          </View>
+          <View style={styles.allTimeRow}>
+            <Text style={styles.allTimeLabel}>{strings.statsVideosWatched}</Text>
+            <Text style={styles.allTimeValue}>{String(allTime.videosWatched)}</Text>
+          </View>
+          <View style={styles.allTimeRowLast}>
+            <Text style={styles.allTimeLabel}>{strings.statsSessions}</Text>
+            <Text style={styles.allTimeValue}>{String(allTime.sessions)}</Text>
+          </View>
+        </Section>
+      ) : null}
+
+      {weekly && weekly.totalMs === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyTitle}>{strings.statsEmptyTitle}</Text>
+          <Text style={styles.emptyBody}>{strings.statsEmptyBody}</Text>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const TINT_CYCLE = [tints.violet, tints.cyan, tints.green, tints.amber, tints.pink] as const;
+
+function Section({ title, children }: { title: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+function HeadlineCard({
+  tint,
+  label,
+  value,
+}: {
+  tint: string;
+  label: string;
+  value: string;
+}): React.JSX.Element {
+  return (
+    <View style={styles.headlineCard}>
+      <View style={[styles.headlineDot, { backgroundColor: tint }]} />
+      <Text style={styles.headlineValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text style={styles.headlineLabel} numberOfLines={2}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function ShareBar({
+  rank,
+  label,
+  value,
+  share,
+  tint,
+}: {
+  rank: number;
+  label: string;
+  value: string;
+  share: number;
+  tint: string;
+}): React.JSX.Element {
+  return (
+    <View style={styles.shareRow}>
+      <Text style={styles.shareRank}>{rank}</Text>
+      <View style={styles.shareBody}>
+        <View style={styles.shareHeadRow}>
+          <Text style={styles.shareLabel} numberOfLines={1}>
+            {label}
+          </Text>
+          <Text style={styles.shareValue}>{value}</Text>
+        </View>
+        <View style={styles.shareTrack}>
+          <View
+            style={[
+              styles.shareFill,
+              { width: `${Math.max(4, Math.round(share * 100))}%`, backgroundColor: tint },
+            ]}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxl + 58,
+  },
+  loading: {
+    padding: spacing.xl,
+    alignItems: 'center',
+  },
+  headlineRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  headlineCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xs,
+  },
+  headlineDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  headlineValue: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    direction: 'ltr',
+  },
+  headlineLabel: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    textAlign: 'center',
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  cardTitle: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+  },
+  shareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  shareRank: {
+    color: colors.textSecondary,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.sm,
+    width: 16,
+    textAlign: 'center',
+  },
+  shareBody: {
+    flex: 1,
+    gap: 6,
+  },
+  shareHeadRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  shareLabel: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    flexShrink: 1,
+  },
+  shareValue: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    direction: 'ltr',
+  },
+  shareTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.elevated,
+    overflow: 'hidden',
+  },
+  shareFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  videoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  rankChip: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rankText: {
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.sm,
+  },
+  videoInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  videoName: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+  },
+  videoMeta: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+  },
+  videoNumbers: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  videoTime: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.sm,
+    direction: 'ltr',
+  },
+  videoPlays: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+  },
+  allTimeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  allTimeRowLast: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  allTimeLabel: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+  },
+  allTimeValue: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+    direction: 'ltr',
+  },
+  empty: {
+    alignItems: 'center',
+    padding: spacing.xxl,
+    gap: spacing.sm,
+  },
+  emptyTitle: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+  },
+  emptyBody: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.md,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+});

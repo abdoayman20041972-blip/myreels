@@ -75,6 +75,7 @@ export const VideoItem = memo(function VideoItem({
   const muted = useSettingsStore((s) => s.muted);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const autoScrollEnabled = useSettingsStore((s) => s.autoScrollEnabled);
+  const pipEnabled = useSettingsStore((s) => s.pipEnabled);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
@@ -524,6 +525,7 @@ export const VideoItem = memo(function VideoItem({
           onDoubleTap={isActive ? handleDoubleTap : null}
           videoKey={videoId}
           viewRef={viewRef}
+          allowsPiP={pipEnabled && isActive && !locked}
         />
       )}
 
@@ -551,7 +553,7 @@ export const VideoItem = memo(function VideoItem({
           <BottomScrim />
           <VideoInfo
             folderName={sourceLabel}
-            filename={video.filename}
+            filename={video.custom_name ?? video.filename}
             showFolderChip={showFolderChip}
             showFilename={showFilename}
             appOnly={video.is_private === 1}

@@ -11,7 +11,13 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
@@ -38,6 +44,7 @@ import {
   type VaultFileCategory,
   type VaultKind,
 } from '@/domain/mediaVault';
+import { clampIndex, dampOffset, pagerTarget, prefetchIndices } from '@/domain/photoPager';
 import { Icon, type IconName } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
@@ -104,6 +111,27 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const [viewerZoomed, setViewerZoomed] = useState(false);
   const migratedRef = useRef(false);
 
+  // v6.1 — the pager's index is COMMITTED on the parent (single source of
+  // truth): a swipe settles on exactly the adjacent photo (one page max per
+  // gesture, clamped at both ends — never wraps, never skips).
+  const commitViewerIndex = useCallback((next: number) => {
+    setViewerIndex(next);
+  }, []);
+
+  // v6.1 — fast flips: warm the decrypted-URI LRU for the neighbors ±2 the
+  // moment the index changes (or the viewer opens), so landing on a page is
+  // instant and the NEXT flip usually finds its target already decrypted.
+  useEffect(() => {
+    if (viewerIndex == null) {
+      return;
+    }
+    for (const i of prefetchIndices(viewerIndex, entries.length)) {
+      void decryptToDataUri(entries[i].uri).catch(() => {
+        /* a failed prefetch is not fatal — the cell shows its own error */
+      });
+    }
+  }, [viewerIndex, entries]);
+
   // Re-read the directory every time the screen gains focus (imports/deletes
   // from THIS screen also refresh, this covers pops from other screens).
   // v4.2 — the FIRST focus also seals any legacy plaintext entries with
@@ -149,20 +177,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     setViewerIndex(null);
     setViewerZoomed(false);
   }, []);
-
-  // Index tracking rides VIEWABILITY (RTL-safe — no contentOffset math): the
-  // item that covers more than half the width is "the photo you are looking
-  // at", and it flips the counter/actions/zoom-ownership as soon as it is
-  // crossed, mid-gesture.
-  const onViewableItemsChangedRef = useRef(
-    ({ viewableItems }: { viewableItems: Array<{ index?: number | null }> }) => {
-      const first = viewableItems[0];
-      if (first && first.index != null) {
-        setViewerIndex(first.index);
-      }
-    },
-  );
-  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 51 }).current;
 
   const finishImport = useCallback(() => {
     setBusy(false);
@@ -455,53 +469,31 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
       {/* Fullscreen image viewer (private images). v4.2 — the photo is
           decrypted straight to an in-memory data URI; plaintext never hits
-          the disk. v6.0 — SWIPE-ONLY horizontal pager: momentum flipping like
-          the system gallery, neighbor cells pre-decrypt through the LRU, the
-          decrypt spinner sits OUTSIDE the photo frame, and the pager freezes
-          while the current photo is zoomed. The Modal carries its own
-          GestureHandlerRootView — RNGH gestures are dead inside a native
-          Modal without one. */}
+          the disk. v6.1 — DETERMINISTIC swipe pager (Android's pagingEnabled
+          ScrollView skips pages on fast flings — reported by the user): a
+          custom pan settles on EXACTLY the adjacent photo, never past the
+          first/last one; neighbors ±2 pre-decrypt through the LRU so flips
+          are instant; the decrypt spinner stays OUTSIDE the photo frame; and
+          the pager freezes while the current photo is zoomed. The Modal
+          carries its own GestureHandlerRootView — RNGH gestures are dead
+          inside a native Modal without one. */}
       <Modal visible={viewerOpen} transparent animationType="fade" onRequestClose={closeViewer}>
         <GestureHandlerRootView style={styles.viewerRoot}>
           {viewerOpen && viewerIndex != null ? (
-            <FlatList
-              data={entries}
-              keyExtractor={(item) => item.uri}
-              renderItem={({ item, index }) => (
+            <PhotoPager
+              entries={entries}
+              index={viewerIndex}
+              onCommitIndex={commitViewerIndex}
+              width={window.width}
+              zoomed={viewerZoomed}
+              renderCell={(i, isActive) => (
                 <VaultViewerCell
-                  entry={item}
-                  isActive={index === viewerIndex}
+                  entry={entries[i]}
+                  isActive={isActive}
                   width={window.width}
                   onZoomChange={setViewerZoomed}
                 />
               )}
-              horizontal
-              pagingEnabled
-              snapToAlignment="start"
-              decelerationRate="fast"
-              showsHorizontalScrollIndicator={false}
-              // The neighbors pre-render (and pre-decrypt) one screen ahead:
-              // flipping to them is instant, and going back hits the LRU.
-              initialNumToRender={1}
-              maxToRenderPerBatch={2}
-              windowSize={3}
-              initialScrollIndex={viewerIndex}
-              getItemLayout={(_data, index) => ({
-                length: window.width,
-                offset: window.width * index,
-                index,
-              })}
-              onScrollToIndexFailed={(info) => {
-                // A delete can momentarily shrink the data under the pager;
-                // clamp instead of crashing.
-                const clamped = Math.min(info.index, Math.max(0, entries.length - 1));
-                setViewerIndex(clamped);
-              }}
-              onViewableItemsChanged={onViewableItemsChangedRef.current}
-              viewabilityConfig={viewabilityConfigRef}
-              scrollEnabled={!viewerZoomed}
-              style={styles.viewerPager}
-              extraData={viewerIndex}
             />
           ) : null}
           {viewer && entries.length > 1 && !viewerZoomed ? (
@@ -669,6 +661,127 @@ function VaultViewerCell({
   );
 }
 
+/** v6.1 — DETERMINISTIC horizontal photo pager.
+ *
+ * Why not FlatList+pagingEnabled: Android's paged ScrollView lets a fast
+ * fling cross several pages at once, which is exactly what the user saw
+ * («لا ينتقل للصورة اللي جنبها فقط بل بيعديها»). This pager owns the
+ * physics instead:
+ *
+ * - the finger drags the strip 1:1 (rubber-band damp beyond the edges),
+ * - on release it settles on AT MOST the adjacent page in the swipe's own
+ *   direction (pure math in domain/photoPager — unit-tested),
+ * - it never advances past the first/last photo — an edge swipe springs
+ *   back (no wrap-around),
+ * - only [index-1 .. index+1] cells are mounted; the ±2 neighbors are
+ *   pre-decrypted into the LRU by the parent, so mounts are instant,
+ * - while the current photo is ZOOMED the pan is disabled so the photo's
+ *   own pan/pinch keeps the gesture (the strip can't be dragged away from
+ *   under an enlarged photo).
+ *
+ * Media pagers stay LTR-ordered even under the Arabic RTL locale (that is
+ * how the system gallery behaves too): cells are positioned with physical
+ * `left`, so RTL never flips the math. */
+function PhotoPager({
+  entries,
+  index,
+  onCommitIndex,
+  width,
+  zoomed,
+  renderCell,
+}: {
+  entries: VaultEntry[];
+  index: number;
+  onCommitIndex: (next: number) => void;
+  width: number;
+  zoomed: boolean;
+  renderCell: (index: number, isActive: boolean) => React.JSX.Element;
+}): React.JSX.Element {
+  const count = entries.length;
+  const safeIndex = clampIndex(index, count);
+  const offsetX = useSharedValue(-safeIndex * width);
+  const startX = useSharedValue(0);
+  const indexSv = useSharedValue(safeIndex);
+
+  // Keep the shared index in sync with the committed React state (taps,
+  // deletes while the viewer is open).
+  useEffect(() => {
+    indexSv.value = safeIndex;
+    // Re-anchor the strip when the index moved OUTSIDE a gesture (delete,
+    // clamp) — a spring, so it also settles any interrupted animation.
+    offsetX.value = withSpring(-safeIndex * width, SPRING);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeIndex, width]);
+
+  const pan = Gesture.Pan()
+    .enabled(!zoomed)
+    .activeOffsetX([-14, 14])
+    .failOffsetY([-22, 22])
+    .minDistance(10)
+    .onBegin(() => {
+      startX.value = offsetX.value;
+    })
+    .onUpdate((e) => {
+      // Follow the finger 1:1 (damped past the edges — rubber band).
+      offsetX.value = dampOffset(startX.value + e.translationX, width, count);
+    })
+    .onEnd((e) => {
+      const decision = pagerTarget(
+        indexSv.value,
+        e.translationX,
+        e.velocityX,
+        width,
+        count,
+      );
+      offsetX.value = withSpring(-decision.target * width, SPRING);
+      if (decision.changed) {
+        runOnJS(onCommitIndex)(decision.target);
+      }
+    })
+    .onFinalize((_e, success) => {
+      // A cancelled/interrupted gesture (not a completed one) springs back
+      // to the current page — never leaves the strip between pages.
+      if (!success) {
+        offsetX.value = withSpring(-indexSv.value * width, SPRING);
+      }
+    });
+
+  const stripStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offsetX.value }],
+  }));
+
+  // Mount only [index-1 .. index+1] — the ±2 ring is already decrypted in
+  // the LRU by the parent's prefetch effect, so flipping mounts instantly.
+  const first = Math.max(0, safeIndex - 1);
+  const last = Math.min(count - 1, safeIndex + 1);
+  const cells: React.JSX.Element[] = [];
+  for (let i = first; i <= last; i += 1) {
+    cells.push(
+      <View key={entries[i].uri} style={[styles.viewerCellLayer, { left: i * width, width }]}>
+        {renderCell(i, i === safeIndex)}
+      </View>,
+    );
+  }
+
+  return (
+    <GestureDetector gesture={pan}>
+      <View style={styles.viewerPager}>
+        <Animated.View style={[styles.viewerStrip, stripStyle]}>{cells}</Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+/** v6.1 — settle spring: snappy like the system gallery, no bounce. */
+const SPRING = {
+  damping: 30,
+  stiffness: 380,
+  mass: 1,
+  overshootClamping: true,
+  restDisplacementThreshold: 0.01,
+  restSpeedThreshold: 0.01,
+} as const;
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -811,9 +924,26 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.97)',
   },
-  /** v6.0 — the horizontal swipe pager. */
+  /** v6.1 — the deterministic swipe pager's outer viewport. */
   viewerPager: {
     flex: 1,
+    // Media pagers keep LTR page order even under the Arabic locale — the
+    // system gallery behaves the same way; `left` stays physical.
+    direction: 'ltr',
+  },
+  /** v6.1 — the moving strip of pages (translated by the pan/spring). */
+  viewerStrip: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  /** v6.1 — one absolutely-positioned page slot inside the strip. */
+  viewerCellLayer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
   },
   viewerCell: {
     flex: 1,

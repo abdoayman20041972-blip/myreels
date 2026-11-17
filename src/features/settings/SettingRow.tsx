@@ -9,6 +9,10 @@ import { colors, fonts, spacing } from '@/ui/theme';
  * the label + hint, with the control at the END (Switch / chevron / custom).
  * A hairline divider runs between rows, inset by the icon tile width.
  *
+ * v6.1 — REDESIGN: the icon tile carries its OWN tint (iOS-settings style,
+ * `tint` prop; defaults to the accent). Tiles grew to 38dp with a softer
+ * radius, rows breathe at 62dp minimum, and the label sits a notch larger.
+ *
  * Variants:
  * - switch: static row + trailing Switch
  * - action: whole row pressable + trailing chevron
@@ -25,6 +29,8 @@ type SettingRowProps = {
   onValueChange?: (next: boolean) => void;
   onPress?: () => void;
   control?: ReactNode;
+  /** v6.1 — the row's own tint for the icon tile (default: the accent). */
+  tint?: string;
   /** Omit the divider below (last row in a card). */
   last?: boolean;
   /** Tests find rows by label — keep it stable. */
@@ -40,19 +46,21 @@ export function SettingRow({
   onValueChange,
   onPress,
   control,
+  tint,
   last = false,
   testID,
 }: SettingRowProps): React.JSX.Element {
   const accent = useAccent();
+  const hue = tint ?? accent;
   const pressable = variant === 'action' || variant === 'danger';
 
   const body = (
     <>
-      <View style={[styles.tile, { backgroundColor: withAlpha(accent, 0.15) }]}>
-        <Icon name={icon} size={20} color={accent} />
+      <View style={[styles.tile, { backgroundColor: withAlpha(hue, 0.16) }]}>
+        <Icon name={icon} size={20} color={hue} />
       </View>
       <View style={styles.textWrap}>
-        <Text style={[styles.label, variant === 'danger' && { color: accent }]}>{label}</Text>
+        <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>{label}</Text>
         {hint ? <Text style={styles.hint} numberOfLines={2}>{hint}</Text> : null}
       </View>
       {variant === 'switch' ? (
@@ -97,7 +105,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: 60,
+    minHeight: 62,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
@@ -105,9 +113,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.elevated,
   },
   tile: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -118,17 +126,17 @@ const styles = StyleSheet.create({
   label: {
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: 15,
+    fontSize: 15.5,
   },
   hint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: 12,
   },
-  /** Inset by the icon tile width (14 padding + 36 tile + 12 gap). */
+  /** Inset by the icon tile width (14 padding + 38 tile + 12 gap). */
   divider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
-    marginStart: 62,
+    marginStart: 64,
   },
 });

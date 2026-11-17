@@ -388,6 +388,14 @@ function FeedScreenInner({
           }
         }}
         onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
+        onRename={(name) => {
+          if (sheetVideoId) {
+            void useLibraryStore.getState().setCustomName(sheetVideoId, name);
+            useUiStore
+              .getState()
+              .showToast(name == null ? strings.renameClearedToast : strings.renameDoneToast);
+          }
+        }}
         onDelete={() => {
           const v = sheetVideo;
           if (!v) {
@@ -395,7 +403,7 @@ function FeedScreenInner({
           }
           Alert.alert(
             strings.deleteVideoConfirmTitle,
-            `${strings.deleteVideoConfirmBody}\n${v.filename}`,
+            `${strings.deleteVideoConfirmBody}\n${v.custom_name ?? v.filename}`,
             [
               { text: strings.cancel, style: 'cancel' },
               {

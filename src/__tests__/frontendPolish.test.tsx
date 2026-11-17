@@ -119,6 +119,7 @@ describe('MoreSheet delete closes the sheet first', () => {
     playback_rate: 1,
     playback_rate_custom: 0 as const,
     category: null,
+    custom_name: null,
   };
 
   it('calls onClose() BEFORE onDelete() when «حذف من الجهاز» is pressed', async () => {
@@ -134,6 +135,7 @@ describe('MoreSheet delete closes the sheet first', () => {
         onMakeAppOnly={() => {}}
         onDelete={() => order.push('delete')}
         onExportToGallery={() => {}}
+        onRename={() => {}}
         onClose={() => order.push('close')}
       />,
     );

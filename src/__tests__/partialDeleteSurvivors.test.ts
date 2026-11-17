@@ -39,6 +39,7 @@ function makeVideo(overrides: Partial<VideoRow> = {}): VideoRow {
     playback_rate: 1,
     playback_rate_custom: 0,
     category: null,
+    custom_name: null,
     ...overrides,
   };
 }

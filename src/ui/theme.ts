@@ -1,11 +1,15 @@
 /**
  * Design tokens — dark theme only (plan 6.1).
+ *
+ * v6.1 — the surfaces picked up a subtle blue-violet undertone (pure grey
+ * reads flat under OLED black) and every card radius grew one step: the
+ * whole app feels softer and more premium without moving a single layout.
  */
 export const colors = {
   background: '#000000',
-  surface: '#121214',
-  elevated: '#1C1C1F',
-  border: '#2A2A2E',
+  surface: '#141419',
+  elevated: '#1E1E25',
+  border: '#2B2B36',
   text: '#FFFFFF',
   textSecondary: '#A1A1AA',
   accent: '#FF3B5C',
@@ -13,6 +17,19 @@ export const colors = {
   scrim: 'rgba(0,0,0,0.60)',
   sheetBackdrop: 'rgba(0,0,0,0.55)',
   disabled: '#55555B',
+} as const;
+
+/** v6.1 — per-section tints (iOS-settings style): settings groups, stat
+ * cards and the stats screen each own a hue so the app stops being a wall
+ * of one accent color. Values are hex so withAlpha() can tint with them. */
+export const tints = {
+  cyan: '#22D3EE',
+  violet: '#A78BFA',
+  green: '#34D399',
+  amber: '#FBBF24',
+  blue: '#60A5FA',
+  pink: '#F472B6',
+  red: '#F87171',
 } as const;
 
 /** 4pt grid. */
@@ -26,7 +43,7 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  card: 12,
+  card: 14,
   sheet: 20,
   pill: 999,
 } as const;

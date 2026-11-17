@@ -50,6 +50,9 @@ export type VideoRow = {
    *  not the global default speed). Added in DB v2. */
   playback_rate_custom: 0 | 1;
   category: string | null; // reserved for future AI classification
+  /** v6.1: the user's in-app display-name override (rename). NULL = show the
+   *  file's filename. The file itself is never touched. DB v6. */
+  custom_name: string | null;
 };
 
 export type CommentRow = {

@@ -42,6 +42,8 @@ type ZoomableVideoProps = {
   videoKey: string;
   viewRef?: Ref<VideoView>;
   style?: StyleProp<ViewStyle>;
+  /** v6.1 — picture-in-picture: allowed + auto-enter on backgrounding. */
+  allowsPiP?: boolean;
 };
 
 /**
@@ -57,6 +59,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
   videoKey,
   viewRef,
   style,
+  allowsPiP = false,
 }: ZoomableVideoProps): React.JSX.Element {
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [isZoomed, setIsZoomed] = useState(false);
@@ -185,7 +188,8 @@ export const ZoomableVideo = memo(function ZoomableVideo({
             style={styles.fill}
             contentFit={contentFit}
             nativeControls={false}
-            allowsPictureInPicture={false}
+            allowsPictureInPicture={allowsPiP}
+            startsPictureInPictureAutomatically={allowsPiP}
           />
         </Animated.View>
       </Animated.View>

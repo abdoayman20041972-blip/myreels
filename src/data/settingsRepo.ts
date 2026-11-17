@@ -30,6 +30,9 @@ export const SETTINGS_KEYS = {
   blockScreenshots: 'block_screenshots',
   // v6.0 — auto-scroll to the next reel when a video ends (default OFF)
   autoScrollEnabled: 'auto_scroll_enabled',
+  // v6.1 — picture-in-picture: keep watching in a floating window when the
+  // app goes to the background (default ON)
+  pipEnabled: 'pip_enabled',
   // v6.0 — app-lock PIN (4 digits, PBKDF2 salt + hash; separate from the
   // hidden-folder password)
   appLockPinSalt: 'app_lock_pin_salt',

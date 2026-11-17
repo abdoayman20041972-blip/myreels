@@ -1,7 +1,10 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
+import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
+import { useAccent, withAlpha } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import type { VideoRow } from '@/data/types';
 
@@ -27,6 +30,8 @@ type MoreSheetProps = {
   onDelete: () => void;
   /** v2.4: move a private download back into the phone gallery. */
   onExportToGallery: () => void;
+  /** v6.1: set the in-app display name (null clears the override). */
+  onRename: (name: string | null) => void;
   onClose: () => void;
 };
 
@@ -51,8 +56,34 @@ export function MoreSheet({
   onMakeAppOnly,
   onDelete,
   onExportToGallery,
+  onRename,
   onClose,
 }: MoreSheetProps): React.JSX.Element {
+  const accent = useAccent();
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState('');
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // v6.1 — the rename row: seeded with the CURRENT display name, focused
+  // automatically, submitted with the keyboard's done / the check button.
+  useEffect(() => {
+    if (visible && video) {
+      setRenaming(false);
+      setDraft(video.custom_name ?? video.filename);
+    }
+  }, [visible, video]);
+
+  const submitRename = (): void => {
+    const clean = draft.trim();
+    const next = clean.length === 0 ? null : clean;
+    const changed = next !== (video?.custom_name ?? null) && clean !== (video?.filename ?? '');
+    if (video && changed) {
+      onRename(next);
+      hapticSuccess();
+    }
+    setRenaming(false);
+  };
+
   const isHidden = video?.is_hidden === 1;
   const isAppOnly =
     video?.storage === 'private' && video.is_hidden === 0 && video.is_private === 1;
@@ -76,6 +107,51 @@ export function MoreSheet({
         <Icon name="refresh" size={22} />
         <Text style={styles.optionText}>{strings.markUnseen}</Text>
       </Pressable>
+      {/* v6.1 — in-app rename (display name only; the file is untouched). */}
+      {renaming && video ? (
+        <View style={styles.renameBox}>
+          <TextInput
+            ref={inputRef}
+            style={styles.renameInput}
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={submitRename}
+            selectTextOnFocus
+            maxLength={120}
+            returnKeyType="done"
+            accessibilityLabel={strings.renameVideo}
+          />
+          <Pressable
+            style={[styles.renameConfirm, { backgroundColor: accent }]}
+            onPress={submitRename}
+            accessibilityRole="button"
+            accessibilityLabel={strings.confirm}
+          >
+            <Icon name="checkmark" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable
+            style={[styles.renameCancel, { borderColor: colors.border }]}
+            onPress={() => setRenaming(false)}
+            accessibilityRole="button"
+            accessibilityLabel={strings.cancel}
+          >
+            <Icon name="close" size={20} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable
+          style={styles.option}
+          onPress={() => {
+            setRenaming(true);
+            setDraft(video?.custom_name ?? video?.filename ?? '');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={strings.renameVideo}
+        >
+          <Icon name="create-outline" size={22} />
+          <Text style={styles.optionText}>{strings.renameVideo}</Text>
+        </Pressable>
+      )}
       <Pressable
         style={styles.option}
         onPress={() => {
@@ -147,7 +223,7 @@ export function MoreSheet({
       {video ? (
         <View style={styles.infoCard}>
           <Text style={styles.infoTitle}>{strings.videoInfo}</Text>
-          <InfoRow label={strings.infoFilename} value={video.filename} />
+          <InfoRow label={strings.infoFilename} value={video.custom_name ?? video.filename} />
           <InfoRow label={strings.infoFolder} value={folderName ?? '-'} />
           <InfoRow label={strings.infoDuration} value={formatDuration(video.duration_ms)} />
           <InfoRow
@@ -225,5 +301,40 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     flexShrink: 1,
+  },
+  /** v6.1 — the inline rename row. */
+  renameBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  renameInput: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: withAlpha(colors.accent, 0.4),
+    paddingHorizontal: spacing.md,
+    minHeight: 46,
+  },
+  renameConfirm: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  renameCancel: {
+    width: 46,
+    height: 46,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -160,7 +160,10 @@ export default function FoldersTab() {
     }
     const list: VideoRow[] = [];
     for (const v of videos.values()) {
-      if (isLibraryVisible(v) && matchesQuery(v.filename, q)) {
+      // v6.1 — search matches the DISPLAY name first, falling back to the
+      // file's original filename so renamed videos stay findable either way.
+      const display = v.custom_name ?? v.filename;
+      if (isLibraryVisible(v) && (matchesQuery(display, q) || matchesQuery(v.filename, q))) {
         list.push(v);
       }
     }

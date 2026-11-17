@@ -28,6 +28,7 @@ function row(overrides: Partial<VideoRow> & { id: string }): VideoRow {
     playback_rate: 1.5,
     playback_rate_custom: 1,
     category: null,
+    custom_name: null,
     ...overrides,
   };
 }

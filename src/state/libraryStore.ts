@@ -79,6 +79,9 @@ type LibraryState = {
   addWatchTime: (videoId: string, deltaMs: number) => Promise<void>;
   toggleLike: (videoId: string) => Promise<void>;
   setPlaybackRate: (videoId: string, rate: number) => Promise<void>;
+  /** v6.1 — in-app rename: set/clear the display-name override. The file on
+   *  disk is never touched. */
+  setCustomName: (videoId: string, name: string | null) => Promise<void>;
   markUnseen: (videoId: string) => Promise<void>;
   resetWatchHistory: () => Promise<void>;
   /** v2.4: REAL hide/unhide — the file physically moves between the phone
@@ -629,6 +632,10 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
 
       const db = await openDatabase();
       await videosRepo.setWatchProgress(db, videoId, step.watchedMs, newSeen === 1);
+      // v6.1 — append-only watch event for the stats screen. Fire-and-forget
+      // from the queue's perspective is NOT ok (a reject would kill the
+      // chain), so it is awaited like the rest; the INSERT is trivial.
+      await videosRepo.recordWatchEvent(db, videoId, deltaMs, Date.now());
 
       // v3.2 — SURGICAL store update. The old code cloned the WHOLE videos
       // Map every flush (every 5 s of playback), which re-rendered every
@@ -687,6 +694,21 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     const next = cloneMap(get().videos);
     // An explicit pick marks the video as customized (follows its own rate).
     next.set(videoId, { ...current, playback_rate: rate, playback_rate_custom: 1 });
+    set({ videos: next });
+  },
+
+  // v6.1 — in-app rename: display-name override only (the file is untouched).
+  setCustomName: async (videoId, name) => {
+    const current = get().videos.get(videoId);
+    if (!current) {
+      return;
+    }
+    const trimmed = name == null ? '' : name.trim();
+    const clean = trimmed.length === 0 ? null : trimmed.slice(0, 120);
+    const db = await openDatabase();
+    await videosRepo.setCustomName(db, videoId, clean);
+    const next = cloneMap(get().videos);
+    next.set(videoId, { ...current, custom_name: clean });
     set({ videos: next });
   },
 

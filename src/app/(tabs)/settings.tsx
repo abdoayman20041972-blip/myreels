@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
@@ -10,20 +10,23 @@ import { useUiStore } from '@/state/uiStore';
 import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { Icon, type IconName } from '@/ui/Icon';
-import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, tints, withAlpha } from '@/ui/theme';
 
 /**
- * Settings — v3.0 REDESIGN: the page used to be ONE endless scroll with ten
- * sections; it is now a short index of tappable groups. Each row opens its
- * own sub-page (/settings/[group]) with the settings that belong together,
- * so nothing is more than one tap deep and the main page fits one screen.
+ * Settings — v6.1 REDESIGN.
  *
- * Kept here: the groups index + تعليقاتي (single row) + حول (version).
+ * Structure (v3.0): a short index of tappable groups, one tap deep, main
+ * page fits one screen. The v6.1 pass gives the page its premium skin:
  *
- * v3.1 — a live «إحصائيات المكتبة» block on top: total videos, app-only
- * (خاص بالتطبيق) count and hidden-folder count, visible without digging
- * into any sub-page. The selectors return PRIMITIVES (numbers), so the O(n)
- * scan over a huge library re-renders nothing unless a count actually moved.
+ * - a HERO header: the gradient-R app mark + the app name + version, so the
+ *   page opens branded instead of a bare title,
+ * - every group row owns its OWN tint (iOS-settings style) instead of a
+ *   wall of one accent color,
+ * - the stats strip got the same per-card hues,
+ * - «إحصائيات المشاهدة» joins the index (v6.1 feature).
+ *
+ * v3.1 kept: live library counts. The selectors return PRIMITIVES, so the
+ * O(n) scan over a huge library re-renders nothing unless a count moved.
  */
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
@@ -70,7 +73,20 @@ export default function SettingsTab() {
         paddingBottom: 24 + 58 + insets.bottom,
       }}
     >
-      <Text style={styles.header}>{strings.settingsTitle}</Text>
+      {/* ── v6.1 hero: branded header with the gradient-R mark ── */}
+      <View style={styles.hero}>
+        <Image
+          source={require('@/assets/images/splash-icon.png')}
+          style={styles.heroMark}
+          resizeMode="contain"
+        />
+        <View style={styles.heroText}>
+          <Text style={styles.heroTitle}>{strings.appName}</Text>
+          <Text style={styles.heroSubtitle}>
+            {strings.versionLabel} {aboutVersion}
+          </Text>
+        </View>
+      </View>
 
       {/* ── v3.6: live library counts as a colorful stat strip (total /
           app-only / hidden) — one glance instead of three rows ── */}
@@ -78,35 +94,46 @@ export default function SettingsTab() {
       <View style={styles.statsRow}>
         <StatCard
           icon="videocam-outline"
-          tint="#22D3EE"
+          tint={tints.cyan}
           value={totalCount}
           unit={strings.videosCount}
         />
         <StatCard
           icon="shield-checkmark-outline"
-          tint="#34D399"
+          tint={tints.green}
           value={appOnlyCount}
           unit={strings.appOnlyCountLabel}
         />
         <StatCard
           icon="eye-off-outline"
-          tint="#FBBF24"
+          tint={tints.amber}
           value={hiddenCount}
           unit={strings.hiddenCountLabel}
         />
       </View>
 
-      {/* ── groups index: one row per section, tap to open its sub-page ── */}
+      {/* ── groups index: one row per section, tap to open its sub-page.
+          v6.1 — each row carries its own tint. ── */}
       <SettingsSection title={strings.settingsGroupsSection}>
         <SettingRow
           icon="play-circle-outline"
+          tint={tints.cyan}
           label={strings.playbackSection}
           hint={strings.playbackGroupHint}
           variant="action"
           onPress={() => router.push('/settings/playback')}
         />
         <SettingRow
+          icon="bar-chart-outline"
+          tint={tints.violet}
+          label={strings.watchStatsSection}
+          hint={strings.watchStatsGroupHint}
+          variant="action"
+          onPress={() => router.push('/settings/stats')}
+        />
+        <SettingRow
           icon="color-palette-outline"
+          tint={tints.pink}
           label={strings.settingsAppearance}
           hint={strings.appearanceGroupHint}
           variant="action"
@@ -114,6 +141,7 @@ export default function SettingsTab() {
         />
         <SettingRow
           icon="hand-left-outline"
+          tint={tints.amber}
           label={strings.gesturesSection}
           hint={strings.gesturesGroupHint}
           variant="action"
@@ -121,6 +149,7 @@ export default function SettingsTab() {
         />
         <SettingRow
           icon="shield-checkmark-outline"
+          tint={tints.green}
           label={strings.privacySecurity}
           hint={strings.privacyGroupHint}
           variant="action"
@@ -128,6 +157,7 @@ export default function SettingsTab() {
         />
         <SettingRow
           icon="folder-open-outline"
+          tint={tints.blue}
           label={strings.librarySection}
           hint={strings.libraryGroupHint}
           variant="action"
@@ -135,6 +165,7 @@ export default function SettingsTab() {
         />
         <SettingRow
           icon="server-outline"
+          tint={tints.red}
           label={strings.dataSection}
           hint={strings.dataGroupHint}
           variant="action"
@@ -142,6 +173,7 @@ export default function SettingsTab() {
         />
         <SettingRow
           icon="chatbubbles-outline"
+          tint={tints.pink}
           label={strings.myCommentsSection}
           hint={strings.commentsGroupHint}
           variant="action"
@@ -154,12 +186,14 @@ export default function SettingsTab() {
       <SettingsSection title={strings.aboutSection}>
         <SettingRow
           icon="information-circle-outline"
+          tint={tints.blue}
           label={`${strings.appName} — ${strings.versionLabel} ${aboutVersion}`}
         />
         {/* v5.6 — the shareable diagnostic log was reachable only from the
             crash screen; a row here lets the user send it for ANY issue. */}
         <SettingRow
           icon="bug-outline"
+          tint={tints.amber}
           label={strings.sendErrorLog}
           variant="action"
           onPress={() => {
@@ -181,12 +215,32 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  header: {
+  /** v6.1 — the branded hero header. */
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.xl,
+  },
+  heroMark: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
+  },
+  heroText: {
+    flex: 1,
+    gap: 2,
+  },
+  heroTitle: {
     color: colors.text,
     fontFamily: fonts.bold,
-    fontSize: 28,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    fontSize: 26,
+  },
+  heroSubtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
   },
   sectionTitle: {
     color: colors.textSecondary,

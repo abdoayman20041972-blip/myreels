@@ -399,7 +399,7 @@ export async function exportPrivateToGallery(
  * file's metadata and reports its duration. Resolves 0 on timeout/error —
  * the feed back-fills the duration on first playback anyway.
  */
-export function probeDurationMs(uri: string, timeoutMs = 8000): Promise<number> {
+function probeDurationMs(uri: string, timeoutMs = 8000): Promise<number> {
   return new Promise<number>((resolve) => {
     let settled = false;
     let player: VideoPlayer | null = null;

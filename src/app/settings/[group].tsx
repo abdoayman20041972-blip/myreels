@@ -8,6 +8,7 @@ import { GesturesGroup } from '@/features/settings/groups/GesturesGroup';
 import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
+import { StatsGroup } from '@/features/settings/groups/StatsGroup';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, spacing } from '@/ui/theme';
@@ -22,6 +23,7 @@ import { colors, fonts, fontSizes, hitTarget, spacing } from '@/ui/theme';
 
 const GROUPS = {
   playback: { title: strings.playbackSection, render: () => <PlaybackGroup /> },
+  stats: { title: strings.watchStatsSection, render: () => <StatsGroup /> },
   appearance: { title: strings.settingsAppearance, render: () => <AppearanceGroup /> },
   gestures: { title: strings.gesturesSection, render: () => <GesturesGroup /> },
   privacy: { title: strings.privacySecurity, render: () => <PrivacyGroup /> },

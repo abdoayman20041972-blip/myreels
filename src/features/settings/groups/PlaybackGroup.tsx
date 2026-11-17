@@ -26,12 +26,14 @@ export function PlaybackGroup(): React.JSX.Element {
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const autoScrollEnabled = useSettingsStore((s) => s.autoScrollEnabled);
+  const pipEnabled = useSettingsStore((s) => s.pipEnabled);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
   const setHideWatched = useSettingsStore((s) => s.setHideWatched);
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
   const setAutoScrollEnabled = useSettingsStore((s) => s.setAutoScrollEnabled);
+  const setPipEnabled = useSettingsStore((s) => s.setPipEnabled);
 
   return (
     <SettingsSection title={strings.playbackSection}>
@@ -68,6 +70,16 @@ export function PlaybackGroup(): React.JSX.Element {
         variant="switch"
         value={autoScrollEnabled}
         onValueChange={(next) => void setAutoScrollEnabled(next)}
+      />
+      {/* v6.1 — picture-in-picture: the video shrinks into a floating window
+          when the app goes to the background (Android 12+). */}
+      <SettingRow
+        icon="expand-outline"
+        label={strings.pipSetting}
+        hint={strings.pipSettingHint}
+        variant="switch"
+        value={pipEnabled}
+        onValueChange={(next) => void setPipEnabled(next)}
       />
       <SettingRow
         icon="speedometer"

@@ -115,6 +115,11 @@ type SettingsState = {
    *  next item instead of looping. Persisted, default OFF. */
   autoScrollEnabled: boolean;
 
+  /** v6.1 — picture-in-picture: when ON, the video the user is watching
+   *  shrinks into a floating window when the app goes to the background
+   *  (Android 12+). Persisted, default ON. */
+  pipEnabled: boolean;
+
   /** v4.2 — session-only hidden-password lockout (super security): wrong
    * attempts + the cooldown deadline. Never persisted. */
   hiddenPwFails: number;
@@ -142,6 +147,7 @@ type SettingsState = {
   setDailyDeleteEnabled: (on: boolean) => Promise<void>;
   setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
   setAutoScrollEnabled: (on: boolean) => Promise<void>;
+  setPipEnabled: (on: boolean) => Promise<void>;
 
   setHiddenPassword: (pw: string) => Promise<void>;
   clearHiddenPassword: () => Promise<void>;
@@ -202,6 +208,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   blockScreenshots: true, // v4.2 — super security default: ON
   autoScrollEnabled: false, // v6.0 — default OFF
+  pipEnabled: true, // v6.1 — default ON (a video app's expected behavior)
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
@@ -234,6 +241,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       edgeGesturesRaw,
       blockScreenshotsRaw,
       autoScrollRaw,
+      pipRaw,
       appPinSaltRaw,
       appPinHashRaw,
     ] = await Promise.all([
@@ -255,6 +263,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
       getSetting(db, SETTINGS_KEYS.autoScrollEnabled),
+      getSetting(db, SETTINGS_KEYS.pipEnabled),
       getSetting(db, SETTINGS_KEYS.appLockPinSalt),
       getSetting(db, SETTINGS_KEYS.appLockPinHash),
     ]);
@@ -280,6 +289,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw === '1', // v6.0 — default OFF
+      pipEnabled: pipRaw !== '0', // v6.1 — default ON
     });
   },
 
@@ -397,6 +407,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ autoScrollEnabled: on });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.autoScrollEnabled, on ? '1' : '0');
+  },
+
+  setPipEnabled: async (on) => {
+    set({ pipEnabled: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.pipEnabled, on ? '1' : '0');
   },
 
   setHiddenPassword: async (pw) => {

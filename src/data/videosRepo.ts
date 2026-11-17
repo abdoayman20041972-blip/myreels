@@ -31,6 +31,7 @@ function mapVideoRow(row: unknown): VideoRow {
     playback_rate: Number(r.playback_rate),
     playback_rate_custom: Number(r.playback_rate_custom) === 1 ? 1 : 0,
     category: r.category == null ? null : String(r.category),
+    custom_name: r.custom_name == null ? null : String(r.custom_name),
   };
 }
 
@@ -355,4 +356,86 @@ export async function markMissing(db: SQLiteDatabase, id: string): Promise<void>
 /** Global reset: everything unseen; likes and comments untouched (plan 5.4). */
 export async function resetWatchHistory(db: SQLiteDatabase): Promise<void> {
   await db.runAsync(`UPDATE videos SET watched_ms = 0, is_seen = 0, seen_at = NULL`);
+}
+
+/* ------------------------------------------------------------------ */
+/* v6.1 — in-app rename (display-name override) */
+/* ------------------------------------------------------------------ */
+
+/** Sets / clears the user's display-name override for a video. The file on
+ *  disk is NEVER touched — the override lives only in the DB and survives
+ *  every MediaStore rescan (sync upserts never write this column). An empty
+ *  / whitespace name clears the override (back to the file's filename). */
+export async function setCustomName(
+  db: SQLiteDatabase,
+  id: string,
+  name: string | null,
+): Promise<void> {
+  const trimmed = name == null ? '' : name.trim();
+  await db.runAsync(`UPDATE videos SET custom_name = ? WHERE id = ?`, [
+    trimmed.length === 0 ? null : trimmed,
+    id,
+  ]);
+}
+
+/* ------------------------------------------------------------------ */
+/* v6.1 — watch events (إحصائيات المشاهدة) */
+/* ------------------------------------------------------------------ */
+
+/** Append-only watch record; written alongside the watched_ms accumulation. */
+export async function recordWatchEvent(
+  db: SQLiteDatabase,
+  videoId: string,
+  watchedMs: number,
+  occurredAt: number,
+): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO watch_events (video_id, watched_ms, occurred_at) VALUES (?, ?, ?)`,
+    [videoId, watchedMs, occurredAt],
+  );
+}
+
+export type WatchAggRow = {
+  video_id: string;
+  folder_id: string;
+  display: string;
+  total_ms: number;
+  plays: number;
+};
+
+/** Aggregated watch totals per video since a timestamp (0 = all time).
+ *  `display` is COALESCE(custom_name, filename) so renamed videos rank
+ *  under their in-app name. */
+export async function getWatchAggregatesSince(
+  db: SQLiteDatabase,
+  sinceMs: number,
+): Promise<WatchAggRow[]> {
+  const rows = await db.getAllAsync<Record<string, unknown>>(
+    `SELECT we.video_id AS video_id,
+            v.folder_id AS folder_id,
+            COALESCE(v.custom_name, v.filename) AS display,
+            SUM(we.watched_ms) AS total_ms,
+            COUNT(we.id) AS plays
+       FROM watch_events we
+       JOIN videos v ON v.id = we.video_id
+      WHERE we.occurred_at >= ?
+      GROUP BY we.video_id
+      ORDER BY total_ms DESC`,
+    [sinceMs],
+  );
+  return rows.map((r) => ({
+    video_id: String(r.video_id),
+    folder_id: String(r.folder_id),
+    display: String(r.display),
+    total_ms: Number(r.total_ms),
+    plays: Number(r.plays),
+  }));
+}
+
+/** Deletes watch events for videos that no longer have a row (belt-and-braces
+ *  FK hygiene; the table has no FK so orphan rows can't cascade). */
+export async function pruneOrphanWatchEvents(db: SQLiteDatabase): Promise<void> {
+  await db.runAsync(
+    `DELETE FROM watch_events WHERE video_id NOT IN (SELECT id FROM videos)`,
+  );
 }

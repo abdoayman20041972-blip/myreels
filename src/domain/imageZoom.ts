@@ -18,7 +18,7 @@ import { clampTranslation, clampZoom } from './aspectFit';
 export const DOUBLE_TAP_ZOOM = 2.5;
 
 /** Anything at or below this reads as "not zoomed" (float noise guard). */
-export const ZOOMED_ABOVE = 1.01;
+const ZOOMED_ABOVE = 1.01;
 
 export type ZoomPan = {
   zoom: number;

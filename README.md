@@ -32,6 +32,22 @@ network requests at all (the download feature was removed in v6.0).
   keep-awake while playing, immersive navigation bar in the feed.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
+### v6.1 additions
+
+- **Picture-in-Picture** — the playing video shrinks into a floating window when
+  you leave the app (Android 12+; toggle in التشغيل).
+- **In-app rename** — «إعادة تسمية» in the video's «المزيد» sheet changes the
+  DISPLAY name only (stored in the DB, survives rescans). Files on disk are
+  never touched — gallery media stays exactly as the system sees it.
+- **Watch stats** — «إحصائيات المشاهدة» (settings): rolling-week + all-time watch
+  time, top folders and top videos, from an append-only watch_events table.
+- **Deterministic photo pager** (private vault): one swipe = exactly the adjacent
+  photo, never past the first/last, ±2 neighbors pre-decrypted for instant flips.
+- **Smoother app-lock PIN**: auto-submit on the 4th digit, confirm button,
+  per-key haptics, error shake + cooldown.
+- **Premium rebrand**: gradient-R app icon (violet → app-pink → amber), per-section
+  tinted settings (iOS-style), softer surfaces app-wide.
+
 ## Tech stack
 
 - Expo SDK 58 (latest stable), React Native 0.88, TypeScript strict, expo-router,
