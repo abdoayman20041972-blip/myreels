@@ -134,4 +134,28 @@ describe('FeedScreen per-screen store wiring (F11 regression)', () => {
     expect(screen.queryByText(/mock-feed:/)).toBeNull();
     await screen.unmount();
   });
+
+  it('v6.5.1 two-phase boot: the queue opens only AFTER the library hydrates', async () => {
+    // Phase A done, Phase B pending: the feed mounts with an empty library.
+    useLibraryStore.setState({
+      hydrated: false,
+      videos: new Map(),
+      folders: new Map(),
+      commentCounts: {},
+      lastSyncAt: null,
+      syncing: false,
+      syncProgress: null,
+    });
+
+    const screen = await render(<FeedScreen scope="general" />);
+    // Loading view — and crucially openFeed has NOT frozen an empty queue.
+    expect(screen.queryByText(/mock-feed:/)).toBeNull();
+
+    // Phase B lands: the library hydrates under the already-mounted feed.
+    setLibraryVideos([makeVideo('v1'), makeVideo('v2'), makeVideo('v3')]);
+
+    // The hydrate-gated mount effect re-ran and opened the REAL queue.
+    expect(await screen.findByText('mock-feed:general:3')).toBeTruthy();
+    await screen.unmount();
+  });
 });

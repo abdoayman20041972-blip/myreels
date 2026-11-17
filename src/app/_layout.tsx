@@ -78,25 +78,58 @@ export default function RootLayout() {
         // v2.1 — decide the cold-start lock BEFORE any content renders, so
         // nothing flashes behind the gate.
         useLockStore.getState().setLocked(useSettingsStore.getState().appLockEnabled);
-        // v6.0 — the download feature is GONE: purge the legacy downloads
-        // folder rows and wipe the app-private myreels-downloads directory
-        // BEFORE the library hydrates, so the in-memory store never carries
-        // a row whose file was just wiped.
-        await purgeLegacyDownloads();
-        // v6.2 — wipe any decrypted display files a crashed/killed run left
-        // in the cache dir (the in-run purges below cover the normal exits).
-        purgeViewerDisplayCache();
-        await useLibraryStore.getState().hydrate();
-        // v6.5 — user-created folders («مجلداتي») hydrate right after the
-        // library: their membership rows reference video ids only.
-        await useUserFoldersStore.getState().hydrate();
+        // v6.5.1 — PHASE A FINISH: the permission snapshot (a fast native
+        // read that gates `showApp`) is the LAST render-blocking step. The
+        // app and the lock are interactive from HERE — the heavy chain below
+        // (purges, the full library hydrate, vault listing) runs in the
+        // BACKGROUND, so an instant PIN unlock no longer lands on a black
+        // screen while it grinds (the real «six seconds to open the lock»:
+        // the verify was already instant in v6.5 — the dead window was the
+        // content behind the gate still waiting for the whole boot chain).
         await readVideoPermission();
-        await clearShareCache();
-        startSyncListeners();
-        // v3.5 — vault listing for the folders-tab cards (photos/files).
-        // Pure sandbox directory reads: no scanner, no auto-import — the
-        // vault fills ONLY through its in-screen add button.
-        useVaultStore.getState().refreshAll();
+        if (!cancelled) {
+          setBooted(true);
+        }
+        /* ── v6.5.1 — Phase B (background): every step below may finish
+         * AFTER the app is already on screen. Each group is individually
+         * guarded — one failure logs itself and the rest still run (a
+         * mid-chain throw used to abort the whole boot and leave the
+         * library permanently empty). */
+        try {
+          // v6.0 — the download feature is GONE: purge the legacy downloads
+          // folder rows and wipe the app-private myreels-downloads directory
+          // BEFORE the library hydrates, so the in-memory store never
+          // carries a row whose file was just wiped.
+          await purgeLegacyDownloads();
+          // v6.2 — wipe any decrypted display files a crashed/killed run
+          // left in the cache dir (the in-run purges below cover the
+          // normal exits).
+          purgeViewerDisplayCache();
+        } catch (purgeError) {
+          const err = purgeError instanceof Error ? purgeError : new Error(String(purgeError));
+          appendErrorLog({ message: `[boot:purge] ${err.message}`, stack: err.stack });
+        }
+        try {
+          await useLibraryStore.getState().hydrate();
+          // v6.5 — user-created folders («مجلداتي») hydrate right after the
+          // library: their membership rows reference video ids only.
+          await useUserFoldersStore.getState().hydrate();
+          await clearShareCache();
+          startSyncListeners();
+          // v3.5 — vault listing for the folders-tab cards (photos/files).
+          // Pure sandbox directory reads: no scanner, no auto-import — the
+          // vault fills ONLY through its in-screen add button.
+          useVaultStore.getState().refreshAll();
+        } catch (backgroundError) {
+          const err =
+            backgroundError instanceof Error
+              ? backgroundError
+              : new Error(String(backgroundError));
+          appendErrorLog({
+            message: `[boot:background] ${err.message}`,
+            stack: err.stack,
+          });
+        }
         // v2.2 — daily auto-delete of fully-watched files (opt-in setting).
         // A short delay lets the UI settle first; the result toast then has
         // a mounted ToastHost to appear in.

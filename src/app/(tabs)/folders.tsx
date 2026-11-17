@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -62,6 +63,10 @@ export default function FoldersTab() {
   const insets = useSafeAreaInsets();
   const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
+  // v6.5.1 — two-phase boot: the screen can mount while the library is
+  // still hydrating in the background; `hydrated` gates the empty state so
+  // a loading library never flashes as "مكتبة فارغة".
+  const hydrated = useLibraryStore((s) => s.hydrated);
   const folders = useLibraryStore((s) => s.folders);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const syncing = useLibraryStore((s) => s.syncing);
@@ -77,6 +82,9 @@ export default function FoldersTab() {
   const showToast = useUiStore((s) => s.showToast);
   // v6.5 — user-created folders («مجلداتي») + the search-suggestion settings.
   const userFolders = useUserFoldersStore((s) => s.userFolders);
+  // v6.5.1 — hide the «مجلداتي» row until the folder store hydrated (same
+  // flash-guard as the library above).
+  const userFoldersHydrated = useUserFoldersStore((s) => s.hydrated);
   const recordSearchQuery = useSettingsStore((s) => s.recordSearchQuery);
   const searchSuggestionsEnabled = useSettingsStore((s) => s.searchSuggestionsEnabled);
   const searchHashtagsEnabled = useSettingsStore((s) => s.searchHashtagsEnabled);
@@ -427,6 +435,12 @@ export default function FoldersTab() {
             />
           )}
         </>
+      ) : !hydrated ? (
+        // v6.5.1 — Phase B still loading the library: a quiet loader instead
+        // of a false "empty library" flash.
+        <View style={styles.bootLoader}>
+          <ActivityIndicator color={colors.textSecondary} />
+        </View>
       ) : isEmpty ? (
         <ScrollView
           contentContainerStyle={styles.emptyWrap}
@@ -443,8 +457,12 @@ export default function FoldersTab() {
           contentContainerStyle={styles.gridWrap}
           refreshControl={refreshControl}
         >
-          {/* v6.5 — «مجلداتي»: the user-created folder cards, horizontal. */}
-          <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
+          {/* v6.5 — «مجلداتي»: the user-created folder cards, horizontal.
+              Gated on the folder store's hydrate so the empty-hint never
+              flashes during the background boot phase. */}
+          {userFoldersHydrated ? (
+            <>
+              <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -479,6 +497,8 @@ export default function FoldersTab() {
               ))
             )}
           </ScrollView>
+            </>
+          ) : null}
 
           <View style={styles.grid}>
             {visibleFolders.map((entry) => (
@@ -690,6 +710,12 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
     textAlign: 'center',
     marginTop: spacing.xxl,
+  },
+  /** v6.5.1 — Phase-B loading state (the library hydrates after boot). */
+  bootLoader: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   gridWrap: {
     padding: spacing.lg,

@@ -120,7 +120,14 @@ function FeedScreenInner({
   // have staged an EXPLICITLY ORDERED queue (search results / folder grid
   // snapshot); consuming it is one-shot, so a remount after state restore
   // cleanly falls back to the scope-based queue.
+  // v6.5.1 — WAIT for the library hydrate first: with the two-phase boot
+  // (v6.5.1) the feed can mount while Phase B is still loading the library,
+  // and openFeed snapshots the videos map at CALL time — an early call
+  // would freeze an EMPTY queue that never refills.
   useEffect(() => {
+    if (!hydrated) {
+      return undefined;
+    }
     store.getState().openFeed({
       scope,
       folderId,
@@ -133,7 +140,7 @@ function FeedScreenInner({
       players.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hydrated]);
 
   // Pause when this screen loses focus (tab switch / route pushed on top);
   // resume only if it was playing before. Keep-awake follows playback state.
