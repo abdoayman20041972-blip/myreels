@@ -33,7 +33,7 @@ import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
 import { hapticLight, hapticSuccess } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
-import { BottomScrim } from '@/ui/Scrim';
+import { BottomScrim, TopScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
@@ -644,6 +644,10 @@ export const VideoItem = memo(function VideoItem({
 
       {!cleanMode && !hasError ? (
         <>
+          {/* v6.7 — top scrim: keeps the mute/speed chips readable on bright
+              skies; sits UNDER the TopBar like BottomScrim sits under the
+              info block. */}
+          <TopScrim />
           <TopBar
             playbackRate={effectiveRate}
             muted={muted}

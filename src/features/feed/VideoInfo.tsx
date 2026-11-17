@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
+import { displayVideoName } from '@/domain/displayName';
 import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/theme';
 
 /**
@@ -18,6 +19,12 @@ import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/them
  * "هذا الفيديو خاص بالتطبيق" (file inside the app sandbox, invisible to
  * every other app, still plays here). Same pill height as the folder chip,
  * so the rail alignment reports stay valid.
+ *
+ * v6.7 — the raw filename is now a QUIET secondary line, not a bold
+ * headline: 13px semiBold (was 15 bold), ONE line with a MIDDLE ellipsis
+ * ("video-179…9676" instead of a wrapped two-line dump) and the technical
+ * extension stripped via displayVideoName — the name reads as a caption,
+ * not a log entry.
  */
 type VideoInfoProps = {
   folderName: string | null;
@@ -75,8 +82,8 @@ export function VideoInfo({
         </View>
       ) : null}
       {showFilename ? (
-        <Text numberOfLines={2} style={styles.filename}>
-          {filename}
+        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.filename}>
+          {displayVideoName(filename)}
         </Text>
       ) : null}
       {/* Chip absence must also be reported (e.g. folder name missing). */}
@@ -139,8 +146,9 @@ const styles = StyleSheet.create({
   },
   filename: {
     color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: 15,
+    // v6.7 — quieter caption: smaller, lighter, single line, middle-ellipsis.
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,

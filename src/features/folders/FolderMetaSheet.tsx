@@ -10,7 +10,7 @@ import {
   sanitizeUserFolderName,
   type UserFolderIcon,
 } from '@/domain/userFolders';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
  * v6.5 — the folder NAME + ICON form («سمِّ المجلد واختر أيقونته»).
@@ -192,7 +192,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    // v6.7 — the create/rename submit wears the brand violet like every
+    // primary CTA in the folder flows.
+    backgroundColor: brandViolet,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -23,7 +23,7 @@ import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { withAlpha } from '@/ui/theme';
-import { absoluteFill, brandGradient, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { absoluteFill, brandGradient, brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * v2.1 — full-screen lock overlay.
@@ -544,8 +544,10 @@ const styles = StyleSheet.create({
   },
   /** v6.1 — the CONFIRM key: accent-filled only when it can fire. */
   keyConfirm: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    // v6.7 — the ACTIVE confirm key wears the brand violet (the one
+    // activation color), matching every switch track and primary CTA.
+    backgroundColor: brandViolet,
+    borderColor: brandViolet,
   },
   /** v6.1 — the disabled look for the confirm key. */
   keyGhost: {

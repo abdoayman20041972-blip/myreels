@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, radius, spacing } from '@/ui/theme';
 
 /**
  * v2.1 — one settings row: an accent-tinted icon tile at the START, then the
@@ -20,6 +20,14 @@ import { colors, fonts, radius, spacing } from '@/ui/theme';
  * edge-gesture explanations), and the live-value badge moved UP to the label
  * line so the description below it always takes the FULL row width — the
  * «مكتوم» badge used to squeeze the mute row's hint into a sliver.
+ *
+ * v6.7 — DESIGN-SYSTEM UNIFICATION: (1) every switch's ACTIVE track is the
+ * primary brand violet now, not the row tint — «on» is one color app-wide
+ * instead of a rainbow keyed to each row's icon; (2) `matchHintHeight` pads
+ * a hint-less row with the hint's exact line box (a 16dp spacer + the 3dp
+ * textWrap gap) so its height AND its label's position become identical to
+ * the hinted rows around it (a bare label otherwise centers in the 68dp row
+ * and reads as a shorter, misaligned row).
  *
  * Variants:
  * - switch: static row + trailing Switch
@@ -43,6 +51,9 @@ type SettingRowProps = {
   valueText?: string;
   /** Omit the divider below (last row in a card). */
   last?: boolean;
+  /** v6.7 — pad a hint-less row to the exact height/label position of a
+   * hinted row, for rows that sit among hinted siblings in one card. */
+  matchHintHeight?: boolean;
   /** Tests find rows by label — keep it stable. */
   testID?: string;
 };
@@ -59,6 +70,7 @@ export function SettingRow({
   tint,
   valueText,
   last = false,
+  matchHintHeight = false,
   testID,
 }: SettingRowProps): React.JSX.Element {
   const accent = useAccent();
@@ -86,13 +98,22 @@ export function SettingRow({
             </View>
           ) : null}
         </View>
-        {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+        {hint ? (
+          <Text style={styles.hint}>{hint}</Text>
+        ) : matchHintHeight ? (
+          // v6.7 — invisible spacer with the hint's exact line box: keeps a
+          // hint-less row the same height as its hinted siblings and pins its
+          // label to the same top offset instead of centering it.
+          <View style={styles.hintSpacer} />
+        ) : null}
       </View>
       {variant === 'switch' ? (
         <Switch
           value={value ?? false}
           onValueChange={onValueChange}
-          trackColor={{ false: colors.disabled, true: hue }}
+          // v6.7 — ONE active color: the primary brand violet, regardless of
+          // the row's icon tint (the per-row rainbow read as inconsistent).
+          trackColor={{ false: colors.disabled, true: brandViolet }}
           thumbColor={colors.text}
         />
       ) : null}
@@ -166,6 +187,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 12,
     lineHeight: 16,
+  },
+  /** v6.7 — mirrors the hint's forced line box (16dp) for matchHintHeight. */
+  hintSpacer: {
+    height: 16,
   },
   valueBadge: {
     borderRadius: radius.pill,

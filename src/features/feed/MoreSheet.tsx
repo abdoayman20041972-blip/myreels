@@ -5,7 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
 import { formatDateArabic } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 
@@ -353,7 +353,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: withAlpha(colors.accent, 0.4),
+    // v6.7 — the rename field's focus ring follows the brand violet.
+    borderColor: withAlpha(brandViolet, 0.4),
     paddingHorizontal: spacing.md,
     minHeight: 46,
   },

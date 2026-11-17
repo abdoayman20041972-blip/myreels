@@ -29,6 +29,14 @@ export const colors = {
  * for LinearGradient. */
 export const brandGradient = ['#8B5CF6', '#EC4899', '#F59E0B'] as const;
 
+/** v6.7 — the PRIMARY brand violet (the brand gradient's head): the ONE
+ * color every ACTIVE/SELECTED state wears — switch tracks, confirm keys and
+ * the primary CTAs (التالي / إنشاء / تأكيد). Before this token each row
+ * tinted its own switch and every CTA defaulted to the red accent, so "on"
+ * never read as one color. The user's ACCENT choice (hearts, focus rings)
+ * is a separate axis and keeps using useAccent(). */
+export const brandViolet = '#8B5CF6';
+
 /** v6.2 — per-section tints (iOS-settings style): settings groups, stat
  * cards and the stats screen each own a hue so the app stops being a wall
  * of one accent color. Values are hex so withAlpha() can tint with them. */

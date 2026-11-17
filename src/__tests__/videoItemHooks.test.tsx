@@ -61,7 +61,7 @@ jest.mock('../features/feed/ProgressBar', () => ({ ProgressBar: () => null }));
 jest.mock('../features/feed/ErrorCard', () => ({ ErrorCard: () => null }));
 jest.mock('../features/feed/useWatchTracker', () => ({ useWatchTracker: () => {} }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
-jest.mock('../ui/Scrim', () => ({ BottomScrim: () => null }));
+jest.mock('../ui/Scrim', () => ({ BottomScrim: () => null, TopScrim: () => null }));
 jest.mock('../ui/haptics', () => ({
   hapticLight: jest.fn(),
   hapticSelect: jest.fn(),

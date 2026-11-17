@@ -10,7 +10,7 @@ import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** What the sheet is being used for (mirrors PasswordPromptMode). */
 export type PinPadMode = 'verify' | 'set' | 'change' | 'remove';
@@ -434,8 +434,10 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.94 }],
   },
   keyConfirm: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
+    // v6.7 — the ACTIVE confirm key wears the brand violet (the one
+    // activation color), matching every switch track and primary CTA.
+    backgroundColor: brandViolet,
+    borderColor: brandViolet,
   },
   keyGhost: {
     backgroundColor: 'rgba(255,255,255,0.04)',

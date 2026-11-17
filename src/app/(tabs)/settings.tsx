@@ -99,6 +99,11 @@ export default function SettingsTab() {
           colors={['rgba(7,7,12,0.42)', 'rgba(7,7,12,0.16)', 'rgba(7,7,12,0.72)']}
           style={StyleSheet.absoluteFill}
         />
+        {/* v6.7 — BALANCED HERO: the [mark + name] group is CENTERED as one
+            unit, the version chip centers on the title's own axis (directly
+            under «My Reels», not flush against the card edge), and the R mark
+            shrank 58→46dp at 0.92 opacity so the name — not the glyph —
+            leads the card. */}
         <View style={styles.heroRow}>
           <Image
             source={require('@/assets/images/splash-icon.png')}
@@ -307,18 +312,26 @@ const styles = StyleSheet.create({
   heroRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    // v6.7 — the mark + name group centers as a whole: a balanced,
+    // symmetric hero instead of everything hugging the start edge.
+    justifyContent: 'center',
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.lg,
   },
   heroMark: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
+    // v6.7 — 58→46dp, softer corner, a hair less opaque: the R reads as
+    // the quiet brand mark beside the name, not a co-title.
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    opacity: 0.92,
   },
   heroText: {
-    flex: 1,
+    // v6.7 — no flex:1 (the group centers) and children CENTER on one
+    // axis: the version chip lands exactly under the «My Reels» title.
+    alignItems: 'center',
     gap: 6,
   },
   heroTitle: {
@@ -326,9 +339,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 27,
     letterSpacing: 0.2,
+    textAlign: 'center',
   },
   versionChip: {
-    alignSelf: 'flex-start',
     backgroundColor: 'rgba(7,7,12,0.45)',
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,

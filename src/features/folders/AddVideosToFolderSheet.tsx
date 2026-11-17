@@ -9,7 +9,7 @@ import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 import { matchesQuery } from '@/domain/search';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
@@ -256,7 +256,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     minHeight: 46,
     borderRadius: radius.pill,
-    backgroundColor: colors.accent,
+    // v6.7 — the primary CTA wears the brand violet, not the red accent.
+    backgroundColor: brandViolet,
     paddingHorizontal: spacing.xl,
   },
   nextDisabled: {

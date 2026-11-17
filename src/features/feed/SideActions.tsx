@@ -182,7 +182,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    // v6.7 — 0.35 → 0.45: the rail's upper buttons sit above the bottom
+    // scrim on bright footage; a deeper chip keeps the glyph readable there.
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

@@ -120,7 +120,7 @@ export function AppearanceGroup(): React.JSX.Element {
       {/* ── الألوان ─────────────────────────────────────────────────────── */}
       <SubHeader label={strings.appearanceColorsSection} />
       <SettingRow icon="color-palette"
-        tint={tints.pink} label={strings.accentColor} variant="info" last />
+        tint={tints.pink} label={strings.accentColor} variant="info" matchHintHeight last />
       <ColorSwatches selected={accentColor} onSelect={(hex) => void setAccentColor(hex)} />
 
       {/* ── الأيقونات ───────────────────────────────────────────────────── */}
@@ -226,8 +226,11 @@ export function AppearanceGroup(): React.JSX.Element {
         value={showFilename}
         onValueChange={(next) => void setShowFilename(next)}
       />
+      {/* v6.7 — matchHintHeight: no hint of its own, but padded to the
+          exact height/label offset of the hinted switch rows above, so the
+          «عناصر الواجهة» section reads as one even rhythm. */}
       <SettingRow icon="reorder-four"
-        tint={tints.amber} label={strings.progressThickness} variant="info" last />
+        tint={tints.amber} label={strings.progressThickness} variant="info" matchHintHeight last />
       <SegmentedControl
         options={THICKNESS_OPTIONS}
         selected={progressThickness}

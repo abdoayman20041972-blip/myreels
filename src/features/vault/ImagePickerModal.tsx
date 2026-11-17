@@ -15,7 +15,7 @@ import { openSystemSettings } from '@/services/permissions';
 import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import type { PhotoPickAsset } from '@/services/mediaVault';
 
 /**
@@ -380,7 +380,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.accent,
+    // v6.7 — the confirm CTA wears the brand violet like every primary CTA.
+    backgroundColor: brandViolet,
     borderRadius: radius.pill,
     minHeight: 52,
     paddingHorizontal: spacing.xl,
