@@ -25,6 +25,10 @@ import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/them
  * ("video-179…9676" instead of a wrapped two-line dump) and the technical
  * extension stripped via displayVideoName — the name reads as a caption,
  * not a log entry.
+ *
+ * v6.8 — the whole block rides higher (infoBottomInset 30) so the chips and
+ * the name keep a clear band above the progress bar; the filename drops to
+ * a dimmer 12px secondary caption.
  */
 type VideoInfoProps = {
   folderName: string | null;
@@ -145,10 +149,12 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   filename: {
-    color: colors.text,
-    // v6.7 — quieter caption: smaller, lighter, single line, middle-ellipsis.
+    // v6.8 — 12px at 88% white: a quiet technical caption under the chips,
+    // never competing with the folder badge (the v6.7 pass shrank it from
+    // the old 15px bold headline; this finishes the demotion).
+    color: 'rgba(255,255,255,0.88)',
     fontFamily: fonts.semiBold,
-    fontSize: 13,
+    fontSize: 12,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,

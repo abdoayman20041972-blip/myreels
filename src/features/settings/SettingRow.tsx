@@ -29,6 +29,12 @@ import { brandViolet, colors, fonts, radius, spacing } from '@/ui/theme';
  * the hinted rows around it (a bare label otherwise centers in the 68dp row
  * and reads as a shorter, misaligned row).
  *
+ * v6.8 — DESTRUCTIVE ISOLATION: every `danger` row is fenced off with a
+ * FULL-WIDTH divider ABOVE it (the row before it usually omits its own
+ * divider as `last`), so «إزالة كلمة السر» / «إعادة تعيين سجل المشاهدة»
+ * read as their own zone — the same treatment the video More-sheet gives
+ * «حذف من الجهاز».
+ *
  * Variants:
  * - switch: static row + trailing Switch
  * - action: whole row pressable + trailing chevron
@@ -128,6 +134,9 @@ export function SettingRow({
 
   return (
     <View>
+      {/* v6.8 — a danger row opens its own fenced-off zone: the divider
+          spans the card's full width so the isolation is unmistakable. */}
+      {variant === 'danger' ? <View style={styles.topDivider} /> : null}
       {pressable ? (
         <Pressable
           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
@@ -159,13 +168,6 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     backgroundColor: colors.raised,
-  },
-  tile: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   textWrap: {
     flex: 1,
@@ -206,5 +208,10 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
     marginStart: 68,
+  },
+  /** v6.8 — full-width divider ABOVE a danger row (the isolation fence). */
+  topDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderStrong,
   },
 });

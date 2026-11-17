@@ -121,8 +121,11 @@ export const feedLayout = {
   bottomBarClearance: 40,
   /** v2.3.2: the info block's bottom edge — a short hop above the progress
    *  bar (bar padding 8 + bar height ~3 + small gap), replacing the old
-   *  bottomBarClearance+12 which left a visibly large gap. */
-  infoBottomInset: 20,
+   *  bottomBarClearance+12 which left a visibly large gap.
+   *  v6.8 — 20 → 30: the progress bar moved down (its wrap now clears the
+   *  docked tab bar by 14dp), so the chips + filename need the same lift to
+   *  keep a comfortable band between the caption block and the bar. */
+  infoBottomInset: 30,
   /** v2.1: width of the side action column (labels need room). */
   actionsWidth: 64,
   /** v2.2: label box width — wider than the 64dp column so long labels

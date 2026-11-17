@@ -133,12 +133,17 @@ export function AppearanceGroup(): React.JSX.Element {
         variant="info"
       />
       {/* Live preview: the sample glyphs render in the CURRENTLY selected
-          shape, so the row itself changes as the user tries options. */}
+          shape, so the row itself changes as the user tries options.
+          v6.8 — the «معاينة» label pairs with a live EYE glyph, marking the
+          strip as an interactive mirror of the current choice. */}
       <View style={styles.iconPreviewRow} pointerEvents="none">
         {ICON_PREVIEW_NAMES.map((name) => (
           <Icon key={name} name={name} size={24} />
         ))}
-        <Text style={styles.iconPreviewLabel}>{strings.iconPreviewRow}</Text>
+        <View style={styles.iconPreviewLabelRow}>
+          <Icon name="eye-outline" size={13} color={colors.textSecondary} />
+          <Text style={styles.iconPreviewLabel}>{strings.iconPreviewRow}</Text>
+        </View>
       </View>
       <SegmentedControl
         options={ICON_STYLE_OPTIONS}
@@ -257,6 +262,12 @@ const styles = StyleSheet.create({
   iconPreviewLabel: {
     fontSize: 12,
     opacity: 0.6,
+  },
+  /** v6.8 — the eye glyph + «معاينة» travel together as one unit. */
+  iconPreviewLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   /** v6.5 — the live chip-shape preview strip. */
   chipPreviewRow: {

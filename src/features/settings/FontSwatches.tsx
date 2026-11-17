@@ -12,6 +12,10 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
  * services/appFonts), so the choice is a live preview, not a blind label.
  * Selecting a chip swaps the app-wide font immediately (the canonical family
  * names are re-registered with the winner's files).
+ *
+ * v6.8 — the selected chip's ✓ rides 6dp above the chip's bottom edge
+ * (centered, absolutely positioned) instead of trailing the label in the
+ * flow, where it sat glued to the border.
  */
 
 const LABELS: Record<FontFamilyId, string> = {
@@ -67,7 +71,12 @@ export function FontSwatches({
               {LABELS[id]}
             </Text>
             {isSelected ? (
-              <Icon name="checkmark" size={14} color="#FFFFFF" />
+              /* v6.8 — the check floats clear of the bottom edge (raised
+                 6dp above its old resting spot) instead of trailing the
+                 label inside the flow. */
+              <View style={styles.checkWrap} pointerEvents="none">
+                <Icon name="checkmark" size={14} color="#FFFFFF" />
+              </View>
             ) : null}
           </Pressable>
         );
@@ -114,5 +123,13 @@ const styles = StyleSheet.create({
   labelSelected: {
     color: '#FFFFFF',
     fontFamily: fonts.semiBold,
+  },
+  /** v6.8 — the selected chip's checkmark: lifted 6dp off the bottom edge. */
+  checkWrap: {
+    position: 'absolute',
+    bottom: 14,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
 });

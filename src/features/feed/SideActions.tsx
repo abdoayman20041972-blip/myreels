@@ -23,6 +23,12 @@ import { hapticLight } from '@/ui/haptics';
  * v2.2 — labels are one-line, centered under their icon: the label box is
  * wider than the 64dp column (actionsLabelWidth) so «إخفاء الواجهة» no
  * longer wraps into two staggered lines — it stays exactly under the eye.
+ *
+ * v6.8 — RAIL DISCIPLINE: (1) with the fullscreen action mounted the column
+ * runs SIX buttons — the vertical gap drops 14→8 for that tall variant so
+ * the rail stops reaching toward mid-screen; (2) every circle gains a
+ * hairline border (matching the TopBar chips), so the glyphs read as framed
+ * BUTTONS instead of blending into bright footage like watermarks.
  */
 type SideActionsProps = {
   liked: boolean;
@@ -81,6 +87,9 @@ export function SideActions({
   const showLabels = useSettingsStore((s) => s.showActionLabels);
   const accent = useAccent();
   const scale = useRef(new Animated.Value(1)).current;
+  // v6.8 — the 6-button variant (fullscreen mounted for landscape videos)
+  // tightens its rhythm so the column never stretches toward mid-screen.
+  const columnGap = onFullscreen ? 8 : 14;
 
   useEffect(() => {
     Animated.sequence([
@@ -92,7 +101,7 @@ export function SideActions({
   const likeLabel = liked ? strings.actionLiked : strings.actionLike;
 
   return (
-    <View style={[styles.column, { bottom: bottomOffset }]}>
+    <View style={[styles.column, { bottom: bottomOffset, gap: columnGap }]}>
       <Pressable
         onPress={() => {
           hapticLight();
@@ -170,7 +179,7 @@ const styles = StyleSheet.create({
   column: {
     position: 'absolute',
     end: spacing.md,
-    gap: 14,
+    gap: 14, // overridden inline by the 6-button variant (v6.8)
     alignItems: 'center',
     width: feedLayout.actionsWidth,
   },
@@ -185,6 +194,10 @@ const styles = StyleSheet.create({
     // v6.7 — 0.35 → 0.45: the rail's upper buttons sit above the bottom
     // scrim on bright footage; a deeper chip keeps the glyph readable there.
     backgroundColor: 'rgba(0,0,0,0.45)',
+    // v6.8 — a light frame (same treatment as the TopBar chips): the glyph
+    // reads as a tappable button, not a watermark floating on the video.
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.20)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

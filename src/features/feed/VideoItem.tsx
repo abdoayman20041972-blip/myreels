@@ -734,6 +734,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: spacing.md,
-    paddingBottom: 8,
+    // v6.8 — 8 → 14: a deliberate safety margin between the draggable bar
+    // and the docked tab bar's top edge, so a thumb aiming at the bar's
+    // bottom end can't slip onto a tab (the user-specified 12–16dp band).
+    paddingBottom: 14,
   },
 });

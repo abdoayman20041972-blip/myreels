@@ -98,7 +98,9 @@ export function DataGroup(): React.JSX.Element {
       <SettingsSection title={strings.resetWatch}>
         <SettingRow
           icon="time-outline"
-          tint={tints.violet}
+          /* v6.8 — the destructive red joins the icon (it wore the violet
+             tint while the label read red — half a warning). */
+          tint={tints.red}
           label={strings.resetWatch}
           variant="danger"
           onPress={confirmReset}

@@ -6,7 +6,7 @@ import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
  * does not re-export its BottomTabBarProps publicly). It carries state /
@@ -15,17 +15,20 @@ type TabBarFn = NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>;
 type CustomTabBarProps = Parameters<TabBarFn>[0];
 
 /**
- * Tab bar — v6.2 RADICAL REDESIGN.
+ * Tab bar — v6.8 EDGE-TO-EDGE MERGE.
  *
- * v3.6 made the active tab a soft pill inside a full-width bar. v6.2 floats
- * the whole bar: it detaches from the screen edges (12dp margins, 26dp
- * radius, the signature soft shadow) and sits ABOVE the content, so the
- * reels run edge-to-edge underneath it. The active tab keeps the accent
- * pill but grows a brighter tint fill; the unseen badge rides the icon's
- * corner. Same FIXED inset-aware height as always — the bar never jumps.
+ * v6.2 floated the bar (pill + margins) — which left the gesture-bar zone
+ * below it reading as a SECOND, separate black strip stacked under the app's
+ * own bar. v6.8 docks ONE continuous surface: full-width, hairline top edge,
+ * its background running from the icons straight through the system gesture
+ * area to the physical bottom of the screen — no layer under it, no seam.
+ * RN 0.88 enforces Android edge-to-edge (the system nav bar renders
+ * transparent over the app), so the bottom inset the bar reserves is exactly
+ * the gesture-indicator zone; the icons/labels sit above it via paddingBottom
+ * and the FIXED content height keeps every tab identical.
  */
 
-const BAR_CONTENT_HEIGHT = 62;
+const BAR_CONTENT_HEIGHT = 60;
 
 function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBarProps) {
   const accent = useAccent();
@@ -34,7 +37,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
 
   return (
     <View style={[styles.bar, { height: BAR_CONTENT_HEIGHT + insets.bottom }]}>
-      <View style={[styles.row, { paddingBottom: insets.bottom + 10 }]}>
+      <View style={[styles.row, { paddingBottom: insets.bottom + 8 }]}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
           const focused = state.index === index;
@@ -98,23 +101,20 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
 }
 
 const styles = StyleSheet.create({
-  /** v6.2 — the FLOATING pill: detached from the edges, 26dp radius, the
-   *  signature soft shadow — but still IN FLOW so no screen content is
-   *  ever covered (the feed's bottom overlays keep their clearance). */
+  /** v6.8 — the DOCKED MERGED bar: one full-width surface from the tabs
+   *  through the gesture zone to the screen's bottom edge (edge-to-edge),
+   *  with a hairline top edge instead of the old floating pill's margins —
+   *  nothing renders "under" it anymore. */
   bar: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.08)',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    marginHorizontal: spacing.md,
-    paddingTop: 10,
-    borderRadius: 26,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.08)',
-    backgroundColor: 'rgba(14,14,20,0.94)',
-    paddingHorizontal: 6,
-    ...softShadow,
+    paddingTop: 8,
+    paddingHorizontal: spacing.sm,
   },
   tab: {
     flex: 1,
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 4,
     borderWidth: 2,
-    borderColor: 'rgba(14,14,20,0.94)',
+    borderColor: colors.surface, // v6.8 — the ring matches the docked bar's fill
     alignItems: 'center',
     justifyContent: 'center',
   },

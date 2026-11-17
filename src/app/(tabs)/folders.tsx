@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
@@ -283,29 +284,41 @@ export default function FoldersTab() {
             </Text>
           </View>
         </View>
+        {/* v6.8 — the scanning indicator moved INTO the header as a compact
+            pill between the title and the «+»: the bar below keeps a FIXED
+            height, so a background scan never pushes the search field down
+            (the old text-for-button swap also hid «+» mid-scan). */}
         {syncing ? (
-          <Text style={styles.syncingText}>
-            {strings.rescaning} {syncProgress != null ? `(${syncProgress})` : ''}
-          </Text>
-        ) : (
-          /* v6.5 — «+»: create a user folder (the whole flow starts with
-             the video picker: every app video + a search bar). */
-          <Pressable
-            style={({ pressed }) => [
-              styles.createButton,
-              pressed && { backgroundColor: withAlpha(accent, 0.22) },
-            ]}
-            onPress={() => setCreateSheetVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel={strings.a11yCreateFolder}
-          >
-            <Icon name="add" size={22} color={accent} />
-          </Pressable>
-        )}
+          <View style={styles.scanPill} pointerEvents="none">
+            <ActivityIndicator size="small" color={accent} />
+            <Text style={styles.scanPillText} numberOfLines={1}>
+              {strings.rescaning}
+              {syncProgress != null ? ` (${syncProgress})` : ''}
+            </Text>
+          </View>
+        ) : null}
+        {/* v6.5 — «+»: create a user folder (the whole flow starts with
+            the video picker: every app video + a search bar).
+            v6.8 — ALWAYS mounted: a scan used to swap it out for its own
+            status text, leaving no way to create a folder mid-scan. */}
+        <Pressable
+          style={({ pressed }) => [
+            styles.createButton,
+            pressed && { backgroundColor: withAlpha(accent, 0.22) },
+          ]}
+          onPress={() => setCreateSheetVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel={strings.a11yCreateFolder}
+        >
+          <Icon name="add" size={22} color={accent} />
+        </Pressable>
       </View>
-      {/* Scan progress (Phase 3): indeterminate bar under the header; the
-          text above carries the live found-count. */}
-      <SyncProgressBar style={styles.syncBar} />
+      {/* Scan progress (Phase 3): indeterminate bar inside a FIXED-height
+          host — appearing/disappearing can no longer shift the layout below
+          (v6.8). The header pill above carries the live status text. */}
+      <View style={styles.syncBarHost} pointerEvents="none">
+        <SyncProgressBar />
+      </View>
 
       {/* v3.2 — gallery-leak warning + one-tap fix (exposed originals of
           private videos that an older build failed to delete). */}
@@ -366,60 +379,72 @@ export default function FoldersTab() {
           minHeight + centering pins a capsule row that neither stretches
           nor clips. */}
       {typingSuggestions.length > 0 || idleChips.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chipsRow}
-          keyboardShouldPersistTaps="handled"
-        >
-          {typingSuggestions.length > 0
-            ? typingSuggestions.map((token) => (
-                <Pressable
-                  key={`sug-${token}`}
-                  style={[styles.chip, styles.chipSuggestion]}
-                  onPress={() => {
-                    setQuery(token);
-                    void recordSearchQuery(token);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={strings.a11ySuggestionChip}
-                >
-                  <Icon name="search" size={13} color={accent} />
-                  <Text style={[styles.chipText, { color: accent }]} numberOfLines={1}>
-                    {token}
-                  </Text>
-                </Pressable>
-              ))
-            : idleChips.map((entry, i) => {
-                const isRecent = i < searchHistory.length;
-                return (
+        <View style={styles.chipsHost}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipsScroll}
+            contentContainerStyle={styles.chipsRow}
+            keyboardShouldPersistTaps="handled"
+          >
+            {typingSuggestions.length > 0
+              ? typingSuggestions.map((token) => (
                   <Pressable
-                    key={`tag-${entry}`}
-                    style={styles.chip}
+                    key={`sug-${token}`}
+                    style={[styles.chip, styles.chipSuggestion]}
                     onPress={() => {
-                      setQuery(entry);
-                      if (!isRecent) {
-                        void recordSearchQuery(entry);
-                      }
+                      setQuery(token);
+                      void recordSearchQuery(token);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={
-                      isRecent ? strings.a11yRecentChip : strings.a11ySuggestionChip
-                    }
+                    accessibilityLabel={strings.a11ySuggestionChip}
                   >
-                    <Icon
-                      name={isRecent ? 'time-outline' : 'pricetag-outline'}
-                      size={13}
-                      color={colors.textSecondary}
-                    />
-                    <Text style={styles.chipText} numberOfLines={1}>
-                      {entry}
+                    <Icon name="search" size={13} color={accent} />
+                    <Text style={[styles.chipText, { color: accent }]} numberOfLines={1}>
+                      {token}
                     </Text>
                   </Pressable>
-                );
-              })}
-        </ScrollView>
+                ))
+              : idleChips.map((entry, i) => {
+                  const isRecent = i < searchHistory.length;
+                  return (
+                    <Pressable
+                      key={`tag-${entry}`}
+                      style={styles.chip}
+                      onPress={() => {
+                        setQuery(entry);
+                        if (!isRecent) {
+                          void recordSearchQuery(entry);
+                        }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        isRecent ? strings.a11yRecentChip : strings.a11ySuggestionChip
+                      }
+                    >
+                      <Icon
+                        name={isRecent ? 'time-outline' : 'pricetag-outline'}
+                        size={13}
+                        color={colors.textSecondary}
+                      />
+                      <Text style={styles.chipText} numberOfLines={1}>
+                        {entry}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+          </ScrollView>
+          {/* v6.8 — a horizontal fade at the LEFT edge (the far end of an
+              RTL horizontal scroller) signals that the row keeps going;
+              fully transparent when idle chips are absent. */}
+          <LinearGradient
+            colors={['#07070C', 'rgba(7,7,12,0)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.chipsFade}
+            pointerEvents="none"
+          />
+        </View>
       ) : null}
 
       {searchResults ? (
@@ -465,21 +490,20 @@ export default function FoldersTab() {
           contentContainerStyle={styles.gridWrap}
           refreshControl={refreshControl}
         >
-          {/* v6.5 — «مجلداتي»: the user-created folder cards, horizontal.
+          {/* v6.5 — «مجلداتي»: the user-created folder cards.
               Gated on the folder store's hydrate so the section never
               flashes during the background boot phase.
               v6.6 — THUMB-ZONE CREATE CARD: «مجلد جديد +» rides at the START
               of the row (dashed accent border), so creating a folder is a
               one-tap reach instead of the far-top «+» — the old empty-state
-              hint pointing at that button is retired with it. */}
+              hint pointing at that button is retired with it.
+              v6.8 — the section joined the SAME 2-column grid as the folder
+              cards below (it was a horizontal carousel whose second half
+              sat empty); the cards mirror FolderCard's silhouette. */}
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.myFoldersRow}
-              >
+              <View style={styles.myFoldersGrid}>
                 <Pressable
                   style={({ pressed }) => [
                     styles.myFolderCard,
@@ -491,16 +515,14 @@ export default function FoldersTab() {
                   accessibilityLabel={strings.a11yCreateFolder}
                 >
                   <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                    <Icon name="add" size={18} color={accent} />
+                    <Icon name="add" size={20} color={accent} />
                   </View>
-                  <View style={styles.myFolderInfo}>
-                    <Text style={styles.myFolderName} numberOfLines={1}>
-                      {strings.createFolderTitle}
-                    </Text>
-                    <Text style={styles.myFolderCount} numberOfLines={1}>
-                      {strings.myFoldersCreateCardHint}
-                    </Text>
-                  </View>
+                  <Text style={styles.myFolderName} numberOfLines={1}>
+                    {strings.createFolderTitle}
+                  </Text>
+                  <Text style={styles.myFolderCount} numberOfLines={1}>
+                    {strings.myFoldersCreateCardHint}
+                  </Text>
                 </Pressable>
                 {userFolderCards.map(({ folder, count }) => (
                   <Pressable
@@ -514,19 +536,17 @@ export default function FoldersTab() {
                     accessibilityLabel={folder.name}
                   >
                     <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                      <Icon name={folder.icon as IconName} size={18} color={accent} />
+                      <Icon name={folder.icon as IconName} size={20} color={accent} />
                     </View>
-                    <View style={styles.myFolderInfo}>
-                      <Text style={styles.myFolderName} numberOfLines={1}>
-                        {folder.name}
-                      </Text>
-                      <Text style={styles.myFolderCount}>
-                        {pluralizeCount(count, strings.videosCountForms)}
-                      </Text>
-                    </View>
+                    <Text style={styles.myFolderName} numberOfLines={1}>
+                      {folder.name}
+                    </Text>
+                    <Text style={styles.myFolderCount} numberOfLines={1}>
+                      {pluralizeCount(count, strings.videosCountForms)}
+                    </Text>
                   </Pressable>
                 ))}
-              </ScrollView>
+              </View>
             </>
           ) : null}
 
@@ -611,10 +631,33 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },
-  syncingText: {
+  /** v6.8 — FIXED-height host for the sync progress bar: the bar mounts
+   *  only while scanning, but the reserved band never collapses, so the
+   *  search field below cannot shift (the layout-shift complaint). */
+  syncBarHost: {
+    height: 10,
+    marginHorizontal: spacing.lg,
+    overflow: 'hidden',
+  },
+  /** v6.8 — the compact scanning pill in the header: appears BETWEEN the
+   *  title block and the «+» (both pinned by space-between), so it never
+   *  moves the create button and adds no vertical space of its own. */
+  scanPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 5,
+    maxWidth: 190,
+  },
+  scanPillText: {
     color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
   },
   /** v6.5 — the header's «+» create-folder button. */
   createButton: {
@@ -627,11 +670,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   /** v6.5.2 — the chips strip itself: compact (wrap_content ≥ 44dp),
-   *  never allowed to grow into the content area below. */
-  chipsScroll: {
+   *  never allowed to grow into the content area below.
+   *  v6.8 — wrapped in a HOST View so the left-edge fade can overlay it. */
+  chipsHost: {
     minHeight: 44,
     flexGrow: 0,
     marginBottom: spacing.sm,
+  },
+  chipsScroll: {
+    minHeight: 44,
+    flexGrow: 0,
+  },
+  /** v6.8 — the left-edge fade (RTL's "more that way" end): 26dp of
+   *  background-colored gradient over the strip's far edge. */
+  chipsFade: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 26,
   },
   /** v6.5 — the suggestion/hashtag chip row under the search bar.
    *  v6.5.2 — `alignItems: 'center'` replaces the stretch default (the
@@ -662,17 +719,27 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    // v6.8 — true vertical centering inside the capsule: Cairo's tall
+    // default line box (≈1.87em) sat the glyph visibly off the 13dp icon;
+    // a pinned line height + no font padding centers both together.
+    lineHeight: 15,
+    includeFontPadding: false,
   },
-  /** v6.5 — «مجلداتي» row. */
+  /** v6.5 — «مجلداتي» section title. */
   myFoldersTitle: {
     color: colors.textSecondary,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
     marginBottom: spacing.sm,
   },
-  myFoldersRow: {
-    gap: spacing.sm,
-    paddingBottom: spacing.md,
+  /** v6.8 — the «مجلداتي» section joined the folder grid: 2 columns, same
+   *  gap rhythm, so the section fills the width instead of a half-empty
+   *  horizontal carousel. */
+  myFoldersGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+    marginBottom: spacing.lg,
   },
   /** v6.6 — the thumb-zone «مجلد جديد +» card: same silhouette as a folder
    *  card but a DASHED accent border — the universal "add" affordance. */
@@ -680,42 +747,39 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderWidth: 1,
   },
+  /** v6.8 — vertical card mirroring FolderCard's silhouette (icon chip,
+   *  name, count) at the same 122dp height and 47.5% cell width. */
   myFolderCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+    width: '47.5%',
+    flexGrow: 1,
     backgroundColor: colors.surface,
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    paddingLeft: spacing.sm,
-    paddingRight: spacing.lg,
-    paddingVertical: spacing.sm,
-    minHeight: 58,
+    padding: spacing.md,
+    height: 122,
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    overflow: 'hidden',
   },
   myFolderIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  myFolderInfo: {
-    gap: 1,
   },
   myFolderName: {
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
-    maxWidth: 130,
+    fontSize: fontSizes.md,
+    alignSelf: 'stretch',
   },
   myFolderCount: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-  },
-  syncBar: {
-    marginHorizontal: spacing.lg,
+    fontSize: fontSizes.sm,
+    alignSelf: 'stretch',
   },
   searchRow: {
     paddingHorizontal: spacing.lg,
@@ -730,7 +794,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     paddingHorizontal: spacing.lg,
-    minHeight: 48,
+    // v6.8 — 48 → 44: a slimmer pill reclaims a row of vertical room so
+    // the hashtag strip beneath it breathes (the compression complaint).
+    minHeight: 44,
   },
   searchInput: {
     flex: 1,

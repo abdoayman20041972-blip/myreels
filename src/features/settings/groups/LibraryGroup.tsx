@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -12,15 +13,23 @@ import { isLibraryVisible } from '@/domain/visibility';
 import { formatDateTimeArabic } from '@/domain/timestamp';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import { strings } from '@/ui/strings.ar';
-import { tints } from '@/ui/theme';
+import { Icon } from '@/ui/Icon';
+import { useAccent, withAlpha } from '@/ui/useAccent';
+import { colors, fonts, fontSizes, radius, spacing, tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: المكتبة (sync progress, counts, stats,
  * rescan, permission status + fixes).
+ *
+ * v6.8 — «إعادة فحص المعرض» graduated from a plain list row to a real
+ * TONAL ACTION BUTTON (accent-tinted fill + border + refresh glyph, live
+ * spinner while the scan runs), so the screen's one prominent action reads
+ * as one.
  */
 export function LibraryGroup(): React.JSX.Element {
   const router = useRouter();
   const showToast = useUiStore((s) => s.showToast);
+  const accent = useAccent();
   const permission = useSettingsStore((s) => s.permission);
 
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
@@ -137,13 +146,32 @@ export function LibraryGroup(): React.JSX.Element {
         variant="action"
         onPress={() => router.push('/comments-history')}
       />
-      <SettingRow
-        icon="sync-outline"
-          tint={tints.blue}
-        label={rescanning ? strings.rescaning : strings.rescan}
-        variant="action"
+      {/* v6.8 — the rescan ACTION as a tonal button: accent-tinted fill +
+          border + refresh glyph (spinner while it runs) — a full-width,
+          comfortable target instead of a plain row among info rows. */}
+      <Pressable
+        style={({ pressed }) => [
+          styles.rescanButton,
+          {
+            backgroundColor: withAlpha(accent, pressed ? 0.2 : 0.12),
+            borderColor: withAlpha(accent, pressed ? 0.55 : 0.4),
+          },
+        ]}
         onPress={() => void rescan()}
-      />
+        disabled={rescanning}
+        accessibilityRole="button"
+        accessibilityLabel={strings.rescan}
+        accessibilityState={{ busy: rescanning }}
+      >
+        {rescanning ? (
+          <ActivityIndicator size="small" color={accent} />
+        ) : (
+          <Icon name="refresh" size={18} color={accent} />
+        )}
+        <Text style={styles.rescanText} numberOfLines={1}>
+          {rescanning ? strings.rescaning : strings.rescan}
+        </Text>
+      </Pressable>
       <SettingRow
         icon={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
         label={permissionLabel}
@@ -171,3 +199,23 @@ export function LibraryGroup(): React.JSX.Element {
     </SettingsSection>
   );
 }
+
+const styles = StyleSheet.create({
+  /** v6.8 — the tonal rescan action button. */
+  rescanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginVertical: spacing.sm,
+    minHeight: 48,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  rescanText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+});

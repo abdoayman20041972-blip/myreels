@@ -141,6 +141,10 @@ export function PrivacyGroup(): React.JSX.Element {
         ) : null}
         {appLockEnabled ? (
           <SegmentedControl
+            /* v6.8 — 2×2 grid: four timeout options in ONE line left each
+               button a cramped touch target; two rows give every option a
+               comfortable 44dp+ target. */
+            columns={2}
             options={LOCK_TIMEOUT_OPTIONS}
             selected={lockTimeoutSec}
             onSelect={(sec) => void setLockTimeoutSec(sec as 0 | 30 | 60 | 300)}
@@ -164,6 +168,9 @@ export function PrivacyGroup(): React.JSX.Element {
             label={strings.appLockPinSetting}
             hint={strings.appLockPinSettingHint}
             variant="action"
+            /* v6.8 — the danger row below opens with its own full-width
+               fence; a second hairline here would stack into a double line. */
+            last={appLockPinHash != null}
             onPress={() => setPinMode('change')}
           />
         )}
