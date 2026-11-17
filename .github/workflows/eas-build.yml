@@ -21,6 +21,10 @@ on:
   schedule:
     - cron: "0 9 1 * *"
 
+# v6.2 — the release step needs write access to create releases.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
