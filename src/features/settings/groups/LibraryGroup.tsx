@@ -10,6 +10,7 @@ import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { isLibraryVisible } from '@/domain/visibility';
 import { formatDateTimeArabic } from '@/domain/timestamp';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { strings } from '@/ui/strings.ar';
 import { tints } from '@/ui/theme';
 
@@ -109,7 +110,7 @@ export function LibraryGroup(): React.JSX.Element {
       <SettingRow
         icon="videocam-outline"
           tint={tints.cyan}
-        label={`${videosCount} ${strings.videosCount}`}
+        label={pluralizeCount(videosCount, strings.videosCountForms)}
         hint={`${strings.lastSync}: ${
           lastSyncAt ? formatDateTimeArabic(lastSyncAt) : strings.never
         }`}
@@ -117,13 +118,13 @@ export function LibraryGroup(): React.JSX.Element {
       <SettingRow
         icon="shield-checkmark-outline"
           tint={tints.green}
-        label={`${appOnlyCount} ${strings.videosCount} — ${strings.appOnlyCountLabel}`}
+        label={`${pluralizeCount(appOnlyCount, strings.videosCountForms)} — ${strings.appOnlyCountLabel}`}
         hint={strings.appOnlyCountHint}
       />
       <SettingRow
         icon="eye-off-outline"
           tint={tints.amber}
-        label={`${hiddenCount} ${strings.videosCount} — ${strings.hiddenCountLabel}`}
+        label={`${pluralizeCount(hiddenCount, strings.videosCountForms)} — ${strings.hiddenCountLabel}`}
         hint={strings.hiddenCountHint}
       />
       <SettingRow icon="stats-chart-outline"
@@ -132,7 +133,7 @@ export function LibraryGroup(): React.JSX.Element {
         icon="chatbubbles-outline"
           tint={tints.pink}
         label={strings.myCommentsRow}
-        hint={`${commentCount} ${strings.myCommentsCountHint} — ${strings.myCommentsHint}`}
+        hint={`${pluralizeCount(commentCount, strings.commentsCountForms)} — ${strings.myCommentsHint}`}
         variant="action"
         onPress={() => router.push('/comments-history')}
       />

@@ -30,6 +30,7 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
+import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
 import { hashtagRow, matchesQuery, suggestTokens } from '@/domain/search';
 import { usableFolderVideoIds } from '@/domain/userFolders';
 import type { VideoRow } from '@/data/types';
@@ -100,7 +101,7 @@ export default function FoldersTab() {
       title: string;
       counts: { total: number; unseen: number };
       variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
-      countUnit?: string;
+      countForms?: CountForms;
     };
     const list: FolderCardEntry[] = [
       {
@@ -122,14 +123,14 @@ export default function FoldersTab() {
         title: strings.vaultImagesTitle,
         counts: { total: vaultImages.length, unseen: 0 },
         variant: 'images',
-        countUnit: strings.vaultImagesUnit,
+        countForms: strings.imagesCountForms,
       },
       {
         id: 'vault-files',
         title: strings.vaultFilesTitle,
         counts: { total: vaultFiles.length, unseen: 0 },
         variant: 'files',
-        countUnit: strings.vaultFilesUnit,
+        countForms: strings.filesCountForms,
       },
     ];
     if (hiddenFolderVisible) {
@@ -278,7 +279,7 @@ export default function FoldersTab() {
           <View style={styles.headerChip}>
             <Icon name="videocam-outline" size={13} color={colors.textSecondary} />
             <Text style={styles.headerChipText}>
-              {totalVisible} {strings.videosCount}
+              {pluralizeCount(totalVisible, strings.videosCountForms)}
             </Text>
           </View>
         </View>
@@ -426,7 +427,7 @@ export default function FoldersTab() {
         // the keyboard-tap policy forward straight into its FlatList.
         <>
           <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]}>
-            {strings.searchResults} · {searchResults.length} {strings.videosCount}
+            {strings.searchResults} · {pluralizeCount(searchResults.length, strings.videosCountForms)}
           </Text>
           {searchResults.length === 0 ? (
             <Text style={styles.searchEmpty}>{strings.searchEmpty}</Text>
@@ -497,7 +498,7 @@ export default function FoldersTab() {
                       {folder.name}
                     </Text>
                     <Text style={styles.myFolderCount}>
-                      {count} {strings.videosCount}
+                      {pluralizeCount(count, strings.videosCountForms)}
                     </Text>
                   </View>
                 </Pressable>
@@ -514,7 +515,7 @@ export default function FoldersTab() {
                   title={entry.title}
                   counts={entry.counts}
                   variant={entry.variant}
-                  countUnit={entry.countUnit}
+                  countForms={entry.countForms}
                   onPress={() => {
                     if (entry.id === PSEUDO_ALL) {
                       // Pseudo folder for the general feed = home tab.

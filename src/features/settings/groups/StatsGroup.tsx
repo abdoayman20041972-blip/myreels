@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { openDatabase } from '@/data/db';
 import { getWatchAggregatesSince, type WatchAggRow } from '@/data/videosRepo';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import {
   buildStats,
   formatWatchDuration,
@@ -131,8 +132,10 @@ export function StatsGroup(): React.JSX.Element {
               </View>
               <View style={styles.videoNumbers}>
                 <Text style={styles.videoTime}>{formatWatchDuration(v.total_ms)}</Text>
+                {/* v6.5.3 — «8 مرات تشغيل» per Arabic number rules instead of
+                    the old glued «8 تشغيل». */}
                 <Text style={styles.videoPlays}>
-                  {strings.statsPlays.replace('%1', String(v.plays))}
+                  {pluralizeCount(v.plays, strings.playsCountForms)}
                 </Text>
               </View>
             </View>
@@ -262,7 +265,9 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.lg,
-    direction: 'ltr',
+    // v6.5.3 — the durations are Arabic now («16 د 54 ث»); RTL lets the
+    // number-then-unit chunks read in their natural Arabic order.
+    direction: 'rtl',
   },
   headlineLabel: {
     color: colors.textSecondary,
@@ -314,7 +319,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
-    direction: 'ltr',
+    direction: 'rtl',
   },
   shareTrack: {
     height: 6,
@@ -364,7 +369,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.sm,
-    direction: 'ltr',
+    direction: 'rtl',
   },
   videoPlays: {
     color: colors.textSecondary,

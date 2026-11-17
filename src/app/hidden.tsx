@@ -6,6 +6,7 @@ import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { isInHiddenFolder } from '@/domain/visibility';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { useLibraryStore } from '@/state/libraryStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useSettingsStore } from '@/state/settingsStore';
@@ -108,7 +109,7 @@ export default function HiddenFolderScreen() {
 
   const bulkUnhide = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.unhide, `${n} ${strings.videosCount}`, [
+    Alert.alert(strings.unhide, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.ok,
@@ -137,7 +138,7 @@ export default function HiddenFolderScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
+    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,
@@ -221,7 +222,7 @@ export default function HiddenFolderScreen() {
           <Text style={styles.subtitle}>
             {selection.active
               ? `${strings.hiddenFolder} · ${strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}`
-              : `${hiddenVideos.length} ${strings.videosCount}`}
+              : pluralizeCount(hiddenVideos.length, strings.videosCountForms)}
           </Text>
         </View>
         {selection.active ? (

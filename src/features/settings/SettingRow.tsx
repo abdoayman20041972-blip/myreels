@@ -15,6 +15,12 @@ import { colors, fonts, radius, spacing } from '@/ui/theme';
  * wash, and the divider insets by the chip. The Switch tracks take the row
  * tint so the whole row reads as one colored object.
  *
+ * v6.5.3 — NO MORE HINT TRUNCATION: the hint wraps freely (no numberOfLines,
+ * so no ellipsize «...» can cut a policy sentence like the daily-delete or
+ * edge-gesture explanations), and the live-value badge moved UP to the label
+ * line so the description below it always takes the FULL row width — the
+ * «مكتوم» badge used to squeeze the mute row's hint into a sliver.
+ *
  * Variants:
  * - switch: static row + trailing Switch
  * - action: whole row pressable + trailing chevron
@@ -65,23 +71,22 @@ export function SettingRow({
           appearance setting (rounded / square / circle). */}
       <IconChip name={icon} size={20} side={40} tint={hue} iconColor={hue} />
       <View style={styles.textWrap}>
-        <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>{label}</Text>
-        {hint || valueText != null ? (
-          <View style={styles.hintRow}>
-            {hint ? (
-              <Text style={styles.hint} numberOfLines={2}>
-                {hint}
+        {/* v6.5.3 — label + live-value badge on ONE line; the hint below
+            gets the full text width (the old side-by-side layout squeezed
+            long hints into an ellipsized sliver). */}
+        <View style={styles.labelRow}>
+          <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>
+            {label}
+          </Text>
+          {valueText != null ? (
+            <View style={[styles.valueBadge, { backgroundColor: withAlpha(hue, 0.16) }]}>
+              <Text style={[styles.valueBadgeText, { color: hue }]} numberOfLines={1}>
+                {valueText}
               </Text>
-            ) : null}
-            {valueText != null ? (
-              <View style={[styles.valueBadge, { backgroundColor: withAlpha(hue, 0.16) }]}>
-                <Text style={[styles.valueBadgeText, { color: hue }]} numberOfLines={1}>
-                  {valueText}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+            </View>
+          ) : null}
+        </View>
+        {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       </View>
       {variant === 'switch' ? (
         <Switch
@@ -143,18 +148,18 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 3,
   },
-  label: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: 15.5,
-  },
-  hintRow: {
+  labelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  hint: {
+  label: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: 15.5,
     flexShrink: 1,
+  },
+  hint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: 12,

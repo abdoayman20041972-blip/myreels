@@ -18,6 +18,7 @@ import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 import { matchesQuery } from '@/domain/search';
 import { isLibraryVisible } from '@/domain/visibility';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { hapticSuccess } from '@/ui/haptics';
@@ -150,7 +151,7 @@ export function CreateFolderSheet({
         <Text style={styles.title}>{strings.createFolderTitle}</Text>
         <Text style={styles.stepHint}>{strings.createFolderNameStep}</Text>
         <Text style={styles.countChipText}>
-          {selected.size} {strings.videosCount}
+          {pluralizeCount(selected.size, strings.videosCountForms)}
         </Text>
         <FolderMetaForm
           submitLabel={strings.createFolderDone}
@@ -213,7 +214,7 @@ export function CreateFolderSheet({
       <View style={[styles.bottomBar, { paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
         <Text style={styles.countText}>
           {selected.size > 0
-            ? `${selected.size} ${strings.videosCount}`
+            ? pluralizeCount(selected.size, strings.videosCountForms)
             : strings.createFolderNoVideos}
         </Text>
         <Pressable

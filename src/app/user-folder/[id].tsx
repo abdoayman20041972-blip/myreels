@@ -17,6 +17,7 @@ import { AddVideosToFolderSheet } from '@/features/folders/AddVideosToFolderShee
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { usableFolderVideoIds } from '@/domain/userFolders';
 import { isLibraryVisible } from '@/domain/visibility';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
@@ -148,7 +149,7 @@ export default function UserFolderScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
+    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,
@@ -253,7 +254,8 @@ export default function UserFolderScreen() {
               {title}
             </Text>
             <Text style={styles.subtitle}>
-              {strings.userFolderPlaybackLabel} · {counts.total} {strings.videosCount}
+              {strings.userFolderPlaybackLabel} ·{' '}
+              {pluralizeCount(counts.total, strings.videosCountForms)}
             </Text>
           </View>
           <Pressable

@@ -82,12 +82,15 @@ describe('domain/watchStats — إحصائيات المشاهدة (v6.1)', () =>
   });
 
   describe('formatWatchDuration', () => {
-    it('renders seconds-only, minute and hour chunks', () => {
-      expect(formatWatchDuration(0)).toBe('0s');
-      expect(formatWatchDuration(42_000)).toBe('42s');
-      expect(formatWatchDuration(95_000)).toBe('1m 35s');
-      expect(formatWatchDuration(3_600_000)).toBe('1h 0m');
-      expect(formatWatchDuration(7_500_000)).toBe('2h 5m');
+    it('renders Arabic unit chunks (v6.5.3 — no English m/s)', () => {
+      expect(formatWatchDuration(0)).toBe('0 ث');
+      expect(formatWatchDuration(42_000)).toBe('42 ث');
+      expect(formatWatchDuration(95_000)).toBe('1 د 35 ث');
+      expect(formatWatchDuration(3_600_000)).toBe('1 س 0 د');
+      expect(formatWatchDuration(7_500_000)).toBe('2 س 5 د');
+      // the exact headline the user reported («16m 54s» → «16 د 54 ث»)
+      expect(formatWatchDuration(16 * 60_000 + 54_000)).toBe('16 د 54 ث');
+      expect(formatWatchDuration(4 * 60_000 + 40_000)).toBe('4 د 40 ث');
     });
   });
 });

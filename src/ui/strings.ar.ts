@@ -65,6 +65,14 @@ export const strings = {
   // Folders
   foldersTitle: 'المجلدات',
   videosCount: 'فيديو',
+  // v6.5.3 — قواعد العدد والتمييز: counted-noun forms for every live count
+  // (folder cards, vault cards, stats, sheets). 1 → «فيديو واحد» · 2 → «فيديوهان»
+  // · 3-10 → «3 فيديوهات» · 11+ → «11 فيديو». Consumed via pluralizeCount().
+  videosCountForms: { one: 'فيديو واحد', two: 'فيديوهان', few: 'فيديوهات', many: 'فيديو' },
+  imagesCountForms: { one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة' },
+  filesCountForms: { one: 'ملف واحد', two: 'ملفان', few: 'ملفات', many: 'ملف' },
+  playsCountForms: { one: 'مرة تشغيل واحدة', two: 'مرتا تشغيل', few: 'مرات تشغيل', many: 'مرة تشغيل' },
+  commentsCountForms: { one: 'تعليق واحد', two: 'تعليقان', few: 'تعليقات', many: 'تعليق' },
   unseenCount: 'غير مشاهد',
   rescan: 'إعادة فحص المعرض',
   rescaning: 'جارٍ فحص المعرض…',
@@ -155,7 +163,7 @@ export const strings = {
   gestureSeekTitle: 'سحب أفقي',
   gestureSeekHint: 'اسحب لليسار للتقديم ولليمين للتأخير',
   gesturePinchTitle: 'قرص بإصبعين',
-  gesturePinchHint: 'تكبير حتى 4x مع سحب للتحريك',
+  gesturePinchHint: 'تكبير حتى 4 أضعاف (\u20664x\u2069) مع السحب للتحريك',
 
   // Folder detail
 
@@ -164,9 +172,10 @@ export const strings = {
   muteSetting: 'كتم الصوت',
   muteBadgeMuted: 'مكتوم',
   muteBadgeSound: 'الصوت يعمل',
-  // v3.1 — the session-mute policy hint
+  // v3.1 — the session-mute policy hint. The RLM (U+200F) anchors keep the
+  // closing parenthesis attached to the Arabic run on every renderer.
   muteSessionHint:
-    'لجلسة التشغيل الحالية فقط: يبدأ التطبيق دائمًا مكتومًا — ارفع أو اخفض الصوت من أزرار الجهاز لتشغيله، ويستمر الصوت معك حتى إغلاق التطبيق نهائيًا (وليس مجرد خروجه للخلفية)',
+    'لجلسة التشغيل الحالية فقط: يبدأ التطبيق دائمًا مكتومًا — ارفع أو اخفض الصوت من أزرار الجهاز لتشغيله، ويستمر الصوت معك حتى إغلاق التطبيق نهائيًا (\u200Fوليس مجرد خروجه للخلفية\u200F)',
   hapticsSetting: 'الاهتزاز',
   hapticsSettingHint: 'اهتزاز خفيف عند الإعجاب والمشاركة والاختيار',
   hideWatchedSetting: 'إخفاء المشاهدة',
@@ -175,9 +184,9 @@ export const strings = {
   autoScrollSetting: 'التمرير التلقائي',
   autoScrollSettingHint: 'الانتقال تلقائيًا للفيديو التالي عند انتهاء الحالي بدل تكراره',
   pipSetting: 'الصورة داخل الصورة',
-  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (أندرويد ٨ وأحدث)',
+  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (\u200Fأندرويد ٨ وأحدث\u200F)',
   defaultSpeedSetting: 'السرعة الافتراضية',
-  defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تتغيّر سرعتها بنفسك',
+  defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تُعدّل سرعتها يدوياً',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
   permissionLimited: 'مسموح — وصول محدد لجزء من الفيديوهات',
   permissionDenied: 'غير مسموح — اضغط للسماح',
@@ -322,7 +331,6 @@ export const strings = {
   statsTopFoldersWeekly: 'أكثر المجلدات مشاهدة (آخر ٧ أيام)',
   statsTopVideosWeekly: 'أكثر الفيديوهات مشاهدة (آخر ٧ أيام)',
   statsAllTime: 'الإجمالي الكلي',
-  statsPlays: '%1 تشغيل',
   statsEmptyTitle: 'لا توجد بيانات بعد',
   statsEmptyBody: 'شاهد بعض الفيديوهات وستظهر إحصائياتك هنا خلال دقائق',
   confirm: 'تأكيد',
@@ -343,16 +351,21 @@ export const strings = {
   blockScreenshots: 'منع لقطات الشاشة',
   blockScreenshotsHint:
     'محتوى التطبيق يظهر أسود في لقطات الشاشة وتسجيل الشاشة ومشاركة الشاشة',
-  vaultEncryption: 'تشفير ملفات الفولت',
-  vaultEncryptionAllDone: 'كل ملفات الفولت مشفّرة (AES-256)',
+  vaultEncryption: 'تشفير ملفات المجلد الخفي',
+  // The LRI/PDI pair (U+2066/U+2069) isolates «AES-256» as one LTR run so it
+  // never renders reversed («256-AES») inside the RTL line.
+  vaultEncryptionAllDone: 'كل ملفات المجلد الخفي مشفّرة (\u2066AES-256\u2069)',
   vaultEncryptionStatus: 'مشفّر %1 من %2 · غير مشفّر %3',
   vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
-  vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح الفولت',
+  vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح المجلد الخفي',
   vaultEncryptionOversizeNote: 'الملفات الأكبر من 50 ميجابايت تبقى داخل التطبيق بدون تشفير للحفاظ على سرعة الفتح',
   backupProtection: 'النسخ الاحتياطي معطّل',
+  // v6.5.3 — rewritten: the old hint ended with «(مفعّل دائمًا)» right under a
+  // title that says «معطّل», which read as a contradiction. It now states
+  // plainly that cloud backup is OFF for privacy and what that protects.
   backupProtectionHint:
-    'لا يمكن استخراج ملفات التطبيق عبر ADB أو النسخ الاحتياطي السحابي (مفعّل دائمًا)',
+    'النسخ الاحتياطي السحابي معطّل لحماية خصوصيتك — لا يمكن استخراج ملفات التطبيق عبر ADB أو أي أداة نسخ احتياطي',
   pwLockoutShort: 'انتظر %1 ثانية قبل المحاولة مجددًا',
 
   // Private downloads (v2.4)
@@ -408,7 +421,6 @@ export const strings = {
   myCommentsSection: 'تعليقاتي',
   myCommentsRow: 'كل تعليقاتي',
   myCommentsHint: 'كل تعليقاتك وعلى أي فيديو كانت',
-  myCommentsCountHint: 'تعليق',
   commentsHistoryTitle: 'تعليقاتي',
   commentsHistoryEmpty: 'لا توجد تعليقات بعد. اكتب ملاحظاتك من زر التعليقات في أي فيديو.',
   videoGoneToast: 'ملف هذا الفيديو لم يعد على الجهاز',
@@ -475,8 +487,6 @@ export const strings = {
   // v3.5 — app-private vaults (الصور/الملفات الخاصة)
   vaultImagesTitle: 'الصور الخاصة',
   vaultFilesTitle: 'الملفات الخاصة',
-  vaultImagesUnit: 'صورة',
-  vaultFilesUnit: 'ملف',
   vaultSubtitlePrivate: 'داخل التطبيق فقط',
   vaultAddImages: 'إضافة صور',
   vaultAddFiles: 'إضافة ملفات',

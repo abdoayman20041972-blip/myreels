@@ -47,6 +47,7 @@ import {
   type VaultKind,
 } from '@/domain/mediaVault';
 import { clampIndex, prefetchIndices, restingOffset } from '@/domain/photoPager';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { Icon, type IconName } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
@@ -180,7 +181,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   );
 
   const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
-  const unit = kind === 'images' ? strings.vaultImagesUnit : strings.vaultFilesUnit;
+  const countForms = kind === 'images' ? strings.imagesCountForms : strings.filesCountForms;
 
   const viewerOpen = viewerIndex != null && viewerIndex >= 0 && viewerIndex < entries.length;
   const viewer = viewerOpen ? entries[viewerIndex] : null;
@@ -425,7 +426,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           </Text>
           <Text style={styles.subtitle}>
             {entries.length > 0
-              ? `${entries.length} ${unit} · ${strings.vaultSubtitlePrivate}`
+              ? `${pluralizeCount(entries.length, countForms)} · ${strings.vaultSubtitlePrivate}`
               : strings.vaultSubtitlePrivate}
           </Text>
         </View>

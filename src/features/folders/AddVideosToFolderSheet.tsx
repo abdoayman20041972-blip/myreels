@@ -12,6 +12,7 @@ import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 import { matchesQuery } from '@/domain/search';
 import { isLibraryVisible } from '@/domain/visibility';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { hapticSuccess } from '@/ui/haptics';
 import type { VideoRow } from '@/data/types';
@@ -162,7 +163,7 @@ export function AddVideosToFolderSheet({
       <View style={[styles.bottomBar, { paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
         <Text style={styles.countText}>
           {selected.size > 0
-            ? `${selected.size} ${strings.videosCount}`
+            ? pluralizeCount(selected.size, strings.videosCountForms)
             : strings.createFolderNoVideos}
         </Text>
         <Pressable

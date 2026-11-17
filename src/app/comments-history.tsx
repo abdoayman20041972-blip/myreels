@@ -9,6 +9,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { formatDateTimeArabic } from '@/domain/timestamp';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
@@ -91,7 +92,7 @@ export default function CommentsHistoryScreen() {
             {strings.commentsHistoryTitle}
           </Text>
           <Text style={styles.subtitle}>
-            {comments.length} {strings.myCommentsCountHint}
+            {pluralizeCount(comments.length, strings.commentsCountForms)}
           </Text>
         </View>
         <Icon name="chatbubbles-outline" size={22} color={colors.textSecondary} />

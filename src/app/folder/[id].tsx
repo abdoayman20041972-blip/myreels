@@ -14,6 +14,7 @@ import {
   type SortMode,
 } from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
@@ -167,7 +168,7 @@ export default function FolderDetailScreen() {
     const n = selectedIds.length;
     confirmBulkMove(
       strings.bulkAppOnlyTitle,
-      `${n} ${strings.videosCount} — ${strings.appOnlyNote}`,
+      `${pluralizeCount(n, strings.videosCountForms)} — ${strings.appOnlyNote}`,
       (onProgress) => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds, onProgress),
       (outcome) => {
         if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
@@ -189,7 +190,7 @@ export default function FolderDetailScreen() {
     const n = selectedIds.length;
     confirmBulkMove(
       strings.bulkMoveHiddenTitle,
-      `${n} ${strings.videosCount} — ${strings.moveToHidden}: ${strings.hiddenNote}`,
+      `${pluralizeCount(n, strings.videosCountForms)} — ${strings.moveToHidden}: ${strings.hiddenNote}`,
       (onProgress) => useLibraryStore.getState().hideVideosBulk(selectedIds, onProgress),
       (outcome) => {
         if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
@@ -209,7 +210,7 @@ export default function FolderDetailScreen() {
 
   const bulkRestore = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkRestoreTitle, `${n} ${strings.videosCount}`, [
+    Alert.alert(strings.bulkRestoreTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.ok,
@@ -238,7 +239,7 @@ export default function FolderDetailScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, `${n} ${strings.videosCount}`, [
+    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,
@@ -418,7 +419,8 @@ export default function FolderDetailScreen() {
               {title}
             </Text>
             <Text style={styles.subtitle}>
-              {counts.total} {strings.videosCount} · {counts.unseen} {strings.unseenCount}
+              {pluralizeCount(counts.total, strings.videosCountForms)} · {counts.unseen}{' '}
+              {strings.unseenCount}
             </Text>
           </View>
           <Pressable

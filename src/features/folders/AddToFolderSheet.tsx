@@ -11,6 +11,7 @@ import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
 import { hapticSuccess } from '@/ui/haptics';
 import { canAddToUserFolder, usableFolderVideoIds } from '@/domain/userFolders';
+import { pluralizeCount } from '@/domain/arabicPlural';
 
 /**
  * v6.5 — «إضافة إلى مجلد» from the reels feed's more sheet: the app's
@@ -90,7 +91,7 @@ export function AddToFolderSheet({
                     {folder.name}
                   </Text>
                   <Text style={styles.rowCount}>
-                    {count} {strings.videosCount}
+                    {pluralizeCount(count, strings.videosCountForms)}
                   </Text>
                 </View>
                 <Icon name="add" size={22} color={colors.textSecondary} />

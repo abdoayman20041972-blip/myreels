@@ -80,21 +80,23 @@ export function buildStats(aggs: WatchAgg[], limit = 5): WatchStats {
   };
 }
 
-/** Formats a duration in ms as "٣ س ٢٠ د" style compact Arabic clock chunks
- *  (LTR digits under the RTL locale at the render site). */
+/** Formats a duration in ms as compact ARABIC chunks — «16 د 54 ث»,
+ * «3 س 20 د», «42 ث». v6.5.3: the English «16m 54s» units are gone; the
+ * render sites flip their Text direction to RTL so the chunks read in the
+ * natural Arabic order (number, then its unit). */
 export function formatWatchDuration(ms: number): string {
   if (ms <= 0) {
-    return '0s';
+    return '0 ث';
   }
   const totalMinutes = Math.floor(ms / 60_000);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   const seconds = Math.floor((ms % 60_000) / 1000);
   if (hours > 0) {
-    return `${hours}h ${minutes}m`;
+    return `${hours} س ${minutes} د`;
   }
   if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
+    return `${minutes} د ${seconds} ث`;
   }
-  return `${seconds}s`;
+  return `${seconds} ث`;
 }

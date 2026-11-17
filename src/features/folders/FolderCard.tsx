@@ -4,6 +4,7 @@ import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
 import type { FolderCounts } from '@/state/libraryStore';
+import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
 
 /**
  * Folder card — v3.6 gave each variant a TINT; v6.2 (radical pass) turns the
@@ -16,6 +17,8 @@ import type { FolderCounts } from '@/state/libraryStore';
  * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
  * removed the separate «الفيديوهات الخاصة» folder — app-only is a
  * per-video badge now. v6.0 removed the downloads folder with the feature.
+ * v6.5.3 — the subtitle follows Arabic number rules via pluralizeCount:
+ * «فيديو واحد» / «فيديوهان» / «3 فيديوهات» / «11 فيديو».
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
 
@@ -41,8 +44,8 @@ type FolderCardProps = {
   title: string;
   counts: FolderCounts;
   variant?: FolderCardVariant;
-  /** Overrides the count unit (defaults to فيديو). */
-  countUnit?: string;
+  /** Counted-noun forms for the subtitle (defaults to فيديو forms). */
+  countForms?: CountForms;
   onPress: () => void;
 };
 
@@ -50,12 +53,13 @@ export function FolderCard({
   title,
   counts,
   variant = 'folder',
-  countUnit,
+  countForms,
   onPress,
 }: FolderCardProps): React.JSX.Element {
   const accent = useAccent();
   const tint = variant === 'folder' ? accent : TINTS[variant];
-  const unit = countUnit ?? strings.videosCount;
+  const forms = countForms ?? strings.videosCountForms;
+  const countLabel = pluralizeCount(counts.total, forms);
   return (
     <Pressable
       style={({ pressed }) => [
@@ -65,7 +69,7 @@ export function FolderCard({
       ]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${counts.total} ${unit}`}
+      accessibilityLabel={`${title}: ${countLabel}`}
     >
       {/* v6.2 — the tinted glow band behind the icon. */}
       <View style={[styles.glowBand, { backgroundColor: withAlpha(tint, 0.10) }]} />
@@ -83,7 +87,7 @@ export function FolderCard({
         {title}
       </Text>
       <Text style={[styles.subtitle, { color: withAlpha(tint, 0.9) }]} numberOfLines={1}>
-        {counts.total} {unit}
+        {countLabel}
       </Text>
     </Pressable>
   );
