@@ -2,10 +2,14 @@ name: EAS Build (Android APK)
 
 # Produces an installable APK when:
 #  - a push to main touches buildable code (workflow/docs/deploy-only pushes are skipped),
-#  - on the 1st of each month at 09:00 UTC — the EAS Free-plan build quota
-#    resets every calendar month, so this catches any commit that could not be
-#    built during the previous month (dedup-guarded to avoid wasting quota),
+#  - on the 1st of each month at 09:00 UTC (dedup-guarded),
 #  - manually, via workflow_dispatch.
+#
+# v6.2 — LOCAL BUILD MODE: the EAS Free-plan cloud-build quota ran out
+# mid-November (resets Dec 1), so the build now runs on THIS runner via
+# `eas build --local` — GitHub's compute, unlimited by EAS, and still signed
+# by the SAME remote keystore (EXPO_TOKEN fetches it), so the APK installs
+# right over the previous one with zero data loss.
 on:
   workflow_dispatch:
   push:
@@ -20,6 +24,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 160
     steps:
       - name: Dedup guard for scheduled runs
         id: dedup
@@ -38,7 +43,7 @@ jobs:
 
       - name: Skip notice
         if: steps.dedup.outputs.skip == 'true'
-        run: echo "main @ ${GITHUB_SHA::7} was already built successfully — nothing new this month, build skipped to save quota."
+        run: echo "main @ ${GITHUB_SHA::7} was already built successfully — nothing new this month, build skipped."
 
       - name: Checkout
         if: steps.dedup.outputs.skip != 'true'
@@ -58,14 +63,17 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Android SDK
+        if: steps.dedup.outputs.skip != 'true'
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies
         if: steps.dedup.outputs.skip != 'true'
         run: npm ci
 
-      # v5.7 — quality gate: the 500+ test suite and the strict typecheck used
-      # to run ONLY on a dev machine. A red test or a type error could ship
-      # straight to EAS. ~25s on the runner, no EAS quota spent on a broken
-      # commit.
+      # v5.7 — quality gate: the test suite and the strict typecheck used to
+      # run ONLY on a dev machine. A red test or a type error could ship
+      # straight to the APK. ~25s on the runner.
       - name: Quality gate (typecheck + tests)
         if: steps.dedup.outputs.skip != 'true'
         run: |
@@ -79,57 +87,56 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Build Android APK (preview profile)
+      # v6.2 — LOCAL build on the runner: no EAS cloud quota, same remote
+      # keystore signature. A typical RN Android build takes 30-60 min here.
+      - name: Build Android APK locally (preview profile)
         if: steps.dedup.outputs.skip != 'true'
-        run: eas build --platform android --profile preview --non-interactive --no-wait
-
-      - name: Wait for the EAS build and record the APK URL
-        if: steps.dedup.outputs.skip != 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          echo "Waiting for the EAS build of ${GITHUB_SHA:0:7} to finish (poll every 60s, up to 5h)."
-          matched=""
-          for i in $(seq 1 300); do
-            json=$(eas build:list --platform android --limit 3 --json --non-interactive 2>/dev/null || echo '[]')
-            entry=$(printf '%s' "$json" | jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.gitCommitHash == $sha)][0] // empty')
-            if [ -z "$entry" ]; then
-              if [ "$i" -le 10 ]; then
-                echo "Build for this commit not visible yet (attempt $i/10)..."
-                sleep 60
-                continue
-              fi
-              echo "ERROR: no EAS build found for commit $GITHUB_SHA" >&2
-              exit 1
-            fi
-            if [ -z "$matched" ]; then
-              matched=1
-              id=$(printf '%s' "$entry" | jq -r '.id')
-              page="https://expo.dev/accounts/abdo-ayman/projects/my-reels-/builds/$id"
-              echo "EAS build page: $page"
-              echo "EAS build page: $page" >> "$GITHUB_STEP_SUMMARY"
-            fi
-            status=$(printf '%s' "$entry" | jq -r '.status')
-            case "$status" in
-              FINISHED)
-                url=$(printf '%s' "$entry" | jq -r '.artifacts.buildUrl // empty')
-                if [ -n "$url" ]; then
-                  echo "APK_URL: $url"
-                  version=$(printf '%s' "$entry" | jq -r '.appVersion')
-                  {
-                    echo "### APK v$version ready"
-                    echo ""
-                    echo "Download: $url"
-                  } >> "$GITHUB_STEP_SUMMARY"
-                  exit 0
-                fi
-                echo "ERROR: build FINISHED but no artifact URL was returned" >&2
-                exit 1
-                ;;
-              ERRORED | FAILED | CANCELED)
-                echo "ERROR: EAS build ended with status $status" >&2
-                exit 1
-                ;;
-            esac
-            sleep 60
-          done
-          echo "ERROR: timed out after 5h waiting for the EAS build" >&2
-          exit 1
+          version="$(node -p "require('./app.json').expo.version")"
+          echo "Building MyReels v$version locally…"
+          mkdir -p dist
+          eas build \
+            --platform android \
+            --profile preview \
+            --local \
+            --non-interactive \
+            --output "dist/MyReels-v${version}.apk"
+          ls -lh "dist/MyReels-v${version}.apk"
+
+      - name: Upload the APK (workflow artifact)
+        if: steps.dedup.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: myreels-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach the APK to a GitHub release
+        if: steps.dedup.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./app.json').expo.version")"
+          apk="dist/MyReels-v${version}.apk"
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          if gh release view "v${version}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "v${version}" "$apk" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "v${version}" "$apk" \
+              --title "MyReels v${version}" \
+              --notes "Automated build of ${GITHUB_SHA:0:7}.
+
+          SHA-256: \`$sha\`
+
+          يُثبَّت فوق النسخة السابقة مباشرة (نفس التوقيع) — لا يحتاج إزالة التطبيق." \
+              --repo "${{ github.repository }}"
+          fi
+          {
+            echo "### APK v$version ready"
+            echo ""
+            echo "Release: https://github.com/${{ github.repository }}/releases/tag/v${version}"
+            echo "SHA-256: \`$sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
