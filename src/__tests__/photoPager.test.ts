@@ -4,7 +4,9 @@ import {
   clampIndex,
   dampOffset,
   pagerTarget,
+  physicalSlot,
   prefetchIndices,
+  restingOffset,
 } from '../domain/photoPager';
 
 describe('domain/photoPager — deterministic one-page flips (v6.1)', () => {
@@ -124,5 +126,86 @@ describe('domain/photoPager — deterministic one-page flips (v6.1)', () => {
       expect(clampIndex(99, COUNT)).toBe(COUNT - 1);
       expect(clampIndex(0, 0)).toBe(0);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v6.4 — RTL paging (user request: «جعل السحب ناحية اليمين لا اليسار»).
+// ---------------------------------------------------------------------------
+
+describe('pagerTarget rtl=true (v6.4 — drag RIGHT advances)', () => {
+  const W = 400;
+  const COUNT = 5;
+
+  it('a RIGHTWARD drag advances to the next photo (mirrored)', () => {
+    expect(pagerTarget(1, 0.4 * W, 0, W, COUNT, true)).toEqual({ target: 2, changed: true });
+  });
+
+  it('a LEFTWARD drag goes back to the previous photo', () => {
+    expect(pagerTarget(2, -0.4 * W, 0, W, COUNT, true)).toEqual({ target: 1, changed: true });
+  });
+
+  it('a rightward FLING commits even with a tiny translation', () => {
+    expect(pagerTarget(1, 30, 900, W, COUNT, true)).toEqual({ target: 2, changed: true });
+  });
+
+  it('a leftward fling goes back', () => {
+    expect(pagerTarget(3, -10, -900, W, COUNT, true)).toEqual({ target: 2, changed: true });
+  });
+
+  it('an edge swipe on the LAST photo springs back (no wrap)', () => {
+    expect(pagerTarget(COUNT - 1, 0.5 * W, 0, W, COUNT, true)).toEqual({
+      target: COUNT - 1,
+      changed: false,
+    });
+  });
+
+  it('a leftward swipe on the FIRST photo springs back', () => {
+    expect(pagerTarget(0, -0.5 * W, 0, W, COUNT, true)).toEqual({ target: 0, changed: false });
+  });
+
+  it('still ONE page max per swipe, never skips a neighbor', () => {
+    expect(pagerTarget(0, W, 2000, W, COUNT, true)).toEqual({ target: 1, changed: true });
+  });
+
+  it('a short slow drag does not commit', () => {
+    expect(pagerTarget(2, 40, 100, W, COUNT, true)).toEqual({ target: 2, changed: false });
+  });
+
+  it('rtl=false (default) keeps the LTR convention — drag LEFT advances', () => {
+    expect(pagerTarget(1, -0.4 * W, 0, W, COUNT)).toEqual({ target: 2, changed: true });
+    expect(pagerTarget(1, 0.4 * W, 0, W, COUNT, false)).toEqual({ target: 0, changed: true });
+  });
+});
+
+describe('restingOffset + physicalSlot (v6.4 — the mirrored strip layout)', () => {
+  const W = 400;
+  const COUNT = 5;
+
+  it('RTL: page 0 rests at the FAR LEFT offset (photo on the RIGHT edge)', () => {
+    // Page 0's physical slot is count-1 = 4, so the strip is pulled left by
+    // 4 widths to show it — the strip's RIGHT end sits in the window.
+    expect(physicalSlot(0, COUNT, true)).toBe(4);
+    expect(restingOffset(0, W, COUNT, true)).toBe(-4 * W);
+  });
+
+  it('RTL: the LAST page rests at offset 0 (leftmost physical slot)', () => {
+    expect(physicalSlot(COUNT - 1, COUNT, true)).toBe(0);
+    expect(restingOffset(COUNT - 1, W, COUNT, true)).toBe(0);
+  });
+
+  it('RTL: advancing one page moves the offset by +width (not -width)', () => {
+    expect(restingOffset(2, W, COUNT, true) - restingOffset(1, W, COUNT, true)).toBe(W);
+  });
+
+  it('LTR keeps the classic layout: page i at slot i, offset -i*width', () => {
+    expect(physicalSlot(2, COUNT, false)).toBe(2);
+    expect(restingOffset(2, W, COUNT, false)).toBe(-2 * W);
+  });
+
+  it('degenerate inputs collapse to 0', () => {
+    expect(restingOffset(0, 0, COUNT, true)).toBe(0);
+    expect(restingOffset(0, W, 0, true)).toBe(0);
+    expect(physicalSlot(5, 0, true)).toBe(0);
   });
 });

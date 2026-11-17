@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -45,7 +46,7 @@ import {
   type VaultFileCategory,
   type VaultKind,
 } from '@/domain/mediaVault';
-import { clampIndex, dampOffset, pagerTarget, prefetchIndices } from '@/domain/photoPager';
+import { clampIndex, prefetchIndices, restingOffset } from '@/domain/photoPager';
 import { Icon, type IconName } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
@@ -677,7 +678,7 @@ function VaultViewerCell({
   );
 }
 
-/** v6.1 — DETERMINISTIC horizontal photo pager.
+/** v6.1 — DETERMINISTIC horizontal photo pager. v6.4 — RTL + UI-THREAD.
  *
  * Why not FlatList+pagingEnabled: Android's paged ScrollView lets a fast
  * fling cross several pages at once, which is exactly what the user saw
@@ -695,9 +696,24 @@ function VaultViewerCell({
  *   own pan/pinch keeps the gesture (the strip can't be dragged away from
  *   under an enlarged photo).
  *
- * Media pagers stay LTR-ordered even under the Arabic RTL locale (that is
- * how the system gallery behaves too): cells are positioned with physical
- * `left`, so RTL never flips the math. */
+ * v6.4 — TWO upgrades from the user's feedback («زيادة سلاسة التنقل + جعل
+ * السحب ناحية اليمين لا اليسار»):
+ *
+ * 1. RTL READING ORDER: the strip is MIRRORED — photo #0 sits on the RIGHT,
+ *    the next photo to its LEFT — so swiping RIGHT advances and swiping LEFT
+ *    goes back, the direction Arabic readers expect (restingOffset/
+ *    physicalSlot in domain/photoPager).
+ *
+ * 2. UI-THREAD SMOOTHNESS: the v6.2 build ran every pan callback on the JS
+ *    thread (.runOnJS(true)) — on a weak phone each finger-follow frame
+ *    crossed the bridge and the 1:1 drag visibly stuttered. The math is now
+ *    INLINED inside the worklet callbacks (calling the imported domain
+ *    helpers is what crashed v6.1 — "Remote Function" — so the damp and
+ *    decision math live verbatim in the worklet bodies, kept in sync with
+ *    the unit-tested domain versions), and ONLY the final page commit hops
+ *    to JS (runOnJS, once per swipe). The drag now tracks the finger at the
+ *    display's frame rate.
+ */
 function PhotoPager({
   entries,
   index,
@@ -715,9 +731,22 @@ function PhotoPager({
 }): React.JSX.Element {
   const count = entries.length;
   const safeIndex = clampIndex(index, count);
-  const offsetX = useSharedValue(-safeIndex * width);
+  // v6.4 — RTL: the resting offset of page i is -(count-1-i) * width.
+  const offsetX = useSharedValue(restingOffset(safeIndex, width, count, true));
   const startX = useSharedValue(0);
   const indexSv = useSharedValue(safeIndex);
+  // runOnJS wrapper for the commit callback. The trampoline reads the ref
+  // at CALL time (on the JS thread, after the swipe) — never during render.
+  const commitRef = useRef(onCommitIndex);
+  useEffect(() => {
+    commitRef.current = onCommitIndex;
+  }, [onCommitIndex]);
+  const commitTrampoline = useCallback((next: number) => {
+    commitRef.current(next);
+  }, []);
+  const commit = useMemo(() => runOnJS(commitTrampoline) as (next: number) => void, [
+    commitTrampoline,
+  ]);
 
   // Keep the shared index in sync with the committed React state (taps,
   // deletes while the viewer is open).
@@ -725,49 +754,75 @@ function PhotoPager({
     indexSv.value = safeIndex;
     // Re-anchor the strip when the index moved OUTSIDE a gesture (delete,
     // clamp) — a spring, so it also settles any interrupted animation.
-    offsetX.value = withSpring(-safeIndex * width, SPRING);
+    offsetX.value = withSpring(restingOffset(safeIndex, width, count, true), SPRING);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [safeIndex, width]);
+  }, [safeIndex, width, count]);
 
   const pan = Gesture.Pan()
-    // v6.2 — CRITICAL FIX: runOnJS(true). Without it the callbacks execute
-    // as UI-thread worklets, and the imported domain helpers
-    // (dampOffset/pagerTarget) become REMOTE functions — react-native-worklets
-    // throws «Tried to synchronously call a Remote Function» on the call,
-    // which in a release build is a FATAL native crash: the app died on
-    // EVERY swipe (user report, v6.1). On the JS thread the helpers are
-    // plain functions; shared-value writes still animate on the UI thread.
-    // (Same proven pattern as ZoomableImage / PowerGestureLayer.)
-    .runOnJS(true)
+    // v6.4 — NO runOnJS: the callbacks are UI-thread worklets with the math
+    // inlined (see the component docblock). Only `commit` hops to JS, once
+    // per completed swipe.
     .enabled(!zoomed)
     .activeOffsetX([-14, 14])
     .failOffsetY([-22, 22])
     .minDistance(10)
     .onBegin(() => {
+      'worklet';
       startX.value = offsetX.value;
     })
     .onUpdate((e) => {
-      // Follow the finger 1:1 (damped past the edges — rubber band).
-      offsetX.value = dampOffset(startX.value + e.translationX, width, count);
+      'worklet';
+      // Follow the finger 1:1, damped past the physical edges (rubber band).
+      // Inlined from domain/photoPager.dampOffset — an imported plain
+      // function is a Remote Function inside a worklet (the v6.1 crash).
+      const raw = startX.value + e.translationX;
+      const max = 0; // resting offset of the LEFTMOST physical slot
+      const min = -(count - 1) * width; // resting offset of the RIGHTMOST slot
+      let damped = raw;
+      if (raw > max) {
+        damped = max + (raw - max) * 0.32;
+      } else if (raw < min) {
+        damped = min + (raw - min) * 0.32;
+      }
+      offsetX.value = damped;
     })
     .onEnd((e) => {
-      const decision = pagerTarget(
-        indexSv.value,
-        e.translationX,
-        e.velocityX,
-        width,
-        count,
-      );
-      offsetX.value = withSpring(-decision.target * width, SPRING);
-      if (decision.changed) {
-        onCommitIndex(decision.target);
+      'worklet';
+      // Inlined from domain/photoPager.pagerTarget(index, dx, vx, w, count,
+      // rtl = true) — drag RIGHT (positive dx) advances to the NEXT photo.
+      const COMMIT_RATIO = 0.25;
+      const FLING = 550;
+      const current = indexSv.value;
+      let step = 0;
+      if (e.translationX > 0 || e.velocityX > FLING) {
+        step = 1;
+      } else if (e.translationX < 0 || e.velocityX < -FLING) {
+        step = -1;
+      }
+      const committed =
+        Math.abs(e.translationX) > width * COMMIT_RATIO || Math.abs(e.velocityX) > FLING;
+      let target = current;
+      let changed = false;
+      if (committed && step !== 0) {
+        const t = current + step;
+        if (t >= 0 && t <= count - 1) {
+          target = t;
+          changed = true;
+        }
+      }
+      // v6.4 — RTL resting offset: -(count - 1 - target) * width.
+      offsetX.value = withSpring(-(count - 1 - target) * width, SPRING);
+      if (changed) {
+        indexSv.value = target;
+        commit(target);
       }
     })
     .onFinalize((_e, success) => {
+      'worklet';
       // A cancelled/interrupted gesture (not a completed one) springs back
       // to the current page — never leaves the strip between pages.
       if (!success) {
-        offsetX.value = withSpring(-indexSv.value * width, SPRING);
+        offsetX.value = withSpring(-(count - 1 - indexSv.value) * width, SPRING);
       }
     });
 
@@ -777,12 +832,16 @@ function PhotoPager({
 
   // Mount only [index-1 .. index+1] — the ±2 ring is already decrypted in
   // the LRU by the parent's prefetch effect, so flipping mounts instantly.
+  // v6.4 — RTL: the cells are positioned by their MIRRORED physical slot.
   const first = Math.max(0, safeIndex - 1);
   const last = Math.min(count - 1, safeIndex + 1);
   const cells: React.JSX.Element[] = [];
   for (let i = first; i <= last; i += 1) {
     cells.push(
-      <View key={entries[i].uri} style={[styles.viewerCellLayer, { left: i * width, width }]}>
+      <View
+        key={entries[i].uri}
+        style={[styles.viewerCellLayer, { left: (count - 1 - i) * width, width }]}
+      >
         {renderCell(i, i === safeIndex)}
       </View>,
     );

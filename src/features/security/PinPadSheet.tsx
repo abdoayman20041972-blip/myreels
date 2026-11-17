@@ -5,6 +5,8 @@ import { Icon } from '@/ui/Icon';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
+import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
@@ -48,6 +50,8 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
   const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [lockRemainingMs, setLockRemainingMs] = useState(0);
+  /** v6.4 — live seconds counter while a step verifies. */
+  const [busySeconds, setBusySeconds] = useState(0);
   const locked = lockRemainingMs > 0;
   const busy = phase === 'verifying';
   const shake = useRef(new Animated.Value(0)).current;
@@ -72,6 +76,23 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
     }, 500);
     return () => clearInterval(timer);
   }, [locked]);
+
+  // v6.4 — tick the busy-seconds counter while a step verifies. (The reset
+  // rides a setTimeout(0) hop — the set-state-in-effect rule.)
+  useEffect(() => {
+    if (!busy) {
+      return undefined;
+    }
+    const t0 = Date.now();
+    const reset = setTimeout(() => setBusySeconds(0), 0);
+    const timer = setInterval(() => {
+      setBusySeconds(Math.floor((Date.now() - t0) / 1000));
+    }, 1000);
+    return () => {
+      clearTimeout(reset);
+      clearInterval(timer);
+    };
+  }, [busy]);
 
   const showError = useCallback((text: string) => {
     setPhase('error');
@@ -113,7 +134,8 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
     setPhase('verifying');
     setMessage(strings.appPinChecking);
     try {
-      const ok = await useSettingsStore.getState().verifyAppLockPin(pin);
+      // v6.4 — the watchdog ceiling: never an eternal «جارٍ التحقق…».
+      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
       if (!ok) {
         const next = useSettingsStore.getState().registerAppLockPinFailure();
         if (next.lockedUntil > 0) {
@@ -138,8 +160,15 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
       setDigits('');
       setPhase('idle');
       setMessage(null);
-    } catch {
-      showError(strings.appPinError);
+    } catch (error) {
+      if (error instanceof VerifyTimeoutError) {
+        appendErrorLog({
+          message: '[appLock] settings PIN verify watchdog fired (12s) — UI recovered',
+        });
+        showError(strings.appPinSlow);
+      } else {
+        showError(strings.appPinError);
+      }
     }
   };
 
@@ -161,7 +190,8 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
     setPhase('verifying');
     setMessage(strings.appPinChecking);
     try {
-      const ok = await useSettingsStore.getState().setAppLockPin(pin);
+      // v6.4 — watchdog here too (the SET path grinds the same KDF).
+      const ok = await withVerifyTimeout(useSettingsStore.getState().setAppLockPin(pin));
       if (!ok) {
         showError(strings.appPinMustBe4);
         setStep('new');
@@ -169,8 +199,15 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
       }
       hapticSuccess();
       finish(true);
-    } catch {
-      showError(strings.appPinError);
+    } catch (error) {
+      if (error instanceof VerifyTimeoutError) {
+        appendErrorLog({
+          message: '[appLock] settings PIN set watchdog fired (12s) — UI recovered',
+        });
+        showError(strings.appPinSlow);
+      } else {
+        showError(strings.appPinError);
+      }
     }
   };
 
@@ -269,7 +306,11 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
             {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
           </Text>
         ) : (
-          <Text style={styles.hint}>{busy ? strings.appPinChecking : strings.appPinHint}</Text>
+          <Text style={styles.hint}>
+            {busy
+              ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
+              : strings.appPinHint}
+          </Text>
         )}
 
         <View style={styles.keypad}>

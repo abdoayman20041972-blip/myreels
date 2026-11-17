@@ -7,11 +7,13 @@
  */
 import {
   hashPassword,
+  hashPasswordAsync,
   hashPasswordLegacy,
   hashPasswordV2,
   newSalt,
   PBKDF2_ITERATIONS,
   verifyPassword,
+  verifyPasswordAsync,
 } from '../services/hiddenFolder';
 
 describe('hiddenFolder password service', () => {
@@ -76,5 +78,69 @@ describe('hiddenFolder password service', () => {
       ok: false,
     });
     await expect(verifyPassword('1234', 'aa', 'v2$NaN$bb$cc')).resolves.toEqual({ ok: false });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v6.4 — the ITERATION REBALANCE (100k → 20k) and the transparent downgrade.
+// The user report: «كلمة المرور تقول جار التحقق ولا ينتهي التحقق» — the old
+// count ground for seconds on weak phones. New hashes use 20k; an old heavy
+// row that verifies hands back a 20k re-hash (same salt) to persist.
+// ---------------------------------------------------------------------------
+
+describe('hiddenFolder v6.4 — iteration rebalance + downgrade', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('new hashes are ground at the rebalanced 20k count', () => {
+    expect(PBKDF2_ITERATIONS).toBe(20_000);
+  });
+
+  it('verifyPasswordAsync resolves a CURRENT-count row with NO downgrade', async () => {
+    const { salt, hash } = await hashPasswordAsync('1234', 'abcdef0123456789abcdef0123456789');
+    const result = await verifyPasswordAsync('1234', salt, hash);
+    expect(result).toEqual({ ok: true });
+    expect(result.downgrade).toBeUndefined();
+  });
+
+  it('verifyPasswordAsync offers a 20k DOWNGRADE for an old 100k row', async () => {
+    const salt = 'abcdef0123456789abcdef0123456789';
+    // What v6.2/v6.3 stored: 100k iterations.
+    const heavyHash = hashPasswordV2('1234', salt, 100_000);
+    expect(heavyHash.startsWith('v2$100000$')).toBe(true);
+
+    const result = await verifyPasswordAsync('1234', salt, heavyHash);
+    expect(result.ok).toBe(true);
+    expect(result.downgrade).toBeDefined();
+    expect(result.downgrade?.salt).toBe(salt); // SAME salt — just fewer rounds
+    expect(result.downgrade?.hash.startsWith(`v2$${PBKDF2_ITERATIONS}$${salt}$`)).toBe(true);
+    // The downgraded hash is a VALID v2 row at the new count...
+    expect(await verifyPasswordAsync('1234', salt, result.downgrade!.hash)).toEqual({ ok: true });
+    // ...and a WRONG password still fails against it.
+    const wrong = await verifyPasswordAsync('9999', salt, result.downgrade!.hash);
+    expect(wrong.ok).toBe(false);
+  });
+
+  it('a row ALREADY at the current count never downgrades again', async () => {
+    const salt = 'abcdef0123456789abcdef0123456789';
+    const slimHash = hashPasswordV2('1234', salt, PBKDF2_ITERATIONS);
+    const result = await verifyPasswordAsync('1234', salt, slimHash);
+    expect(result.ok).toBe(true);
+    expect(result.downgrade).toBeUndefined();
+  });
+
+  it('a wrong password against a heavy row gets NO downgrade either', async () => {
+    const salt = 'abcdef0123456789abcdef0123456789';
+    const heavyHash = hashPasswordV2('1234', salt, 100_000);
+    const result = await verifyPasswordAsync('9999', salt, heavyHash);
+    expect(result.ok).toBe(false);
+    expect(result.downgrade).toBeUndefined();
+  });
+
+  it('the async paths still match the one-shot hashes exactly (format stability)', async () => {
+    const salt = 'abcdef0123456789abcdef0123456789';
+    const { hash } = await hashPasswordAsync('secret', salt);
+    expect(hash).toBe(hashPasswordV2('secret', salt, PBKDF2_ITERATIONS));
   });
 });

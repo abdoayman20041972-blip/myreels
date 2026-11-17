@@ -1,6 +1,10 @@
+import { useMemo } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import glyphMap from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json';
 import type { ComponentProps } from 'react';
 import { colors } from './theme';
+import { mapIconName, type IconStyleId } from '@/domain/iconStyle';
+import { useSettingsStore } from '@/state/settingsStore';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -11,6 +15,30 @@ type IconProps = {
   size?: number;
 };
 
+/**
+ * The app-wide icon renderer. v6.4 — every glyph now flows through the
+ * iconStyle setting (domain/iconStyle): default keeps the designed mix of
+ * filled/outline accents, while outline/filled/sharp impose ONE shape on
+ * the whole app, this component's callers included (tab bar, sheets, grids).
+ *
+ * The remapped name is checked against the bundled Ionicons glyph map — the
+ * ~6% of names without a variant render with their ORIGINAL name instead of
+ * a missing-glyph box.
+ */
 export function Icon({ name, color, size = 30 }: IconProps) {
-  return <Ionicons name={name} color={(color ?? colors.text) as string} size={size} />;
+  const iconStyle = useSettingsStore((s) => s.iconStyle);
+  const mapped = useMemo(
+    () => resolveIconName(name, iconStyle),
+    [name, iconStyle],
+  );
+  return <Ionicons name={mapped} color={(color ?? colors.text) as string} size={size} />;
+}
+
+/** mapIconName + the glyph-map existence guard (missing → original name). */
+export function resolveIconName(name: string, style: IconStyleId): IconName {
+  const mapped = mapIconName(name, style);
+  if (mapped === name) {
+    return name as IconName;
+  }
+  return (mapped in glyphMap ? mapped : name) as IconName;
 }

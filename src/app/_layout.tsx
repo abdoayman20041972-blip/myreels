@@ -6,12 +6,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as ScreenCapture from 'expo-screen-capture';
-import {
-  Cairo_400Regular,
-  Cairo_600SemiBold,
-  Cairo_700Bold,
-  useFonts,
-} from '@expo-google-fonts/cairo';
+import { loadAppFonts } from '@/services/appFonts';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { appendErrorLog } from '@/ui/errorLog';
 import { ToastHost } from '@/ui/Toast';
@@ -40,11 +35,12 @@ import { purgeViewerDisplayCache } from '@/services/vaultCrypto';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
-    Cairo_400Regular,
-    Cairo_600SemiBold,
-    Cairo_700Bold,
-  });
+  // v6.4 — FONT CUSTOMIZATION: fonts load from the SELECTED family (settings
+  // → المظهر ← خط التطبيق) instead of a hardcoded useFonts(Cairo). The
+  // canonical family names every style references stay the same — the
+  // selected family's files are registered UNDER those names (see
+  // services/appFonts). The splash stays up until both boot + fonts resolve.
+  const [fontsReady, setFontsReady] = useState(false);
   const [booted, setBooted] = useState(false);
   const permission = useSettingsStore((s) => s.permission);
 
@@ -54,6 +50,24 @@ export default function RootLayout() {
       try {
         await openDatabase();
         await useSettingsStore.getState().hydrate();
+        // v6.4 — load the fonts BEFORE anything renders: the selected family
+        // is only known after hydrate, so this slot is the earliest safe load
+        // point (it overlaps the rest of the boot chain below). A failure
+        // must never strand the app on the splash: fall back to Cairo, then
+        // to whatever the system resolves (missing family = system font).
+        try {
+          await loadAppFonts(useSettingsStore.getState().fontFamily);
+        } catch (fontError) {
+          appendErrorLog({
+            message: `[boot] font load failed (${(fontError as Error).message}) — falling back to Cairo`,
+            });
+          try {
+            await loadAppFonts('cairo');
+          } catch {
+            /* system fallback — text still renders */
+          }
+        }
+        setFontsReady(true);
         // v2.1 — decide the cold-start lock BEFORE any content renders, so
         // nothing flashes behind the gate.
         useLockStore.getState().setLocked(useSettingsStore.getState().appLockEnabled);
@@ -127,8 +141,19 @@ export default function RootLayout() {
         appendErrorLog({
           message: `[boot] ${err.message}`,
           stack: err.stack,
-          at: Date.now(),
         });
+        // v6.4 — a failed boot must still get the FONTS up (the flow above
+        // loads them after hydrate, which may be the step that just threw):
+        // the error path renders the permission screen, and text needs a
+        // family. Cairo is the safe default; the system font is the floor.
+        if (!cancelled) {
+          try {
+            await loadAppFonts('cairo');
+          } catch {
+            /* system fallback — text still renders */
+          }
+          setFontsReady(true);
+        }
       } finally {
         if (!cancelled) {
           setBooted(true);
@@ -141,10 +166,10 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (booted && fontsLoaded) {
+    if (booted && fontsReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [booted, fontsLoaded]);
+  }, [booted, fontsReady]);
 
   // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
   // the app content renders BLACK in screenshots, screen recording and
@@ -186,7 +211,7 @@ export default function RootLayout() {
   }, []);
 
   const renderContent = useCallback(() => {
-    if (!booted || !fontsLoaded) {
+    if (!booted || !fontsReady) {
       return null;
     }
     if (!showApp) {
@@ -224,7 +249,7 @@ export default function RootLayout() {
         </Stack>
       </>
     );
-  }, [booted, fontsLoaded, showApp, permission?.limited]);
+  }, [booted, fontsReady, showApp, permission?.limited]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

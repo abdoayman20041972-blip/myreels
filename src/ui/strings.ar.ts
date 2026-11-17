@@ -173,6 +173,23 @@ export const strings = {
   normal: 'عادي',
   thick: 'سميك',
 
+  // v6.4 — appearance customization: icon shape + font family
+  iconStyleSetting: 'شكل الأيقونات',
+  iconStyleSettingHint: 'بدّل شكل كل أيقونات التطبيق دفعة واحدة',
+  iconStyleDefault: 'افتراضي',
+  iconStyleOutline: 'مفرّغ',
+  iconStyleFilled: 'ممتلئ',
+  iconStyleSharp: 'حاد',
+  fontSetting: 'خط التطبيق',
+  fontSettingHint: 'عائلة الخط المستخدمة في كل الواجهات',
+  fontCairo: 'Cairo — القاهرة',
+  fontTajawal: 'Tajawal — تجوال',
+  fontAlmarai: 'Almarai — المراعي',
+  fontReadex: 'Readex Pro',
+  fontAppliedToast: 'تم تغيير خط التطبيق',
+  fontRestartToast: 'أعد تشغيل التطبيق لتطبيق الخط الجديد',
+  iconPreviewRow: 'معاينة',
+
   // v2.1 — (v3.1: the mute-on-launch preference was removed; the session
   // mute policy is fixed behavior now — see muteSessionHint)
 
@@ -216,6 +233,8 @@ export const strings = {
   appPinDeleteDigit: 'حذف رقم',
   appPinHint: 'يُفتح تلقائيًا عند إدخال الرقم الرابع',
   appPinChecking: 'جارٍ التحقق…',
+  appPinCheckingSecs: 'جارٍ التحقق… (%1ث)',
+  appPinSlow: 'استغرق التحقق وقتًا أطول من المتوقع — حاول مرة أخرى',
   appPinError: 'تعذّر التحقق، حاول مرة أخرى',
   appPinConfirmNew: 'أعد إدخال الرمز الجديد',
   appPinSetNew: 'أدخل الرمز الجديد (4 أرقام)',

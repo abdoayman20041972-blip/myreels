@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type PropsWithChildren } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts, fontSizes, spacing } from './theme';
 import { strings } from './strings.ar';
-import { appendErrorLog, formatCapturedError, shareErrorLog, type CapturedError } from './errorLog';
+import { appendErrorLog, formatCapturedError, shareErrorLog, type StampedError } from './errorLog';
 
 type Props = PropsWithChildren<{
   onReset?: () => void;
@@ -30,7 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    const entry: CapturedError = {
+    // A class lifecycle method (never render scope) — stamping here is fine.
+    const entry: StampedError = {
       message: `${error?.name ?? 'Error'}: ${error?.message ?? '(no message)'}`,
       stack: error?.stack ?? undefined,
       componentStack: info?.componentStack ?? undefined,

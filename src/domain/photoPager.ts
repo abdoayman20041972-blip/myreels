@@ -11,6 +11,12 @@
  *   3. A swipe is "committed" only when it passed a distance threshold
  *      (25% of the page) OR had enough velocity — tiny accidental drags
  *      and vertical-ish drags cancel.
+ *
+ * v6.4 — RTL PAGING (user request: «أريد جعل السحب ناحية اليمين لا
+ * اليسار»). With rtl=true the directions flip to the Arabic reading order:
+ * the FIRST photo sits on the RIGHT, the next one to its LEFT, so dragging
+ * RIGHT (positive dx) advances to the NEXT photo. The strip layout mirrors
+ * accordingly: logical index i lives at physical x = (count-1-i) * width.
  */
 
 /** How far (fraction of page width) a drag must travel to commit. */
@@ -30,31 +36,53 @@ export type PagerDecision = {
 };
 
 /**
- * Decide the settle page after a horizontal drag on the pager. Runs on the
- * JS thread (the pager's pan gesture uses runOnJS(true) — see PhotoPager):
- * an imported PLAIN function called from a UI-thread worklet callback is a
- * Remote Function, and react-native-worklets throws on the call in release
- * builds — the fatal "app closes on every swipe" crash of v6.1.
+ * Decide the settle page after a horizontal drag on the pager.
+ *
+ * The VaultScreen pager INLINES this math inside its UI-thread worklets (an
+ * imported plain function called from a worklet callback is a Remote
+ * Function — react-native-worklets throws on the call in release builds,
+ * the fatal "app closes on every swipe" crash of v6.1). This pure version
+ * stays the SOURCE OF TRUTH: the worklet copy is kept in sync by the unit
+ * tests below and reviewed together with it.
  *
  * @param index  the page the strip is currently resting on
  * @param dx     the pan gesture's total translationX (drag right = positive)
  * @param vx     the pan gesture's velocityX (px/s, sign matches direction)
  * @param width  the pager page width in px
  * @param count  number of pages (photos); <= 1 means "nothing to flip"
+ * @param rtl    v6.4 — RTL reading order: drag RIGHT advances (Arabic-first
+ *               layout; the default false keeps the LTR media convention).
  */
-export function pagerTarget(index: number, dx: number, vx: number, width: number, count: number): PagerDecision {
+export function pagerTarget(
+  index: number,
+  dx: number,
+  vx: number,
+  width: number,
+  count: number,
+  rtl = false,
+): PagerDecision {
   if (count <= 1 || width <= 0) {
     return { target: clampIndex(index, count), changed: false };
   }
   const current = clampIndex(index, count);
   // At most ONE step, in the swipe's own direction — never skip a neighbor.
   let step = 0;
-  if (dx < 0 || vx < -PAGE_FLING_VELOCITY) {
-    // Finger moved left → next page (media pagers stay LTR-ordered even in
-    // RTL locales, matching the system gallery).
-    step = 1;
-  } else if (dx > 0 || vx > PAGE_FLING_VELOCITY) {
-    step = -1;
+  if (rtl) {
+    // v6.4 — Arabic reading order: the next photo lives to the LEFT, so the
+    // finger drags the strip RIGHTWARD to reveal it.
+    if (dx > 0 || vx > PAGE_FLING_VELOCITY) {
+      step = 1;
+    } else if (dx < 0 || vx < -PAGE_FLING_VELOCITY) {
+      step = -1;
+    }
+  } else {
+    if (dx < 0 || vx < -PAGE_FLING_VELOCITY) {
+      // Finger moved left → next page (media pagers stay LTR-ordered even in
+      // RTL locales, matching the system gallery).
+      step = 1;
+    } else if (dx > 0 || vx > PAGE_FLING_VELOCITY) {
+      step = -1;
+    }
   }
   const committed = Math.abs(dx) > width * PAGE_COMMIT_RATIO || Math.abs(vx) > PAGE_FLING_VELOCITY;
   if (!committed || step === 0) {
@@ -66,6 +94,33 @@ export function pagerTarget(index: number, dx: number, vx: number, width: number
     return { target: current, changed: false };
   }
   return { target, changed: true };
+}
+
+/**
+ * v6.4 — the resting strip offset of page `index` for a given layout
+ * direction: LTR places page i at x = i*width; RTL mirrors the strip so
+ * page i sits at x = (count-1-i)*width (page 0 on the RIGHT edge). The
+ * offset is always the NEGATIVE physical position of the visible page.
+ */
+export function restingOffset(index: number, width: number, count: number, rtl: boolean): number {
+  if (width <= 0 || count <= 0) {
+    return 0;
+  }
+  const offset = -physicalSlot(index, count, rtl) * width;
+  return offset === 0 ? 0 : offset; // normalize -0 (Object.is treats it apart)
+}
+
+/**
+ * v6.4 — the physical SLOT of page `index` inside the strip (the caller
+ * multiplies by the page width to get `left`). RTL mirrors the order: page 0
+ * takes the RIGHTMOST slot, matching the Arabic reading direction.
+ */
+export function physicalSlot(index: number, count: number, rtl: boolean): number {
+  if (count <= 0) {
+    return 0;
+  }
+  const i = clampIndex(index, count);
+  return rtl ? count - 1 - i : i;
 }
 
 /**

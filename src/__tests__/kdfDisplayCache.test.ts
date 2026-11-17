@@ -33,7 +33,8 @@ describe('v6.2 freeze-free PBKDF2 (async-tick engine)', () => {
   }, 20000);
 
   it('verifyPasswordAsync honors the iteration count encoded in the row', async () => {
-    // A low-iteration row (legacy/edited) still verifies through the async path.
+    // A low-iteration row (legacy/edited) still verifies through the async
+    // path — and being BELOW the current count, it earns no downgrade.
     const salt = 'abcdef0123456789abcdef0123456789';
     const hash = hashPasswordV2('1357', salt, 500);
     await expect(verifyPasswordAsync('1357', salt, hash)).resolves.toEqual({ ok: true });
@@ -45,8 +46,8 @@ describe('v6.2 freeze-free PBKDF2 (async-tick engine)', () => {
     await expect(verifyPasswordAsync('1234', 'x', 'v2$1000$only-three')).resolves.toEqual({ ok: false });
   });
 
-  it('the work factor is still the full 100k rounds', () => {
-    expect(PBKDF2_ITERATIONS).toBe(100_000);
+  it('v6.4 — the work factor is the rebalanced 20k rounds (fast on weak phones, still a KDF)', () => {
+    expect(PBKDF2_ITERATIONS).toBe(20_000);
   });
 });
 

@@ -37,6 +37,10 @@ export const SETTINGS_KEYS = {
   // hidden-folder password)
   appLockPinSalt: 'app_lock_pin_salt',
   appLockPinHash: 'app_lock_pin_hash',
+  // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
+  // and app-wide font family (cairo/tajawal/almarai/readex).
+  iconStyle: 'icon_style',
+  fontFamily: 'font_family',
   // v2.4
   vaultMigrationDeniedAt: 'vault_migration_denied_at',
   // v3.2 — interrupted-batch journal (services/deleteRecovery.ts): gallery

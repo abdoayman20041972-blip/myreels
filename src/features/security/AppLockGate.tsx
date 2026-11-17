@@ -11,6 +11,8 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { isLockSuppressed, shouldLockOnResume } from '@/domain/lockLogic';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
+import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -189,6 +191,9 @@ function AppLockPinScreen({
   const [digits, setDigits] = useState('');
   const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
   const [lockRemainingMs, setLockRemainingMs] = useState(0);
+  /** v6.4 — seconds since the verify started (a live counter so the wait
+   * never reads as a dead spinner — the «ولا ينتهي التحقق» report). */
+  const [busySeconds, setBusySeconds] = useState(0);
   const locked = lockRemainingMs > 0;
   const busy = phase === 'verifying';
   const shake = useRef(new Animated.Value(0)).current;
@@ -209,6 +214,24 @@ function AppLockPinScreen({
     }, 500);
     return () => clearInterval(timer);
   }, [locked]);
+
+  // v6.4 — tick the busy-seconds counter while verifying. (The reset rides
+  // a setTimeout(0) hop — the set-state-in-effect rule; same pattern as the
+  // cooldown seed below.)
+  useEffect(() => {
+    if (!busy) {
+      return undefined;
+    }
+    const t0 = Date.now();
+    const reset = setTimeout(() => setBusySeconds(0), 0);
+    const timer = setInterval(() => {
+      setBusySeconds(Math.floor((Date.now() - t0) / 1000));
+    }, 1000);
+    return () => {
+      clearTimeout(reset);
+      clearInterval(timer);
+    };
+  }, [busy]);
 
   const showError = (message: string) => {
     setPhase('error');
@@ -234,7 +257,11 @@ function AppLockPinScreen({
     try {
       // v6.2 — the chunked KDF keeps the UI alive while this grinds
       // (the one-shot version froze the app and the unlock «never came»).
-      const ok = await useSettingsStore.getState().verifyAppLockPin(pin);
+      // v6.4 — the WATCHDOG races a 12s ceiling: even a pathologically slow
+      // verify recovers the keypad instead of spinning forever.
+      const ok = await withVerifyTimeout(
+        useSettingsStore.getState().verifyAppLockPin(pin),
+      );
       if (ok) {
         useSettingsStore.getState().resetAppLockPinFailures();
         hapticSuccess();
@@ -246,10 +273,18 @@ function AppLockPinScreen({
         setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
       }
       showError(strings.appPinWrong);
-    } catch {
+    } catch (error) {
       // v6.2 — a failed verify must NEVER strand the screen in 'verifying'
       // (dead keypad, dimmed dots) — recover to a tappable state.
-      showError(strings.appPinError);
+      // v6.4 — a watchdog hit is diagnosable from the log, not silent.
+      if (error instanceof VerifyTimeoutError) {
+        appendErrorLog({
+          message: '[appLock] PIN verify watchdog fired (12s) — UI recovered',
+        });
+        showError(strings.appPinSlow);
+      } else {
+        showError(strings.appPinError);
+      }
     }
   };
 
@@ -331,7 +366,11 @@ function AppLockPinScreen({
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
         </Text>
       ) : (
-        <Text style={styles.hintText}>{busy ? strings.appPinChecking : strings.appPinHint}</Text>
+        <Text style={styles.hintText}>
+          {busy
+            ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
+            : strings.appPinHint}
+        </Text>
       )}
 
       <View style={styles.keypad}>

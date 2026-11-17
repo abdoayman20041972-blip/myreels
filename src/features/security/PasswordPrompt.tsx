@@ -8,6 +8,8 @@ import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { pwLockRemainingMs } from '@/domain/vaultCrypto';
+import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** What the prompt is being used for. */
@@ -104,9 +106,27 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       return;
     }
     setBusy(true);
-    const ok = await useSettingsStore.getState().verifyHiddenPassword(pw);
+    // v6.4 — watchdog + a visible «جارٍ التحقق…» label: the hidden-password
+    // verify used to freeze the inputs with NO feedback at all.
+    let ok = false;
+    let timedOut = false;
+    try {
+      ok = await withVerifyTimeout(useSettingsStore.getState().verifyHiddenPassword(pw));
+    } catch (error) {
+      if (error instanceof VerifyTimeoutError) {
+        timedOut = true;
+        appendErrorLog({
+          message: '[hiddenFolder] password verify watchdog fired (12s) — UI recovered',
+        });
+      }
+      ok = false;
+    }
     setBusy(false);
     if (!ok) {
+      if (timedOut) {
+        showError(strings.appPinSlow);
+        return;
+      }
       // v4.2 — register the miss; the 5th consecutive one engages the 30s
       // cooldown (stored in the session state, so closing the sheet does
       // not reset the attempt counter).
@@ -227,6 +247,11 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             />
           ) : null}
           {error ? <Text style={[styles.error, { color: accent }]}>{error}</Text> : null}
+          {/* v6.4 — a VISIBLE busy label: the verify used to disable the
+              inputs with no feedback, which read as a frozen sheet. */}
+          {busy ? (
+            <Text style={styles.busyLabel}>{strings.appPinChecking}</Text>
+          ) : null}
           {locked && isEntry ? (
             <Text style={[styles.error, { color: accent }]}>
               {strings.pwLockoutShort.replace(
@@ -294,6 +319,15 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
     textAlign: 'center',
     marginTop: spacing.sm,
+  },
+  /** v6.4 — the quiet «جارٍ التحقق…» under the inputs while the KDF grinds. */
+  busyLabel: {
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    minHeight: 18,
   },
   actions: {
     flexDirection: 'row',

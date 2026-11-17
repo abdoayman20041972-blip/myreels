@@ -102,6 +102,8 @@ jest.mock('../data/settingsRepo', () => ({
     showFilename: 'show_filename',
     progressThickness: 'progress_thickness',
     pipEnabled: 'pip_enabled',
+    iconStyle: 'icon_style',
+    fontFamily: 'font_family',
     autoScrollEnabled: 'auto_scroll_enabled',
   },
   getSetting: jest.fn(async () => null),

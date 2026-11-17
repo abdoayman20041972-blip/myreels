@@ -37,6 +37,8 @@ jest.mock('../data/settingsRepo', () => ({
     autoScrollEnabled: 'auto_scroll_enabled',
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
+    iconStyle: 'icon_style',
+    fontFamily: 'font_family',
   },
   getSetting: (...args: unknown[]) => mockGetSetting(...(args as [unknown, string])) as never,
   setSetting: (...args: unknown[]) => mockSetSetting(...(args as [unknown, string, string])) as never,

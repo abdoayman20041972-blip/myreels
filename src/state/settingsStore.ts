@@ -11,6 +11,8 @@ import {
   isDefaultSpeedOption,
   type DefaultSpeed,
 } from '../domain/playbackRate';
+import { isIconStyleId, type IconStyleId } from '../domain/iconStyle';
+import { parseFontFamilyId, type FontFamilyId } from '../domain/fontFamily';
 import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPasswordAsync, verifyPasswordAsync } from '../services/hiddenFolder';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
@@ -78,6 +80,12 @@ type SettingsState = {
   showFolderChip: boolean;
   showFilename: boolean;
   progressThickness: ProgressThickness;
+  /** v6.4 — one icon SHAPE across the whole app (default keeps the designed
+   *  filled/outline mix; outline/filled/sharp impose a single shape). */
+  iconStyle: IconStyleId;
+  /** v6.4 — the app-wide font family (applied by re-registering the
+   *  canonical Cairo family names with the selected family's files). */
+  fontFamily: FontFamilyId;
 
   // v2.1 — privacy & security
   appLockEnabled: boolean;
@@ -141,6 +149,12 @@ type SettingsState = {
   setShowFolderChip: (on: boolean) => Promise<void>;
   setShowFilename: (on: boolean) => Promise<void>;
   setProgressThickness: (t: ProgressThickness) => Promise<void>;
+  /** v6.4 — persists the icon shape; takes effect on the next render. */
+  setIconStyle: (style: IconStyleId) => Promise<void>;
+  /** v6.4 — persists the font family. The LIVE swap (re-registering the
+   *  canonical names) is driven by the appearance settings screen; this
+   *  setter only owns the stored value. */
+  setFontFamily: (family: FontFamilyId) => Promise<void>;
 
   setAppLockEnabled: (on: boolean) => Promise<void>;
   setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
@@ -211,6 +225,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   blockScreenshots: true, // v4.2 — super security default: ON
   autoScrollEnabled: true, // v6.3 — default ON (sequential playback)
   pipEnabled: true, // v6.1 — default ON (a video app's expected behavior)
+  iconStyle: 'default', // v6.4 — the designed filled/outline mix
+  fontFamily: 'cairo', // v6.4 — Cairo is the app's native look
   hiddenPwFails: 0,
   hiddenPwLockUntil: 0,
 
@@ -246,6 +262,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       pipRaw,
       appPinSaltRaw,
       appPinHashRaw,
+      iconStyleRaw,
+      fontFamilyRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -268,6 +286,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.pipEnabled),
       getSetting(db, SETTINGS_KEYS.appLockPinSalt),
       getSetting(db, SETTINGS_KEYS.appLockPinHash),
+      getSetting(db, SETTINGS_KEYS.iconStyle),
+      getSetting(db, SETTINGS_KEYS.fontFamily),
     ]);
     set({
       hydrated: true,
@@ -292,6 +312,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
       pipEnabled: pipRaw !== '0', // v6.1 — default ON
+      iconStyle: isIconStyleId(iconStyleRaw) ? iconStyleRaw : 'default', // v6.4
+      fontFamily: parseFontFamilyId(fontFamilyRaw), // v6.4 — unknown → Cairo
     });
   },
 
@@ -364,6 +386,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ progressThickness: t });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.progressThickness, String(t));
+  },
+
+  // v6.4 — appearance customization
+  setIconStyle: async (style) => {
+    set({ iconStyle: style });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.iconStyle, style);
+  },
+  setFontFamily: async (family) => {
+    set({ fontFamily: family });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.fontFamily, family);
   },
 
   setAppLockEnabled: async (on) => {
@@ -449,10 +483,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
     // v4.2 — a legacy (single SHA-256) row that just verified is transparently
     // hardened to PBKDF2 with the SAME salt — no user action needed.
-    if (result.upgrade) {
-      set({ hiddenPwHash: result.upgrade.hash });
+    // v6.4 — a v2 row ground at the OLD 100k count is likewise re-hashed at
+    // today's 20k: the very next verify is ~5× faster on weak phones.
+    const rehash = result.upgrade ?? result.downgrade;
+    if (rehash) {
+      set({ hiddenPwHash: rehash.hash });
       const db = await openDatabase();
-      await setSetting(db, SETTINGS_KEYS.hiddenPwHash, result.upgrade.hash);
+      await setSetting(db, SETTINGS_KEYS.hiddenPwHash, rehash.hash);
     }
     return true;
   },
@@ -507,6 +544,14 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       return false;
     }
     const result = await verifyPasswordAsync(pin.trim(), appLockPinSalt, appLockPinHash);
+    // v6.4 — persist the 20k re-hash so the NEXT unlock is fast (the very
+    // first verify of an old 100k row still pays its own stored count once).
+    const rehash = result.downgrade;
+    if (result.ok && rehash) {
+      set({ appLockPinHash: rehash.hash });
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockPinHash, rehash.hash);
+    }
     return result.ok;
   },
 

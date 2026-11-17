@@ -28,8 +28,14 @@ export type CapturedError = {
   message: string;
   stack?: string;
   componentStack?: string;
-  at: number;
+  /** v6.4 — OPTIONAL: the service stamps the time itself, so React
+   *  components never need a render-impure Date.now() call (the
+   *  react-hooks/purity rule). */
+  at?: number;
 };
+
+/** A CapturedError whose timestamp is present (what gets logged/shown). */
+export type StampedError = Omit<CapturedError, 'at'> & { at: number };
 
 function truncate(text: string | undefined, maxLines: number): string {
   if (!text) {
@@ -40,7 +46,7 @@ function truncate(text: string | undefined, maxLines: number): string {
 }
 
 /** Formats an error the same way it is stored, for on-screen display. */
-export function formatCapturedError(entry: CapturedError): string {
+export function formatCapturedError(entry: StampedError): string {
   const when = new Date(entry.at).toISOString();
   return [
     `${when}`,
@@ -57,7 +63,10 @@ export function appendErrorLog(entry: CapturedError): void {
     try {
       const file = logFile();
       const previous = file.exists ? await file.text() : '';
-      let next = `${previous}\n=====\n${formatCapturedError(entry)}\n`;
+      // v6.4 — stamp HERE (callers may be React components whose
+      // render scope must stay pure).
+      const stamped: StampedError = { ...entry, at: Date.now() };
+      let next = `${previous}\n=====\n${formatCapturedError(stamped)}\n`;
       if (next.length > MAX_LOG_CHARS) {
         next = next.slice(next.length - MAX_LOG_CHARS);
       }
