@@ -31,7 +31,7 @@ import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
-import { hapticLight, hapticSuccess } from '@/ui/haptics';
+import { hapticLight } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
 import { BottomScrim, TopScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
@@ -499,12 +499,13 @@ export const VideoItem = memo(function VideoItem({
     }
     const ui = useUiStore.getState();
     ui.setShareBusy(true);
+    // v6.8.1 — shareAsync resolves the moment the SYSTEM sheet OPENS, so
+    // 'ok' says nothing about an actual share (and a cancel also resolves
+    // fine): no success toast, no success haptic — both would be lies.
+    // Only a real failure talks; a silent cancel stays silent.
     void shareVideoFile(video, { dialogTitle: strings.share }).then((outcome) => {
       ui.setShareBusy(false);
-      if (outcome === 'ok') {
-        hapticSuccess();
-        ui.showToast(strings.shareDoneToast);
-      } else if (outcome === 'error') {
+      if (outcome === 'error') {
         ui.showToast(strings.shareFailedToast);
       }
     });

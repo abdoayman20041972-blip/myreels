@@ -44,7 +44,6 @@ export const strings = {
   infoResolution: 'الدقة',
   infoDate: 'التاريخ',
   markedUnseenToast: 'تم تعليم الفيديو كغير مشاهدة',
-  shareDoneToast: 'تمت المشاركة',
   shareFailedToast: 'تعذرت المشاركة',
 
   // Empty states
@@ -87,12 +86,9 @@ export const strings = {
 
   // v6.5 — user-created folders (مجلداتي)
   myFoldersSection: 'مجلداتي',
-  // v6.6 — the thumb-zone create card's subtitle («مجلد جديد +»).
-  myFoldersCreateCardHint: 'فيديوهات تختارها بنفسك',
   a11yCreateFolder: 'إنشاء مجلد جديد',
   createFolderTitle: 'مجلد جديد',
   createFolderPickStep: 'اختر الفيديوهات',
-  createFolderPickHint: 'كل فيديوهات التطبيق — ابحث وحدّد ما تريد',
   createFolderNameStep: 'سمِّ المجلد واختر أيقونته',
   createFolderNamePlaceholder: 'اسم المجلد',
   createFolderIconLabel: 'أيقونة المجلد',
@@ -132,18 +128,10 @@ export const strings = {
 
   // v6.5 — search suggestions + hashtag chips
   searchSection: 'البحث',
-  searchGroupHint: 'الاقتراحات والهاشتاقات وسجل عمليات البحث',
   searchSuggestionsSetting: 'اقتراحات أثناء الكتابة',
-  searchSuggestionsSettingHint: 'رقائق أسماء تتطابق مع الحروف التي تكتبها تحت خانة البحث',
   searchHashtagsSetting: 'صف الهاشتاقات وآخر عمليات البحث',
-  searchHashtagsSettingHint: 'أكثر الأسماء تكرارًا وآخر عمليات البحث تحت خانة البحث',
   clearSearchHistorySetting: 'مسح سجل البحث',
   clearSearchHistoryDoneToast: 'تم مسح سجل عمليات البحث',
-  // v6.5.2 — the search settings info row: the old hint repeated the page
-  // subtitle verbatim; this one tells the user WHERE the features appear.
-  searchSettingsWhereTitle: 'أين تظهر هذه العناصر؟',
-  searchSettingsWhereHint:
-    'أسفل شريط البحث في شاشة المجلدات — الاقتراحات أثناء الكتابة، وصف الهاشتاقات عند إفراغ الحقل',
   recentSearchesLabel: 'آخر عمليات البحث',
   topNamesLabel: 'الأكثر تكرارًا',
   suggestionsLabel: 'اقتراحات',
@@ -161,13 +149,9 @@ export const strings = {
   secondsShort: 'ث',
   gesturesSection: 'الإيماءات',
   gestureDoubleTapTitle: 'نقر مزدوج',
-  gestureDoubleTapHint: 'إعجاب بالفيديو',
   gestureHoldTitle: 'ضغط مطوّل',
-  gestureHoldHint: 'سرعة مضاعفة مؤقتة أثناء الضغط',
   gestureSeekTitle: 'سحب أفقي',
-  gestureSeekHint: 'اسحب لليسار للتقديم ولليمين للتأخير',
   gesturePinchTitle: 'قرص بإصبعين',
-  gesturePinchHint: 'تكبير حتى 4 أضعاف (\u20664x\u2069) مع السحب للتحريك',
 
   // Folder detail
 
@@ -176,21 +160,12 @@ export const strings = {
   muteSetting: 'كتم الصوت',
   muteBadgeMuted: 'مكتوم',
   muteBadgeSound: 'الصوت يعمل',
-  // v3.1 — the session-mute policy hint. The RLM (U+200F) anchors keep the
-  // closing parenthesis attached to the Arabic run on every renderer.
-  muteSessionHint:
-    'لجلسة التشغيل الحالية فقط: يبدأ التطبيق دائمًا مكتومًا — ارفع أو اخفض الصوت من أزرار الجهاز لتشغيله، ويستمر الصوت معك حتى إغلاق التطبيق نهائيًا (\u200Fوليس مجرد خروجه للخلفية\u200F)',
   hapticsSetting: 'الاهتزاز',
-  hapticsSettingHint: 'اهتزاز خفيف عند الإعجاب والمشاركة والاختيار',
   hideWatchedSetting: 'إخفاء المشاهدة',
-  hideWatchedSettingHint: 'عرض غير المشاهدة فقط في الفيد الرئيسي',
   // v6.0 — auto-scroll (advance to the next reel on end)
   autoScrollSetting: 'التمرير التلقائي',
-  autoScrollSettingHint: 'الانتقال تلقائيًا للفيديو التالي عند انتهاء الحالي بدل تكراره',
   pipSetting: 'الصورة داخل الصورة',
-  pipSettingHint: 'يستمر الفيديو في نافذة عائمة عند الخروج من التطبيق (\u200Fأندرويد ٨ وأحدث\u200F)',
   defaultSpeedSetting: 'السرعة الافتراضية',
-  defaultSpeedSettingHint: 'تُطبّق على الفيديوهات التي لم تُعدّل سرعتها يدوياً',
   permissionGranted: 'مسموح — الوصول الكامل للفيديوهات',
   permissionLimited: 'مسموح — وصول محدد لجزء من الفيديوهات',
   permissionDenied: 'غير مسموح — اضغط للسماح',
@@ -204,9 +179,6 @@ export const strings = {
   // v3.1 — library counts in Settings
   libraryStatsSection: 'إحصائيات المكتبة',
   appOnlyCountLabel: 'خاصة بالتطبيق',
-  appOnlyCountHint: 'فيديوهات داخل التطبيق فقط — تبقى في مجلدها ولا تظهر في معرض الهاتف',
-  hiddenCountLabel: 'المجلد الخفي',
-  hiddenCountHint: 'فيديوهات محفوظة في المجلد الخفي داخل التطبيق',
   resetWatch: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmTitle: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmBody:
@@ -234,11 +206,8 @@ export const strings = {
   settingsAppearance: 'المظهر والتخصيص',
   accentColor: 'لون التمييز',
   showActionLabels: 'عرض أسماء الأزرار',
-  showActionLabelsHint: 'أسماء تحت أزرار الإعجاب والمشاركة في الفيد',
   showFolderChip: 'عرض اسم المجلد',
-  showFolderChipHint: 'بطاقة اسم المجلد فوق اسم الفيديو',
   showFilename: 'عرض اسم الفيديو',
-  showFilenameHint: 'اسم الملف أسفل الفيديو',
   progressThickness: 'سُمك شريط التقدم',
   thin: 'نحيف',
   normal: 'عادي',
@@ -246,13 +215,11 @@ export const strings = {
 
   // v6.4 — appearance customization: icon shape + font family
   iconStyleSetting: 'شكل الأيقونات',
-  iconStyleSettingHint: 'بدّل شكل كل أيقونات التطبيق دفعة واحدة',
   iconStyleDefault: 'افتراضي',
   iconStyleOutline: 'مفرّغ',
   iconStyleFilled: 'ممتلئ',
   iconStyleSharp: 'حاد',
   fontSetting: 'خط التطبيق',
-  fontSettingHint: 'عائلة الخط المستخدمة في كل الواجهات',
   fontCairo: 'Cairo — القاهرة',
   fontTajawal: 'Tajawal — تجوال',
   fontAlmarai: 'Almarai — المراعي',
@@ -267,22 +234,16 @@ export const strings = {
   appearanceFontsSection: 'الخطوط',
   appearanceFeedSection: 'عناصر الواجهة',
   iconSizeScaleSetting: 'حجم الأيقونات',
-  iconSizeScaleSettingHint: 'تصغير أو تكبير كل أيقونات التطبيق معًا',
   iconSizeSmall: 'صغير',
   iconSizeLarge: 'كبير',
   iconChipStyleSetting: 'شكل خلفيات الأيقونات',
-  iconChipStyleSettingHint: 'هيئة المربعات الملونة خلف الأيقونات في القوائم',
   iconChipRounded: 'حواف دائرية',
   iconChipSquare: 'مربع',
   iconChipCircle: 'دائرة',
 
-  // v2.1 — (v3.1: the mute-on-launch preference was removed; the session
-  // mute policy is fixed behavior now — see muteSessionHint)
-
   // Privacy & security (v2.1)
   privacySecurity: 'الخصوصية والأمان',
   appLock: 'قفل التطبيق بالبصمة',
-  appLockHint: 'يُطلب فتح القفل عند تشغيل التطبيق',
   lockTimeout: 'مهلة القفل',
   lockImmediately: 'فورًا',
   lock30: '30 ثانية',
@@ -308,7 +269,6 @@ export const strings = {
   forgotPassword: 'نسيت كلمة السر؟',
   // v6.0 — app-lock PIN (works with or without biometrics)
   appLockPinSetting: 'رمز قفل التطبيق',
-  appLockPinSettingHint: 'رمز من 4 أرقام لفتح التطبيق — يعمل مع البصمة أو بدلها على الأجهزة بلا بصمة',
   appPinEnter: 'أدخل رمز القفل',
   appPinSet: 'تعيين رمز القفل (4 أرقام)',
   appPinChange: 'تغيير رمز القفل',
@@ -328,7 +288,6 @@ export const strings = {
   renameDoneToast: 'تم تغيير الاسم',
   renameClearedToast: 'أُعيد الاسم الأصلي',
   watchStatsSection: 'إحصائيات المشاهدة',
-  watchStatsGroupHint: 'وقت المشاهدة والمجلدات والفيديوهات الأكثر تكرارًا',
   statsTotalWatchTime: 'وقت المشاهدة',
   statsVideosWatched: 'فيديوهات شُوهدت',
   statsSessions: 'مرات التشغيل',
@@ -343,7 +302,6 @@ export const strings = {
   movedToHiddenToast: 'تم النقل إلى المجلد الخفي — لم يعد يظهر في معرض الهاتف',
   unhiddenToast: 'تمت إعادة الفيديو إلى المكتبة',
   hiddenEmpty: 'لا توجد فيديوهات في المجلد الخفي',
-  hiddenNote: 'الفيديوهات هنا محفوظة داخل التطبيق فقط ولا تظهر في معرض الهاتف أو أي تطبيق آخر',
   hideDeniedToast: 'تم إلغاء النقل — بقي الفيديو في معرض الهاتف',
   hideFailedToast: 'تعذر نقل الفيديو إلى المجلد الخفي',
   unhideFailedToast: 'تعذرت إعادة الفيديو إلى المعرض',
@@ -353,8 +311,6 @@ export const strings = {
   // Super security (v4.2)
   superSecuritySection: 'الحماية الفائقة',
   blockScreenshots: 'منع لقطات الشاشة',
-  blockScreenshotsHint:
-    'محتوى التطبيق يظهر أسود في لقطات الشاشة وتسجيل الشاشة ومشاركة الشاشة',
   vaultEncryption: 'تشفير ملفات المجلد الخفي',
   // The LRI/PDI pair (U+2066/U+2069) isolates «AES-256» as one LTR run so it
   // never renders reversed («256-AES») inside the RTL line.
@@ -363,13 +319,9 @@ export const strings = {
   vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
   vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح المجلد الخفي',
-  vaultEncryptionOversizeNote: 'الملفات الأكبر من 50 ميجابايت تبقى داخل التطبيق بدون تشفير للحفاظ على سرعة الفتح',
   backupProtection: 'النسخ الاحتياطي معطّل',
-  // v6.5.3 — rewritten: the old hint ended with «(مفعّل دائمًا)» right under a
   // title that says «معطّل», which read as a contradiction. It now states
   // plainly that cloud backup is OFF for privacy and what that protects.
-  backupProtectionHint:
-    'النسخ الاحتياطي السحابي معطّل لحماية خصوصيتك — لا يمكن استخراج ملفات التطبيق عبر ADB أو أي أداة نسخ احتياطي',
   pwLockoutShort: 'انتظر %1 ثانية قبل المحاولة مجددًا',
 
   // Private downloads (v2.4)
@@ -383,8 +335,6 @@ export const strings = {
   madeAppOnlyToast: 'أصبح الفيديو خاصًا بالتطبيق — سيبقى في مجلده ويعمل في الريلز، ولن يظهر في معرض الهاتف أو أي تطبيق آخر',
   appOnlyFailedToast: 'تعذر جعل الفيديو خاصًا بالتطبيق',
   appOnlyDeniedToast: 'تم إلغاء العملية — لم يتغير شيء',
-  appOnlyNote:
-    'ستبقى الفيديوهات في مجلدها وتعمل في الريلز كالمعتاد، لكن لن تظهر في معرض الهاتف أو أي تطبيق آخر',
   backToLibrary: 'إرجاع إلى المكتبة',
   backToLibraryToast: 'تمت إعادة الفيديو إلى مكتبة الهاتف',
 
@@ -419,12 +369,10 @@ export const strings = {
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',
   hiddenBiometric: 'فتح المجلد الخفي بالبصمة',
-  hiddenBiometricHint: 'تُطلب البصمة أولًا عند فتح المجلد، وتظل كلمة السر احتياطًا',
 
   // My comments history (v2.2)
   myCommentsSection: 'تعليقاتي',
   myCommentsRow: 'كل تعليقاتي',
-  myCommentsHint: 'كل تعليقاتك وعلى أي فيديو كانت',
   commentsHistoryTitle: 'تعليقاتي',
   commentsHistoryEmpty: 'لا توجد تعليقات بعد. اكتب ملاحظاتك من زر التعليقات في أي فيديو.',
   videoGoneToast: 'ملف هذا الفيديو لم يعد على الجهاز',
@@ -440,7 +388,6 @@ export const strings = {
   deleteFailedToast: 'تعذر حذف الفيديو',
   deleteVideosSection: 'حذف الفيديوهات',
   dailyDeleteSetting: 'حذف المشاهد تلقائيًا يوميًا',
-  dailyDeleteHint: 'أول مرة تفتح التطبيق كل يوم تُحذف من معرض الهاتف الفيديوهات المكتملة مشاهدتها، ويبقى سجلها داخل التطبيق',
   dailyDeleteConfirmTitle: 'تشغيل الحذف اليومي',
   dailyDeleteConfirmBody: 'كل يوم، أول ما تفتح التطبيق، ستُحذف من معرض الهاتف كل الفيديوهات المكتملة مشاهدتها. الحذف نهائي ولا يمكن التراجع. هل تريد التفعيل؟',
   dailyDeleteOnToast: 'سيبدأ الحذف اليومي من الفتح القادم',
@@ -463,13 +410,6 @@ export const strings = {
   // v3.0 — settings sub-pages (grouped, tappable sections)
   settingsGroupsSection: 'الأقسام',
   dataSection: 'البيانات والحذف',
-  playbackGroupHint: 'الصوت والاهتزاز والسرعة وإخفاء المشاهدة',
-  appearanceGroupHint: 'اللون والأيقونات والخط وعناصر الواجهة',
-  gesturesGroupHint: 'النقر المزدوج والضغط المطوّل والسحب والقرص',
-  privacyGroupHint: 'قفل التطبيق والمجلد الخفي وكلمة السر',
-  libraryGroupHint: 'الفحص والإحصائيات وأذونات الوصول',
-  dataGroupHint: 'إعادة تعيين سجل المشاهدة والحذف اليومي',
-  commentsGroupHint: 'كل تعليقاتك وعلى أي فيديو كانت',
   backToSettings: 'العودة إلى الإعدادات',
 
   // v3.2 — gallery-leak banner + one-tap fix (exposed originals)
@@ -485,8 +425,6 @@ export const strings = {
 
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
-  edgeGesturesHint:
-    'اسحب عموديًا عند الحافة اليسرى لتغيير الإضاءة، وعند الحافة اليمنى لتغيير الصوت — داخل التطبيق فقط',
 
   // v3.5 — app-private vaults (الصور/الملفات الخاصة)
   vaultImagesTitle: 'الصور الخاصة',

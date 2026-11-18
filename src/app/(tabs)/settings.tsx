@@ -6,11 +6,10 @@ import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
-import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
-import { Icon, type IconName } from '@/ui/Icon';
+import type { IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import {
   brandGradient,
@@ -29,14 +28,14 @@ import {
  *
  * - a full-bleed GRADIENT hero (the brand ramp) carrying the app mark, the
  *   name and a version chip,
- * - the live library counts as glass cards sitting ON the gradient's tail,
  * - the groups index as a TWO-COLUMN TILE GRID (dashboard style) — big
- *   tinted icon chips, title + hint, elevation, press feedback — instead of
- *   the endless single-column list,
+ *   tinted icon chips, title, elevation, press feedback — instead of the
+ *   endless single-column list,
  * - the about/diagnostics block as cards at the bottom.
  *
- * v3.1 kept: live library counts via primitive selectors (an O(n) scan over
- * a huge library re-renders nothing unless a count moved).
+ * v6.8.1 — the hero's stats row (three GlassStat cards) is GONE: the same
+ * numbers live in المكتبة settings, and the hero now leads with the brand
+ * alone. The tile hints retired with the settings-wide hint purge.
  */
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
@@ -45,35 +44,6 @@ export default function SettingsTab() {
   // v5.6 — read the version eagerly in the state initializer: the old
   // effect flashed «1.0.0» for one frame before Constants resolved.
   const [aboutVersion] = useState(() => Constants.expoConfig?.version ?? '1.0.0');
-
-  // v3.1 — live library counts (missing rows are not videos anyone can watch).
-  const totalCount = useLibraryStore((s) => {
-    let total = 0;
-    for (const v of s.videos.values()) {
-      if (v.is_missing === 0) {
-        total += 1;
-      }
-    }
-    return total;
-  });
-  const appOnlyCount = useLibraryStore((s) => {
-    let total = 0;
-    for (const v of s.videos.values()) {
-      if (v.is_missing === 0 && v.is_private === 1) {
-        total += 1;
-      }
-    }
-    return total;
-  });
-  const hiddenCount = useLibraryStore((s) => {
-    let total = 0;
-    for (const v of s.videos.values()) {
-      if (v.is_missing === 0 && v.is_hidden === 1) {
-        total += 1;
-      }
-    }
-    return total;
-  });
 
   return (
     <ScrollView
@@ -119,25 +89,6 @@ export default function SettingsTab() {
             </View>
           </View>
         </View>
-
-        {/* Live library counts — glass cards straddling the gradient tail. */}
-        <View style={styles.statsRow}>
-          <GlassStat
-            icon="videocam-outline"
-            value={totalCount}
-            unit={strings.videosCount}
-          />
-          <GlassStat
-            icon="shield-checkmark-outline"
-            value={appOnlyCount}
-            unit={strings.appOnlyCountLabel}
-          />
-          <GlassStat
-            icon="eye-off-outline"
-            value={hiddenCount}
-            unit={strings.hiddenCountLabel}
-          />
-        </View>
       </View>
 
       {/* ── groups index: a two-column tile grid, one tap deep ──
@@ -153,63 +104,54 @@ export default function SettingsTab() {
           icon="play-circle-outline"
           tint={tints.cyan}
           label={strings.playbackSection}
-          hint={strings.playbackGroupHint}
           onPress={() => router.push('/settings/playback')}
         />
         <Tile
           icon="color-palette-outline"
           tint={tints.pink}
           label={strings.settingsAppearance}
-          hint={strings.appearanceGroupHint}
           onPress={() => router.push('/settings/appearance')}
         />
         <Tile
           icon="search"
           tint={tints.cyan}
           label={strings.searchSection}
-          hint={strings.searchGroupHint}
           onPress={() => router.push('/settings/search')}
         />
         <Tile
           icon="shield-checkmark-outline"
           tint={tints.green}
           label={strings.privacySecurity}
-          hint={strings.privacyGroupHint}
           onPress={() => router.push('/settings/privacy')}
         />
         <Tile
           icon="hand-left-outline"
           tint={tints.amber}
           label={strings.gesturesSection}
-          hint={strings.gesturesGroupHint}
           onPress={() => router.push('/settings/gestures')}
         />
         <Tile
           icon="folder-open-outline"
           tint={tints.blue}
           label={strings.librarySection}
-          hint={strings.libraryGroupHint}
           onPress={() => router.push('/settings/library')}
         />
         <Tile
           icon="bar-chart-outline"
           tint={tints.violet}
           label={strings.watchStatsSection}
-          hint={strings.watchStatsGroupHint}
           onPress={() => router.push('/settings/stats')}
         />
         <Tile
           icon="server-outline"
           tint={tints.red}
           label={strings.dataSection}
-          hint={strings.dataGroupHint}
           onPress={() => router.push('/settings/data')}
         />
         <Tile
           icon="chatbubbles-outline"
           tint={tints.pink}
           label={strings.myCommentsSection}
-          hint={strings.commentsGroupHint}
           onPress={() => router.push('/comments-history')}
         />
       </View>
@@ -240,39 +182,17 @@ export default function SettingsTab() {
   );
 }
 
-/** v6.2 — one glass stat card on the hero gradient. */
-function GlassStat({
-  icon,
-  value,
-  unit,
-}: {
-  icon: IconName;
-  value: number;
-  unit: string;
-}): React.JSX.Element {
-  return (
-    <View style={styles.glassCard}>
-      <Icon name={icon} size={17} color="#FFFFFF" />
-      <Text style={styles.glassValue}>{value}</Text>
-      <Text style={styles.glassUnit} numberOfLines={1}>
-        {unit}
-      </Text>
-    </View>
-  );
-}
-
-/** v6.2 — one dashboard tile of the groups grid. */
+/** v6.2 — one dashboard tile of the groups grid. v6.8.1 — hint-free: the
+ *  tile is the icon + label alone (same silhouette for every tile). */
 function Tile({
   icon,
   tint,
   label,
-  hint,
   onPress,
 }: {
   icon: IconName;
   tint: string;
   label: string;
-  hint: string;
   onPress: () => void;
 }): React.JSX.Element {
   return (
@@ -287,9 +207,6 @@ function Tile({
       <IconChip name={icon} size={23} side={44} tint={tint} />
       <Text style={styles.tileLabel} numberOfLines={1}>
         {label}
-      </Text>
-      <Text style={styles.tileHint} numberOfLines={2}>
-        {hint}
       </Text>
     </Pressable>
   );
@@ -354,33 +271,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },
-  statsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-  glassCard: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 3,
-    borderRadius: radius.tile,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.22)',
-    backgroundColor: 'rgba(7,7,12,0.38)',
-    paddingVertical: spacing.md,
-    paddingHorizontal: 4,
-  },
-  glassValue: {
-    color: '#FFFFFF',
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.lg,
-  },
-  glassUnit: {
-    color: 'rgba(255,255,255,0.85)',
-    fontFamily: fonts.semiBold,
-    fontSize: 10,
-    textAlign: 'center',
-  },
   // ── tile grid ──
   sectionTitle: {
     color: colors.textSecondary,
@@ -422,12 +312,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
-  },
-  tileHint: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    lineHeight: 15,
-    minHeight: 30,
   },
 });

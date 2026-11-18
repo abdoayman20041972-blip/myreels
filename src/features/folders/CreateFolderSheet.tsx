@@ -171,7 +171,6 @@ export function CreateFolderSheet({
     <Sheet visible onClose={onClose} height="80%">
       <SheetHandle />
       <Text style={styles.title}>{strings.createFolderTitle}</Text>
-      <Text style={styles.stepHint}>{strings.createFolderPickHint}</Text>
 
       {/* The picker's search bar (mirrors the main search styling). */}
       <View style={styles.searchRow}>

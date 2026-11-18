@@ -24,65 +24,58 @@ import {
 
 /**
  * v3.0 — settings SUB-PAGE shell. v6.2 RADICAL REDESIGN: the page opens with
- * a big tinted icon chip + title + one-line description on a soft gradient
- * band (every group owns its hue — the hub tile it came from), and the body
- * floats in cards below. Unknown ids (stale deep link) bounce back to the
- * settings tab.
+ * a big tinted icon chip + title on a soft gradient band (every group owns
+ * its hue — the hub tile it came from), and the body floats in cards below.
+ * v6.8.1 — the one-line description under the title retired with the
+ * settings-wide hint purge: the header is the back key + chip + title.
+ * Unknown ids (stale deep link) bounce back to the settings tab.
  */
 
 const GROUPS = {
   playback: {
     title: strings.playbackSection,
-    desc: strings.playbackGroupHint,
     icon: 'play-circle-outline' as IconName,
     tint: tints.cyan,
     render: () => <PlaybackGroup />,
   },
   stats: {
     title: strings.watchStatsSection,
-    desc: strings.watchStatsGroupHint,
     icon: 'bar-chart-outline' as IconName,
     tint: tints.violet,
     render: () => <StatsGroup />,
   },
   appearance: {
     title: strings.settingsAppearance,
-    desc: strings.appearanceGroupHint,
     icon: 'color-palette-outline' as IconName,
     tint: tints.pink,
     render: () => <AppearanceGroup />,
   },
   search: {
     title: strings.searchSection,
-    desc: strings.searchGroupHint,
     icon: 'search' as IconName,
     tint: tints.cyan,
     render: () => <SearchGroup />,
   },
   gestures: {
     title: strings.gesturesSection,
-    desc: strings.gesturesGroupHint,
     icon: 'hand-left-outline' as IconName,
     tint: tints.amber,
     render: () => <GesturesGroup />,
   },
   privacy: {
     title: strings.privacySecurity,
-    desc: strings.privacyGroupHint,
     icon: 'shield-checkmark-outline' as IconName,
     tint: tints.green,
     render: () => <PrivacyGroup />,
   },
   library: {
     title: strings.librarySection,
-    desc: strings.libraryGroupHint,
     icon: 'folder-open-outline' as IconName,
     tint: tints.blue,
     render: () => <LibraryGroup />,
   },
   data: {
     title: strings.dataSection,
-    desc: strings.dataGroupHint,
     icon: 'server-outline' as IconName,
     tint: tints.red,
     render: () => <DataGroup />,
@@ -131,11 +124,6 @@ export default function SettingsGroupScreen() {
           <Text style={styles.title} numberOfLines={1}>
             {entry.title}
           </Text>
-          {entry.desc ? (
-            <Text style={styles.desc} numberOfLines={2}>
-              {entry.desc}
-            </Text>
-          ) : null}
         </View>
       </View>
       <ScrollView
@@ -185,11 +173,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
-  },
-  desc: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    lineHeight: 15,
   },
 });

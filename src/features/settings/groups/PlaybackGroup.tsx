@@ -9,7 +9,8 @@ import { tints } from '@/ui/theme';
 /**
  * v3.1 — settings sub-page body: التشغيل (sound, haptics, hide-watched,
  * default speed). v6.2 — every row carries its tint and the speed row shows
- * the LIVE value as a badge.
+ * the LIVE value as a badge. v6.8.1 — the explanatory hints retired
+ * settings-wide; the live value badges (مكتوم / 1x) stay.
  *
  * The mute row is a LIVE SESSION toggle (not a persisted preference): the
  * app always starts muted, the volume keys / this switch release the sound
@@ -43,7 +44,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="volume-medium"
         tint={tints.cyan}
         label={strings.muteSetting}
-        hint={strings.muteSessionHint}
         valueText={muted ? strings.muteBadgeMuted : strings.muteBadgeSound}
         variant="switch"
         value={muted}
@@ -53,7 +53,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="pulse"
         tint={tints.pink}
         label={strings.hapticsSetting}
-        hint={strings.hapticsSettingHint}
         variant="switch"
         value={hapticsEnabled}
         onValueChange={(next) => void setHapticsEnabled(next)}
@@ -62,7 +61,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="eye-off-outline"
         tint={tints.blue}
         label={strings.hideWatchedSetting}
-        hint={strings.hideWatchedSettingHint}
         variant="switch"
         value={hideWatched}
         onValueChange={(next) => void setHideWatched(next)}
@@ -73,7 +71,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="arrow-down-circle-outline"
         tint={tints.green}
         label={strings.autoScrollSetting}
-        hint={strings.autoScrollSettingHint}
         variant="switch"
         value={autoScrollEnabled}
         onValueChange={(next) => void setAutoScrollEnabled(next)}
@@ -86,7 +83,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="expand-outline"
         tint={tints.violet}
         label={strings.pipSetting}
-        hint={strings.pipSettingHint}
         variant="switch"
         value={pipEnabled}
         onValueChange={(next) => void setPipEnabled(next)}
@@ -95,7 +91,6 @@ export function PlaybackGroup(): React.JSX.Element {
         icon="speedometer"
         tint={tints.amber}
         label={strings.defaultSpeedSetting}
-        hint={strings.defaultSpeedSettingHint}
         valueText={`${defaultSpeed}x`}
         variant="info"
         last

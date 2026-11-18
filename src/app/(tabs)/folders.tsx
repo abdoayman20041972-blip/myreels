@@ -22,7 +22,6 @@ import {
   PSEUDO_ALL,
   PSEUDO_LIKED,
   computeFolderCounts,
-  computeHiddenCount,
   computePseudoCounts,
   useLibraryStore,
 } from '@/state/libraryStore';
@@ -94,7 +93,6 @@ export default function FoldersTab() {
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
   const pseudo = useMemo(() => computePseudoCounts(videos), [videos]);
-  const hiddenCount = useMemo(() => computeHiddenCount(videos), [videos]);
 
   const visibleFolders = useMemo(() => {
     type FolderCardEntry = {
@@ -135,10 +133,13 @@ export default function FoldersTab() {
       },
     ];
     if (hiddenFolderVisible) {
+      // v6.8.1 — the hidden card shows NO count anywhere in the app: the
+      // FolderCard ignores counts for the `hidden` variant (no subtitle, no
+      // badge, nothing in the a11y label either).
       list.push({
         id: 'hidden',
         title: strings.hiddenFolder,
-        counts: { total: hiddenCount, unseen: 0 },
+        counts: { total: 0, unseen: 0 },
         variant: 'hidden',
       });
     }
@@ -158,7 +159,7 @@ export default function FoldersTab() {
       return a.title.localeCompare(b.title, 'ar');
     });
     return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, hiddenCount, vaultImages, vaultFiles]);
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, vaultImages, vaultFiles]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);
@@ -284,10 +285,9 @@ export default function FoldersTab() {
             </Text>
           </View>
         </View>
-        {/* v6.8 — the scanning indicator moved INTO the header as a compact
-            pill between the title and the «+»: the bar below keeps a FIXED
-            height, so a background scan never pushes the search field down
-            (the old text-for-button swap also hid «+» mid-scan). */}
+        {/* v6.8 — the scanning indicator lives IN the header as a compact
+            pill at the END: the bar below keeps a FIXED height, so a
+            background scan never pushes the search field down. */}
         {syncing ? (
           <View style={styles.scanPill} pointerEvents="none">
             <ActivityIndicator size="small" color={accent} />
@@ -297,21 +297,10 @@ export default function FoldersTab() {
             </Text>
           </View>
         ) : null}
-        {/* v6.5 — «+»: create a user folder (the whole flow starts with
-            the video picker: every app video + a search bar).
-            v6.8 — ALWAYS mounted: a scan used to swap it out for its own
-            status text, leaving no way to create a folder mid-scan. */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.createButton,
-            pressed && { backgroundColor: withAlpha(accent, 0.22) },
-          ]}
-          onPress={() => setCreateSheetVisible(true)}
-          accessibilityRole="button"
-          accessibilityLabel={strings.a11yCreateFolder}
-        >
-          <Icon name="add" size={22} color={accent} />
-        </Pressable>
+        {/* v6.8.1 — the header «+» is GONE: creating a folder lives in ONE
+            place now — the «مجلد جديد +» card at the START of «مجلداتي»
+            (a one-tap thumb reach), so the header carries only the title
+            and the scanning pill. */}
       </View>
       {/* Scan progress (Phase 3): indeterminate bar inside a FIXED-height
           host — appearing/disappearing can no longer shift the layout below
@@ -495,11 +484,11 @@ export default function FoldersTab() {
               flashes during the background boot phase.
               v6.6 — THUMB-ZONE CREATE CARD: «مجلد جديد +» rides at the START
               of the row (dashed accent border), so creating a folder is a
-              one-tap reach instead of the far-top «+» — the old empty-state
-              hint pointing at that button is retired with it.
-              v6.8 — the section joined the SAME 2-column grid as the folder
-              cards below (it was a horizontal carousel whose second half
-              sat empty); the cards mirror FolderCard's silhouette. */}
+              one-tap reach — the only entry to the flow since the header
+              «+» retired (v6.8.1).
+              v6.8.1 — COMPACT HORIZONTAL ROWS: each card is one ~56dp line
+              (icon → name → count) in the SAME 2-column grid; they read as
+              a quick-launch strip above the tall automatic FolderCards. */}
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
@@ -515,13 +504,10 @@ export default function FoldersTab() {
                   accessibilityLabel={strings.a11yCreateFolder}
                 >
                   <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                    <Icon name="add" size={20} color={accent} />
+                    <Icon name="add" size={18} color={accent} />
                   </View>
                   <Text style={styles.myFolderName} numberOfLines={1}>
                     {strings.createFolderTitle}
-                  </Text>
-                  <Text style={styles.myFolderCount} numberOfLines={1}>
-                    {strings.myFoldersCreateCardHint}
                   </Text>
                 </Pressable>
                 {userFolderCards.map(({ folder, count }) => (
@@ -533,16 +519,16 @@ export default function FoldersTab() {
                     ]}
                     onPress={() => router.push(`/user-folder/${folder.id}`)}
                     accessibilityRole="button"
-                    accessibilityLabel={folder.name}
+                    accessibilityLabel={`${folder.name} — ${pluralizeCount(count, strings.videosCountForms)}`}
                   >
                     <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                      <Icon name={folder.icon as IconName} size={20} color={accent} />
+                      <Icon name={folder.icon as IconName} size={18} color={accent} />
                     </View>
                     <Text style={styles.myFolderName} numberOfLines={1}>
                       {folder.name}
                     </Text>
                     <Text style={styles.myFolderCount} numberOfLines={1}>
-                      {pluralizeCount(count, strings.videosCountForms)}
+                      {count}
                     </Text>
                   </Pressable>
                 ))}
@@ -659,16 +645,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },
-  /** v6.5 — the header's «+» create-folder button. */
-  createButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   /** v6.5.2 — the chips strip itself: compact (wrap_content ≥ 44dp),
    *  never allowed to grow into the content area below.
    *  v6.8 — wrapped in a HOST View so the left-edge fade can overlay it. */
@@ -741,14 +717,16 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginBottom: spacing.lg,
   },
-  /** v6.6 — the thumb-zone «مجلد جديد +» card: same silhouette as a folder
-   *  card but a DASHED accent border — the universal "add" affordance. */
+  /** v6.6 — the thumb-zone «مجلد جديد +» card: same compact row silhouette
+   *  as a user-folder card but a DASHED accent border — the universal
+   *  "add" affordance. */
   myFolderCreateCard: {
     borderStyle: 'dashed',
     borderWidth: 1,
   },
-  /** v6.8 — vertical card mirroring FolderCard's silhouette (icon chip,
-   *  name, count) at the same 122dp height and 47.5% cell width. */
+  /** v6.8.1 — COMPACT HORIZONTAL ROW: one ~56dp line (icon → name → count)
+   *  at the same 47.5% cell width as the cards below — a quick-launch
+   *  strip instead of a second field of tall cards. */
   myFolderCard: {
     width: '47.5%',
     flexGrow: 1,
@@ -756,30 +734,30 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: spacing.md,
-    height: 122,
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    height: 56,
     overflow: 'hidden',
   },
   myFolderIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   myFolderName: {
+    flex: 1,
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.md,
-    alignSelf: 'stretch',
+    fontSize: fontSizes.sm,
   },
   myFolderCount: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    alignSelf: 'stretch',
+    fontSize: fontSizes.xs,
   },
   searchRow: {
     paddingHorizontal: spacing.lg,

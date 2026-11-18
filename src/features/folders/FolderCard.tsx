@@ -21,6 +21,9 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * «فيديو واحد» / «فيديوهان» / «3 فيديوهات» / «11 فيديو».
  * v6.6 — the unseen badge carries its own label («447 جديد») so it can never
  * be mistaken for a second, conflicting count.
+ * v6.8.1 — the HIDDEN variant shows NO count anywhere: no subtitle, no
+ * badge, nothing in the accessibility label (the folder's content size is
+ * nobody's business from the outside).
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
 
@@ -61,7 +64,9 @@ export function FolderCard({
   const accent = useAccent();
   const tint = variant === 'folder' ? accent : TINTS[variant];
   const forms = countForms ?? strings.videosCountForms;
-  const countLabel = pluralizeCount(counts.total, forms);
+  // v6.8.1 — the hidden variant is count-free (see header note).
+  const showCount = variant !== 'hidden';
+  const countLabel = showCount ? pluralizeCount(counts.total, forms) : '';
   // v6.6 — the badge now SAYS what it counts («447 جديد»): two naked numbers
   // (badge 447 vs «454 فيديو» below) read like a counting error, not as
   // unseen-vs-total. The label disambiguates in one glance.
@@ -75,7 +80,7 @@ export function FolderCard({
       ]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${countLabel}${
+      accessibilityLabel={`${title}${showCount ? `: ${countLabel}` : ''}${
         counts.unseen > 0 ? ` · ${unseenLabel}` : ''
       }`}
     >
@@ -94,9 +99,11 @@ export function FolderCard({
       <Text style={styles.title} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={[styles.subtitle, { color: withAlpha(tint, 0.9) }]} numberOfLines={1}>
-        {countLabel}
-      </Text>
+      {showCount ? (
+        <Text style={[styles.subtitle, { color: withAlpha(tint, 0.9) }]} numberOfLines={1}>
+          {countLabel}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

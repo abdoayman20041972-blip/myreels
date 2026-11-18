@@ -168,7 +168,9 @@ export default function FolderDetailScreen() {
     const n = selectedIds.length;
     confirmBulkMove(
       strings.bulkAppOnlyTitle,
-      `${pluralizeCount(n, strings.videosCountForms)} — ${strings.appOnlyNote}`,
+      // v6.8.1 — the guidance note retired: the dialog keeps the counted
+      // batch (what the user is about to act on) + the OK/Cancel pair.
+      pluralizeCount(n, strings.videosCountForms),
       (onProgress) => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds, onProgress),
       (outcome) => {
         if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
@@ -190,7 +192,7 @@ export default function FolderDetailScreen() {
     const n = selectedIds.length;
     confirmBulkMove(
       strings.bulkMoveHiddenTitle,
-      `${pluralizeCount(n, strings.videosCountForms)} — ${strings.moveToHidden}: ${strings.hiddenNote}`,
+      pluralizeCount(n, strings.videosCountForms),
       (onProgress) => useLibraryStore.getState().hideVideosBulk(selectedIds, onProgress),
       (outcome) => {
         if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {

@@ -18,6 +18,8 @@ import { colors, fonts, fontSizes, radius, spacing, tints } from '@/ui/theme';
  *
  * v6.8 — «مسح سجل البحث» became a real OUTLINED BUTTON (trash icon + light
  * frame) instead of a plain list row, so it reads as the action it is.
+ * v6.8.1 — the explanatory hints (and the «أين تظهر هذه العناصر؟» info row)
+ * retired settings-wide; the live history preview stays.
  */
 export function SearchGroup(): React.JSX.Element {
   const searchSuggestionsEnabled = useSettingsStore((s) => s.searchSuggestionsEnabled);
@@ -34,7 +36,6 @@ export function SearchGroup(): React.JSX.Element {
         icon="search"
         tint={tints.cyan}
         label={strings.searchSuggestionsSetting}
-        hint={strings.searchSuggestionsSettingHint}
         variant="switch"
         value={searchSuggestionsEnabled}
         onValueChange={(next) => void setSearchSuggestionsEnabled(next)}
@@ -43,10 +44,10 @@ export function SearchGroup(): React.JSX.Element {
         icon="pricetags"
         tint={tints.violet}
         label={strings.searchHashtagsSetting}
-        hint={strings.searchHashtagsSettingHint}
         variant="switch"
         value={searchHashtagsEnabled}
         onValueChange={(next) => void setSearchHashtagsEnabled(next)}
+        last
       />
       {/* v6.8 — the clear-history ACTION as an outlined button: a trash
           glyph + a light frame separate it from the toggle rows above (a
@@ -73,15 +74,6 @@ export function SearchGroup(): React.JSX.Element {
           </Text>
         </View>
       ) : null}
-      {/* v6.5.2 — the info row used to repeat the page subtitle verbatim;
-          it now carries a real answer: WHERE in the app these rows appear. */}
-      <SettingRow
-        icon="information-circle-outline"
-        tint={tints.blue}
-        label={strings.searchSettingsWhereTitle}
-        hint={strings.searchSettingsWhereHint}
-        last
-      />
     </SettingsSection>
   );
 }

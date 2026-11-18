@@ -4,7 +4,7 @@
 
 import * as videosRepo from '../data/videosRepo';
 import * as settingsRepo from '../data/settingsRepo';
-import { useLibraryStore, computeHiddenCount } from '../state/libraryStore';
+import { useLibraryStore } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { createFeedStore } from '../state/feedStore';
 import { useUiStore } from '../state/uiStore';
@@ -645,7 +645,8 @@ describe('hidden folder -> vault (v2.4: real file moves)', () => {
       unseen: 1,
     });
     expect(unseenBadgeLabel(useLibraryStore.getState().videos)).toBe('1');
-    expect(computeHiddenCount(useLibraryStore.getState().videos)).toBe(1);
+    // v6.8.1 — computeHiddenCount removed with the hidden-count UI (no
+    // surface displays the hidden folder's size anymore).
   });
 
   it('uiStore hiddenUnlocked toggles', () => {

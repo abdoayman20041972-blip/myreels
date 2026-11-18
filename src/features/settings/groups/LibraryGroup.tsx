@@ -49,8 +49,7 @@ export function LibraryGroup(): React.JSX.Element {
     }
     return total;
   });
-  // v3.1 — app-only and hidden-folder counts (the settings index shows the
-  // same numbers; here they sit with the rest of the library stats).
+  // v3.1 — the app-only count sits with the rest of the library stats.
   const appOnlyCount = useLibraryStore((s) => {
     let total = 0;
     for (const v of s.videos.values()) {
@@ -60,15 +59,8 @@ export function LibraryGroup(): React.JSX.Element {
     }
     return total;
   });
-  const hiddenCount = useLibraryStore((s) => {
-    let total = 0;
-    for (const v of s.videos.values()) {
-      if (v.is_missing === 0 && v.is_hidden === 1) {
-        total += 1;
-      }
-    }
-    return total;
-  });
+  // v6.8.1 — the HIDDEN-folder count row is GONE: the folder's size is not
+  // shown anywhere in the app anymore (task: no hidden counts, period).
   const watchStats = useLibraryStore((s) => {
     let watched = 0;
     let liked = 0;
@@ -118,31 +110,26 @@ export function LibraryGroup(): React.JSX.Element {
           time straight onto the date with no separator. */}
       <SettingRow
         icon="videocam-outline"
-          tint={tints.cyan}
+        tint={tints.cyan}
         label={pluralizeCount(videosCount, strings.videosCountForms)}
         hint={`${strings.lastSync}: ${
           lastSyncAt ? formatDateTimeArabic(lastSyncAt) : strings.never
         }`}
       />
+      {/* v6.8.1 — hint-free row, padded (matchHintHeight) to the exact height
+          and label offset of the live-value rows around it. */}
       <SettingRow
         icon="shield-checkmark-outline"
-          tint={tints.green}
+        tint={tints.green}
         label={`${pluralizeCount(appOnlyCount, strings.videosCountForms)} — ${strings.appOnlyCountLabel}`}
-        hint={strings.appOnlyCountHint}
+        matchHintHeight
       />
-      <SettingRow
-        icon="eye-off-outline"
-          tint={tints.amber}
-        label={`${pluralizeCount(hiddenCount, strings.videosCountForms)} — ${strings.hiddenCountLabel}`}
-        hint={strings.hiddenCountHint}
-      />
-      <SettingRow icon="stats-chart-outline"
-          tint={tints.violet} label={watchStats} />
+      <SettingRow icon="stats-chart-outline" tint={tints.violet} label={watchStats} matchHintHeight />
       <SettingRow
         icon="chatbubbles-outline"
-          tint={tints.pink}
+        tint={tints.pink}
         label={strings.myCommentsRow}
-        hint={`${pluralizeCount(commentCount, strings.commentsCountForms)} — ${strings.myCommentsHint}`}
+        hint={pluralizeCount(commentCount, strings.commentsCountForms)}
         variant="action"
         onPress={() => router.push('/comments-history')}
       />
@@ -175,7 +162,7 @@ export function LibraryGroup(): React.JSX.Element {
       <SettingRow
         icon={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
         label={permissionLabel}
-        hint={permission?.limited ? strings.expandAccess : undefined}
+        matchHintHeight
       />
       {permission && !permission.granted ? (
         <SettingRow

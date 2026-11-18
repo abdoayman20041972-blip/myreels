@@ -310,16 +310,9 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
   return { all, liked };
 }
 
-/** v2.1: count of videos currently in the hidden folder. */
-export function computeHiddenCount(videos: Map<string, VideoRow>): number {
-  let total = 0;
-  for (const v of videos.values()) {
-    if (v.is_missing === 0 && v.is_hidden === 1) {
-      total += 1;
-    }
-  }
-  return total;
-}
+/* v6.8.1 — computeHiddenCount was removed: the hidden folder's video count
+ * is not DISPLAYED anywhere in the app anymore (no header line, no card
+ * subtitle, no settings row, no stats tile), so the helper was dead code. */
 
 /** Is this row already sitting in the given private area? (pure helper)
  *  v2.6: 'private' means the app-only MARK (is_private=1) — not a folder. */

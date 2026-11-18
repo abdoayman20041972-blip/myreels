@@ -221,11 +221,14 @@ export default function HiddenFolderScreen() {
               ? `${selection.count} ${strings.selectedCountLabel}`
               : strings.hiddenFolder}
           </Text>
-          <Text style={styles.subtitle}>
-            {selection.active
-              ? `${strings.hiddenFolder} · ${strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}`
-              : pluralizeCount(hiddenVideos.length, strings.videosCountForms)}
-          </Text>
+          {/* v6.8.1 — the video COUNT line is gone from the header (the
+              folder's size is not shown anywhere anymore); the selection
+              counter above stays — it's the user's own in-flight action. */}
+          {selection.active ? (
+            <Text style={styles.subtitle}>
+              {`${strings.hiddenFolder} · ${strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}`}
+            </Text>
+          ) : null}
         </View>
         {selection.active ? (
           <Pressable
@@ -252,7 +255,6 @@ export default function HiddenFolderScreen() {
         <View style={styles.emptyWrap}>
           <Icon name="lock-closed-outline" size={48} color={colors.textSecondary} />
           <Text style={styles.emptyText}>{strings.hiddenEmpty}</Text>
-          <Text style={styles.noteText}>{strings.hiddenNote}</Text>
         </View>
       ) : (
         // v3.0 — the grid virtualizes itself; no outer ScrollView anymore.
@@ -351,12 +353,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.lg,
-    textAlign: 'center',
-  },
-  noteText: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
     textAlign: 'center',
   },
   busyBar: {

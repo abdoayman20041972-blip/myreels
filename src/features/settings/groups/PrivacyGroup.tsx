@@ -131,7 +131,6 @@ export function PrivacyGroup(): React.JSX.Element {
           icon="lock-closed-outline"
           tint={tints.green}
           label={strings.appLock}
-          hint={strings.appLockHint}
           variant="switch"
           value={appLockEnabled}
           onValueChange={(next) => void toggleAppLock(next)}
@@ -157,7 +156,6 @@ export function PrivacyGroup(): React.JSX.Element {
             icon="keypad-outline"
             tint={tints.violet}
             label={strings.appLockPinSetting}
-            hint={strings.appLockPinSettingHint}
             variant="action"
             onPress={() => setPinMode('set')}
           />
@@ -166,7 +164,6 @@ export function PrivacyGroup(): React.JSX.Element {
             icon="keypad-outline"
             tint={tints.violet}
             label={strings.appLockPinSetting}
-            hint={strings.appLockPinSettingHint}
             variant="action"
             /* v6.8 — the danger row below opens with its own full-width
                fence; a second hairline here would stack into a double line. */
@@ -187,7 +184,6 @@ export function PrivacyGroup(): React.JSX.Element {
           icon="eye-off"
           tint={tints.amber}
           label={strings.showHiddenInFolders}
-          hint={strings.hiddenNote}
           variant="switch"
           value={hiddenFolderVisible}
           onValueChange={(next) => void setHiddenFolderVisible(next)}
@@ -232,7 +228,6 @@ export function PrivacyGroup(): React.JSX.Element {
             icon="finger-print-outline"
             tint={tints.green}
             label={strings.hiddenBiometric}
-            hint={strings.hiddenBiometricHint}
             variant="switch"
             value={hiddenBiometricUnlock}
             onValueChange={(next) => void setHiddenBiometricUnlock(next)}
@@ -242,23 +237,26 @@ export function PrivacyGroup(): React.JSX.Element {
       </SettingsSection>
 
       {/* v4.2 — SUPER SECURITY: FLAG_SECURE + at-rest vault encryption +
-          backup isolation status. */}
+          backup isolation status. v6.8.1 — the static explanation hints
+          retired; the ENCRYPTION STATUS rows keep their LIVE values (that's
+          data, not guidance), and the hint-free rows above them pad with
+          matchHintHeight to keep one even rhythm. */}
       <SettingsSection title={strings.superSecuritySection}>
         <SettingRow
           icon="aperture-outline"
           tint={tints.pink}
           label={strings.blockScreenshots}
-          hint={strings.blockScreenshotsHint}
           variant="switch"
           value={blockScreenshots}
           onValueChange={(next) => void setBlockScreenshots(next)}
+          matchHintHeight
         />
         <SettingRow
           icon="cloud-offline-outline"
           tint={tints.blue}
           label={strings.backupProtection}
-          hint={strings.backupProtectionHint}
           variant="info"
+          matchHintHeight
         />
         {totalVaultCount === 0 || plainVaultCount === 0 ? (
           <SettingRow
@@ -279,10 +277,10 @@ export function PrivacyGroup(): React.JSX.Element {
                 ? strings.vaultEncryptionMigrating
                     .replace('%1', String(migrating.done))
                     .replace('%2', String(migrating.total))
-                : `${strings.vaultEncryptionStatus
+                : strings.vaultEncryptionStatus
                     .replace('%1', String(totalVaultCount - plainVaultCount))
                     .replace('%2', String(totalVaultCount))
-                    .replace('%3', String(plainVaultCount))} — ${strings.vaultEncryptionOversizeNote}`
+                    .replace('%3', String(plainVaultCount))
             }
             variant="action"
             onPress={() => void runMigration()}

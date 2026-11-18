@@ -129,7 +129,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="shapes"
         tint={tints.violet}
         label={strings.iconStyleSetting}
-        hint={strings.iconStyleSettingHint}
         variant="info"
       />
       {/* Live preview: the sample glyphs render in the CURRENTLY selected
@@ -156,7 +155,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="resize"
         tint={tints.cyan}
         label={strings.iconSizeScaleSetting}
-        hint={strings.iconSizeScaleSettingHint}
         variant="info"
       />
       <SegmentedControl
@@ -170,7 +168,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="square-outline"
         tint={tints.amber}
         label={strings.iconChipStyleSetting}
-        hint={strings.iconChipStyleSettingHint}
         variant="info"
       />
       <View style={styles.chipPreviewRow} pointerEvents="none">
@@ -191,7 +188,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="text"
         tint={tints.cyan}
         label={strings.fontSetting}
-        hint={strings.fontSettingHint}
         variant="info"
         last
       />
@@ -208,7 +204,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="text"
         tint={tints.violet}
         label={strings.showActionLabels}
-        hint={strings.showActionLabelsHint}
         variant="switch"
         value={showActionLabels}
         onValueChange={(next) => void setShowActionLabels(next)}
@@ -217,7 +212,6 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="folder-outline"
         tint={tints.blue}
         label={strings.showFolderChip}
-        hint={strings.showFolderChipHint}
         variant="switch"
         value={showFolderChip}
         onValueChange={(next) => void setShowFolderChip(next)}
@@ -226,14 +220,13 @@ export function AppearanceGroup(): React.JSX.Element {
         icon="document-text-outline"
         tint={tints.cyan}
         label={strings.showFilename}
-        hint={strings.showFilenameHint}
         variant="switch"
         value={showFilename}
         onValueChange={(next) => void setShowFilename(next)}
       />
-      {/* v6.7 — matchHintHeight: no hint of its own, but padded to the
-          exact height/label offset of the hinted switch rows above, so the
-          «عناصر الواجهة» section reads as one even rhythm. */}
+      {/* v6.7 — matchHintHeight: keeps the same even rhythm across the
+          section. v6.8.1 — every row is hint-free now, so the prop is a
+          uniform no-op that guards future hinted siblings. */}
       <SettingRow icon="reorder-four"
         tint={tints.amber} label={strings.progressThickness} variant="info" matchHintHeight last />
       <SegmentedControl

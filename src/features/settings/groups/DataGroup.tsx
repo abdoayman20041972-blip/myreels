@@ -77,14 +77,16 @@ export function DataGroup(): React.JSX.Element {
   return (
     <>
       <SettingsSection title={strings.deleteVideosSection}>
+        {/* v6.8.1 — hint-free switch row; padded to the height/label offset
+            of the live-value row below (the last-run date). */}
         <SettingRow
           icon="trash-outline"
           tint={tints.red}
           label={strings.dailyDeleteSetting}
-          hint={strings.dailyDeleteHint}
           variant="switch"
           value={dailyDeleteEnabled}
           onValueChange={toggleDailyDelete}
+          matchHintHeight
         />
         <SettingRow
           icon="calendar-clear-outline"

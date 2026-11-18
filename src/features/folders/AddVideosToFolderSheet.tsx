@@ -118,7 +118,6 @@ export function AddVideosToFolderSheet({
     <Sheet visible onClose={onClose} height="80%">
       <SheetHandle />
       <Text style={styles.title}>{strings.userFolderAddVideos}</Text>
-      <Text style={styles.stepHint}>{strings.createFolderPickHint}</Text>
 
       <View style={styles.searchRow}>
         <View style={[styles.searchBar, query.length > 0 && { borderColor: withAlpha(accent, 0.55) }]}>
@@ -188,15 +187,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.lg,
     textAlign: 'center',
     marginTop: spacing.xs,
-  },
-  stepHint: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    textAlign: 'center',
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.xs,
-    marginBottom: spacing.md,
   },
   searchRow: {
     paddingHorizontal: spacing.lg,
