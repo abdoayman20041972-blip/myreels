@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
@@ -83,9 +84,8 @@ export function AddToFolderSheet({
                 accessibilityRole="button"
                 accessibilityLabel={folder.name}
               >
-                <View style={[styles.rowIcon, { backgroundColor: withAlpha(accent, 0.16) }]}>
-                  <Icon name={folder.icon as IconName} size={20} color={accent} />
-                </View>
+                {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+                <IconChip name={folder.icon as IconName} size={20} side={40} tint={accent} />
                 <View style={styles.rowInfo}>
                   <Text style={styles.rowName} numberOfLines={1}>
                     {folder.name}
@@ -113,9 +113,8 @@ export function AddToFolderSheet({
           accessibilityRole="button"
           accessibilityLabel={strings.a11yCreateFolder}
         >
-          <View style={[styles.rowIcon, { backgroundColor: withAlpha(accent, 0.16) }]}>
-            <Icon name="add" size={20} color={accent} />
-          </View>
+          {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+          <IconChip name="add" size={20} side={40} tint={accent} />
           <Text style={[styles.rowName, { color: accent }]}>{strings.createFolderTitle}</Text>
         </Pressable>
       </Sheet>
@@ -144,7 +143,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     textAlign: 'center',
-    lineHeight: 22,
+    // v6.8.2 — pinned 22 → relative 1.5× the font size.
+    lineHeight: fontSizes.md * 1.5,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.lg,
   },
@@ -172,13 +172,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-  rowIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   rowInfo: {
     flex: 1,
   },
@@ -186,11 +179,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
   rowCount: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     marginTop: 1,
+    includeFontPadding: false,
   },
 });

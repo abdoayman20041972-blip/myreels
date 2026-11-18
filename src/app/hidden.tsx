@@ -13,8 +13,9 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { Icon } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, hitTarget, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, hitTarget, spacing, tints } from '@/ui/theme';
 
 /**
  * v2.1 — the hidden folder screen.
@@ -247,7 +248,9 @@ export default function HiddenFolderScreen() {
             />
           </Pressable>
         ) : (
-          <Icon name="lock-closed" size={22} color={colors.textSecondary} />
+          /* v6.8.2 — the header lock rides the shared IconChip now (the
+              folder's amber tint), matching the folder screens' headers. */
+          <IconChip name="lock-closed" size={20} side={38} tint={tints.amber} />
         )}
       </View>
 
@@ -308,7 +311,8 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md, // visually align the glyph, keep the 48dp target
+    // v6.8.2 — marginLeft → marginStart (direction-correct optical nudge).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -319,6 +323,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+    includeFontPadding: false,
   },
   subtitle: {
     color: colors.textSecondary,

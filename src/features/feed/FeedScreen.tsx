@@ -562,7 +562,9 @@ const styles = StyleSheet.create({
   },
   cleanRestore: {
     position: 'absolute',
-    right: 8,
+    // v6.8.2 — right → end: the bubble sits on the SAME side as the action
+    // rail (which is anchored at `end`) in both layout directions.
+    end: 8,
     bottom: 12,
     width: 48,
     height: 48,

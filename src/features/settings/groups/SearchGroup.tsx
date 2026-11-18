@@ -121,6 +121,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
-    lineHeight: 20,
+    // v6.8.2 — pinned 20 → relative 1.5× the font size.
+    lineHeight: fontSizes.sm * 1.5,
   },
 });

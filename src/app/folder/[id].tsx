@@ -547,7 +547,8 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md, // visually align the glyph, keep the 48dp target
+    // v6.8.2 — marginLeft → marginStart (direction-correct optical nudge).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -558,6 +559,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+    includeFontPadding: false,
   },
   subtitle: {
     color: colors.textSecondary,

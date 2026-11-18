@@ -10,6 +10,8 @@ import {
   ICON_CHIP_STYLE_IDS,
   ICON_SIZE_SCALE_IDS,
   ICON_SIZE_SCALES,
+  iconChipGlyphCap,
+  iconChipGlyphSize,
   iconChipRadius,
   isIconChipStyleId,
   mapIconName,
@@ -115,5 +117,60 @@ describe('icon chip style (v6.5)', () => {
     // tiny sides clamp below their half
     expect(iconChipRadius(8, 'square')).toBe(4);
     expect(iconChipRadius(0, 'circle')).toBe(0);
+  });
+});
+
+/* ── v6.8.2 — glyph-in-chip FIT ─────────────────────────────────────── */
+
+describe('chip glyph cap (v6.8.2)', () => {
+  it('caps a glyph at ~60% of the chip side (rounded)', () => {
+    expect(iconChipGlyphCap(34)).toBe(20);
+    expect(iconChipGlyphCap(38)).toBe(23);
+    expect(iconChipGlyphCap(40)).toBe(24);
+    expect(iconChipGlyphCap(42)).toBe(25);
+    expect(iconChipGlyphCap(44)).toBe(26);
+    expect(iconChipGlyphCap(46)).toBe(28);
+    expect(iconChipGlyphCap(48)).toBe(29);
+  });
+
+  it('never falls below the 8dp legibility floor', () => {
+    expect(iconChipGlyphCap(0)).toBe(8);
+    expect(iconChipGlyphCap(10)).toBe(8);
+  });
+
+  it('every chip call-site stays inside its box at every icon scale', () => {
+    // (base glyph size, chip side) for every <IconChip> the app renders:
+    // settings tiles + preview strip / sub-page headers / SettingRow /
+    // FolderCard / «مجلداتي» rows / folder headers + hidden lock /
+    // icon-picker cells + comments send / vault file rows.
+    const callSites: readonly (readonly [number, number])[] = [
+      [23, 44],
+      [24, 46],
+      [20, 40],
+      [22, 42],
+      [18, 34],
+      [20, 38],
+      [22, 48],
+      [22, 44],
+    ];
+    for (const [size, side] of callSites) {
+      for (const scale of ICON_SIZE_SCALE_IDS) {
+        const glyph = iconChipGlyphSize(size, side, scale);
+        expect(glyph).toBeLessThanOrEqual(iconChipGlyphCap(side));
+        expect(glyph).toBeGreaterThan(0);
+        // "~60%": rounding may add at most half a point of ratio.
+        expect(glyph / side).toBeLessThanOrEqual(0.61);
+      }
+    }
+  });
+
+  it('the cap only bites at the large scale — the designed sizes stand', () => {
+    // At small/normal the scaled glyph is always well under 60% of every
+    // chip side, so the cap is a no-op and the v6.5 design is unchanged.
+    expect(iconChipGlyphSize(23, 44, 'normal')).toBe(23);
+    expect(iconChipGlyphSize(23, 44, 'small')).toBe(scaleIconSize(23, 'small'));
+    // At «كبير» the 23dp tile glyph scales to 26 — exactly the 44dp chip's
+    // 60% cap, so it still fits instead of crowding the box.
+    expect(iconChipGlyphSize(23, 44, 'large')).toBe(26);
   });
 });

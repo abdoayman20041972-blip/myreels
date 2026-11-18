@@ -154,14 +154,8 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md, // visually align the glyph, keep the 48dp target
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    // v6.8.2 — marginLeft → marginStart (direction-correct optical nudge).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },

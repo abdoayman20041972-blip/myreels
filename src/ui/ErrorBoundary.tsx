@@ -135,7 +135,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: 'monospace',
     fontSize: 11,
-    lineHeight: 15,
+    // v6.8.2 — pinned 15 → relative 1.4× the font size.
+    lineHeight: 11 * 1.4,
   },
   shareButton: {
     backgroundColor: colors.elevated,

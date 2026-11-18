@@ -1,7 +1,7 @@
 {
   "name": "myreels",
   "version": "6.8.0",
-  "main": "expo-router/entry",
+  "main": "index.js",
   "private": true,
   "scripts": {
     "start": "expo start",

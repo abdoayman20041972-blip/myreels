@@ -38,6 +38,7 @@ import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
@@ -503,9 +504,8 @@ export default function FoldersTab() {
                   accessibilityRole="button"
                   accessibilityLabel={strings.a11yCreateFolder}
                 >
-                  <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                    <Icon name="add" size={18} color={accent} />
-                  </View>
+                  {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+                  <IconChip name="add" size={18} side={34} tint={accent} />
                   <Text style={styles.myFolderName} numberOfLines={1}>
                     {strings.createFolderTitle}
                   </Text>
@@ -521,9 +521,8 @@ export default function FoldersTab() {
                     accessibilityRole="button"
                     accessibilityLabel={`${folder.name} — ${pluralizeCount(count, strings.videosCountForms)}`}
                   >
-                    <View style={[styles.myFolderIcon, { backgroundColor: withAlpha(accent, 0.15) }]}>
-                      <Icon name={folder.icon as IconName} size={18} color={accent} />
-                    </View>
+                    {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+                    <IconChip name={folder.icon as IconName} size={18} side={34} tint={accent} />
                     <Text style={styles.myFolderName} numberOfLines={1}>
                       {folder.name}
                     </Text>
@@ -616,6 +615,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   /** v6.8 — FIXED-height host for the sync progress bar: the bar mounts
    *  only while scanning, but the reserved band never collapses, so the
@@ -644,6 +644,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   /** v6.5.2 — the chips strip itself: compact (wrap_content ≥ 44dp),
    *  never allowed to grow into the content area below.
@@ -697,8 +698,10 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xs,
     // v6.8 — true vertical centering inside the capsule: Cairo's tall
     // default line box (≈1.87em) sat the glyph visibly off the 13dp icon;
-    // a pinned line height + no font padding centers both together.
-    lineHeight: 15,
+    // a line height tied to the font size + no font padding centers both.
+    // v6.8.2 — the pinned 15 became a RELATIVE 1.4× so the other three
+    // families (Tajawal/Almarai/Readex) keep the same centering.
+    lineHeight: fontSizes.xs * 1.4,
     includeFontPadding: false,
   },
   /** v6.5 — «مجلداتي» section title. */
@@ -726,7 +729,9 @@ const styles = StyleSheet.create({
   },
   /** v6.8.1 — COMPACT HORIZONTAL ROW: one ~56dp line (icon → name → count)
    *  at the same 47.5% cell width as the cards below — a quick-launch
-   *  strip instead of a second field of tall cards. */
+   *  strip instead of a second field of tall cards.
+   *  v6.8.2 — height → minHeight + paddingVertical: the row grows with the
+   *  selected family's line boxes instead of clipping the name. */
   myFolderCard: {
     width: '47.5%',
     flexGrow: 1,
@@ -738,26 +743,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    height: 56,
+    paddingVertical: spacing.sm,
+    minHeight: 56,
     overflow: 'hidden',
-  },
-  myFolderIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   myFolderName: {
     flex: 1,
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   myFolderCount: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   searchRow: {
     paddingHorizontal: spacing.lg,
@@ -782,6 +783,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     paddingVertical: 0, // Android: vertically center inside the pill
+    // v6.8.2 — explicit centering under every family's metrics.
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+    writingDirection: 'rtl',
   },
   resultsTitle: {
     color: colors.textSecondary,

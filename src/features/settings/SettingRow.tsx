@@ -35,6 +35,11 @@ import { brandViolet, colors, fonts, radius, spacing } from '@/ui/theme';
  * read as their own zone — the same treatment the video More-sheet gives
  * «حذف من الجهاز».
  *
+ * v6.8.2 — FONT-SWAP SAFETY: the hint's pinned 16dp line box is now
+ * RELATIVE to its font size (the matchHintHeight spacer follows the same
+ * constant), the label drops Android's font padding and ellipsizes at one
+ * line, so the four families keep identical row heights.
+ *
  * Variants:
  * - switch: static row + trailing Switch
  * - action: whole row pressable + trailing chevron
@@ -63,6 +68,11 @@ type SettingRowProps = {
   /** Tests find rows by label — keep it stable. */
   testID?: string;
 };
+
+/** v6.8.2 — the hint's type metrics: ONE source for the line box AND the
+ * matchHintHeight spacer, so the two can never drift apart. */
+const HINT_FONT_SIZE = 12;
+const HINT_LINE_HEIGHT = HINT_FONT_SIZE * 1.35;
 
 export function SettingRow({
   icon,
@@ -93,7 +103,10 @@ export function SettingRow({
             gets the full text width (the old side-by-side layout squeezed
             long hints into an ellipsized sliver). */}
         <View style={styles.labelRow}>
-          <Text style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}>
+          <Text
+            style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}
+            numberOfLines={1}
+          >
             {label}
           </Text>
           {valueText != null ? (
@@ -183,16 +196,19 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: 15.5,
     flexShrink: 1,
+    includeFontPadding: false,
   },
   hint: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: HINT_FONT_SIZE,
+    // v6.8.2 — pinned 16 → relative (1.35×): follows the family's metrics.
+    lineHeight: HINT_LINE_HEIGHT,
   },
-  /** v6.7 — mirrors the hint's forced line box (16dp) for matchHintHeight. */
+  /** v6.7 — mirrors the hint's forced line box for matchHintHeight;
+   *  v6.8.2 — reads the SAME constant the hint's lineHeight uses. */
   hintSpacer: {
-    height: 16,
+    height: HINT_LINE_HEIGHT,
   },
   valueBadge: {
     borderRadius: radius.pill,
@@ -202,6 +218,7 @@ const styles = StyleSheet.create({
   valueBadgeText: {
     fontFamily: fonts.bold,
     fontSize: 11,
+    includeFontPadding: false,
   },
   /** Inset by the icon tile width (16 padding + 40 tile + 12 gap). */
   divider: {

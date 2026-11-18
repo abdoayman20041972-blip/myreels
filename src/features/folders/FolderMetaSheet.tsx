@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
-import { Icon, type IconName } from '@/ui/Icon';
+import type { IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { strings } from '@/ui/strings.ar';
 import {
@@ -10,7 +11,7 @@ import {
   sanitizeUserFolderName,
   type UserFolderIcon,
 } from '@/domain/userFolders';
-import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * v6.5 — the folder NAME + ICON form («سمِّ المجلد واختر أيقونته»).
@@ -36,15 +37,25 @@ export function FolderIconGrid({
           <Pressable
             key={icon}
             onPress={() => onSelect(icon)}
-            style={[
-              styles.iconCell,
-              isSelected && { borderColor: accent, backgroundColor: accent },
-            ]}
             accessibilityRole="button"
             accessibilityLabel={icon}
             accessibilityState={{ selected: isSelected }}
           >
-            <Icon name={icon as IconName} size={22} color={isSelected ? colors.text : colors.textSecondary} />
+            {/* v6.8.2 — the shared IconChip renders the cell (was a
+                hand-drawn 48dp square), so «شكل خلفيات الأيقونات» reaches
+                the picker too; the glyph is capped at ~60% of the side. */}
+            <IconChip
+              name={icon as IconName}
+              size={22}
+              side={48}
+              tint={accent}
+              iconColor={isSelected ? colors.text : colors.textSecondary}
+              style={
+                isSelected
+                  ? [styles.iconCellSelected, { backgroundColor: accent, borderColor: accent }]
+                  : styles.iconCellRest
+              }
+            />
           </Pressable>
         );
       })}
@@ -157,6 +168,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     minHeight: 48,
     marginHorizontal: spacing.lg,
+    // v6.8.2 — single-line field: centered vertically under every family.
+    textAlignVertical: 'center',
+    includeFontPadding: false,
   },
   iconLabel: {
     color: colors.textSecondary,
@@ -172,15 +186,16 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
-  iconCell: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.tile,
+  /** v6.8.2 — the picker cell's two faces ride the shared IconChip: rest
+   *  keeps the old raised-tile look; selected is a solid accent fill (the
+   *  color itself is inline — it follows the live accent). */
+  iconCellRest: {
+    backgroundColor: colors.raised,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    backgroundColor: colors.raised,
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  iconCellSelected: {
+    borderWidth: 2,
   },
   formActions: {
     flexDirection: 'row',
@@ -219,8 +234,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
-  },
-  hitTargetNote: {
-    minHeight: hitTarget,
+    includeFontPadding: false,
   },
 });

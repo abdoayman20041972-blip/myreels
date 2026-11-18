@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
-import { Icon } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
 import { formatDateTimeArabic } from '@/domain/timestamp';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
@@ -21,6 +21,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CommentRow } from '@/data/types';
 
 const MAX_COMMENT_LENGTH = 2000;
+/** v6.8.2 — the counter appears only NEAR the cap, not for every keystroke. */
+const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
 
 /**
  * Comments sheet (plan 5.7): list oldest-first with Arabic dates, add / edit /
@@ -30,6 +32,18 @@ const MAX_COMMENT_LENGTH = 2000;
  * edge-to-edge) was replaced by the self-correcting useKeyboardLift — it
  * measures the real overlap, so it never double-lifts when the window
  * already resized.
+ *
+ * v6.8.2 — the input-area repair pack:
+ *  - the field and the send button share ONE 48dp height (44 vs 48 before);
+ *  - the field's padding is symmetric (it had top-only padding, so the text
+ *    hugged the bottom border);
+ *  - the whole PANEL translates up by the keyboard overlap (Sheet offset)
+ *    instead of growing inner padding — the old growth pushed the input row
+ *    past the modal's maxHeight on short screens and it disappeared;
+ *  - the send glyph flips horizontally under RTL (paper plane points INTO
+ *    the reading direction) and rides the shared <IconChip>;
+ *  - a character counter fades in at 1800/2000;
+ *  - field / body / date pin textAlign + writingDirection to rtl.
  */
 type CommentsSheetProps = {
   visible: boolean;
@@ -56,6 +70,8 @@ export function CommentsSheet({
   const accent = useAccent();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
   const lift = useKeyboardLift(wrapRef, visible, 20);
+  const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
+  const showCounter = draft.length >= COUNTER_THRESHOLD;
 
   const load = useCallback(async () => {
     if (!videoId) {
@@ -145,8 +161,8 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose}>
-      <View ref={wrapRef} style={[styles.flex, { paddingBottom: lift }]}>
+    <Sheet visible={visible} onClose={onClose} offset={lift}>
+      <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
         <ScrollView
@@ -185,20 +201,31 @@ export function CommentsSheet({
             textAlignVertical="top"
           />
           <Pressable
-            style={[
-              styles.sendButton,
-              (!draft.trim() || draft.trim().length > MAX_COMMENT_LENGTH || submitting) &&
-                styles.sendDisabled,
-              { backgroundColor: draft.trim() && !submitting ? accent : colors.disabled },
-            ]}
+            style={styles.sendButton}
             onPress={() => void submit()}
-            disabled={!draft.trim() || submitting}
+            disabled={!canSend}
             accessibilityRole="button"
             accessibilityLabel={strings.send}
           >
-            <Icon name={editingId != null ? 'checkmark' : 'send'} size={22} />
+            {/* v6.8.2 — the send button rides the shared IconChip (follows
+                «شكل خلفيات الأيقونات»); the paper plane flips under RTL so
+                it points INTO the reading direction, and the editing state
+                swaps it for a direction-neutral checkmark. */}
+            <IconChip
+              name={editingId != null ? 'checkmark' : 'send'}
+              size={22}
+              side={hitTarget}
+              tint={canSend ? accent : colors.textSecondary}
+              iconColor={canSend ? accent : colors.textSecondary}
+              flipX={editingId == null}
+            />
           </Pressable>
         </View>
+        {showCounter ? (
+          <Text style={styles.counter}>
+            {draft.length} / {MAX_COMMENT_LENGTH}
+          </Text>
+        ) : null}
         {editingId != null ? (
           <Pressable
             onPress={() => {
@@ -226,6 +253,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing.xs,
     marginBottom: spacing.sm,
+    includeFontPadding: false,
   },
   list: {
     maxHeight: 380,
@@ -253,12 +281,19 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
+    // v6.8.2 — pinned direction: the body reads right-to-left even if the
+    // process started before the RTL preference applied.
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
   commentDate: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     marginTop: spacing.xs,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: false,
   },
   inputRow: {
     flexDirection: 'row',
@@ -269,7 +304,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    minHeight: 44,
+    // v6.8.2 — 44 → 48 (unified with the send button) + symmetric padding.
+    minHeight: hitTarget,
     maxHeight: 120,
     backgroundColor: colors.surface,
     borderRadius: radius.card,
@@ -277,19 +313,29 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
+    paddingVertical: spacing.sm,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
   sendButton: {
     width: hitTarget,
     height: hitTarget,
-    borderRadius: radius.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendDisabled: {
-    backgroundColor: colors.disabled,
+  counter: {
+    // v6.8.2 — appears only near the 2000 cap; hugs the INPUT's side (the
+    // row's start edge) while the digits themselves stay LTR.
+    color: colors.textTertiary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    alignSelf: 'flex-start',
+    direction: 'ltr',
+    marginTop: spacing.xs,
+    marginHorizontal: spacing.lg,
+    includeFontPadding: false,
   },
   cancelEdit: {
     alignItems: 'center',
@@ -299,5 +345,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
 });

@@ -357,6 +357,10 @@ const styles = StyleSheet.create({
     borderColor: withAlpha(brandViolet, 0.4),
     paddingHorizontal: spacing.md,
     minHeight: 46,
+    // v6.8.2 — explicit centering + RTL under every family's metrics.
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+    writingDirection: 'rtl',
   },
   renameConfirm: {
     width: 46,

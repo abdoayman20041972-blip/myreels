@@ -526,6 +526,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.xs,
+    // v6.8.2 — LTR ON PURPOSE: phone keypads read 1-2-3 left-to-right in
+    // every locale (the system lock screen included); without the pin the
+    // RTL layout mirrors the digits into 3-2-1.
+    direction: 'ltr',
   },
   /** v6.2 — GLASS keys: translucent fill, brighter hairline. */
   key: {
@@ -558,5 +562,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: 26,
+    // v6.8.2 — digits center optically under every family.
+    includeFontPadding: false,
   },
 });

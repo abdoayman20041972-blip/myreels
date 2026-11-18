@@ -141,12 +141,14 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   folderText: {
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     flexShrink: 1,
+    includeFontPadding: false,
   },
   filename: {
     // v6.8 — 12px at 88% white: a quiet technical caption under the chips,
@@ -155,6 +157,7 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.88)',
     fontFamily: fonts.semiBold,
     fontSize: 12,
+    includeFontPadding: false,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,

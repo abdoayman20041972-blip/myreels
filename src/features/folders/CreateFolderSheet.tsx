@@ -279,6 +279,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     paddingVertical: 0,
+    // v6.8.2 — explicit centering under every family's metrics.
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+    writingDirection: 'rtl',
   },
   gridFlex: {
     flex: 1,
@@ -302,6 +306,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   nextButton: {
     flexDirection: 'row',
@@ -320,5 +325,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
 });

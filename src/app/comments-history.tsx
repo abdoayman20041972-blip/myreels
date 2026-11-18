@@ -154,7 +154,8 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md,
+    // v6.8.2 — marginLeft → marginStart (direction-correct optical nudge).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -165,11 +166,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+    includeFontPadding: false,
   },
   subtitle: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   listWrap: {
     padding: spacing.sm,
@@ -190,25 +193,37 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
+    // v6.8.2 — pinned direction: comment bodies read right-to-left.
+    textAlign: 'right',
+    writingDirection: 'rtl',
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    // v6.8.2 — one even rhythm between icon / folder / video (the old mix
+    // of a 4dp gap and a 12dp trailing margin crowded some pairs and left
+    // a hole after others).
+    gap: 6,
     marginTop: spacing.sm,
   },
   metaText: {
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
+    // v6.8.2 — long folder/video names ELLIPSIZE instead of squeezing
+    // the pair off the row: shrink allowed, wrap never.
     flexShrink: 1,
-    marginEnd: spacing.sm,
+    minWidth: 0,
   },
   date: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     marginTop: 2,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+    includeFontPadding: false,
   },
   emptyWrap: {
     flexGrow: 1,

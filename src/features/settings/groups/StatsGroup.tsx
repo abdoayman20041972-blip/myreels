@@ -337,15 +337,19 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   rankChip: {
-    width: 30,
-    height: 30,
+    // v6.8.2 — height → minHeight (+horizontal padding): the rank number
+    // can grow with the family's line boxes instead of clipping.
+    minWidth: 30,
+    minHeight: 30,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 4,
   },
   rankText: {
     fontFamily: fonts.bold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   videoInfo: {
     flex: 1,
@@ -355,11 +359,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   videoMeta: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   videoNumbers: {
     alignItems: 'flex-end',
@@ -391,6 +397,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     textAlign: 'center',
-    lineHeight: 22,
+    // v6.8.2 — pinned 22 → relative 1.5× the font size.
+    lineHeight: fontSizes.md * 1.5,
   },
 });

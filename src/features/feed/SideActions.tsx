@@ -50,11 +50,14 @@ function ActionButton({
   label,
   onPress,
   a11yLabel,
+  flipX,
 }: {
   icon: IconName;
   label: string | null;
   onPress: () => void;
   a11yLabel: string;
+  /** v6.8.2 — mirrors directional glyphs (share) under RTL. */
+  flipX?: boolean;
 }): React.JSX.Element {
   return (
     <Pressable
@@ -64,7 +67,7 @@ function ActionButton({
       accessibilityLabel={a11yLabel}
     >
       <View style={styles.circle}>
-        <Icon name={icon} size={26} />
+        <Icon name={icon} size={26} flipX={flipX} />
       </View>
       {label ? (
         <Text numberOfLines={1} style={styles.label}>{label}</Text>
@@ -147,6 +150,7 @@ export function SideActions({
         label={showLabels ? strings.actionShare : null}
         onPress={onShare}
         a11yLabel={strings.a11yShareButton}
+        flipX
       />
 
       {onFullscreen ? (
@@ -207,6 +211,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: 11,
     marginTop: 4,
+    includeFontPadding: false,
     // Wider than the 64dp column: the centered box overflows it
     // symmetrically, so long labels stay on ONE line, exactly under the
     // icon, instead of wrapping into two staggered lines.
@@ -231,7 +236,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: 11,
-    lineHeight: 20,
+    // v6.8.2 — a RELATIVE line box (1.8× = 19.8dp) that fits the fixed
+    // 20dp badge under every family (Cairo's natural box is 20.6 — the old
+    // pinned 20 clipped it with font padding on).
+    lineHeight: 11 * 1.8,
     textAlign: 'center',
+    includeFontPadding: false,
   },
 });

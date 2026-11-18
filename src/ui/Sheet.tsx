@@ -11,12 +11,23 @@ type SheetProps = PropsWithChildren<{
    *  gives a `flex: 1` child nothing to resolve against, so the grid
    *  collapses to zero height on Android and the list never shows. */
   height?: DimensionValue;
+  /** v6.8.2 — lifts the WHOLE PANEL by this many px (keyboard avoidance).
+   *  Unlike padding inside the sheet, a translate can never push the bottom
+   *  rows past the modal's maxHeight and clip them out of sight — the
+   *  comments input used to disappear behind the keyboard on short screens. */
+  offset?: number;
 }>;
 
 /**
  * Bottom sheet: drag handle, backdrop tap to close, Android back closes the sheet first (plan 6.6).
  */
-export function Sheet({ visible, onClose, height, children }: SheetProps): React.JSX.Element | null {
+export function Sheet({
+  visible,
+  onClose,
+  height,
+  offset = 0,
+  children,
+}: SheetProps): React.JSX.Element | null {
   useEffect(() => {
     if (!visible) {
       return;
@@ -47,7 +58,15 @@ export function Sheet({ visible, onClose, height, children }: SheetProps): React
           onPress={onClose}
           accessibilityLabel={strings.close}
         />
-        <View style={[styles.sheet, height != null && { height }]}>{children}</View>
+        <View
+          style={[
+            styles.sheet,
+            height != null && { height },
+            offset > 0 && { transform: [{ translateY: -offset }] },
+          ]}
+        >
+          {children}
+        </View>
       </View>
     </Modal>
   );

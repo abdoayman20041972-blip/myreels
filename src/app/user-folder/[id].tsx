@@ -24,6 +24,7 @@ import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
@@ -247,9 +248,8 @@ export default function UserFolderScreen() {
             {/* v6.6 — RTL back chevron points RIGHT (›). */}
             <Icon name="chevron-forward" size={28} color={colors.text} />
           </Pressable>
-          <View style={[styles.folderIconChip, { backgroundColor: withAlpha(accent, 0.16) }]}>
-            <Icon name={folderIcon} size={20} color={accent} />
-          </View>
+          {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+          <IconChip name={folderIcon} size={20} side={38} tint={accent} />
           <View style={styles.headerInfo}>
             <Text style={styles.title} numberOfLines={1}>
               {title}
@@ -386,14 +386,10 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  folderIconChip: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    // v6.8.2 — marginLeft → marginStart: the optical nudge toward the
+    // screen edge must follow the READING direction (it pulled the wrong
+    // way — into the title — under RTL).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -404,11 +400,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+    includeFontPadding: false,
   },
   subtitle: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   menuButton: {
     width: 42,
@@ -471,7 +469,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     textAlign: 'center',
-    lineHeight: 22,
+    // v6.8.2 — pinned 22 → relative 1.5×: scales with the family's metrics.
+    lineHeight: fontSizes.md * 1.5,
   },
   emptyButton: {
     flexDirection: 'row',

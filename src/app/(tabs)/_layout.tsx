@@ -135,6 +135,9 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    // v6.8.2 — no font padding: the label centers on the icon's axis under
+    // every family (Cairo's tall line box used to push it visibly low).
+    includeFontPadding: false,
   },
   /** v6.6 — the icon's padded box: room for a corner badge that neither
    *  covers the glyph nor squeezes between the icon and its label. */
@@ -164,8 +167,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: 10,
-    lineHeight: 12,
+    // v6.8.2 — the pinned 12dp line box expressed RELATIVE (1.2×) so the
+    // 16dp badge centers its digits under every family.
+    lineHeight: 10 * 1.2,
     textAlign: 'center',
+    includeFontPadding: false,
   },
 });
 

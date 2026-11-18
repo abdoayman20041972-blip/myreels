@@ -49,6 +49,7 @@ import {
 import { clampIndex, prefetchIndices, restingOffset } from '@/domain/photoPager';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
@@ -390,9 +391,9 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           style={({ pressed }) => [styles.fileRow, pressed && styles.fileRowPressed]}
           onPress={() => openFileActions(item)}
         >
-          <View style={styles.fileIconWrap}>
-            <Icon name={iconName} size={22} color={accent} />
-          </View>
+          {/* v6.8.2 — the shared IconChip (was a hand-drawn circle); the
+              chip's shape now follows «شكل خلفيات الأيقونات». */}
+          <IconChip name={iconName} size={22} side={44} tint={accent} />
           <View style={styles.fileInfo}>
             <Text style={styles.fileName} numberOfLines={2}>
               {item.filename}
@@ -916,7 +917,8 @@ const styles = StyleSheet.create({
   backButton: {
     width: hitTarget,
     height: hitTarget,
-    marginLeft: -spacing.md,
+    // v6.8.2 — marginLeft → marginStart (direction-correct optical nudge).
+    marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -980,14 +982,6 @@ const styles = StyleSheet.create({
   fileRowPressed: {
     backgroundColor: colors.elevated,
   },
-  fileIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.elevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   fileInfo: {
     flex: 1,
   },
@@ -995,6 +989,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
   fileMeta: {
     color: colors.textSecondary,
@@ -1021,7 +1016,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     textAlign: 'center',
-    lineHeight: 22,
+    // v6.8.2 — pinned 22 → relative 1.5× the font size.
+    lineHeight: fontSizes.md * 1.5,
   },
   emptyButton: {
     flexDirection: 'row',

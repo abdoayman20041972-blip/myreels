@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon, type IconName } from '@/ui/Icon';
+import { IconChip } from '@/ui/IconChip';
+import type { IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
@@ -24,6 +25,11 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * v6.8.1 — the HIDDEN variant shows NO count anywhere: no subtitle, no
  * badge, nothing in the accessibility label (the folder's content size is
  * nobody's business from the outside).
+ * v6.8.2 — the icon square is the shared <IconChip> (follows «شكل خلفيات
+ * الأيقونات»), and the card's fixed 122dp height became a MINIMUM: the
+ * four switchable font families carry different line boxes, so a tall
+ * family (Almarai/Readex) can grow the card instead of clipping the
+ * subtitle — the single-line texts also drop Android's font padding.
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
 
@@ -87,9 +93,9 @@ export function FolderCard({
       {/* v6.2 — the tinted glow band behind the icon. */}
       <View style={[styles.glowBand, { backgroundColor: withAlpha(tint, 0.10) }]} />
       <View style={styles.topRow}>
-        <View style={[styles.iconChip, { backgroundColor: withAlpha(tint, 0.20) }]}>
-          <Icon name={ICONS[variant]} size={22} color={tint} />
-        </View>
+        {/* v6.8.2 — the shared IconChip: follows «شكل خلفيات الأيقونات» and
+            caps its glyph at ~60% of the 42dp side under the large scale. */}
+        <IconChip name={ICONS[variant]} size={22} side={42} tint={tint} iconColor={tint} />
         {counts.unseen > 0 ? (
           <View style={[styles.badge, { backgroundColor: tint }]}>
             <Text style={styles.badgeText}>{unseenLabel}</Text>
@@ -115,7 +121,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
     padding: spacing.md,
-    height: 122,
+    // v6.8.2 — height → minHeight: the card GROWS if the selected font
+    // family's line boxes need more room (font swap used to clip titles).
+    minHeight: 122,
     justifyContent: 'space-between',
     overflow: 'hidden',
     ...softShadow,
@@ -137,13 +145,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     justifyContent: 'flex-start',
   },
-  iconChip: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   badge: {
     borderRadius: radius.pill,
     minWidth: 24,
@@ -156,14 +157,17 @@ const styles = StyleSheet.create({
     color: '#0B0B0F',
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   title: {
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
   subtitle: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
 });

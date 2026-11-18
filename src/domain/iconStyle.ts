@@ -93,6 +93,30 @@ export function iconChipRadius(side: number, style: IconChipStyleId): number {
   }
 }
 
+/* ── v6.8.2 — glyph-in-chip FIT ────────────────────────────────────────
+ *
+ * The iconSizeScale setting multiplies every glyph size (0.85 / 1 / 1.15),
+ * but the chip boxes around them are FIXED squares — at «كبير» the scaled
+ * glyph could pass ~60% of the chip's side and read as cramped or clipped.
+ * The shared <IconChip> therefore caps its glyph at ~60% of the side AFTER
+ * the scale is applied (via <Icon maxSize>). Both helpers are PURE so the
+ * tests pin the exact geometry every chip renders.
+ */
+
+/** The largest glyph a chip of `side` dp ever shows: ~60% of the side. */
+export function iconChipGlyphCap(side: number): number {
+  return Math.max(8, Math.round(side * 0.6));
+}
+
+/** End-to-end chip glyph size: base size → setting scale → chip cap. */
+export function iconChipGlyphSize(
+  size: number,
+  side: number,
+  scale: IconSizeScaleId,
+): number {
+  return Math.min(scaleIconSize(size, scale), iconChipGlyphCap(side));
+}
+
 const OUTLINE_SUFFIX = '-outline';
 const SHARP_SUFFIX = '-sharp';
 

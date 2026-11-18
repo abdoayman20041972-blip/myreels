@@ -59,7 +59,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     textAlign: 'center',
-    lineHeight: 24,
+    // v6.8.2 — pinned 24 → relative 1.6× the font size.
+    lineHeight: fontSizes.md * 1.6,
   },
   deniedTitle: {
     color: colors.text,

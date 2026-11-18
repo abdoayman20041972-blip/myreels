@@ -4,7 +4,7 @@ import { previewFontName } from '@/services/appFonts';
 import { FONT_FAMILY_IDS, type FontFamilyId } from '@/domain/fontFamily';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * v6.4 — font family picker: one chip per family, each rendered in ITS OWN
@@ -13,9 +13,9 @@ import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
  * Selecting a chip swaps the app-wide font immediately (the canonical family
  * names are re-registered with the winner's files).
  *
- * v6.8 — the selected chip's ✓ rides 6dp above the chip's bottom edge
- * (centered, absolutely positioned) instead of trailing the label in the
- * flow, where it sat glued to the border.
+ * v6.8.2 — the chip is the NAME ALONE, at lg, in the family's own typeface
+ * (the «أبجد هوز» sample line is gone — the name IS the sample), and the
+ * selected chip's ✓ moved to a CORNER BADGE so it can never crowd the name.
  */
 
 const LABELS: Record<FontFamilyId, string> = {
@@ -49,33 +49,23 @@ export function FontSwatches({
             accessibilityState={{ selected: isSelected }}
             accessibilityLabel={LABELS[id]}
           >
-            {/* The preview text renders in the family's own typeface. */}
-            <Text
-              style={[
-                styles.sample,
-                { fontFamily: previewFontName(id) },
-                isSelected ? styles.sampleSelected : { color: colors.text },
-              ]}
-              numberOfLines={1}
-            >
-              أبجد هوز
-            </Text>
+            {/* The family's own name, set in its own typeface — the live
+                preview. One line, lg, centered in the chip. */}
             <Text
               style={[
                 styles.label,
-                isSelected ? styles.labelSelected : null,
                 { fontFamily: previewFontName(id) },
+                isSelected ? styles.labelSelected : { color: colors.text },
               ]}
               numberOfLines={1}
             >
               {LABELS[id]}
             </Text>
             {isSelected ? (
-              /* v6.8 — the check floats clear of the bottom edge (raised
-                 6dp above its old resting spot) instead of trailing the
-                 label inside the flow. */
-              <View style={styles.checkWrap} pointerEvents="none">
-                <Icon name="checkmark" size={14} color="#FFFFFF" />
+              /* v6.8.2 — the check rides the chip's top-start corner in its
+                 own translucent badge: it can never overlap the name. */
+              <View style={styles.checkBadge} pointerEvents="none">
+                <Icon name="checkmark" size={13} color="#FFFFFF" />
               </View>
             ) : null}
           </Pressable>
@@ -103,33 +93,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.raised,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
     minHeight: 64,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  sample: {
-    fontSize: fontSizes.xl,
-    color: colors.text,
-  },
-  sampleSelected: {
-    color: '#FFFFFF',
-  },
+  /** v6.8.2 — the name alone, big enough to judge the typeface. */
   label: {
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.xs,
-    color: colors.textSecondary,
+    fontSize: fontSizes.lg,
+    color: colors.text,
+    includeFontPadding: false,
   },
   labelSelected: {
     color: '#FFFFFF',
-    fontFamily: fonts.semiBold,
   },
-  /** v6.8 — the selected chip's checkmark: lifted 6dp off the bottom edge. */
-  checkWrap: {
+  /** v6.8.2 — corner badge for the selected chip's checkmark. */
+  checkBadge: {
     position: 'absolute',
-    bottom: 14,
-    left: 0,
-    right: 0,
+    top: 6,
+    start: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)',
   },
 });

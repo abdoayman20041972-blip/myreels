@@ -301,16 +301,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.elevated,
     transform: [{ scale: 0.98 }],
   },
-  tileIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   tileLabel: {
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
 });
