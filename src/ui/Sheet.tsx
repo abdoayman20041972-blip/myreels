@@ -1,5 +1,6 @@
 import { useEffect, type PropsWithChildren } from 'react';
 import { BackHandler, Modal, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 
@@ -52,7 +53,13 @@ export function Sheet({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View style={styles.root}>
+      {/* L-01 — on Android a Modal renders in its OWN system Dialog window,
+          OUTSIDE the app's single GestureHandlerRootView (_layout). RNGH
+          gestures (PatternGrid's Pan) therefore received no touches inside
+          sheets: the pattern could never be drawn in settings. A gesture
+          root HERE gives the dialog its own — the fix the lock screens never
+          needed (they render as plain Views under the app root). */}
+      <GestureHandlerRootView style={styles.root}>
         <Pressable
           style={styles.backdrop}
           onPress={onClose}
@@ -67,7 +74,7 @@ export function Sheet({
         >
           {children}
         </View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

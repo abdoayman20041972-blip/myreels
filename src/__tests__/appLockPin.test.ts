@@ -222,11 +222,14 @@ describe('settingsStore method-model app lock (v6.9)', () => {
     expect(writes).toContainEqual(['app_lock_enabled', '0']);
   });
 
-  it('the password secret: set (min 4) → verify → salted PBKDF2 rows', async () => {
+  it('the password secret: set (min 8) → verify → salted PBKDF2 rows', async () => {
+    // L-02 — the floor is 8 chars now (was 4): a 7-char password is
+    // rejected, an 8-char one is accepted.
     await expect(
-      useSettingsStore.getState().setAppLockPassword('abc'),
-    ).resolves.toBe(false); // too short
-    await expect(useSettingsStore.getState().setAppLockPassword('my-secret-1')).resolves.toBe(
+      useSettingsStore.getState().setAppLockPassword('1234567'),
+    ).resolves.toBe(false); // 7 chars — too short
+    expect(useSettingsStore.getState().appLockPasswordHash).toBeNull();
+    await expect(useSettingsStore.getState().setAppLockPassword('12345678')).resolves.toBe(
       true,
     );
     const s = useSettingsStore.getState();
@@ -234,11 +237,11 @@ describe('settingsStore method-model app lock (v6.9)', () => {
     // The v2$ PBKDF2 format — same scheme as the hidden-folder password.
     expect(s.appLockPasswordHash).toMatch(/^v2\$\d+\$/);
     // The secret itself never appears anywhere near the rows.
-    expect(JSON.stringify(s)).not.toContain('my-secret-1');
-    await expect(useSettingsStore.getState().verifyAppLockPassword('my-secret-1')).resolves.toBe(
+    expect(JSON.stringify(s)).not.toContain('12345678');
+    await expect(useSettingsStore.getState().verifyAppLockPassword('12345678')).resolves.toBe(
       true,
     );
-    await expect(useSettingsStore.getState().verifyAppLockPassword('wrong')).resolves.toBe(false);
+    await expect(useSettingsStore.getState().verifyAppLockPassword('wrongwrong')).resolves.toBe(false);
   });
 
   it('the pattern secret: set (min 4 dots) → verify → encoded + hashed, never plain', async () => {

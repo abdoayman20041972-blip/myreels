@@ -17,6 +17,7 @@ import { PatternSheet, type PatternSheetMode } from '@/features/security/Pattern
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
 import { canAddBiometric, type LockMethodId } from '@/domain/lockMethods';
+import { appendErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { tints } from '@/ui/theme';
 
@@ -116,13 +117,26 @@ export function PrivacyGroup(): React.JSX.Element {
   // ── method picker: the ONLY way the lock is configured ───────────────────
   const openSheetFor = useCallback(
     (method: LockMethodId, mode: 'set' | 'change' | 'verify') => {
+      // L-03 — explicit branches, NO catch-all `else`: an unexpected value
+      // used to fall through into PatternSheet, which is exactly how a
+      // «الضغط على رمز يفتح شاشة النقش» report can be TRUE on an older APK.
       if (method === 'pin') {
         setSheet({ kind: 'pin', mode });
       } else if (method === 'password') {
         setSheet({ kind: 'password', mode });
-      } else {
+      } else if (method === 'pattern') {
         setSheet({ kind: 'pattern', mode });
+      } else {
+        // biometric carries no secret sheet — nothing to open.
+        return;
       }
+      // L-03 — temporary field diagnostic (bounded error log): settles any
+      // «the wrong sheet opened on the installed build» report for good.
+      void appendErrorLog({
+        message: `[appLock] openSheet: ${method}:${mode} (enabled=${
+          useSettingsStore.getState().appLockEnabled
+        }, active=${useSettingsStore.getState().appLockMethod ?? 'none'})`,
+      });
     },
     [],
   );
@@ -169,6 +183,13 @@ export function PrivacyGroup(): React.JSX.Element {
     }
     // Switching methods: verify the CURRENT method first (its own sheet),
     // then run the new method's setup.
+    // L-03 — the verify-first step is BY DESIGN, but the sheet's generic
+    // title («ارسم النقش لفتح التطبيق») read like the wrong screen opened;
+    // say what is happening, and leave the diagnostic trail.
+    void appendErrorLog({
+      message: `[appLock] chooseMethod: switch to ${method} — verifying ${appLockMethod} first`,
+    });
+    showToast(strings.lockSwitchVerifyHint);
     setSetupMethod(null);
     setAfterVerify({ action: 'switch', method });
     openSheetFor(appLockMethod, 'verify');
@@ -208,8 +229,12 @@ export function PrivacyGroup(): React.JSX.Element {
               showToast(strings.lockMethodChangedToast);
             }
           } else {
+            // L-03 — one frame apart: React 18 batches the close of the
+            // first Modal and the open of the second into one commit, which
+            // could freeze the second sheet on Android (two Dialog windows
+            // swapping in the same frame). 120ms is imperceptible.
             setSetupMethod(followUp.method);
-            openSheetFor(followUp.method, 'set');
+            setTimeout(() => openSheetFor(followUp.method, 'set'), 120);
           }
         }
         return;

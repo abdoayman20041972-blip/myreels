@@ -271,7 +271,7 @@ type SettingsState = {
   disableAppLock: () => Promise<void>;
   /** Flips the biometric companion (callers run the needed proofs first). */
   setAppLockBiometricAlso: (on: boolean) => Promise<void>;
-  /** Sets the password secret (min 4 chars, salted PBKDF2 row). */
+  /** Sets the password secret (min 8 chars, salted PBKDF2 row). */
   setAppLockPassword: (pw: string) => Promise<boolean>;
   verifyAppLockPassword: (pw: string) => Promise<boolean>;
   /** Sets the pattern secret (min 4 unique dots; stored encoded + hashed). */
@@ -868,7 +868,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   setAppLockPassword: async (pw) => {
     const trimmed = pw.trim();
-    if (trimmed.length < 4) {
+    // L-02 — the app-lock password spec is 8+ chars (was 4 — the UI hint
+    // and the store floor disagreed with the security spec).
+    if (trimmed.length < 8) {
       return false; // minimum length enforced here too, not only in the UI
     }
     // Same salted PBKDF2 scheme as the hidden-folder password (v6.9 spec).

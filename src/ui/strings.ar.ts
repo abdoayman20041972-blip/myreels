@@ -254,6 +254,10 @@ export const strings = {
   lockPrompt: 'افتح My Reels',
   lockConfirmChange: 'أكّد هويتك لتغيير القفل',
   lockNotAvailable: 'فعّل بصمة أو قفل شاشة على الجهاز أولًا',
+  // L-03 — shown when the user picks another method while a lock is on:
+  // the first sheet asks for the CURRENT secret (by design), which used to
+  // read like «the wrong screen opened».
+  lockSwitchVerifyHint: 'للتبديل، أكّد سر طريقة القفل الحالية أولًا',
   hiddenFolder: 'المجلد الخفي',
   showHiddenInFolders: 'إظهار المجلد الخفي في المجلدات',
   openHiddenFolder: 'فتح المجلد الخفي',
@@ -306,7 +310,10 @@ export const strings = {
   lockForgotSecret: 'نسيت السر؟',
   lockForgotBiometricHint: 'افتح بالبصمة ثم أعد تعيين السر من الإعدادات',
   lockPasswordEnter: 'أدخل كلمة السر',
-  lockPasswordSetNew: 'أدخل كلمة السر الجديدة (4 أحرف على الأقل)',
+  lockPasswordSetNew: 'أدخل كلمة السر الجديدة (8 أحرف على الأقل)',
+  // L-02 — the app-lock password floor is 8 chars; the hidden-folder
+  // password keeps its own 4-char floor (strings.passwordTooShort).
+  lockPasswordTooShort: 'كلمة السر 8 أحرف على الأقل',
   lockPasswordConfirmNew: 'أعد إدخال كلمة السر الجديدة',
   lockPasswordWrong: 'كلمة السر غير صحيحة',
   lockPasswordUnlock: 'فتح',

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { PatternGrid } from './PatternGrid';
@@ -60,6 +60,19 @@ export function PatternSheet({
   );
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
+
+  // L-04 — live countdown while the shared lockout is engaged (the text
+  // used to freeze at «30 ثانية» forever; same fix as PasswordSheet —
+  // PinPadSheet/AppLockGate always had this ticker).
+  useEffect(() => {
+    if (!locked) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [locked]);
 
   const showError = useCallback(
     (text: string) => {

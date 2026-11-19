@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { authenticateUser } from '@/services/appLock';
@@ -73,6 +73,20 @@ export function PasswordSheet({
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
 
+  // L-04 — live countdown while the shared lockout is engaged. The state
+  // existed but NO ticker refreshed it, so the text froze at «30 ثانية»
+  // forever and the input stayed disabled until the sheet was reopened
+  // (PinPadSheet/AppLockGate always had this interval — copy it).
+  useEffect(() => {
+    if (!locked) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [locked]);
+
   const showError = useCallback(
     (text: string) => {
       setError(true);
@@ -144,8 +158,10 @@ export function PasswordSheet({
   };
 
   const submitNew = () => {
-    if (draft.trim().length < 4) {
-      showError(strings.passwordTooShort);
+    // L-02 — the app-lock password spec is 8+ chars (the OLD 4-char floor
+    // let trivially brute-forceable passwords lock the app).
+    if (draft.trim().length < 8) {
+      showError(strings.lockPasswordTooShort);
       return;
     }
     setNewPw(draft.trim());
@@ -170,7 +186,7 @@ export function PasswordSheet({
         useSettingsStore.getState().setAppLockPassword(newPw),
       );
       if (!ok) {
-        showError(strings.passwordTooShort);
+        showError(strings.lockPasswordTooShort);
         setStep('new');
         return;
       }
