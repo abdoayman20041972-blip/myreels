@@ -301,6 +301,21 @@ export function PasswordSheet({
                 autoFocus
                 editable={!busy && !locked}
                 textAlign="right"
+                returnKeyType="done"
+                // L-10 — the keyboard's Done key submits, exactly like the
+                // lock screen's password input always did.
+                onSubmitEditing={() => {
+                  if (!canSubmit) {
+                    return;
+                  }
+                  if (step === 'entry') {
+                    return void submitEntry();
+                  }
+                  if (step === 'new') {
+                    return submitNew();
+                  }
+                  return void submitConfirm();
+                }}
                 accessibilityLabel={strings.lockPasswordEnter}
               />
             </Animated.View>
@@ -339,8 +354,8 @@ export function PasswordSheet({
               <Text style={styles.submitText}>{strings.confirm}</Text>
             </Pressable>
 
-            {appLockBiometricAlso ? (
-              <Pressable style={styles.forgot} onPress={() => void forgot()}>
+            {step === 'entry' && appLockBiometricAlso ? (
+              <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
                 <Text style={styles.forgotText}>{strings.lockForgotSecret}</Text>
                 <Text style={styles.forgotHint}>{strings.lockForgotBiometricHint}</Text>
               </Pressable>

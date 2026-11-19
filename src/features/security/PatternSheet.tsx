@@ -280,8 +280,8 @@ export function PatternSheet({
               </Text>
             )}
 
-            {appLockBiometricAlso ? (
-              <Pressable style={styles.forgot} onPress={() => void forgot()}>
+            {step === 'entry' && appLockBiometricAlso ? (
+              <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
                 <Text style={styles.forgotText}>{strings.lockForgotSecret}</Text>
                 <Text style={styles.forgotHint}>{strings.lockForgotBiometricHint}</Text>
               </Pressable>

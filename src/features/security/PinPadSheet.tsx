@@ -419,7 +419,7 @@ export function PinPadSheet({
               </Pressable>
             </View>
 
-            {mode !== 'set' && appLockBiometricAlso ? (
+            {step === 'entry' && appLockBiometricAlso ? (
               <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
                 <Icon name="finger-print" size={16} color={accent} />
                 <Text style={[styles.forgotText, { color: accent }]}>

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { PasswordSheet } from '../features/security/PasswordSheet';
 import { PatternSheet } from '../features/security/PatternSheet';
+import { PinPadSheet } from '../features/security/PinPadSheet';
 import { useSettingsStore } from '../state/settingsStore';
 import { strings } from '../ui/strings.ar';
 
@@ -35,6 +36,10 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
   NotificationFeedbackType: { Success: 'success', Warning: 'warning', Error: 'error' },
 }));
+
+// Icon pulls @expo/vector-icons → expo-font → expo-asset (unresolvable in
+// jest); PinPadSheet's keypad uses it.
+jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({}) as never),
@@ -202,5 +207,91 @@ describe('L-02: the app-lock password floor is 8 chars in the sheet UI', () => {
       expect(onDone).toHaveBeenCalledWith({ ok: true, biometricAlso: false });
     });
     expect(useSettingsStore.getState().appLockPasswordHash).toMatch(/^v2\$\d+\$/);
+  }, 20000);
+});
+
+describe('L-09: «نسيت السر؟» only exists on the ENTRY step (all three sheets)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    resetStore();
+    useSettingsStore.setState({ appLockBiometricAlso: true } as never);
+  });
+
+  it('PasswordSheet set mode: hidden while CREATING a new secret', async () => {
+    const screen = await render(
+      <PasswordSheet visible mode="set" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).toBeNull();
+  });
+
+  it('PasswordSheet verify mode (entry step): offered with the companion on', async () => {
+    const screen = await render(
+      <PasswordSheet visible mode="verify" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).not.toBeNull();
+  });
+
+  it('PatternSheet set mode: hidden while CREATING a new secret', async () => {
+    const screen = await render(
+      <PatternSheet visible mode="set" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).toBeNull();
+  });
+
+  it('PatternSheet verify mode (entry step): offered with the companion on', async () => {
+    const screen = await render(
+      <PatternSheet visible mode="verify" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).not.toBeNull();
+  });
+
+  it('PinPadSheet set mode: hidden while picking the new PIN', async () => {
+    const screen = await render(
+      <PinPadSheet visible mode="set" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).toBeNull();
+  });
+
+  it('PinPadSheet change mode (entry step): offered with the companion on', async () => {
+    const screen = await render(
+      <PinPadSheet visible mode="change" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.lockForgotSecret)).not.toBeNull();
+  });
+});
+
+describe('L-10: the keyboard Done key submits the app-lock password sheet', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    resetStore();
+  });
+
+  it('verify mode: submitEditing runs the verify and unlocks the flow', async () => {
+    await useSettingsStore.getState().setAppLockPassword('password123');
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordSheet visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.lockPasswordEnter, 'password123');
+    fireEvent(screen.getByPlaceholderText(strings.lockPasswordEnter), 'submitEditing');
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith({ ok: true });
+    });
+  }, 20000);
+
+  it('verify mode: a WRONG submit counts a failure instead of unlocking', async () => {
+    await useSettingsStore.getState().setAppLockPassword('password123');
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordSheet visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.lockPasswordEnter, 'wrongpass99');
+    fireEvent(screen.getByPlaceholderText(strings.lockPasswordEnter), 'submitEditing');
+    await waitFor(() => {
+      expect(useSettingsStore.getState().appLockFails).toBe(1);
+    });
+    expect(onDone).not.toHaveBeenCalled();
   }, 20000);
 });

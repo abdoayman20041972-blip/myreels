@@ -271,6 +271,9 @@ export const strings = {
   passwordsDontMatch: 'كلمتا السر غير متطابقتين',
   wrongPassword: 'كلمة السر غير صحيحة',
   forgotPassword: 'نسيت كلمة السر؟',
+  // L-07 — shown when a hidden-folder password is set while the biometric
+  // unlock is OFF: the settings toggle is the recovery path if it is lost.
+  hiddenPwForgotHint: 'إن نسيتها لاحقًا يمكنك تفعيل «فتح المجلد الخفي بالبصمة» من الإعدادات لفتحه بالبصمة',
   // v6.0 — app-lock PIN (works with or without biometrics)
   appPinEnter: 'أدخل رمز القفل',
   appPinChange: 'تغيير رمز القفل',

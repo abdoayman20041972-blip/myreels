@@ -41,6 +41,7 @@ const MIN_LENGTH = 4;
  */
 export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromptProps): React.JSX.Element {
   const accent = useAccent();
+  const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
   const maxLength = 32;
   const [step, setStep] = useState<'entry' | 'new'>('entry');
   const [value, setValue] = useState('');
@@ -199,8 +200,11 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const canSubmit = !locked && (isEntry ? value.trim().length > 0 : value.trim().length > 0 && confirm.trim().length > 0);
 
   return (
-    <Sheet visible={visible} onClose={onClose}>
-      <View ref={wrapRef} style={[styles.wrap, { paddingBottom: lift }]}>
+    <Sheet visible={visible} onClose={onClose} offset={lift}>
+      {/* L-10 — the lift is now the Sheet's translate (offset): padding
+          inside the panel used to push the bottom rows past the modal's
+          maxHeight and clip them out of sight on short screens. */}
+      <View ref={wrapRef} style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>
           {mode === 'set'
@@ -226,6 +230,14 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             autoCapitalize="none"
             maxLength={maxLength}
             editable={!busy}
+            returnKeyType="done"
+            // L-10 — the keyboard's Done key submits (entry step only; the
+            // new-password step submits from its CONFIRM field below).
+            onSubmitEditing={() => {
+              if (isEntry && canSubmit && !busy) {
+                return void submitEntry();
+              }
+            }}
             accessibilityLabel={isEntry ? strings.enterPassword : strings.setPassword}
           />
           {!isEntry ? (
@@ -243,6 +255,13 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
               autoCapitalize="none"
               maxLength={maxLength}
               editable={!busy}
+              returnKeyType="done"
+              // L-10 — Done on the confirm field commits the new password.
+              onSubmitEditing={() => {
+                if (canSubmit && !busy) {
+                  return void submitNew();
+                }
+              }}
               accessibilityLabel={strings.confirmPassword}
             />
           ) : null}
@@ -274,11 +293,17 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             <Text style={styles.primaryText}>{strings.confirm}</Text>
           </Pressable>
         </View>
-        {mode !== 'set' ? (
+        {/* L-07 — the biometric «forgot» escape exists ONLY when the user
+            kept «فتح المجلد الخفي بالبصمة» on: with it off, offering a
+            fingerprint backdoor would silently ignore the setting. */}
+        {mode !== 'set' && hiddenBiometricUnlock ? (
           <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
             <Icon name="finger-print" size={16} color={withAlpha(accent, 1)} />
             <Text style={[styles.forgotText, { color: accent }]}>{strings.forgotPassword}</Text>
           </Pressable>
+        ) : null}
+        {mode === 'set' && !hiddenBiometricUnlock ? (
+          <Text style={styles.forgotHintText}>{strings.hiddenPwForgotHint}</Text>
         ) : null}
       </View>
     </Sheet>
@@ -374,5 +399,15 @@ const styles = StyleSheet.create({
   forgotText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+  },
+  /** L-07 — the honest no-recovery note under a password set without the
+   *  biometric unlock (the settings toggle is the recovery path). */
+  forgotHintText: {
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    includeFontPadding: false,
   },
 });
