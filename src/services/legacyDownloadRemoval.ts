@@ -1,5 +1,6 @@
 import { Directory, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
+import { pruneOrphanWatchEvents } from '../data/videosRepo';
 import { privateDirIfExisting } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -39,6 +40,10 @@ export async function purgeLegacyDownloads(): Promise<number> {
     await db.runAsync(
       `DELETE FROM folders WHERE id = 'downloads' AND NOT EXISTS (SELECT 1 FROM videos WHERE folder_id = 'downloads')`,
     );
+    // Audit F-04: this purge (and relinks elsewhere) can leave watch_events
+    // rows pointing at deleted video ids — the table has no FK, so nothing
+    // cascades. The pruner existed but was never called; boot is the place.
+    await pruneOrphanWatchEvents(db);
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     appendErrorLog({

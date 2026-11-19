@@ -188,4 +188,34 @@ describe('purgeLegacyDownloads (real service + real SQLite)', () => {
     // Nothing left to do on the next boot.
     expect(await purgeLegacyDownloads()).toBe(0);
   });
+
+  it('F-04: orphan watch_events are swept by the boot purge, survivors\' events stay', async () => {
+    await insertVideo({
+      id: 'h1',
+      uri: 'file:///data/files/myreels-vault/h1.mp4',
+      is_hidden: 1,
+    });
+    await insertVideo({
+      id: 'd1',
+      uri: 'file:///data/files/myreels-downloads/d1.mp4',
+    });
+    // d1 has watch history (will orphan when its row is purged); h1's must
+    // survive — it is the survivor's own stats.
+    const db = mockDbRef.current!;
+    await db.runAsync(
+      `INSERT INTO watch_events (video_id, watched_ms, occurred_at) VALUES ('d1', 500, 1)`,
+    );
+    await db.runAsync(
+      `INSERT INTO watch_events (video_id, watched_ms, occurred_at) VALUES ('h1', 700, 2)`,
+    );
+
+    await purgeLegacyDownloads();
+
+    const events = await db.getAllAsync<{ video_id: string }>(
+      'SELECT video_id FROM watch_events ORDER BY video_id',
+    );
+    // Pre-wiring: the orphaned d1 event stayed forever (watch_events has no
+    // FK; the pruner existed but nothing ever called it).
+    expect(events.map((e) => String(e.video_id))).toEqual(['h1']);
+  });
 });
