@@ -15,7 +15,7 @@ jest.mock('../data/db', () => ({
 }));
 
 // AppState interception: collect 'change' listeners + control currentState.
-const stateListeners: Array<(state: string) => void> = [];
+const stateListeners: ((state: string) => void)[] = [];
 let mockCurrentState = 'active';
 
 beforeAll(() => {

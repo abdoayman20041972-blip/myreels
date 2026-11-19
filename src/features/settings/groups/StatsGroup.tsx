@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { openDatabase } from '@/data/db';
-import { getWatchAggregatesSince, type WatchAggRow } from '@/data/videosRepo';
+import { getWatchAggregatesSince } from '@/data/videosRepo';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import {
   buildStats,

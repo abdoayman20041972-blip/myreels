@@ -12,9 +12,8 @@ import {
   type PasswordPromptMode,
 } from '@/features/security/PasswordPrompt';
 import { PinPadSheet, type PinPadMode } from '@/features/security/PinPadSheet';
-import { PasswordSheet, type PasswordSheetMode } from '@/features/security/PasswordSheet';
+import { PasswordSheet, type PasswordSheetMode, type SecretSheetResult } from '@/features/security/PasswordSheet';
 import { PatternSheet, type PatternSheetMode } from '@/features/security/PatternSheet';
-import type { SecretSheetResult } from '@/features/security/PasswordSheet';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
 import { canAddBiometric, type LockMethodId } from '@/domain/lockMethods';

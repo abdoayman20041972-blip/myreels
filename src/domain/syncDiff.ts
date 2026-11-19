@@ -27,7 +27,7 @@ type SyncPlan = {
   inserts: VideoScanInput[];
   updates: VideoScanInput[];
   missingIds: string[];
-  relinks: Array<{ oldId: string; scan: VideoScanInput }>;
+  relinks: { oldId: string; scan: VideoScanInput }[];
 };
 
 /** Fields whose change requires an UPDATE (plan 5.2 point 2). */

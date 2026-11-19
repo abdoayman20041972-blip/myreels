@@ -3,10 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { gcm } from '@noble/ciphers/aes.js';
-import {
-  DOWNSAMPLE_THRESHOLD_BYTES,
-  shouldDownsample,
-} from '../domain/decryptedCache';
+import { ByteBudgetLru, shouldDownsample } from '../domain/decryptedCache';
 import {
   ENCRYPTED_SUFFIX,
   GCM_NONCE_BYTES,
@@ -24,7 +21,6 @@ import {
   shouldEncryptAtRest,
   thumbNameOf,
 } from '../domain/vaultCrypto';
-import { ByteBudgetLru } from '../domain/decryptedCache';
 import { vaultDirName, type VaultKind } from '../domain/mediaVault';
 import { appendErrorLog } from '../ui/errorLog';
 
