@@ -105,6 +105,15 @@ jest.mock('../data/settingsRepo', () => ({
     iconStyle: 'icon_style',
     fontFamily: 'font_family',
     autoScrollEnabled: 'auto_scroll_enabled',
+    // v6.9 — the app-lock method model keys.
+    appLockMethod: 'app_lock_method',
+    appLockBiometricAlso: 'app_lock_biometric_also',
+    appLockPasswordSalt: 'app_lock_password_salt',
+    appLockPasswordHash: 'app_lock_password_hash',
+    appLockPatternSalt: 'app_lock_pattern_salt',
+    appLockPatternHash: 'app_lock_pattern_hash',
+    appLockPinSalt: 'app_lock_pin_salt',
+    appLockPinHash: 'app_lock_pin_hash',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
@@ -359,6 +368,82 @@ describe('settingsStore v2.1 fields', () => {
     expect(useSettingsStore.getState().muted).toBe(false);
     expect(settingsRepo.setSetting).not.toHaveBeenCalled();
   });
+
+  describe('settingsStore app-lock method model (v6.9)', () => {
+  /** Key-based getSetting mock — order-independent. */
+  function mockSettings(map: Record<string, string | null>): void {
+    (settingsRepo.getSetting as jest.Mock).mockImplementation(
+      async (_db: unknown, key: string) => map[key] ?? null,
+    );
+  }
+
+  beforeEach(() => {
+    (settingsRepo.setSetting as jest.Mock).mockClear();
+    (settingsRepo.deleteSetting as jest.Mock).mockClear();
+  });
+
+  it('hydrate: lock off → no method, whatever rows linger', async () => {
+    mockSettings({ app_lock_enabled: '0', app_lock_method: 'pin' });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(false);
+    expect(s.appLockMethod).toBeNull();
+    expect(s.appLockBiometricAlso).toBe(false);
+  });
+
+  it('hydrate: legacy enabled+PIN migrates to pin (+companion: the mocked device has a fingerprint)', async () => {
+    mockSettings({ app_lock_enabled: '1', app_lock_pin_hash: 'pin1$aa$bb' });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(true);
+    expect(s.appLockMethod).toBe('pin');
+    // jest.setup mocks expo-local-authentication as enrolled → companion on.
+    expect(s.appLockBiometricAlso).toBe(true);
+    // The migration persists its rows so it never runs twice.
+    const writes = (settingsRepo.setSetting as jest.Mock).mock.calls.map(
+      (c) => [c[1], c[2]] as [string, string],
+    );
+    expect(writes).toContainEqual(['app_lock_method', 'pin']);
+    expect(writes).toContainEqual(['app_lock_biometric_also', '1']);
+  });
+
+  it('hydrate: legacy enabled WITHOUT a pin migrates to biometric', async () => {
+    mockSettings({ app_lock_enabled: '1' });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(true);
+    expect(s.appLockMethod).toBe('biometric');
+    expect(s.appLockBiometricAlso).toBe(false); // biometric+biometric is illegal
+    const writes = (settingsRepo.setSetting as jest.Mock).mock.calls.map(
+      (c) => [c[1], c[2]] as [string, string],
+    );
+    expect(writes).toContainEqual(['app_lock_method', 'biometric']);
+  });
+
+  it('hydrate: a method-model row loads as-is (no re-migration writes)', async () => {
+    mockSettings({
+      app_lock_enabled: '1',
+      app_lock_method: 'pattern',
+      app_lock_biometric_also: '1',
+    });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockMethod).toBe('pattern');
+    expect(s.appLockBiometricAlso).toBe(true); // device mock: enrolled
+    // Nothing needed persisting — the row was already current.
+    const writes = (settingsRepo.setSetting as jest.Mock).mock.calls.map(
+      (c) => c[1] as string,
+    );
+    expect(writes).not.toContain('app_lock_method');
+  });
+
+  it('hydrate: a corrupt method row on an enabled lock falls back to the legacy migration', async () => {
+    mockSettings({ app_lock_enabled: '1', app_lock_method: 'retina-scan' });
+    await useSettingsStore.getState().hydrate();
+    // No PIN → the legacy rule maps it onto biometric.
+    expect(useSettingsStore.getState().appLockMethod).toBe('biometric');
+  });
+});
 
   it('accentColor is validated against the presets', async () => {
     mockSettings({ accent_color: '#123456' }); // not a preset -> default

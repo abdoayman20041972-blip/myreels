@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useLockStore } from '@/state/lockStore';
 import { useUiStore } from '@/state/uiStore';
@@ -12,18 +12,31 @@ import {
   type PasswordPromptMode,
 } from '@/features/security/PasswordPrompt';
 import { PinPadSheet, type PinPadMode } from '@/features/security/PinPadSheet';
+import { PasswordSheet, type PasswordSheetMode } from '@/features/security/PasswordSheet';
+import { PatternSheet, type PatternSheetMode } from '@/features/security/PatternSheet';
+import type { SecretSheetResult } from '@/features/security/PasswordSheet';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import { isBiometricAvailable, authenticateUser } from '@/services/appLock';
+import { canAddBiometric, type LockMethodId } from '@/domain/lockMethods';
 import { strings } from '@/ui/strings.ar';
 import { tints } from '@/ui/theme';
 
 /**
- * v3.0 — settings sub-page body: الخصوصية والأمان (app lock + timeout,
- * hidden folder, password flows, biometric unlock).
+ * v3.0 — settings sub-page body: الخصوصية والأمان.
  *
- * The fingerprint is requested ONLY here at the moment the user flips the
- * app-lock switch itself (a security setting change needs proof) — never for
- * moves/deletes; entry prompts stay in AppLockGate / useHiddenAccess.
+ * v6.9 — THE APP LOCK IS REDESIGNED around the method model
+ * (domain/lockMethods): a four-way picker (رمز / كلمة سر / نقش / بصمة) plus
+ * an «إضافة البصمة» companion toggle that only exists for the legal combos
+ * (a secret method on a device with an enrolled biometric).
+ *
+ * The activation sequence: pick a method → set the secret with a confirm →
+ * (if the biometric was requested) ONE biometric proof that it works → the
+ * lock turns on. Disabling verifies the PRIMARY method (never a biometric
+ * the user never enabled). Changing the method or the secret verifies the
+ * current one first. The gate itself renders only these four methods.
+ *
+ * The hidden-folder lock (PasswordPrompt / hiddenPw* / useHiddenAccess) is
+ * a SEPARATE feature and is untouched.
  */
 const LOCK_TIMEOUT_OPTIONS: readonly SegmentOption<number>[] = [
   { value: 0, label: strings.lockImmediately },
@@ -32,19 +45,40 @@ const LOCK_TIMEOUT_OPTIONS: readonly SegmentOption<number>[] = [
   { value: 300, label: strings.lock5m },
 ];
 
+const LOCK_METHOD_OPTIONS: readonly SegmentOption<LockMethodId>[] = [
+  { value: 'pin', label: strings.lockMethodPin },
+  { value: 'password', label: strings.lockMethodPassword },
+  { value: 'pattern', label: strings.lockMethodPattern },
+  { value: 'biometric', label: strings.lockMethodBiometric },
+];
+
+/** Which sheet is open, and for what. */
+type SheetState =
+  | { kind: 'pin'; mode: PinPadMode }
+  | { kind: 'password'; mode: PasswordSheetMode }
+  | { kind: 'pattern'; mode: PatternSheetMode }
+  | null;
+
+/** What a successful 'verify' sheet should do next. */
+type AfterVerify =
+  | { action: 'disable' }
+  | { action: 'switch'; method: LockMethodId }
+  | { action: 'biometricOff' }
+  | null;
+
 export function PrivacyGroup(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
 
   const appLockEnabled = useSettingsStore((s) => s.appLockEnabled);
+  const appLockMethod = useSettingsStore((s) => s.appLockMethod);
+  const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
   const lockTimeoutSec = useSettingsStore((s) => s.lockTimeoutSec);
   const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
   const hiddenPwHash = useSettingsStore((s) => s.hiddenPwHash);
   const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
   const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
-  const appLockPinHash = useSettingsStore((s) => s.appLockPinHash);
 
-  const setAppLockEnabled = useSettingsStore((s) => s.setAppLockEnabled);
   const setLockTimeoutSec = useSettingsStore((s) => s.setLockTimeoutSec);
   const setHiddenFolderVisible = useSettingsStore((s) => s.setHiddenFolderVisible);
   const setHiddenBiometricUnlock = useSettingsStore((s) => s.setHiddenBiometricUnlock);
@@ -55,14 +89,226 @@ export function PrivacyGroup(): React.JSX.Element {
   const refreshVault = useVaultStore((s) => s.refresh);
   const [migrating, setMigrating] = useState<{ done: number; total: number } | null>(null);
 
+  // Live biometric hardware availability (drives which options are offered).
+  const [bioAvailable, setBioAvailable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void isBiometricAvailable().then((available) => {
+      if (alive) {
+        setBioAvailable(available);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const [pwMode, setPwMode] = useState<PasswordPromptMode | null>(null);
-  // v6.2 — ALL app-lock PIN flows live on the custom keypad sheet now (the
-  // old system-keyboard prompt was the «ux سئ جدا» the user reported).
-  const [pinMode, setPinMode] = useState<PinPadMode | null>(null);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  /** A secret-method SETUP in progress (drives offerBiometric + the enable). */
+  const [setupMethod, setSetupMethod] = useState<LockMethodId | null>(null);
+  /** A completed 'verify' sheet's follow-up. */
+  const [afterVerify, setAfterVerify] = useState<AfterVerify>(null);
 
   const plainVaultCount =
     vaultImages.filter((e) => !e.encrypted).length + vaultFiles.filter((e) => !e.encrypted).length;
   const totalVaultCount = vaultImages.length + vaultFiles.length;
+
+  // ── method picker: the ONLY way the lock is configured ───────────────────
+  const openSheetFor = useCallback(
+    (method: LockMethodId, mode: 'set' | 'change' | 'verify') => {
+      if (method === 'pin') {
+        setSheet({ kind: 'pin', mode });
+      } else if (method === 'password') {
+        setSheet({ kind: 'password', mode });
+      } else {
+        setSheet({ kind: 'pattern', mode });
+      }
+    },
+    [],
+  );
+
+  /** Fresh activation (lock currently off): set the secret → biometric? → on. */
+  const beginSetup = useCallback(
+    (method: LockMethodId) => {
+      if (method === 'biometric') {
+        // No secret to set: ONE biometric proof that it works, then on.
+        void (async () => {
+          const ok = await authenticateUser(strings.lockBiometricVerifyPrompt, strings.cancel, {
+            disableDeviceFallback: false,
+          });
+          if (!ok) {
+            return;
+          }
+          await useSettingsStore.getState().enableAppLock('biometric', false);
+          useLockStore.getState().setLocked(false);
+          showToast(strings.lockEnabledToast);
+        })();
+        return;
+      }
+      setSetupMethod(method);
+      setAfterVerify(null);
+      openSheetFor(method, 'set');
+    },
+    [openSheetFor, showToast],
+  );
+
+  /** The picker tap: activation, method switch (verify first), or change. */
+  const chooseMethod = (method: LockMethodId) => {
+    if (!appLockEnabled || appLockMethod == null) {
+      beginSetup(method);
+      return;
+    }
+    if (method === appLockMethod) {
+      // Re-picking the active method = change its secret.
+      if (method !== 'biometric') {
+        setSetupMethod(null);
+        setAfterVerify(null);
+        openSheetFor(method, 'change');
+      }
+      return;
+    }
+    // Switching methods: verify the CURRENT method first (its own sheet),
+    // then run the new method's setup.
+    setSetupMethod(null);
+    setAfterVerify({ action: 'switch', method });
+    openSheetFor(appLockMethod, 'verify');
+  };
+
+  /** A secret sheet finished. Route by what it was doing. */
+  const onSecretSheetDone = (result: SecretSheetResult) => {
+    const finished = sheet;
+    const finishedSetup = setupMethod;
+    const followUp = afterVerify;
+    setSheet(null);
+    setSetupMethod(null);
+    setAfterVerify(null);
+    if (!result.ok) {
+      return;
+    }
+    void (async () => {
+      // A verify sheet: run its follow-up (disable / switch / companion off).
+      if (finished && finished.mode === 'verify') {
+        if (followUp?.action === 'disable') {
+          await useSettingsStore.getState().disableAppLock();
+          useLockStore.getState().setLocked(false);
+          showToast(strings.lockDisabledToast);
+        } else if (followUp?.action === 'biometricOff') {
+          await useSettingsStore.getState().setAppLockBiometricAlso(false);
+          showToast(strings.lockBiometricRemovedToast);
+        } else if (followUp?.action === 'switch') {
+          // The current method just checked out → set up the new one.
+          if (followUp.method === 'biometric') {
+            const ok = await authenticateUser(
+              strings.lockBiometricVerifyPrompt,
+              strings.cancel,
+              { disableDeviceFallback: false },
+            );
+            if (ok) {
+              await useSettingsStore.getState().enableAppLock('biometric', false);
+              showToast(strings.lockMethodChangedToast);
+            }
+          } else {
+            setSetupMethod(followUp.method);
+            openSheetFor(followUp.method, 'set');
+          }
+        }
+        return;
+      }
+      // A set/change sheet for a method: the secret is saved (and the sheet
+      // already ran the biometric proof when the user asked for it).
+      if (finishedSetup != null && finished) {
+        const wasFreshActivation = !appLockEnabled;
+        if (wasFreshActivation) {
+          await useSettingsStore.getState().enableAppLock(
+            finishedSetup,
+            result.biometricAlso === true,
+          );
+          useLockStore.getState().setLocked(false);
+          showToast(
+            result.biometricAlso === true
+              ? strings.lockBiometricAddedToast
+              : strings.lockEnabledToast,
+          );
+        } else if (finishedSetup !== appLockMethod) {
+          // Method switch completed: record the new method (+ companion).
+          await useSettingsStore.getState().enableAppLock(
+            finishedSetup,
+            result.biometricAlso === true,
+          );
+          showToast(strings.lockMethodChangedToast);
+        } else {
+          showToast(
+            result.biometricAlso === true
+              ? strings.lockBiometricAddedToast
+              : strings.lockSecretChangedToast,
+          );
+        }
+        return;
+      }
+      if (finished && finished.mode === 'change') {
+        showToast(strings.lockSecretChangedToast);
+      }
+    })();
+  };
+
+  /** Disable the lock: verify the PRIMARY method first (never a biometric
+   *  the user did not enable; method=biometric proves with the fingerprint). */
+  const requestDisable = () => {
+    if (appLockMethod == null) {
+      return;
+    }
+    if (appLockMethod === 'biometric') {
+      void (async () => {
+        const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel, {
+          disableDeviceFallback: false,
+        });
+        if (!ok) {
+          return;
+        }
+        await useSettingsStore.getState().disableAppLock();
+        useLockStore.getState().setLocked(false);
+        showToast(strings.lockDisabledToast);
+      })();
+      return;
+    }
+    setSetupMethod(null);
+    setAfterVerify({ action: 'disable' });
+    openSheetFor(appLockMethod, 'verify');
+  };
+
+  /** «تغيير السر»: the sheet itself verifies the current secret first. */
+  const requestChangeSecret = () => {
+    if (appLockMethod == null || appLockMethod === 'biometric') {
+      return;
+    }
+    setSetupMethod(null);
+    setAfterVerify(null);
+    openSheetFor(appLockMethod, 'change');
+  };
+
+  /** The companion toggle: ON needs one biometric proof; OFF needs the
+   *  primary secret (weakening a security setting requires proof). */
+  const toggleBiometricAlso = (next: boolean) => {
+    if (!next) {
+      if (appLockMethod == null || appLockMethod === 'biometric') {
+        return;
+      }
+      setSetupMethod(null);
+      setAfterVerify({ action: 'biometricOff' });
+      openSheetFor(appLockMethod, 'verify');
+      return;
+    }
+    void (async () => {
+      const ok = await authenticateUser(strings.lockBiometricVerifyPrompt, strings.cancel, {
+        disableDeviceFallback: true,
+      });
+      if (ok) {
+        await useSettingsStore.getState().setAppLockBiometricAlso(true);
+        showToast(strings.lockBiometricAddedToast);
+      }
+    })();
+  };
 
   // v4.2 — manual "seal everything now" action (the vault screens also
   // auto-migrate on focus; this is the settings-side shortcut + status).
@@ -91,52 +337,60 @@ export function PrivacyGroup(): React.JSX.Element {
     }
   };
 
-  // ── App lock toggle: enabling/disabling require proof — biometric when
-  // the device has any, otherwise (v6.0) the app-lock PIN itself: on devices
-  // without biometrics the lock can now be enabled by setting a 4-digit PIN.
-  // v6.2 — every PIN hop is the custom keypad sheet, and the sheet's
-  // completion carries the intended follow-up (enable / disable). ──
-  const toggleAppLock = async (next: boolean) => {
-    const available = await isBiometricAvailable();
-    if (next) {
-      if (available) {
-        const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
-        if (ok) {
-          await setAppLockEnabled(true);
-        }
-      } else if (useSettingsStore.getState().appLockPinHash != null) {
-        // No biometrics, but a PIN exists: the PIN pad IS the proof.
-        await setAppLockEnabled(true);
-      } else {
-        // No biometrics and no PIN: walk the user through setting a PIN
-        // first (custom keypad), then enable the lock automatically.
-        setPinMode('set');
-      }
-    } else if (available) {
-      const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel);
-      if (ok) {
-        await setAppLockEnabled(false);
-        useLockStore.getState().setLocked(false);
-      }
-    } else {
-      // PIN-only device: prove the PIN before turning the lock off.
-      setPinMode('verify');
-    }
-  };
+  // Disabled → no highlight; the picker only highlights an ACTIVE method.
+  const methodPickerValue = appLockEnabled
+    ? (appLockMethod ?? 'pin')
+    : ('' as LockMethodId);
+  const showCompanionToggle =
+    appLockEnabled &&
+    appLockMethod != null &&
+    canAddBiometric(appLockMethod, bioAvailable);
 
   return (
     <>
       <SettingsSection title={strings.privacySecurity}>
+        {/* The METHOD picker: the lock's single entry point. Picking a
+            method runs the full activation sequence (secret + confirm +
+            optional biometric proof + enable). */}
         <SettingRow
           icon="lock-closed-outline"
           tint={tints.green}
-          label={strings.appLock}
-          variant="switch"
-          value={appLockEnabled}
-          onValueChange={(next) => void toggleAppLock(next)}
+          label={strings.lockMethodSetting}
+          variant="info"
+          last
         />
+        <SegmentedControl
+          columns={2}
+          options={LOCK_METHOD_OPTIONS}
+          selected={methodPickerValue}
+          onSelect={(m) => chooseMethod(m as LockMethodId)}
+        />
+
+        {/* The biometric companion: only for the legal combos (a secret
+            method on a device with an enrolled biometric). */}
+        {showCompanionToggle ? (
+          <SettingRow
+            icon="finger-print-outline"
+            tint={tints.green}
+            label={strings.lockAddBiometric}
+            variant="switch"
+            value={appLockBiometricAlso}
+            onValueChange={(next) => toggleBiometricAlso(next)}
+          />
+        ) : null}
+
+        {appLockEnabled && appLockMethod != null && appLockMethod !== 'biometric' ? (
+          <SettingRow
+            icon="key-outline"
+            tint={tints.violet}
+            label={strings.lockChangeSecret}
+            variant="action"
+            onPress={requestChangeSecret}
+          />
+        ) : null}
+
         {appLockEnabled ? (
-          <SettingRow icon="timer-outline" label={strings.lockTimeout} variant="info" tint={tints.violet} last />
+          <SettingRow icon="timer-outline" label={strings.lockTimeout} variant="info" tint={tints.violet} />
         ) : null}
         {appLockEnabled ? (
           <SegmentedControl
@@ -149,37 +403,18 @@ export function PrivacyGroup(): React.JSX.Element {
             onSelect={(sec) => void setLockTimeoutSec(sec as 0 | 30 | 60 | 300)}
           />
         ) : null}
-        {/* v6.0 — the app-lock PIN: an alternative unlock method that also
-            enables the lock on devices WITHOUT biometrics. */}
-        {appLockPinHash == null ? (
-          <SettingRow
-            icon="keypad-outline"
-            tint={tints.violet}
-            label={strings.appLockPinSetting}
-            variant="action"
-            onPress={() => setPinMode('set')}
-          />
-        ) : (
-          <SettingRow
-            icon="keypad-outline"
-            tint={tints.violet}
-            label={strings.appLockPinSetting}
-            variant="action"
-            /* v6.8 — the danger row below opens with its own full-width
-               fence; a second hairline here would stack into a double line. */
-            last={appLockPinHash != null}
-            onPress={() => setPinMode('change')}
-          />
-        )}
-        {appLockPinHash != null ? (
+
+        {appLockEnabled ? (
           <SettingRow
             icon="close-circle-outline"
             tint={tints.red}
-            label={strings.appPinRemove}
+            label={strings.lockDisable}
             variant="danger"
-            onPress={() => setPinMode('remove')}
+            onPress={requestDisable}
+            last
           />
         ) : null}
+
         <SettingRow
           icon="eye-off"
           tint={tints.amber}
@@ -237,10 +472,7 @@ export function PrivacyGroup(): React.JSX.Element {
       </SettingsSection>
 
       {/* v4.2 — SUPER SECURITY: FLAG_SECURE + at-rest vault encryption +
-          backup isolation status. v6.8.1 — the static explanation hints
-          retired; the ENCRYPTION STATUS rows keep their LIVE values (that's
-          data, not guidance), and the hint-free rows above them pad with
-          matchHintHeight to keep one even rhythm. */}
+          backup isolation status. */}
       <SettingsSection title={strings.superSecuritySection}>
         <SettingRow
           icon="aperture-outline"
@@ -301,34 +533,53 @@ export function PrivacyGroup(): React.JSX.Element {
           }
         }}
       />
-      {/* v6.2 — app-lock PIN flows on the CUSTOM keypad (set / change /
-          remove; 'verify' only via the toggle's disable path). The key makes
-          every flow start from a FRESH sheet instance (rule-clean reset). */}
-      <PinPadSheet
-        key={pinMode ?? 'closed'}
-        visible={pinMode != null}
-        mode={pinMode ?? 'set'}
-        onClose={() => setPinMode(null)}
-        onDone={(ok) => {
-          const finishingMode = pinMode;
-          setPinMode(null);
-          if (!ok) {
-            return;
-          }
-          if (finishingMode === 'set' && !appLockEnabled) {
-            // The "no biometrics, no PIN" path: the PIN was just set — turn
-            // the lock on now.
-            void setAppLockEnabled(true);
-          } else if (finishingMode === 'verify' && appLockEnabled) {
-            // Disabling on a PIN-only device: the PIN just checked out.
-            void setAppLockEnabled(false).then(() => {
-              useLockStore.getState().setLocked(false);
-            });
-          } else {
-            showToast(strings.confirm);
-          }
-        }}
-      />
+
+      {/* v6.9 — the app-lock secret sheets. The key forces a FRESH instance
+          per flow (rule-clean reset); offerBiometric rides the ACTIVATION
+          flows only (set while the lock is off / switching methods). */}
+      {sheet?.kind === 'pin' ? (
+        <PinPadSheet
+          key={`pin-${sheet.mode}`}
+          visible
+          mode={sheet.mode}
+          offerBiometric={sheet.mode === 'set' && bioAvailable}
+          onClose={() => {
+            setSheet(null);
+            setSetupMethod(null);
+            setAfterVerify(null);
+          }}
+          onDone={onSecretSheetDone}
+        />
+      ) : null}
+      {sheet?.kind === 'password' ? (
+        <PasswordSheet
+          key={`pw-${sheet.mode}`}
+          visible
+          mode={sheet.mode}
+          offerBiometric={sheet.mode === 'set' && bioAvailable}
+          onClose={() => {
+            setSheet(null);
+            setSetupMethod(null);
+            setAfterVerify(null);
+          }}
+          onDone={onSecretSheetDone}
+        />
+      ) : null}
+      {sheet?.kind === 'pattern' ? (
+        <PatternSheet
+          key={`pattern-${sheet.mode}`}
+          visible
+          mode={sheet.mode}
+          offerBiometric={sheet.mode === 'set' && bioAvailable}
+          onClose={() => {
+            setSheet(null);
+            setSetupMethod(null);
+            setAfterVerify(null);
+          }}
+          onDone={onSecretSheetDone}
+        />
+      ) : null}
+
       {/* Hidden-folder gate prompt (open via useHiddenAccess). */}
       {hiddenPrompt}
     </>

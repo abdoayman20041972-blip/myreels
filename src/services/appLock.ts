@@ -15,6 +15,17 @@ export async function isBiometricAvailable(): Promise<boolean> {
 export async function authenticateUser(
   promptMessage: string,
   cancelLabel: string,
+  options?: {
+    /**
+     * v6.9 — when true, the system's device-credential (PIN/pattern)
+     * fallback is DISABLED inside the biometric dialog. Used whenever the
+     * biometric is the ADD-ON factor (biometricAlso): the user must prove
+     * the fingerprint itself, not walk around it with the device PIN.
+     * The biometric-ONLY lock mode keeps the fallback ENABLED (false) so a
+     * user whose fingerprints were removed is never locked out of the app.
+     */
+    disableDeviceFallback?: boolean;
+  },
 ): Promise<boolean> {
   if (authBusy) {
     return false;
@@ -24,8 +35,9 @@ export async function authenticateUser(
     const r = await LocalAuthentication.authenticateAsync({
       promptMessage,
       cancelLabel,
-      // Allow the screen PIN/pattern fallback so the user is never locked out.
-      disableDeviceFallback: false,
+      // Default stays false: in biometric-only mode the device credential
+      // fallback is the anti-lockout escape hatch.
+      disableDeviceFallback: options?.disableDeviceFallback ?? false,
     });
     return r.success;
   } catch {

@@ -5,13 +5,15 @@ import { strings } from '../ui/strings.ar';
 
 /**
  * v6.2 — the custom-keypad PIN sheet that owns every app-lock PIN flow in
- * settings (set / change / remove / verify). Regression coverage for the
- * flows the old system-keyboard prompt used to handle:
+ * settings (set / change / verify). Regression coverage for the flows the
+ * old system-keyboard prompt used to handle:
  *
- * - set: new PIN → confirm it → saved + onDone(true)
+ * - set: new PIN → confirm it → saved + onDone({ok: true, ...})
  * - confirm mismatch → back to the new step with an error
- * - remove: correct old PIN → cleared + onDone(true)
- * - wrong old PIN → onDone never fires, wrong-entry counted
+ * - wrong old PIN → onDone never fires, wrong-entry counted (the SHARED
+ *   v6.9 counter: appLockFails)
+ * - v6.9: the set flow's «إضافة البصمة أيضًا؟» step reports biometricAlso
+ *   back to the caller (the mocked fingerprint always succeeds here).
  */
 
 jest.mock('expo-router', () => ({
@@ -44,6 +46,9 @@ jest.mock('../data/settingsRepo', () => ({
   SETTINGS_KEYS: {
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
+    appLockMethod: 'app_lock_method',
+    appLockBiometricAlso: 'app_lock_biometric_also',
+    appLockEnabled: 'app_lock_enabled',
   },
   getSetting: jest.fn(async () => null),
   // Deferred wrappers: the mock factory runs before the consts initialize
@@ -72,14 +77,17 @@ async function typePin(screen: Screen, pin: string) {
   });
 }
 
-describe('PinPadSheet (v6.2 — custom keypad PIN flows)', () => {
+describe('PinPadSheet (v6.2/v6.9 — custom keypad PIN flows)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useSettingsStore.setState({
+      appLockEnabled: false,
       appLockPinSalt: null,
       appLockPinHash: null,
-      appLockPinFails: 0,
-      appLockPinLockUntil: 0,
+      appLockMethod: null,
+      appLockBiometricAlso: false,
+      appLockFails: 0,
+      appLockLockUntil: 0,
       hiddenPwSalt: null,
       hiddenPwHash: null,
     } as never);
@@ -87,14 +95,16 @@ describe('PinPadSheet (v6.2 — custom keypad PIN flows)', () => {
 
   it('set: new PIN + matching confirm saves it and finishes ok', async () => {
     const onDone = jest.fn();
-    const screen = await render(<PinPadSheet visible mode="set" onClose={jest.fn()} onDone={onDone} />);
+    const screen = await render(
+      <PinPadSheet visible mode="set" onClose={jest.fn()} onDone={onDone} />,
+    );
     await typePin(screen, '2468');
     await waitFor(() => {
       expect(screen.queryByText(strings.appPinConfirmNew)).not.toBeNull();
     });
     await typePin(screen, '2468');
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalledWith(true);
+      expect(onDone).toHaveBeenCalledWith({ ok: true, biometricAlso: false });
     });
     // v6.5 — the PIN row is the instant pin1$ scheme now.
     expect(useSettingsStore.getState().appLockPinHash).toMatch(/^pin1\$/);
@@ -102,7 +112,9 @@ describe('PinPadSheet (v6.2 — custom keypad PIN flows)', () => {
 
   it('set: mismatched confirm returns to the new step and does NOT save', async () => {
     const onDone = jest.fn();
-    const screen = await render(<PinPadSheet visible mode="set" onClose={jest.fn()} onDone={onDone} />);
+    const screen = await render(
+      <PinPadSheet visible mode="set" onClose={jest.fn()} onDone={onDone} />,
+    );
     await typePin(screen, '1111');
     await waitFor(() => {
       expect(screen.queryByText(strings.appPinConfirmNew)).not.toBeNull();
@@ -116,29 +128,71 @@ describe('PinPadSheet (v6.2 — custom keypad PIN flows)', () => {
     expect(onDone).not.toHaveBeenCalled();
   }, 20000);
 
-  it('remove: correct old PIN clears the stored PIN', async () => {
-    await useSettingsStore.getState().setAppLockPin('1357');
-    expect(useSettingsStore.getState().appLockPinHash).not.toBeNull();
-    const onDone = jest.fn();
-    const screen = await render(<PinPadSheet visible mode="remove" onClose={jest.fn()} onDone={onDone} />);
-    await typePin(screen, '1357');
+  it('set: the set step shows the no-recovery warning without a biometric companion', async () => {
+    const screen = await render(
+      <PinPadSheet visible mode="set" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    // The 'new' step with appLockBiometricAlso=false carries the warning.
     await waitFor(() => {
-      expect(onDone).toHaveBeenCalledWith(true);
+      expect(screen.queryByText(new RegExp('إعادة تثبيت التطبيق'))).not.toBeNull();
     });
-    expect(useSettingsStore.getState().appLockPinHash).toBeNull();
-    expect(useSettingsStore.getState().appLockPinSalt).toBeNull();
   }, 20000);
 
-  it('verify: a WRONG PIN counts a failure and never finishes ok', async () => {
+  it("set + offerBiometric: «نعم» proves the fingerprint and reports biometricAlso", async () => {
+    const onDone = jest.fn();
+    const screen = await render(
+      <PinPadSheet
+        visible
+        mode="set"
+        offerBiometric
+        onClose={jest.fn()}
+        onDone={onDone}
+      />,
+    );
+    await typePin(screen, '1357');
+    await waitFor(() => {
+      expect(screen.queryByText(strings.appPinConfirmNew)).not.toBeNull();
+    });
+    await typePin(screen, '1357');
+    // The biometric step appears after the secret is confirmed.
+    await waitFor(() => {
+      expect(screen.queryByText(strings.lockOfferBiometricYes)).not.toBeNull();
+    });
+    fireEvent.press(screen.getByText(strings.lockOfferBiometricYes));
+    // The globally mocked fingerprint succeeds → the companion is reported.
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith({ ok: true, biometricAlso: true });
+    });
+  }, 20000);
+
+  it('change: correct old PIN → the new-PIN step; wrong old PIN counts a failure', async () => {
     await useSettingsStore.getState().setAppLockPin('9090');
     const onDone = jest.fn();
-    const screen = await render(<PinPadSheet visible mode="verify" onClose={jest.fn()} onDone={onDone} />);
+    const screen = await render(
+      <PinPadSheet visible mode="change" onClose={jest.fn()} onDone={onDone} />,
+    );
+    // Wrong old PIN: error + the SHARED counter moves.
     await typePin(screen, '0000');
     await waitFor(() => {
       // The status line carries an RTL mark prefix — match by content.
       expect(screen.queryByText(new RegExp(strings.appPinWrong))).not.toBeNull();
     });
-    expect(useSettingsStore.getState().appLockPinFails).toBe(1);
+    expect(useSettingsStore.getState().appLockFails).toBe(1);
+    expect(onDone).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('verify: a WRONG PIN counts a failure and never finishes ok', async () => {
+    await useSettingsStore.getState().setAppLockPin('9090');
+    const onDone = jest.fn();
+    const screen = await render(
+      <PinPadSheet visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typePin(screen, '0000');
+    await waitFor(() => {
+      // The status line carries an RTL mark prefix — match by content.
+      expect(screen.queryByText(new RegExp(strings.appPinWrong))).not.toBeNull();
+    });
+    expect(useSettingsStore.getState().appLockFails).toBe(1);
     expect(onDone).not.toHaveBeenCalled();
   }, 20000);
 });

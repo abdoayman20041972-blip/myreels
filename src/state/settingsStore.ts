@@ -27,6 +27,16 @@ import { ACCENT_PRESETS } from '../ui/theme';
 import { hashPasswordAsync, verifyPasswordAsync } from '../services/hiddenFolder';
 import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
+import { isBiometricAvailable } from '../services/appLock';
+import {
+  encodePattern,
+  isValidLockCombo,
+  isValidPattern,
+  migrateLegacyAppLock,
+  normalizeLockCombo,
+  parseLockMethodId,
+  type LockMethodId,
+} from '../domain/lockMethods';
 
 /**
  * Global settings (Phase 2): haptics, default speed and hide-watched are
@@ -148,9 +158,24 @@ type SettingsState = {
   /** PBKDF2 salt + hash of the app-lock PIN (4 digits). Null = no PIN. */
   appLockPinSalt: string | null;
   appLockPinHash: string | null;
-  /** Session-only wrong-PIN lockout for the lock screen (5 fails → 30s). */
-  appLockPinFails: number;
-  appLockPinLockUntil: number;
+
+  // v6.9 — the app lock's METHOD MODEL
+  /** The active primary method; null = no lock method (lock off). */
+  appLockMethod: LockMethodId | null;
+  /** The biometric companion — legal only beside a secret method on a
+   *  device with an enrolled biometric (domain/lockMethods owns the rule). */
+  appLockBiometricAlso: boolean;
+  /** Password secret (salted PBKDF2 rows, same scheme as the hidden-folder
+   *  password). Null = not set. */
+  appLockPasswordSalt: string | null;
+  appLockPasswordHash: string | null;
+  /** Pattern secret — the encoded dot order ("0-4-8") salted + PBKDF2'd. */
+  appLockPatternSalt: string | null;
+  appLockPatternHash: string | null;
+  /** Session-only WRONG-ATTEMPT lockout, shared by EVERY method (5 fails
+   *  → 30s cooldown) — v6.9 made the counter method-agnostic. */
+  appLockFails: number;
+  appLockLockUntil: number;
 
   // v2.2 — daily deletion
   /** When ON: at the first app open of each day, fully-watched videos are
@@ -235,9 +260,29 @@ type SettingsState = {
   setAppLockPin: (pin: string) => Promise<boolean>;
   clearAppLockPin: () => Promise<void>;
   verifyAppLockPin: (pin: string) => Promise<boolean>;
-  /** Records a wrong PIN; returns the new lockout state (5th miss = 30s). */
-  registerAppLockPinFailure: () => PwLockoutState;
-  resetAppLockPinFailures: () => void;
+
+  // v6.9 — the method-model app lock
+  /** Turns the lock ON with a chosen method (+ optional biometric
+   *  companion, clamped to the legal combos). Callers verify secrets
+   *  BEFORE calling; this only records the outcome. */
+  enableAppLock: (method: LockMethodId, biometricAlso: boolean) => Promise<void>;
+  /** Turns the lock OFF and wipes EVERY app-lock secret (the UI verified
+   *  the primary method first). */
+  disableAppLock: () => Promise<void>;
+  /** Flips the biometric companion (callers run the needed proofs first). */
+  setAppLockBiometricAlso: (on: boolean) => Promise<void>;
+  /** Sets the password secret (min 4 chars, salted PBKDF2 row). */
+  setAppLockPassword: (pw: string) => Promise<boolean>;
+  verifyAppLockPassword: (pw: string) => Promise<boolean>;
+  /** Sets the pattern secret (min 4 unique dots; stored encoded + hashed). */
+  setAppLockPattern: (points: number[]) => Promise<boolean>;
+  verifyAppLockPattern: (points: number[]) => Promise<boolean>;
+  /** Dispatches to the ACTIVE method's verifier (biometric has no secret). */
+  verifyAppLockSecret: (secret: string) => Promise<boolean>;
+  /** Records a wrong attempt for ANY method; returns the lockout state
+   *  (5th miss = 30s cooldown). */
+  registerAppLockFailure: () => PwLockoutState;
+  resetAppLockFailures: () => void;
   setBlockScreenshots: (on: boolean) => Promise<void>;
   /** v4.2 — records a WRONG hidden-password attempt; returns the new lockout
    * state (engages the 30s cooldown at the 5th consecutive miss). */
@@ -277,8 +322,15 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   appLockPinSalt: null,
   appLockPinHash: null,
-  appLockPinFails: 0,
-  appLockPinLockUntil: 0,
+  // v6.9 — the method-model app lock (null method = the lock is off)
+  appLockMethod: null,
+  appLockBiometricAlso: false,
+  appLockPasswordSalt: null,
+  appLockPasswordHash: null,
+  appLockPatternSalt: null,
+  appLockPatternHash: null,
+  appLockFails: 0,
+  appLockLockUntil: 0,
 
   dailyDeleteEnabled: false,
 
@@ -337,6 +389,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       searchSuggestionsRaw,
       searchHashtagsRaw,
       searchHistoryRaw,
+      appLockMethodRaw,
+      appLockBiometricAlsoRaw,
+      appPwSaltRaw,
+      appPwHashRaw,
+      appPatternSaltRaw,
+      appPatternHashRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -366,7 +424,54 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.searchSuggestionsEnabled),
       getSetting(db, SETTINGS_KEYS.searchHashtagsEnabled),
       getSetting(db, SETTINGS_KEYS.searchHistory),
+      getSetting(db, SETTINGS_KEYS.appLockMethod),
+      getSetting(db, SETTINGS_KEYS.appLockBiometricAlso),
+      getSetting(db, SETTINGS_KEYS.appLockPasswordSalt),
+      getSetting(db, SETTINGS_KEYS.appLockPasswordHash),
+      getSetting(db, SETTINGS_KEYS.appLockPatternSalt),
+      getSetting(db, SETTINGS_KEYS.appLockPatternHash),
     ]);
+
+    // ── v6.9 — the METHOD MODEL hydrate + legacy migration ──────────────────
+    // Pre-method installs knew only «enabled» (+ an optional PIN): they map
+    // onto the model once, here, and the new rows are persisted so this
+    // branch never runs again (see domain/lockMethods.migrateLegacyAppLock).
+    const legacyEnabled = appLockRaw === '1';
+    let appLockMethod = parseLockMethodId(appLockMethodRaw);
+    let appLockBiometricAlso = appLockBiometricAlsoRaw === '1';
+    if (legacyEnabled) {
+      if (appLockMethod == null) {
+        const migrated = migrateLegacyAppLock(
+          true,
+          (appPinHashRaw ?? '') !== '',
+          await isBiometricAvailable(),
+        );
+        if (migrated) {
+          appLockMethod = migrated.primary;
+          appLockBiometricAlso = migrated.biometricAlso;
+          await setSetting(db, SETTINGS_KEYS.appLockMethod, appLockMethod);
+          await setSetting(
+            db,
+            SETTINGS_KEYS.appLockBiometricAlso,
+            appLockBiometricAlso ? '1' : '0',
+          );
+        }
+      } else {
+        // A method-model row: clamp the companion against the LIVE hardware
+        // (state only — the row survives, so re-enrolling a fingerprint
+        // restores the companion on the next hydrate).
+        appLockBiometricAlso = normalizeLockCombo(
+          appLockMethod,
+          appLockBiometricAlso,
+          await isBiometricAvailable(),
+        ).biometricAlso;
+      }
+    } else {
+      // The lock is off: a stale method row means nothing while disabled.
+      appLockMethod = null;
+      appLockBiometricAlso = false;
+    }
+
     set({
       hydrated: true,
       hapticsEnabled: hapticsRaw !== '0',
@@ -385,6 +490,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       hiddenBiometricUnlock: hiddenBiometricRaw !== '0', // default ON when key missing
       appLockPinSalt: appPinSaltRaw || null,
       appLockPinHash: appPinHashRaw || null,
+      appLockMethod,
+      appLockBiometricAlso,
+      appLockPasswordSalt: appPwSaltRaw || null,
+      appLockPasswordHash: appPwHashRaw || null,
+      appLockPatternSalt: appPatternSaltRaw || null,
+      appLockPatternHash: appPatternHashRaw || null,
       dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
@@ -661,7 +772,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       return false; // the app-lock PIN is EXACTLY 4 digits
     }
     const { salt, hash } = await hashAppPinAsync(trimmed);
-    set({ appLockPinSalt: salt, appLockPinHash: hash, appLockPinFails: 0, appLockPinLockUntil: 0 });
+    set({ appLockPinSalt: salt, appLockPinHash: hash, appLockFails: 0, appLockLockUntil: 0 });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.appLockPinSalt, salt);
     await setSetting(db, SETTINGS_KEYS.appLockPinHash, hash);
@@ -669,7 +780,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
 
   clearAppLockPin: async () => {
-    set({ appLockPinSalt: null, appLockPinHash: null, appLockPinFails: 0, appLockPinLockUntil: 0 });
+    set({ appLockPinSalt: null, appLockPinHash: null, appLockFails: 0, appLockLockUntil: 0 });
     const db = await openDatabase();
     await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
     await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
@@ -693,18 +804,178 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     return result.ok;
   },
 
-  registerAppLockPinFailure: () => {
+  // ── v6.9 — the method-model app lock ────────────────────────────────────
+
+  enableAppLock: async (method, biometricAlso) => {
+    // The companion is only ever recorded when the combo is legal
+    // (domain/lockMethods owns the rule; a stale enrollment fails closed).
+    const allowed =
+      biometricAlso && method !== 'biometric' ? await isBiometricAvailable() : false;
+    set({
+      appLockEnabled: true,
+      appLockMethod: method,
+      appLockBiometricAlso: allowed,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockEnabled, '1');
+    await setSetting(db, SETTINGS_KEYS.appLockMethod, method);
+    await setSetting(db, SETTINGS_KEYS.appLockBiometricAlso, allowed ? '1' : '0');
+  },
+
+  disableAppLock: async () => {
+    set({
+      appLockEnabled: false,
+      appLockMethod: null,
+      appLockBiometricAlso: false,
+      appLockPinSalt: null,
+      appLockPinHash: null,
+      appLockPasswordSalt: null,
+      appLockPasswordHash: null,
+      appLockPatternSalt: null,
+      appLockPatternHash: null,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockEnabled, '0');
+    await deleteSetting(db, SETTINGS_KEYS.appLockMethod);
+    await deleteSetting(db, SETTINGS_KEYS.appLockBiometricAlso);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPasswordSalt);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPasswordHash);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPatternSalt);
+    await deleteSetting(db, SETTINGS_KEYS.appLockPatternHash);
+  },
+
+  setAppLockBiometricAlso: async (on) => {
+    const { appLockMethod } = get();
+    if (appLockMethod == null || appLockMethod === 'biometric') {
+      return; // no secret method beside — the combo cannot exist
+    }
+    // Turning ON re-checks the hardware (and the combo rule); turning OFF
+    // is always legal.
+    const value = on ? await isBiometricAvailable() : false;
+    if (!isValidLockCombo(appLockMethod, value, true) && value) {
+      return;
+    }
+    set({ appLockBiometricAlso: value });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockBiometricAlso, value ? '1' : '0');
+  },
+
+  setAppLockPassword: async (pw) => {
+    const trimmed = pw.trim();
+    if (trimmed.length < 4) {
+      return false; // minimum length enforced here too, not only in the UI
+    }
+    // Same salted PBKDF2 scheme as the hidden-folder password (v6.9 spec).
+    const { salt, hash } = await hashPasswordAsync(trimmed);
+    set({
+      appLockPasswordSalt: salt,
+      appLockPasswordHash: hash,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockPasswordSalt, salt);
+    await setSetting(db, SETTINGS_KEYS.appLockPasswordHash, hash);
+    return true;
+  },
+
+  verifyAppLockPassword: async (pw) => {
+    const { appLockPasswordSalt, appLockPasswordHash } = get();
+    if (appLockPasswordSalt == null || appLockPasswordHash == null) {
+      return false;
+    }
+    const result = await verifyPasswordAsync(pw, appLockPasswordSalt, appLockPasswordHash);
+    if (!result.ok) {
+      return false;
+    }
+    // Keep the stored row at today's work factor (same policy as the hidden
+    // password: legacy upgrades / heavy-row downgrades persist transparently).
+    const rehash = result.upgrade ?? result.downgrade;
+    if (rehash) {
+      set({ appLockPasswordHash: rehash.hash });
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockPasswordHash, rehash.hash);
+    }
+    return true;
+  },
+
+  setAppLockPattern: async (points) => {
+    if (!isValidPattern(points)) {
+      return false; // 4..9 unique dots — enforced here too, not only in the UI
+    }
+    // The ENCODED dot order is the secret; it is salted + PBKDF2'd exactly
+    // like the hidden-folder password (never stored in the clear).
+    const { salt, hash } = await hashPasswordAsync(encodePattern(points));
+    set({
+      appLockPatternSalt: salt,
+      appLockPatternHash: hash,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.appLockPatternSalt, salt);
+    await setSetting(db, SETTINGS_KEYS.appLockPatternHash, hash);
+    return true;
+  },
+
+  verifyAppLockPattern: async (points) => {
+    const { appLockPatternSalt, appLockPatternHash } = get();
+    if (appLockPatternSalt == null || appLockPatternHash == null) {
+      return false;
+    }
+    if (!isValidPattern(points)) {
+      return false;
+    }
+    const result = await verifyPasswordAsync(
+      encodePattern(points),
+      appLockPatternSalt,
+      appLockPatternHash,
+    );
+    if (!result.ok) {
+      return false;
+    }
+    const rehash = result.upgrade ?? result.downgrade;
+    if (rehash) {
+      set({ appLockPatternHash: rehash.hash });
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockPatternHash, rehash.hash);
+    }
+    return true;
+  },
+
+  verifyAppLockSecret: async (secret) => {
+    const { appLockMethod } = get();
+    switch (appLockMethod) {
+      case 'pin':
+        return get().verifyAppLockPin(secret);
+      case 'password':
+        return get().verifyAppLockPassword(secret);
+      case 'pattern':
+        // The pattern arrives as the ENCODED dot order ("0-4-8").
+        return get().verifyAppLockPattern(secret.split('-').map(Number));
+      default:
+        return false; // biometric carries no secret to verify here
+    }
+  },
+
+  registerAppLockFailure: () => {
     const current: PwLockoutState = {
-      fails: get().appLockPinFails,
-      lockedUntil: get().appLockPinLockUntil,
+      fails: get().appLockFails,
+      lockedUntil: get().appLockLockUntil,
     };
     const next = nextPwLockoutState(current, Date.now(), false);
-    set({ appLockPinFails: next.fails, appLockPinLockUntil: next.lockedUntil });
+    set({ appLockFails: next.fails, appLockLockUntil: next.lockedUntil });
     return next;
   },
 
-  resetAppLockPinFailures: () => {
-    set({ appLockPinFails: 0, appLockPinLockUntil: 0 });
+  resetAppLockFailures: () => {
+    set({ appLockFails: 0, appLockLockUntil: 0 });
   },
 }));
 

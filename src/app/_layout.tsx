@@ -77,7 +77,11 @@ export default function RootLayout() {
         setFontsReady(true);
         // v2.1 — decide the cold-start lock BEFORE any content renders, so
         // nothing flashes behind the gate.
-        useLockStore.getState().setLocked(useSettingsStore.getState().appLockEnabled);
+        // v6.9 — the method model: the lock only engages when a method is
+        // actually configured (a bare enabled flag with no method must never
+        // brick the boot behind an unanswerable gate).
+        const boot = useSettingsStore.getState();
+        useLockStore.getState().setLocked(boot.appLockEnabled && boot.appLockMethod != null);
         // v6.5.1 — PHASE A FINISH: the permission snapshot (a fast native
         // read that gates `showApp`) is the LAST render-blocking step. The
         // app and the lock are interactive from HERE — the heavy chain below

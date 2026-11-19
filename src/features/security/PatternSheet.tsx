@@ -1,0 +1,373 @@
+import { useCallback, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { PatternGrid } from './PatternGrid';
+import type { SecretSheetResult } from './PasswordSheet';
+import { authenticateUser } from '@/services/appLock';
+import { useSettingsStore } from '@/state/settingsStore';
+import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
+import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
+import { appendErrorLog } from '@/ui/errorLog';
+import { hapticError, hapticSuccess } from '@/ui/haptics';
+import { strings } from '@/ui/strings.ar';
+import { useAccent, withAlpha } from '@/ui/useAccent';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+
+export type PatternSheetMode = 'verify' | 'set' | 'change';
+
+type PatternSheetProps = {
+  visible: boolean;
+  mode: PatternSheetMode;
+  onClose: () => void;
+  onDone: (result: SecretSheetResult) => void;
+  /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
+  offerBiometric?: boolean;
+};
+
+/**
+ * v6.9 — the app-lock PATTERN flows in settings (a primary lock method now).
+ *
+ * - set:    draw (>= 4 dots) → re-draw to confirm → (optional biometric
+ *           step) → saved.
+ * - change: draw the old one → new + confirm.
+ * - verify: just prove knowledge (disable / switch / weaken companion).
+ *
+ * The grid remounts (`key={attempt}`) between drawings — each attempt
+ * starts from a clean pattern. WRONG attempts feed the SHARED 5-tries → 30s
+ * counter. The «نسيت السر؟» escape runs the biometric and is rendered only
+ * when the biometric companion is on (the one recovery path); without it
+ * the set step shows the reinstall warning instead.
+ */
+export function PatternSheet({
+  visible,
+  mode,
+  onClose,
+  onDone,
+  offerBiometric = false,
+}: PatternSheetProps): React.JSX.Element {
+  const accent = useAccent();
+  const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
+  const [step, setStep] = useState<'entry' | 'new' | 'confirm' | 'biometric'>(
+    mode === 'set' ? 'new' : 'entry',
+  );
+  const [attempt, setAttempt] = useState(0);
+  const [newPattern, setNewPattern] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [lockRemainingMs, setLockRemainingMs] = useState(
+    () => pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
+  );
+  const locked = lockRemainingMs > 0;
+  const [shake] = useState(() => new Animated.Value(0));
+
+  const showError = useCallback(
+    (text: string) => {
+      setError(true);
+      setMessage(text);
+      hapticError();
+      shake.setValue(0);
+      Animated.sequence([
+        Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -10, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
+      ]).start();
+      setTimeout(() => {
+        setError(false);
+        setMessage(null);
+        setAttempt((n) => n + 1); // fresh grid for the retry
+      }, 650);
+    },
+    [shake],
+  );
+
+  const titleFor = (): string => {
+    if (step === 'entry') {
+      return mode === 'change' ? strings.lockChangeSecret : strings.lockPatternEnter;
+    }
+    if (step === 'new') {
+      return strings.lockPatternSetNew;
+    }
+    if (step === 'confirm') {
+      return strings.lockPatternConfirmNew;
+    }
+    return strings.lockOfferBiometric;
+  };
+
+  const handleEntry = async (dots: number[]) => {
+    if (busy || locked) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPattern(dots));
+      if (!ok) {
+        const next = useSettingsStore.getState().registerAppLockFailure();
+        if (next.lockedUntil > 0) {
+          setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+        }
+        showError(strings.lockPatternWrong);
+        return;
+      }
+      useSettingsStore.getState().resetAppLockFailures();
+      if (mode === 'verify') {
+        onDone({ ok: true });
+        return;
+      }
+      // change → draw the new one now.
+      setStep('new');
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      if (err instanceof VerifyTimeoutError) {
+        appendErrorLog({ message: '[appLock] pattern verify watchdog fired (12s)' });
+        showError(strings.appPinSlow);
+      } else {
+        showError(strings.appPinError);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleNew = (dots: number[]) => {
+    setNewPattern(dots);
+    setStep('confirm');
+    setAttempt((n) => n + 1);
+  };
+
+  const handleConfirm = async (dots: number[]) => {
+    if (busy) {
+      return;
+    }
+    if (dots.join('-') !== newPattern.join('-')) {
+      showError(strings.passwordsDontMatch);
+      setStep('new');
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await withVerifyTimeout(
+        useSettingsStore.getState().setAppLockPattern(newPattern),
+      );
+      if (!ok) {
+        showError(strings.lockPatternTooShort);
+        setStep('new');
+        return;
+      }
+      hapticSuccess();
+      if (offerBiometric) {
+        setStep('biometric');
+        setAttempt((n) => n + 1);
+        return;
+      }
+      onDone({ ok: true, biometricAlso: false });
+    } catch (err) {
+      if (err instanceof VerifyTimeoutError) {
+        appendErrorLog({ message: '[appLock] pattern set watchdog fired (12s)' });
+        showError(strings.appPinSlow);
+      } else {
+        showError(strings.appPinError);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addBiometric = async () => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    const ok = await authenticateUser(strings.lockBiometricVerifyPrompt, strings.cancel, {
+      disableDeviceFallback: true,
+    });
+    setBusy(false);
+    onDone({ ok: true, biometricAlso: ok });
+  };
+
+  const forgot = async () => {
+    if (busy) {
+      return;
+    }
+    const ok = await authenticateUser(strings.lockPrompt, strings.cancel, {
+      disableDeviceFallback: true,
+    });
+    if (!ok) {
+      return;
+    }
+    if (mode === 'verify') {
+      onDone({ ok: true });
+    } else {
+      setStep('new');
+      setAttempt((n) => n + 1);
+    }
+  };
+
+  return (
+    <Sheet visible={visible} onClose={onClose}>
+      <View style={styles.wrap}>
+        <SheetHandle />
+        <Text style={styles.title}>{titleFor()}</Text>
+
+        {step === 'biometric' ? (
+          <View style={styles.bioStep}>
+            <Text style={styles.bioHint}>{strings.lockOfferBiometric}</Text>
+            <Pressable
+              style={[styles.bioButton, { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) }]}
+              onPress={() => void addBiometric()}
+              accessibilityRole="button"
+              accessibilityLabel={strings.lockOfferBiometricYes}
+            >
+              <Text style={[styles.bioButtonText, { color: accent }]}>
+                {strings.lockOfferBiometricYes}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={styles.bioButtonGhost}
+              onPress={() => onDone({ ok: true, biometricAlso: false })}
+              accessibilityRole="button"
+              accessibilityLabel={strings.lockOfferBiometricNo}
+            >
+              <Text style={styles.bioButtonTextSecondary}>{strings.lockOfferBiometricNo}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <Animated.View style={{ transform: [{ translateX: shake }] }}>
+              <PatternGrid
+                key={attempt}
+                onPatternComplete={(dots) => {
+                  if (step === 'entry') {
+                    return void handleEntry(dots);
+                  }
+                  if (step === 'new') {
+                    return handleNew(dots);
+                  }
+                  return void handleConfirm(dots);
+                }}
+                error={error}
+                disabled={busy || locked}
+              />
+            </Animated.View>
+
+            {error ? (
+              <Text style={styles.statusText}>‏{message ?? strings.lockPatternWrong}</Text>
+            ) : locked ? (
+              <Text style={styles.statusText}>
+                {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
+              </Text>
+            ) : (
+              <Text style={styles.hint}>
+                {busy
+                  ? strings.appPinChecking
+                  : step === 'new' && !appLockBiometricAlso
+                    ? strings.lockForgetWarning
+                    : strings.lockPatternTryAgain}
+              </Text>
+            )}
+
+            {appLockBiometricAlso ? (
+              <Pressable style={styles.forgot} onPress={() => void forgot()}>
+                <Text style={styles.forgotText}>{strings.lockForgotSecret}</Text>
+                <Text style={styles.forgotHint}>{strings.lockForgotBiometricHint}</Text>
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </View>
+    </Sheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
+    alignItems: 'stretch',
+  },
+  title: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.lg,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+    includeFontPadding: false,
+  },
+  statusText: {
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    minHeight: 20,
+    color: '#FF6B7F',
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    includeFontPadding: false,
+  },
+  hint: {
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    minHeight: 20,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    includeFontPadding: false,
+  },
+  bioStep: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
+  },
+  bioHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  bioButton: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
+  bioButtonText: {
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    includeFontPadding: false,
+  },
+  bioButtonGhost: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
+  bioButtonTextSecondary: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    includeFontPadding: false,
+  },
+  forgot: {
+    alignItems: 'center',
+    paddingVertical: spacing.sm,
+    gap: 2,
+  },
+  forgotText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    includeFontPadding: false,
+  },
+  forgotHint: {
+    color: colors.textTertiary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    includeFontPadding: false,
+  },
+});

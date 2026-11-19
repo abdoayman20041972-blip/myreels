@@ -1,12 +1,14 @@
 /**
  * v6.0 — app-lock PIN lifecycle (settingsStore).
  *
- * Mirrors the hidden-password lifecycle but a SEPARATE salt+hash pair, and
- * the PIN is exactly 4 digits. The lockout counters are session-only.
- *
  * v6.5 — the PIN rows moved to the INSTANT pin1$ scheme (one native SHA-256;
- * see services/appPin) — set is instant and a legacy PBKDF2 row upgrades on
- * its first successful verify.
+ * see services/appPin).
+ *
+ * v6.9 — the METHOD MODEL: the PIN is one of four primary methods now.
+ * These tests keep pinning the PIN lifecycle itself + the SHARED lockout
+ * counter (appLockFails/appLockLockUntil — method-agnostic since v6.9) +
+ * the new method-model actions (enable/disable/companion) as they touch the
+ * PIN secret. The full combo matrix lives in lockMethods.test.ts.
  */
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => mockDb as never),
@@ -41,6 +43,12 @@ jest.mock('../data/settingsRepo', () => ({
     autoScrollEnabled: 'auto_scroll_enabled',
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
+    appLockMethod: 'app_lock_method',
+    appLockBiometricAlso: 'app_lock_biometric_also',
+    appLockPasswordSalt: 'app_lock_password_salt',
+    appLockPasswordHash: 'app_lock_password_hash',
+    appLockPatternSalt: 'app_lock_pattern_salt',
+    appLockPatternHash: 'app_lock_pattern_hash',
     iconStyle: 'icon_style',
     fontFamily: 'font_family',
     iconSizeScale: 'icon_size_scale',
@@ -58,14 +66,21 @@ const mockDb = {};
 
 import { useSettingsStore } from '../state/settingsStore';
 
-describe('settingsStore app-lock PIN (v6.0)', () => {
+describe('settingsStore app-lock PIN (v6.0/v6.9)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useSettingsStore.setState({
+      appLockEnabled: false,
       appLockPinSalt: null,
       appLockPinHash: null,
-      appLockPinFails: 0,
-      appLockPinLockUntil: 0,
+      appLockMethod: null,
+      appLockBiometricAlso: false,
+      appLockPasswordSalt: null,
+      appLockPasswordHash: null,
+      appLockPatternSalt: null,
+      appLockPatternHash: null,
+      appLockFails: 0,
+      appLockLockUntil: 0,
       hiddenPwSalt: null,
       hiddenPwHash: null,
     } as never);
@@ -108,24 +123,6 @@ describe('settingsStore app-lock PIN (v6.0)', () => {
     await expect(useSettingsStore.getState().verifyHiddenPassword('9090')).resolves.toBe(false);
   });
 
-  it('5 wrong PINs engage the 30s cooldown; a success resets the counters', async () => {
-    await useSettingsStore.getState().setAppLockPin('1357');
-    let state = null;
-    for (let i = 0; i < 4; i += 1) {
-      state = useSettingsStore.getState().registerAppLockPinFailure();
-    }
-    // The 4th miss counts 4, no cooldown yet.
-    expect(state?.fails).toBe(4);
-    expect(state?.lockedUntil).toBe(0);
-    // The 5th miss engages the 30s cooldown and resets the counter.
-    state = useSettingsStore.getState().registerAppLockPinFailure();
-    expect(state?.fails).toBe(0);
-    expect(state?.lockedUntil).toBeGreaterThan(Date.now() + 25_000);
-    useSettingsStore.getState().resetAppLockPinFailures();
-    expect(useSettingsStore.getState().appLockPinFails).toBe(0);
-    expect(useSettingsStore.getState().appLockPinLockUntil).toBe(0);
-  });
-
   it('a legacy v2$ row upgrades to pin1$ after its first successful verify', async () => {
     // Plant a pre-v6.5 PBKDF2 row (tiny iteration count — tests stay fast).
     const legacyHash = hashPasswordV2('7777', '0123abcd', 3);
@@ -139,19 +136,125 @@ describe('settingsStore app-lock PIN (v6.0)', () => {
     expect(s.appLockPinSalt).not.toBe('0123abcd'); // a fresh salt ships with it
   });
 
-  it('clearAppLockPin wipes the secret and the session counters', async () => {
+  it('5 wrong attempts (ANY method) engage the 30s cooldown; success resets', async () => {
+    await useSettingsStore.getState().setAppLockPin('1357');
+    let state = null;
+    for (let i = 0; i < 4; i += 1) {
+      state = useSettingsStore.getState().registerAppLockFailure();
+    }
+    // The 4th miss counts 4, no cooldown yet.
+    expect(state?.fails).toBe(4);
+    expect(state?.lockedUntil).toBe(0);
+    // The 5th miss engages the 30s cooldown and resets the counter.
+    state = useSettingsStore.getState().registerAppLockFailure();
+    expect(state?.fails).toBe(0);
+    expect(state?.lockedUntil).toBeGreaterThan(Date.now() + 25_000);
+    useSettingsStore.getState().resetAppLockFailures();
+    expect(useSettingsStore.getState().appLockFails).toBe(0);
+    expect(useSettingsStore.getState().appLockLockUntil).toBe(0);
+  });
+
+  it('verifyAppLockSecret dispatches to the ACTIVE method', async () => {
     await useSettingsStore.getState().setAppLockPin('2468');
-    useSettingsStore.getState().registerAppLockPinFailure();
-    await useSettingsStore.getState().clearAppLockPin();
+    useSettingsStore.setState({ appLockMethod: 'pin', appLockEnabled: true } as never);
+    await expect(useSettingsStore.getState().verifyAppLockSecret('2468')).resolves.toBe(true);
+    await expect(useSettingsStore.getState().verifyAppLockSecret('9999')).resolves.toBe(false);
+    // No method / biometric → nothing to verify.
+    useSettingsStore.setState({ appLockMethod: 'biometric' } as never);
+    await expect(useSettingsStore.getState().verifyAppLockSecret('2468')).resolves.toBe(false);
+  });
+});
+
+describe('settingsStore method-model app lock (v6.9)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSettingsStore.setState({
+      appLockEnabled: false,
+      appLockPinSalt: null,
+      appLockPinHash: null,
+      appLockMethod: null,
+      appLockBiometricAlso: false,
+      appLockPasswordSalt: null,
+      appLockPasswordHash: null,
+      appLockPatternSalt: null,
+      appLockPatternHash: null,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    } as never);
+  });
+
+  it('enableAppLock records the method and persists the rows', async () => {
+    await useSettingsStore.getState().enableAppLock('pattern', false);
     const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(true);
+    expect(s.appLockMethod).toBe('pattern');
+    expect(s.appLockBiometricAlso).toBe(false);
+    const writes = mockSetSetting.mock.calls.map((c) => [c[1], c[2]]);
+    expect(writes).toContainEqual(['app_lock_enabled', '1']);
+    expect(writes).toContainEqual(['app_lock_method', 'pattern']);
+    expect(writes).toContainEqual(['app_lock_biometric_also', '0']);
+  });
+
+  it('disableAppLock wipes the method flag AND every app-lock secret', async () => {
+    await useSettingsStore.getState().setAppLockPin('2468');
+    await useSettingsStore.getState().enableAppLock('pin', false);
+    useSettingsStore.getState().registerAppLockFailure();
+    await useSettingsStore.getState().disableAppLock();
+    const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(false);
+    expect(s.appLockMethod).toBeNull();
+    expect(s.appLockBiometricAlso).toBe(false);
     expect(s.appLockPinSalt).toBeNull();
     expect(s.appLockPinHash).toBeNull();
-    expect(s.appLockPinFails).toBe(0);
-    expect(s.appLockPinLockUntil).toBe(0);
-    await expect(useSettingsStore.getState().verifyAppLockPin('2468')).resolves.toBe(false);
-    const keys = mockDeleteSetting.mock.calls.map((c) => c[1]);
-    expect(keys).toContain('app_lock_pin_salt');
-    expect(keys).toContain('app_lock_pin_hash');
+    expect(s.appLockPasswordSalt).toBeNull();
+    expect(s.appLockPatternHash).toBeNull();
+    expect(s.appLockFails).toBe(0);
+    expect(s.appLockLockUntil).toBe(0);
+    const deleted = mockDeleteSetting.mock.calls.map((c) => c[1]);
+    expect(deleted).toContain('app_lock_method');
+    expect(deleted).toContain('app_lock_biometric_also');
+    expect(deleted).toContain('app_lock_pin_salt');
+    expect(deleted).toContain('app_lock_pin_hash');
+    expect(deleted).toContain('app_lock_password_salt');
+    expect(deleted).toContain('app_lock_pattern_hash');
+    // And the off flag is persisted, not deleted.
+    const writes = mockSetSetting.mock.calls.map((c) => [c[1], c[2]]);
+    expect(writes).toContainEqual(['app_lock_enabled', '0']);
+  });
+
+  it('the password secret: set (min 4) → verify → salted PBKDF2 rows', async () => {
+    await expect(
+      useSettingsStore.getState().setAppLockPassword('abc'),
+    ).resolves.toBe(false); // too short
+    await expect(useSettingsStore.getState().setAppLockPassword('my-secret-1')).resolves.toBe(
+      true,
+    );
+    const s = useSettingsStore.getState();
+    expect(s.appLockPasswordSalt).toMatch(/^[0-9a-f]{32}$/);
+    // The v2$ PBKDF2 format — same scheme as the hidden-folder password.
+    expect(s.appLockPasswordHash).toMatch(/^v2\$\d+\$/);
+    // The secret itself never appears anywhere near the rows.
+    expect(JSON.stringify(s)).not.toContain('my-secret-1');
+    await expect(useSettingsStore.getState().verifyAppLockPassword('my-secret-1')).resolves.toBe(
+      true,
+    );
+    await expect(useSettingsStore.getState().verifyAppLockPassword('wrong')).resolves.toBe(false);
+  });
+
+  it('the pattern secret: set (min 4 dots) → verify → encoded + hashed, never plain', async () => {
+    await expect(useSettingsStore.getState().setAppLockPattern([0, 4, 8])).resolves.toBe(false); // 3 dots
+    await expect(useSettingsStore.getState().setAppLockPattern([0, 4, 8, 5])).resolves.toBe(true);
+    const s = useSettingsStore.getState();
+    expect(s.appLockPatternSalt).toMatch(/^[0-9a-f]{32}$/);
+    expect(s.appLockPatternHash).toMatch(/^v2\$\d+\$/);
+    // The dot order is never stored in the clear.
+    expect(JSON.stringify(s)).not.toContain('0-4-8-5');
+    await expect(useSettingsStore.getState().verifyAppLockPattern([0, 4, 8, 5])).resolves.toBe(
+      true,
+    );
+    await expect(useSettingsStore.getState().verifyAppLockPattern([0, 4, 8, 6])).resolves.toBe(
+      false,
+    );
   });
 });
 

@@ -37,6 +37,16 @@ export const SETTINGS_KEYS = {
   // hidden-folder password)
   appLockPinSalt: 'app_lock_pin_salt',
   appLockPinHash: 'app_lock_pin_hash',
+  // v6.9 — the app lock's METHOD MODEL: the primary method
+  // (pin/password/pattern/biometric), the optional biometric companion,
+  // and the password/pattern secrets (salted PBKDF2 rows like the hidden
+  // folder password — the PIN keeps its own instant pin1$ scheme).
+  appLockMethod: 'app_lock_method',
+  appLockBiometricAlso: 'app_lock_biometric_also',
+  appLockPasswordSalt: 'app_lock_password_salt',
+  appLockPasswordHash: 'app_lock_password_hash',
+  appLockPatternSalt: 'app_lock_pattern_salt',
+  appLockPatternHash: 'app_lock_pattern_hash',
   // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
   // and app-wide font family (cairo/tajawal/almarai/readex).
   iconStyle: 'icon_style',

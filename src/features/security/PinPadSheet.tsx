@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
@@ -11,16 +11,21 @@ import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import type { SecretSheetResult } from './PasswordSheet';
 
-/** What the sheet is being used for (mirrors PasswordPromptMode). */
-export type PinPadMode = 'verify' | 'set' | 'change' | 'remove';
+/** What the sheet is being used for (mirrors the other secret sheets).
+ * v6.9 — 'remove' is GONE: with the method model, clearing the active
+ * method's secret would strand the lock; disabling goes through the
+ * settings' «إيقاف القفل» (which verifies first, then wipes everything). */
+export type PinPadMode = 'verify' | 'set' | 'change';
 
 type PinPadSheetProps = {
   visible: boolean;
   mode: PinPadMode;
   onClose: () => void;
-  /** Called once the flow completes; true = the action succeeded. */
-  onDone: (ok: boolean) => void;
+  onDone: (result: SecretSheetResult) => void;
+  /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
+  offerBiometric?: boolean;
 };
 
 /**
@@ -28,25 +33,34 @@ type PinPadSheetProps = {
  * keypad the lock screen uses (the v6.1 flow opened a system-keyboard
  * prompt — «ux سئ جدا»).
  *
- * - set:    new PIN → confirm it → saved.
+ * - set:    new PIN → confirm it → (v6.9: optional biometric step) → saved.
  * - change: verify the old one → new + confirm.
- * - remove: verify the old one → cleared.
  * - verify: just prove knowledge of the PIN (e.g. before disabling the lock).
  *
- * The 4th digit auto-submits every step; the check key re-submits; the
- * «نسيت؟» escape runs the device biometric. v6.5: the verify itself is one
- * NATIVE SHA-256 (pin1$ — services/appPin), so every step resolves near-
- * instantly; the verifying dots only linger for the ONE legacy-row
- * migration verify after upgrading from a pre-v6.5 install.
+ * The 4th digit auto-submits every step; the check key re-submits. v6.5: the
+ * verify is one NATIVE SHA-256 (pin1$ — services/appPin). v6.9: WRONG
+ * attempts feed the SHARED method-agnostic 5-tries → 30s counter, and the
+ * «نسيت؟» escape runs the biometric ONLY when the lock's biometric
+ * companion is on — that is the single recovery path; without it the set
+ * step shows the reinstall warning instead (no recovery exists).
  *
  * The parent mounts this with key={mode}: every flow starts from a FRESH
  * component instance (no reset effect needed — that pattern is an error
  * under react-hooks/set-state-in-effect).
  */
-export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps): React.JSX.Element {
+export function PinPadSheet({
+  visible,
+  mode,
+  onClose,
+  onDone,
+  offerBiometric = false,
+}: PinPadSheetProps): React.JSX.Element {
   const accent = useAccent();
-  // 'verify-old' → 'new' → 'confirm' for change; 'new' → 'confirm' for set.
-  const [step, setStep] = useState<'entry' | 'new' | 'confirm'>(mode === 'set' ? 'new' : 'entry');
+  const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
+  // 'entry' → 'new' → 'confirm' → ('biometric'?); change starts at entry.
+  const [step, setStep] = useState<'entry' | 'new' | 'confirm' | 'biometric'>(
+    mode === 'set' ? 'new' : 'entry',
+  );
   const [digits, setDigits] = useState('');
   const [newPin, setNewPin] = useState('');
   const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
@@ -56,14 +70,16 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
   const [busySeconds, setBusySeconds] = useState(0);
   const locked = lockRemainingMs > 0;
   const busy = phase === 'verifying';
-  const shake = useRef(new Animated.Value(0)).current;
-  const dotPop = useRef(new Animated.Value(1)).current;
+  // v6.9 — the Animated values live in lazy useState slots (one instance,
+  // no render-phase ref access).
+  const [shake] = useState(() => new Animated.Value(0));
+  const [dotPop] = useState(() => new Animated.Value(1));
 
   // Seed the wrong-entry cooldown from the session store (async hop — the
   // set-state-in-effect rule forbids a direct call in the effect body).
   useEffect(() => {
     const id = setTimeout(() => {
-      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
+      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
     }, 0);
     return () => clearTimeout(id);
   }, []);
@@ -74,7 +90,7 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
       return undefined;
     }
     const timer = setInterval(() => {
-      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
+      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
     }, 500);
     return () => clearInterval(timer);
   }, [locked]);
@@ -115,20 +131,15 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
 
   const titleFor = (): string => {
     if (step === 'entry') {
-      return mode === 'remove'
-        ? strings.appPinRemove
-        : mode === 'change'
-          ? strings.appPinChange
-          : strings.appPinEnter;
+      return mode === 'change' ? strings.appPinChange : strings.appPinEnter;
     }
     if (step === 'new') {
       return strings.appPinSetNew;
     }
-    return strings.appPinConfirmNew;
-  };
-
-  const finish = (ok: boolean) => {
-    onDone(ok);
+    if (step === 'confirm') {
+      return strings.appPinConfirmNew;
+    }
+    return strings.lockOfferBiometric;
   };
 
   // ── step engines ─────────────────────────────────────────────────────────
@@ -139,22 +150,16 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
       // v6.4 — the watchdog ceiling: never an eternal «جارٍ التحقق…».
       const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
       if (!ok) {
-        const next = useSettingsStore.getState().registerAppLockPinFailure();
+        const next = useSettingsStore.getState().registerAppLockFailure();
         if (next.lockedUntil > 0) {
           setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
         }
         showError(strings.appPinWrong);
         return;
       }
-      useSettingsStore.getState().resetAppLockPinFailures();
+      useSettingsStore.getState().resetAppLockFailures();
       if (mode === 'verify') {
-        finish(true);
-        return;
-      }
-      if (mode === 'remove') {
-        await useSettingsStore.getState().clearAppLockPin();
-        hapticSuccess();
-        finish(true);
+        onDone({ ok: true });
         return;
       }
       // change → pick the new one now.
@@ -200,7 +205,17 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
         return;
       }
       hapticSuccess();
-      finish(true);
+      if (offerBiometric) {
+        // The activation flow's biometric step (v6.9): one proof that the
+        // fingerprint works, then the caller enables the lock with the
+        // outcome.
+        setStep('biometric');
+        setDigits('');
+        setPhase('idle');
+        setMessage(null);
+        return;
+      }
+      onDone({ ok: true, biometricAlso: false });
     } catch (error) {
       if (error instanceof VerifyTimeoutError) {
         appendErrorLog({
@@ -211,6 +226,18 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
         showError(strings.appPinError);
       }
     }
+  };
+
+  const addBiometric = async () => {
+    if (busy) {
+      return;
+    }
+    // The companion proof must be the FINGERPRINT itself — the device PIN
+    // fallback stays off (v6.9 spec).
+    const ok = await authenticateUser(strings.lockBiometricVerifyPrompt, strings.cancel, {
+      disableDeviceFallback: true,
+    });
+    onDone({ ok: true, biometricAlso: ok });
   };
 
   const submit = (pin: string) => {
@@ -250,19 +277,18 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
     if (busy) {
       return;
     }
-    const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
+    // Only reachable when the biometric companion is on (the rendered gate):
+    // device identity confirmed → skip the old-PIN check and set a new one.
+    const ok = await authenticateUser(strings.lockPrompt, strings.cancel, {
+      disableDeviceFallback: true,
+    });
     if (!ok) {
       return;
     }
-    // Device identity confirmed — skip the old-PIN check.
     if (mode === 'verify') {
-      finish(true);
-    } else if (mode === 'remove') {
-      await useSettingsStore.getState().clearAppLockPin();
-      hapticSuccess();
-      finish(true);
+      onDone({ ok: true });
     } else {
-      // change (or set on a fresh sheet): go straight to picking a new PIN.
+      // change: go straight to picking a new PIN.
       setStep('new');
       setDigits('');
       setPhase('idle');
@@ -285,85 +311,124 @@ export function PinPadSheet({ visible, mode, onClose, onDone }: PinPadSheetProps
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
 
-        <Animated.View style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}>
-          {[0, 1, 2, 3].map((i) => {
-            const fill = dotFill(i);
-            return (
-              <Animated.View
-                key={i}
-                style={[
-                  styles.dot,
-                  fill != null ? { backgroundColor: fill, borderColor: fill } : null,
-                  busy && i < digits.length ? { opacity: 0.55 } : null,
-                ]}
-              />
-            );
-          })}
-        </Animated.View>
-
-        {phase === 'error' ? (
-          <Text style={styles.statusText}>‏{message ?? strings.appPinWrong}</Text>
-        ) : locked ? (
-          <Text style={styles.statusText}>
-            {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
-          </Text>
-        ) : (
-          <Text style={styles.hint}>
-            {busy
-              ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
-              : strings.appPinHint}
-          </Text>
-        )}
-
-        <View style={styles.keypad}>
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+        {step === 'biometric' ? (
+          <View style={styles.bioStep}>
+            <Text style={styles.bioHint}>{strings.lockOfferBiometric}</Text>
             <Pressable
-              key={d}
-              style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-              onPress={() => pressDigit(d)}
-              disabled={locked || busy}
-              accessibilityLabel={d}
+              style={[
+                styles.bioButton,
+                { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) },
+              ]}
+              onPress={() => void addBiometric()}
+              accessibilityRole="button"
+              accessibilityLabel={strings.lockOfferBiometricYes}
             >
-              <Text style={styles.keyText}>{d}</Text>
+              <Text style={[styles.bioButtonText, { color: accent }]}>
+                {strings.lockOfferBiometricYes}
+              </Text>
             </Pressable>
-          ))}
-          <Pressable
-            style={({ pressed }) => [
-              styles.key,
-              canConfirm ? styles.keyConfirm : styles.keyGhost,
-              pressed && styles.keyPressed,
-            ]}
-            onPress={() => (canConfirm ? submit(digits) : hapticSelect())}
-            disabled={!canConfirm}
-            accessibilityLabel={strings.appPinUnlock}
-            accessibilityRole="button"
-          >
-            <Icon name="checkmark" size={26} color={canConfirm ? '#FFFFFF' : colors.textSecondary} />
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-            onPress={() => pressDigit('0')}
-            disabled={locked || busy}
-            accessibilityLabel="0"
-          >
-            <Text style={styles.keyText}>0</Text>
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-            onPress={deleteDigit}
-            disabled={locked || busy || digits.length === 0}
-            accessibilityLabel={strings.appPinDeleteDigit}
-          >
-            <Icon name="backspace-outline" size={26} color={colors.text} />
-          </Pressable>
-        </View>
+            <Pressable
+              style={styles.bioButtonGhost}
+              onPress={() => onDone({ ok: true, biometricAlso: false })}
+              accessibilityRole="button"
+              accessibilityLabel={strings.lockOfferBiometricNo}
+            >
+              <Text style={styles.bioButtonTextSecondary}>{strings.lockOfferBiometricNo}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <Animated.View
+              style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}
+            >
+              {[0, 1, 2, 3].map((i) => {
+                const fill = dotFill(i);
+                return (
+                  <Animated.View
+                    key={i}
+                    style={[
+                      styles.dot,
+                      fill != null ? { backgroundColor: fill, borderColor: fill } : null,
+                      busy && i < digits.length ? { opacity: 0.55 } : null,
+                    ]}
+                  />
+                );
+              })}
+            </Animated.View>
 
-        {mode !== 'set' ? (
-          <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
-            <Icon name="finger-print" size={16} color={accent} />
-            <Text style={[styles.forgotText, { color: accent }]}>{strings.forgotPassword}</Text>
-          </Pressable>
-        ) : null}
+            {phase === 'error' ? (
+              <Text style={styles.statusText}>‏{message ?? strings.appPinWrong}</Text>
+            ) : locked ? (
+              <Text style={styles.statusText}>
+                {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
+              </Text>
+            ) : (
+              <Text style={styles.hint}>
+                {busy
+                  ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
+                  : step === 'new' && !appLockBiometricAlso
+                    ? strings.lockForgetWarning
+                    : strings.appPinHint}
+              </Text>
+            )}
+
+            <View style={styles.keypad}>
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                <Pressable
+                  key={d}
+                  style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                  onPress={() => pressDigit(d)}
+                  disabled={locked || busy}
+                  accessibilityLabel={d}
+                >
+                  <Text style={styles.keyText}>{d}</Text>
+                </Pressable>
+              ))}
+              <Pressable
+                style={({ pressed }) => [
+                  styles.key,
+                  canConfirm ? styles.keyConfirm : styles.keyGhost,
+                  pressed && styles.keyPressed,
+                ]}
+                onPress={() => (canConfirm ? submit(digits) : hapticSelect())}
+                disabled={!canConfirm}
+                accessibilityLabel={strings.appPinUnlock}
+                accessibilityRole="button"
+              >
+                <Icon
+                  name="checkmark"
+                  size={26}
+                  color={canConfirm ? '#FFFFFF' : colors.textSecondary}
+                />
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                onPress={() => pressDigit('0')}
+                disabled={locked || busy}
+                accessibilityLabel="0"
+              >
+                <Text style={styles.keyText}>0</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
+                onPress={deleteDigit}
+                disabled={locked || busy || digits.length === 0}
+                accessibilityLabel={strings.appPinDeleteDigit}
+              >
+                <Icon name="backspace-outline" size={26} color={colors.text} />
+              </Pressable>
+            </View>
+
+            {mode !== 'set' && appLockBiometricAlso ? (
+              <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
+                <Icon name="finger-print" size={16} color={accent} />
+                <Text style={[styles.forgotText, { color: accent }]}>
+                  {strings.lockForgotSecret}
+                </Text>
+              </Pressable>
+            ) : null}
+          </>
+        )}
       </View>
     </Sheet>
   );
@@ -405,7 +470,7 @@ const styles = StyleSheet.create({
   },
   hint: {
     fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.xs,
     minHeight: 20,
     color: colors.textSecondary,
     textAlign: 'center',
@@ -452,6 +517,47 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 26,
     // v6.8.2 — digits center optically under every family.
+    includeFontPadding: false,
+  },
+  bioStep: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingBottom: spacing.md,
+    alignSelf: 'stretch',
+  },
+  bioHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    textAlign: 'center',
+    includeFontPadding: false,
+  },
+  bioButton: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
+  bioButtonText: {
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    includeFontPadding: false,
+  },
+  bioButtonGhost: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
+  bioButtonTextSecondary: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
     includeFontPadding: false,
   },
   forgot: {

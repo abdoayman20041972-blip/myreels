@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   AppState,
@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,37 +23,54 @@ import { Icon } from '@/ui/Icon';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { withAlpha } from '@/ui/theme';
-import { absoluteFill, brandGradient, brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import {
+  absoluteFill,
+  brandGradient,
+  brandViolet,
+  colors,
+  fonts,
+  fontSizes,
+  radius,
+  spacing,
+  withAlpha,
+} from '@/ui/theme';
+import { PatternGrid } from './PatternGrid';
 
 /**
- * v2.1 — full-screen lock overlay.
+ * v6.9 — the METHOD-MODEL lock gate (full redesign).
  *
- * - Rendered only while appLockEnabled && locked (zIndex 1000, pure black —
- *   nothing of the app is visible behind it).
- * - Auto-prompts the biometric dialog when it becomes locked; the button can
- *   re-trigger it after a cancel.
- * - v6.0 — PIN MODE: when an app-lock PIN is set (settings → الخصوصية), the
- *   gate shows an on-screen 4-digit keypad (no system keyboard — instant,
- *   never jumps). Biometrics stay available as a one-tap alternative when the
- *   device has any; on devices WITHOUT biometrics the PIN is the only lock
- *   method that can be enabled at all. 5 wrong entries cool down for 30s.
- * - AppState: on background store the timestamp + relock the hidden-folder
- *   session; on active re-lock per the timeout policy (ignoring events while
- *   a system auth prompt is on screen).
- * - v3.0: a SYSTEM dialog in flight (bulk delete/export confirm on Android
- *   13+) suppresses re-locking too, plus a 2.5s grace window after it closes
- *   — the fingerprint is ONLY for app entry and hidden-folder entry, never
- *   for a move/delete the user just confirmed.
- * - Hardware back is swallowed while locked.
+ * The gate renders ONE screen per the stored method — pin / password /
+ * pattern / biometric — and NOTHING else (the settings UI can only pick
+ * those four; domain/lockMethods guards the stored rows).
+ *
+ * The biometric is invoked (auto-prompt + button) ONLY when it is a real
+ * unlock factor: method = biometric, or the biometricAlso companion. A
+ * PIN/password/pattern WITHOUT the companion never triggers the system
+ * dialog — the pre-v6.9 bug where «توفرت بصمة → يطلبها تلقائيًا».
+ *
+ * With the companion, authenticateUser runs disableDeviceFallback: true (the
+ * fingerprint itself must open the app, not the device PIN); in biometric-
+ * ONLY mode the device fallback stays on so a user whose fingerprints were
+ * removed is never locked out.
+ *
+ * The 5-wrong-tries → 30s cooldown is SHARED by every method (the counters
+ * live in settingsStore as appLockFails/appLockLockUntil).
+ *
+ * AppState: on background store the timestamp + relock the hidden-folder
+ * session; on active re-lock per the timeout policy (ignoring events while
+ * a system auth prompt or a system dialog is on screen — isLockSuppressed).
+ * Hardware back is swallowed while locked.
  */
 export function AppLockGate(): React.JSX.Element | null {
   const locked = useLockStore((s) => s.locked);
   const appLockEnabled = useSettingsStore((s) => s.appLockEnabled);
-  const appLockPinHash = useSettingsStore((s) => s.appLockPinHash);
-  const accent = useAccent();
+  const method = useSettingsStore((s) => s.appLockMethod);
+  const biometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
   const backgroundedAtRef = useRef<number | null>(null);
   const promptingRef = useRef(false);
+
+  // The biometric is a real factor only in these two shapes.
+  const useBiometric = method === 'biometric' || (method != null && biometricAlso);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -64,6 +82,7 @@ export function AppLockGate(): React.JSX.Element | null {
         const ui = useUiStore.getState();
         if (
           s.appLockEnabled &&
+          s.appLockMethod != null &&
           !authBusy &&
           !isLockSuppressed(ui.systemDialogActive, ui.lockSuppressedUntil, Date.now()) &&
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
@@ -75,25 +94,29 @@ export function AppLockGate(): React.JSX.Element | null {
     return () => sub.remove();
   }, []);
 
-  const runPrompt = () => {
+  const runPrompt = useCallback(() => {
     if (promptingRef.current) {
       return;
     }
     promptingRef.current = true;
     void (async () => {
-      const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
+      // v6.9 — the companion must prove the FINGERPRINT (device fallback
+      // off); biometric-only keeps the fallback as the anti-lockout hatch.
+      const ok = await authenticateUser(strings.lockPrompt, strings.cancel, {
+        disableDeviceFallback: method !== 'biometric',
+      });
       promptingRef.current = false;
       if (ok) {
         useLockStore.getState().setLocked(false);
       }
     })();
-  };
+  }, [method]);
 
-  // Auto-prompt when the lock engages (biometrics only make sense when the
-  // device has some — checked async, once per lock).
+  // Auto-prompt when the lock engages — ONLY for the shapes where the
+  // biometric actually unlocks (checked async once per lock).
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   useEffect(() => {
-    if (!locked) {
+    if (!locked || !useBiometric) {
       return undefined;
     }
     let alive = true;
@@ -105,13 +128,13 @@ export function AppLockGate(): React.JSX.Element | null {
     return () => {
       alive = false;
     };
-  }, [locked]);
+  }, [locked, useBiometric]);
 
   useEffect(() => {
-    if (locked && appLockEnabled && biometricAvailable) {
+    if (locked && appLockEnabled && useBiometric && biometricAvailable) {
       runPrompt();
     }
-  }, [locked, appLockEnabled, biometricAvailable]);
+  }, [locked, appLockEnabled, useBiometric, biometricAvailable, runPrompt]);
 
   // Block the hardware back button while locked.
   useEffect(() => {
@@ -123,8 +146,7 @@ export function AppLockGate(): React.JSX.Element | null {
   }, [locked]);
 
   // v5.7 — engaging the lock wipes the decrypted-uri LRU: plaintext vault
-  // photos must not outlive the lock overlay in memory (the 24 MB cache
-  // survived before — a privacy gap in a privacy-focused app).
+  // photos must not outlive the lock overlay in memory.
   useEffect(() => {
     if (locked) {
       clearDecryptedUriCache();
@@ -135,48 +157,114 @@ export function AppLockGate(): React.JSX.Element | null {
     return null;
   }
 
-  // ── v6.0 PIN mode ────────────────────────────────────────────────────────
-  if (appLockPinHash != null) {
-    return (
-      <AppLockPinScreen
-        biometricAvailable={biometricAvailable}
-        onBiometric={runPrompt}
-        onUnlocked={() => useLockStore.getState().setLocked(false)}
-      />
-    );
-  }
+  const onUnlocked = () => useLockStore.getState().setLocked(false);
+  const showBiometricButton = useBiometric && biometricAvailable;
 
-  // ── Biometric-only mode (the pre-v6.0 screen) ──────────────────────────
+  switch (method) {
+    case 'pin':
+      return (
+        <AppLockPinScreen
+          biometricAvailable={showBiometricButton}
+          onBiometric={runPrompt}
+          onUnlocked={onUnlocked}
+        />
+      );
+    case 'password':
+      return (
+        <AppLockPasswordScreen
+          biometricAvailable={showBiometricButton}
+          onBiometric={runPrompt}
+          onUnlocked={onUnlocked}
+        />
+      );
+    case 'pattern':
+      return (
+        <AppLockPatternScreen
+          biometricAvailable={showBiometricButton}
+          onBiometric={runPrompt}
+          onUnlocked={onUnlocked}
+        />
+      );
+    case 'biometric':
+      return (
+        <AppLockBiometricScreen
+          biometricAvailable={biometricAvailable}
+          onBiometric={runPrompt}
+        />
+      );
+    default:
+      // No valid method (corrupt row / disabled): never render a lock the
+      // user cannot answer.
+      return null;
+  }
+}
+
+/** The v6.9 method-agnostic countdown: seeds + ticks the shared cooldown. */
+function useLockoutCountdown(): [number, (ms: number) => void] {
+  const [remaining, setRemaining] = useState(() =>
+    pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
+  );
+  const active = remaining > 0;
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setRemaining(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [active]); // re-arm only on the locked/unlocked edge
+  return [remaining, setRemaining];
+}
+
+/** Records a wrong attempt; hands back the fresh cooldown. */
+function registerFailure(): number {
+  const next = useSettingsStore.getState().registerAppLockFailure();
+  return next.lockedUntil > 0 ? pwLockRemainingFromNow(next.lockedUntil) : 0;
+}
+
+/** The shared biometric button (companion or biometric-only mode). */
+function BiometricButton({ onPress }: { onPress: () => void }): React.JSX.Element {
+  const accent = useAccent();
   return (
-    <View style={styles.overlay}>
-      <Icon name="lock-closed" size={56} color={accent} />
-      <Text style={styles.title}>{strings.appName}</Text>
-      <Text style={styles.message}>{strings.lockedTitle}</Text>
-      {biometricAvailable ? (
-        <Pressable
-          style={[styles.button, { backgroundColor: withAlpha(accent, 0.18), borderColor: accent }]}
-          onPress={runPrompt}
-          accessibilityLabel={strings.unlockWithFingerprint}
-        >
-          <Icon name="finger-print" size={22} color={accent} />
-          <Text style={[styles.buttonText, { color: accent }]}>{strings.unlockWithFingerprint}</Text>
-        </Pressable>
-      ) : null}
-    </View>
+    <Pressable
+      style={[styles.button, { backgroundColor: withAlpha(accent, 0.18), borderColor: accent }]}
+      onPress={onPress}
+      accessibilityLabel={strings.unlockWithFingerprint}
+    >
+      <Icon name="finger-print" size={22} color={accent} />
+      <Text style={[styles.buttonText, { color: accent }]}>{strings.unlockWithFingerprint}</Text>
+    </Pressable>
   );
 }
 
-/** The v6.1 PIN lock screen — rebuilt for SMOOTHNESS (user feedback: «عملها
- * غير سهل وسلس ولا يوجد زر انتر»):
- *
- * - a haptic tick on every key, success/error notifications,
- * - the 4th digit AUTO-SUBMITS (no Enter needed for the fast path) AND a
- *   proper CHECK button sits in the keypad's corner for reassurance or a
- *   re-submit — enabled exactly when 4 digits are in,
- * - dots POP as they fill, turn amber while VERIFYING, shake+red on wrong,
- * - keys scale down under the finger (pressed state),
- * - the PBKDF2 verify is ~100-300ms; the dots hide that gap instead of the
- *   whole screen freezing silently. */
+/** The shared premium header: gradient glow + brand lock chip + titles. */
+function LockHeader({ message }: { message: string }): React.JSX.Element {
+  return (
+    <>
+      <LinearGradient
+        colors={['rgba(139,92,246,0.28)', 'rgba(236,72,153,0.16)', 'rgba(7,7,12,0)']}
+        style={styles.lockGlow}
+      />
+      <View style={styles.lockChip}>
+        <LinearGradient
+          colors={[...brandGradient]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.lockChipInner}>
+          <Icon name="lock-closed" size={30} color="#FFFFFF" />
+        </View>
+      </View>
+      <Text style={styles.title}>{strings.appName}</Text>
+      <Text style={styles.message}>{message}</Text>
+    </>
+  );
+}
+
+/* ── PIN (the v6.1 keypad, carried into the method model) ──────────────── */
+
 function AppLockPinScreen({
   biometricAvailable,
   onBiometric,
@@ -189,34 +277,15 @@ function AppLockPinScreen({
   const accent = useAccent();
   const [digits, setDigits] = useState('');
   const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
-  const [lockRemainingMs, setLockRemainingMs] = useState(0);
-  /** v6.4 — seconds since the verify started (a live counter so the wait
-   * never reads as a dead spinner — the «ولا ينتهي التحقق» report). */
+  const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
   const [busySeconds, setBusySeconds] = useState(0);
   const locked = lockRemainingMs > 0;
   const busy = phase === 'verifying';
-  const shake = useRef(new Animated.Value(0)).current;
-  const dotPop = useRef(new Animated.Value(1)).current;
+  // v6.9 — the Animated values live in lazy useState slots (one instance,
+  // no render-phase ref access).
+  const [shake] = useState(() => new Animated.Value(0));
+  const [dotPop] = useState(() => new Animated.Value(1));
 
-  // Seed + tick the lockout countdown (session state survives re-locks).
-  useEffect(() => {
-    setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
-    setDigits('');
-    setPhase('idle');
-  }, []);
-  useEffect(() => {
-    if (!locked) {
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockPinLockUntil));
-    }, 500);
-    return () => clearInterval(timer);
-  }, [locked]);
-
-  // v6.4 — tick the busy-seconds counter while verifying. (The reset rides
-  // a setTimeout(0) hop — the set-state-in-effect rule; same pattern as the
-  // cooldown seed below.)
   useEffect(() => {
     if (!busy) {
       return undefined;
@@ -232,7 +301,7 @@ function AppLockPinScreen({
     };
   }, [busy]);
 
-  const showError = (message: string) => {
+  const showError = () => {
     setPhase('error');
     hapticError();
     shake.setValue(0);
@@ -254,36 +323,23 @@ function AppLockPinScreen({
     }
     setPhase('verifying');
     try {
-      // v6.2 — the chunked KDF keeps the UI alive while this grinds
-      // (the one-shot version froze the app and the unlock «never came»).
-      // v6.4 — the WATCHDOG races a 12s ceiling: even a pathologically slow
-      // verify recovers the keypad instead of spinning forever.
-      const ok = await withVerifyTimeout(
-        useSettingsStore.getState().verifyAppLockPin(pin),
-      );
+      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
       if (ok) {
-        useSettingsStore.getState().resetAppLockPinFailures();
+        useSettingsStore.getState().resetAppLockFailures();
         hapticSuccess();
         onUnlocked();
         return;
       }
-      const next = useSettingsStore.getState().registerAppLockPinFailure();
-      if (next.lockedUntil > 0) {
-        setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+      const cooldown = registerFailure();
+      if (cooldown > 0) {
+        setLockRemainingMs(cooldown);
       }
-      showError(strings.appPinWrong);
+      showError();
     } catch (error) {
-      // v6.2 — a failed verify must NEVER strand the screen in 'verifying'
-      // (dead keypad, dimmed dots) — recover to a tappable state.
-      // v6.4 — a watchdog hit is diagnosable from the log, not silent.
       if (error instanceof VerifyTimeoutError) {
-        appendErrorLog({
-          message: '[appLock] PIN verify watchdog fired (12s) — UI recovered',
-        });
-        showError(strings.appPinSlow);
-      } else {
-        showError(strings.appPinError);
+        appendErrorLog({ message: '[appLock] PIN verify watchdog fired (12s) — UI recovered' });
       }
+      showError();
     }
   };
 
@@ -294,11 +350,9 @@ function AppLockPinScreen({
     hapticSelect();
     const next = (digits + d).slice(0, 4);
     setDigits(next);
-    // Pop the newest dot.
     dotPop.setValue(0.55);
     Animated.spring(dotPop, { toValue: 1, friction: 4, tension: 200, useNativeDriver: true }).start();
     if (next.length === 4) {
-      // Small delay so the 4th dot paints before the (slow) PBKDF2 verify.
       setTimeout(() => void submit(next), 90);
     }
   };
@@ -312,7 +366,6 @@ function AppLockPinScreen({
   };
 
   const canConfirm = digits.length === 4 && !locked && !busy && phase !== 'error';
-
   const dotFill = (i: number): string | undefined => {
     if (phase === 'error') {
       return '#FF3B5C';
@@ -322,26 +375,7 @@ function AppLockPinScreen({
 
   return (
     <View style={styles.overlay}>
-      {/* v6.2 — the premium lock look: the brand gradient glows behind the
-          lock chip and bleeds into the black. */}
-      <LinearGradient
-        colors={['rgba(139,92,246,0.28)', 'rgba(236,72,153,0.16)', 'rgba(7,7,12,0)']}
-        style={styles.lockGlow}
-      />
-      <View style={styles.lockChip}>
-        <LinearGradient
-          colors={[...brandGradient]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.lockChipInner}>
-          <Icon name="lock-closed" size={30} color="#FFFFFF" />
-        </View>
-      </View>
-      <Text style={styles.title}>{strings.appName}</Text>
-      <Text style={styles.message}>{strings.appPinEnter}</Text>
-
+      <LockHeader message={strings.appPinEnter} />
       <Animated.View style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}>
         {[0, 1, 2, 3].map((i) => {
           const fill = dotFill(i);
@@ -357,7 +391,6 @@ function AppLockPinScreen({
           );
         })}
       </Animated.View>
-
       {phase === 'error' ? (
         <Text style={styles.errorText}>‏{strings.appPinWrong}</Text>
       ) : locked ? (
@@ -366,12 +399,9 @@ function AppLockPinScreen({
         </Text>
       ) : (
         <Text style={styles.hintText}>
-          {busy
-            ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
-            : strings.appPinHint}
+          {busy ? strings.appPinCheckingSecs.replace('%1', String(busySeconds)) : strings.appPinHint}
         </Text>
       )}
-
       <View style={styles.keypad}>
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
           <Pressable
@@ -418,17 +448,225 @@ function AppLockPinScreen({
           <Icon name="backspace-outline" size={26} color={colors.text} />
         </Pressable>
       </View>
+      {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
+    </View>
+  );
+}
 
-      {biometricAvailable ? (
-        <Pressable
-          style={[styles.button, { backgroundColor: withAlpha(accent, 0.18), borderColor: accent }]}
-          onPress={onBiometric}
-          accessibilityLabel={strings.unlockWithFingerprint}
-        >
-          <Icon name="finger-print" size={22} color={accent} />
-          <Text style={[styles.buttonText, { color: accent }]}>{strings.unlockWithFingerprint}</Text>
-        </Pressable>
-      ) : null}
+/* ── PASSWORD (v6.9: system keyboard, shared cooldown) ──────────────────── */
+
+function AppLockPasswordScreen({
+  biometricAvailable,
+  onBiometric,
+  onUnlocked,
+}: {
+  biometricAvailable: boolean;
+  onBiometric: () => void;
+  onUnlocked: () => void;
+}): React.JSX.Element {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
+  const locked = lockRemainingMs > 0;
+  const [shake] = useState(() => new Animated.Value(0));
+
+  const showError = () => {
+    setError(true);
+    hapticError();
+    shake.setValue(0);
+    Animated.sequence([
+      Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: -10, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
+    ]).start();
+    setTimeout(() => {
+      setError(false);
+      setDraft('');
+    }, 650);
+  };
+
+  const submit = async () => {
+    if (busy || locked || error || draft.length === 0) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await withVerifyTimeout(
+        useSettingsStore.getState().verifyAppLockPassword(draft),
+      );
+      if (ok) {
+        useSettingsStore.getState().resetAppLockFailures();
+        hapticSuccess();
+        onUnlocked();
+        return;
+      }
+      const cooldown = registerFailure();
+      if (cooldown > 0) {
+        setLockRemainingMs(cooldown);
+      }
+      showError();
+    } catch (err) {
+      if (err instanceof VerifyTimeoutError) {
+        appendErrorLog({ message: '[appLock] password verify watchdog fired (12s)' });
+      }
+      showError();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canSubmit = draft.length > 0 && !busy && !locked && !error;
+
+  return (
+    <View style={styles.overlay}>
+      <LockHeader message={strings.lockPasswordEnter} />
+      <Animated.View style={{ transform: [{ translateX: shake }], alignSelf: 'stretch' }}>
+        <TextInput
+          style={[styles.passwordInput, error && styles.passwordInputError]}
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={strings.lockPasswordEnter}
+          placeholderTextColor={colors.textSecondary}
+          secureTextEntry
+          autoCorrect={false}
+          autoFocus
+          editable={!busy && !locked}
+          textAlign="right"
+          onSubmitEditing={() => void submit()}
+          returnKeyType="done"
+          accessibilityLabel={strings.lockPasswordEnter}
+        />
+      </Animated.View>
+      {error ? (
+        <Text style={styles.errorText}>‏{strings.lockPasswordWrong}</Text>
+      ) : locked ? (
+        <Text style={styles.errorText}>
+          {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
+        </Text>
+      ) : (
+        <Text style={styles.hintText}>{busy ? strings.appPinChecking : ''}</Text>
+      )}
+      <Pressable
+        style={[styles.submit, !canSubmit && styles.submitDisabled]}
+        disabled={!canSubmit}
+        onPress={() => void submit()}
+        accessibilityRole="button"
+        accessibilityLabel={strings.lockPasswordUnlock}
+      >
+        <Text style={styles.submitText}>{strings.lockPasswordUnlock}</Text>
+      </Pressable>
+      {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
+    </View>
+  );
+}
+
+/* ── PATTERN (v6.9: the 3×3 grid, shared cooldown) ─────────────────────── */
+
+function AppLockPatternScreen({
+  biometricAvailable,
+  onBiometric,
+  onUnlocked,
+}: {
+  biometricAvailable: boolean;
+  onBiometric: () => void;
+  onUnlocked: () => void;
+}): React.JSX.Element {
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
+  const locked = lockRemainingMs > 0;
+  const [shake] = useState(() => new Animated.Value(0));
+
+  const showError = () => {
+    setError(true);
+    hapticError();
+    shake.setValue(0);
+    Animated.sequence([
+      Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: -10, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
+      Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
+    ]).start();
+    setTimeout(() => {
+      setError(false);
+      setAttempt((n) => n + 1); // fresh grid for the retry
+    }, 650);
+  };
+
+  const submit = async (dots: number[]) => {
+    if (busy || locked) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPattern(dots));
+      if (ok) {
+        useSettingsStore.getState().resetAppLockFailures();
+        hapticSuccess();
+        onUnlocked();
+        return;
+      }
+      const cooldown = registerFailure();
+      if (cooldown > 0) {
+        setLockRemainingMs(cooldown);
+      }
+      showError();
+    } catch (err) {
+      if (err instanceof VerifyTimeoutError) {
+        appendErrorLog({ message: '[appLock] pattern verify watchdog fired (12s)' });
+      }
+      showError();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.overlay}>
+      <LockHeader message={strings.lockPatternEnter} />
+      <Animated.View style={{ transform: [{ translateX: shake }] }}>
+        <PatternGrid
+          key={attempt}
+          onPatternComplete={(dots) => void submit(dots)}
+          error={error}
+          disabled={busy || locked}
+        />
+      </Animated.View>
+      {error ? (
+        <Text style={styles.errorText}>‏{strings.lockPatternWrong}</Text>
+      ) : locked ? (
+        <Text style={styles.errorText}>
+          {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
+        </Text>
+      ) : (
+        <Text style={styles.hintText}>{busy ? strings.appPinChecking : strings.lockPatternEnter}</Text>
+      )}
+      {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
+    </View>
+  );
+}
+
+/* ── BIOMETRIC-ONLY (the pre-v6.9 shape, kept as its own method) ───────── */
+
+function AppLockBiometricScreen({
+  biometricAvailable,
+  onBiometric,
+}: {
+  biometricAvailable: boolean;
+  onBiometric: () => void;
+}): React.JSX.Element {
+  const accent = useAccent();
+  return (
+    <View style={styles.overlay}>
+      <Icon name="lock-closed" size={56} color={accent} />
+      <Text style={styles.title}>{strings.appName}</Text>
+      <Text style={styles.message}>{strings.lockedTitle}</Text>
+      {/* The prompt itself carries the device-credential fallback (the
+          anti-lockout hatch when the enrolled fingerprints were removed). */}
+      <BiometricButton onPress={onBiometric} />
     </View>
   );
 }
@@ -471,11 +709,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
     marginTop: -spacing.xs,
+    includeFontPadding: false,
   },
   message: {
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
   button: {
     flexDirection: 'row',
@@ -491,8 +731,9 @@ const styles = StyleSheet.create({
   buttonText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
-  // ── v6.2 PIN screen — glass keys ──
+  // ── PIN screen — glass keys ──
   dotsRow: {
     flexDirection: 'row',
     gap: spacing.md,
@@ -511,13 +752,15 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
     minHeight: 20,
     color: '#FF6B7F',
+    includeFontPadding: false,
   },
-  /** v6.1 — the quiet hint under the dots (also carries "checking…"). */
   hintText: {
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
     minHeight: 20,
     color: colors.textSecondary,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
   keypad: {
     flexDirection: 'row',
@@ -527,11 +770,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     marginTop: spacing.xs,
     // v6.8.2 — LTR ON PURPOSE: phone keypads read 1-2-3 left-to-right in
-    // every locale (the system lock screen included); without the pin the
-    // RTL layout mirrors the digits into 3-2-1.
+    // every locale (the system lock screen included).
     direction: 'ltr',
   },
-  /** v6.2 — GLASS keys: translucent fill, brighter hairline. */
   key: {
     width: 80,
     height: 80,
@@ -546,14 +787,10 @@ const styles = StyleSheet.create({
     backgroundColor: withAlpha('#FFFFFF', 0.16),
     transform: [{ scale: 0.94 }],
   },
-  /** v6.1 — the CONFIRM key: accent-filled only when it can fire. */
   keyConfirm: {
-    // v6.7 — the ACTIVE confirm key wears the brand violet (the one
-    // activation color), matching every switch track and primary CTA.
     backgroundColor: brandViolet,
     borderColor: brandViolet,
   },
-  /** v6.1 — the disabled look for the confirm key. */
   keyGhost: {
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderColor: 'rgba(255,255,255,0.06)',
@@ -562,7 +799,41 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: 26,
-    // v6.8.2 — digits center optically under every family.
+    includeFontPadding: false,
+  },
+  // ── password screen ──
+  passwordInput: {
+    alignSelf: 'stretch',
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    minHeight: 48,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  passwordInputError: {
+    borderColor: '#FF6B7F',
+  },
+  submit: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: brandViolet,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+  },
+  submitDisabled: {
+    opacity: 0.45,
+  },
+  submitText: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
     includeFontPadding: false,
   },
 });
