@@ -26,7 +26,7 @@ import { runKdf } from './hiddenFolder';
  * Format: `pin1$<saltHex>$<sha256Hex>` where sha256 = SHA-256("<salt>:<pin>").
  */
 
-export const APP_PIN_HASH_PREFIX = 'pin1$';
+const APP_PIN_HASH_PREFIX = 'pin1$';
 
 /** Random 16-byte hex salt (same generator as the password flows). */
 async function newPinSalt(): Promise<string> {
@@ -55,7 +55,7 @@ export async function hashAppPinAsync(
   return { salt, hash: `${APP_PIN_HASH_PREFIX}${salt}$${digest}` };
 }
 
-export type VerifyAppPinResult = {
+type VerifyAppPinResult = {
   ok: boolean;
   /** A ready pin1$ row (same PIN) when the stored row was an older format —
    * the caller persists it so the NEXT verify is instant. */

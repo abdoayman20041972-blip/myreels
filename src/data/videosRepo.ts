@@ -395,7 +395,7 @@ export async function recordWatchEvent(
   );
 }
 
-export type WatchAggRow = {
+type WatchAggRow = {
   video_id: string;
   folder_id: string;
   display: string;

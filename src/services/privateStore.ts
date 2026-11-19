@@ -267,7 +267,7 @@ export async function copyGalleryFileToPrivate(
   return { uri: target.uri, filename: name };
 }
 
-export type GalleryDeleteOutcome = {
+type GalleryDeleteOutcome = {
   /** Ids confirmed gone (or reasonably assumed gone) from MediaStore. */
   deleted: string[];
   /** Ids still alive in MediaStore — callers holding private copies must

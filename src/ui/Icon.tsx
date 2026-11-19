@@ -63,7 +63,7 @@ export function Icon({ name, color, size = 30, maxSize, flipX }: IconProps) {
 }
 
 /** mapIconName + the glyph-map existence guard (missing → original name). */
-export function resolveIconName(name: string, style: IconStyleId): IconName {
+function resolveIconName(name: string, style: IconStyleId): IconName {
   const mapped = mapIconName(name, style);
   if (mapped === name) {
     return name as IconName;

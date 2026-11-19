@@ -28,7 +28,7 @@ export const PAGE_FLING_VELOCITY = 550;
 /** Beyond-the-edge drags are damped by this factor (rubber-band feel). */
 const PAGE_EDGE_DAMP = 0.32;
 
-export type PagerDecision = {
+type PagerDecision = {
   /** The page the strip should settle on (already clamped to the data). */
   target: number;
   /** True when the decision actually moved to a NEIGHBOR page. */

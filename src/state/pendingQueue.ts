@@ -9,7 +9,7 @@
  * instead of replaying a stale list.
  */
 
-export type PendingFeedQueue = {
+type PendingFeedQueue = {
   /** Ordered video ids — the exact list the user was looking at. */
   ids: string[];
 };

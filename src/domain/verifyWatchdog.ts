@@ -11,7 +11,7 @@
 
 /** Generous ceiling: 20k rounds ≈ <1s even on weak hardware; 12s means
  * something is genuinely wrong (thermal throttle, debugger, doze). */
-export const VERIFY_TIMEOUT_MS = 12_000;
+const VERIFY_TIMEOUT_MS = 12_000;
 
 export class VerifyTimeoutError extends Error {
   constructor(elapsedMs: number) {

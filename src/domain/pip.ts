@@ -100,7 +100,7 @@ export function shouldEnterPipOnBackground(
 }
 
 /** What the feed should do with its registered players on an AppState change. */
-export type AppStatePlayerAction =
+type AppStatePlayerAction =
   /**
    * Leaving the app WITHOUT PiP: pause EVERY registered player (a neighbor
    * left playing by some race must not keep the audio alive) and remember

@@ -144,7 +144,7 @@ export async function verifyPassword(
  * 100k) at the current count — the caller persists it so the NEXT verify is
  * proportionally faster. Same salt, same password, just today's work factor.
  */
-export type VerifyPasswordResult = {
+type VerifyPasswordResult = {
   ok: boolean;
   upgrade?: { salt: string; hash: string };
   downgrade?: { salt: string; hash: string };

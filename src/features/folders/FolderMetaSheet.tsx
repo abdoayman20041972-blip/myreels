@@ -18,10 +18,10 @@ import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/the
  *
  * Used twice: the create flow's second step (CreateFolderSheet) and the
  * edit flow on a user-folder screen (rename / change icon). The icon grid
- * is also exported alone for reuse.
+ * is a local building block of this sheet (single consumer).
  */
 
-export function FolderIconGrid({
+function FolderIconGrid({
   selected,
   onSelect,
 }: {

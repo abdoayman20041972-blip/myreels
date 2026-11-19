@@ -35,7 +35,7 @@ export function isSecretMethod(method: LockMethodId): boolean {
   return method === 'pin' || method === 'password' || method === 'pattern';
 }
 
-export type LockConfig = {
+type LockConfig = {
   primary: LockMethodId;
   biometricAlso: boolean;
 };
@@ -115,7 +115,7 @@ export function migrateLegacyAppLock(
 /* ── pattern encoding + geometry (PURE; the grid UI draws with it) ─────── */
 
 /** The 3×3 grid's dot count. */
-export const PATTERN_GRID_SIZE = 3;
+const PATTERN_GRID_SIZE = 3;
 export const PATTERN_DOTS = PATTERN_GRID_SIZE * PATTERN_GRID_SIZE;
 
 /** Minimum dots a pattern must link (Android's own floor is 4). */

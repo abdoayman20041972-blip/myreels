@@ -41,13 +41,13 @@ export type { FontFamilyId } from '../domain/fontFamily';
  */
 
 /** The canonical names every style in the app references. */
-export const CANONICAL_FONT_NAMES = [
+const CANONICAL_FONT_NAMES = [
   'Cairo_400Regular',
   'Cairo_600SemiBold',
   'Cairo_700Bold',
 ] as const;
 
-export type CanonicalFontName = (typeof CANONICAL_FONT_NAMES)[number];
+type CanonicalFontName = (typeof CANONICAL_FONT_NAMES)[number];
 
 /** One family's three weight files mapped onto the canonical slots. */
 type FontFiles = Record<CanonicalFontName, number>;
@@ -80,7 +80,7 @@ const ALIASES: Record<FontFamilyId, FontFiles> = {
 };
 
 /** Real family names, for the picker's in-font preview labels. */
-export const REAL_FONT_NAMES: Record<FontFamilyId, FontFiles> = {
+const REAL_FONT_NAMES: Record<FontFamilyId, FontFiles> = {
   cairo: ALIASES.cairo, // Cairo's real names ARE the canonical names.
   tajawal: {
     Cairo_400Regular: Tajawal_400Regular,

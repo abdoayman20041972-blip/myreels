@@ -24,7 +24,7 @@ function logFile(): File {
   return new File(logDir(), 'myreels-error-log.txt');
 }
 
-export type CapturedError = {
+type CapturedError = {
   message: string;
   stack?: string;
   componentStack?: string;

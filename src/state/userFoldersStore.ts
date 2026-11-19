@@ -27,7 +27,7 @@ import { appendErrorLog } from '../ui/errorLog';
  * feeds, and reappear if they come back).
  */
 
-export type UserFolderSummary = {
+type UserFolderSummary = {
   id: string;
   name: string;
   icon: UserFolderIcon;
