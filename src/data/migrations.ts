@@ -94,8 +94,16 @@ const MIGRATION_V4_STATEMENTS: readonly string[] = [
  * become is_private=1. The original folder was already lost in v2.5 (the
  * gallery original was deleted), so those rows land in 'unsorted' — the next
  * gallery sync cannot recover the old album (the file is sandbox-only now).
+ *
+ * Audit F-03: the UPDATE used to be the FIRST statement, but 'unsorted' is
+ * only ever created by a gallery sync (mediaSync) — an upgrading install
+ * with private-folder rows and no album-less videos had NO such row, so the
+ * UPDATE FOREIGN KEY-failed (FK ON since db.ts) and the version never
+ * bumped. The seed below runs FIRST and is idempotent (OR IGNORE), so it
+ * heals old half-failed upgrades too and never overwrites sync's row.
  */
 const MIGRATION_V5_STATEMENTS: readonly string[] = [
+  `INSERT OR IGNORE INTO folders (id, album_title, display_name, created_at) VALUES ('unsorted', 'Unsorted', 'غير مصنف', 0)`,
   `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
   `UPDATE videos SET is_private = 1, folder_id = 'unsorted' WHERE storage = 'private' AND is_hidden = 0 AND folder_id = 'private'`,
 ];
@@ -144,70 +152,73 @@ const MIGRATION_V7_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_user_folder_items ON user_folder_items(folder_id, position)`,
 ];
 
-/** Applies all pending migrations. Idempotent. */
+/** All versions, index = version - 1 (kept next to the runner for review). */
+const MIGRATIONS_BY_VERSION: readonly (readonly string[])[] = [
+  MIGRATION_V1_STATEMENTS,
+  MIGRATION_V2_STATEMENTS,
+  MIGRATION_V3_STATEMENTS,
+  MIGRATION_V4_STATEMENTS,
+  MIGRATION_V5_STATEMENTS,
+  MIGRATION_V6_STATEMENTS,
+  MIGRATION_V7_STATEMENTS,
+];
+
+/** True only for SQLite's `duplicate column name` on an ALTER TABLE — i.e.
+ * the ALTER's effect is ALREADY present from a half-applied version written
+ * by a pre-atomicity build. The error cannot fire any other way (SQLite
+ * raises it exactly when the column exists), so tolerating it can never
+ * skip new work. Any other error propagates and rolls the version back.
+ * (Message extraction is duck-typed on purpose: node:sqlite's native
+ * errors fail `instanceof Error` inside jest's VM context.) */
+function isHalfAppliedAlter(statement: string, error: unknown): boolean {
+  if (!/^ALTER TABLE/i.test(statement)) {
+    return false;
+  }
+  const message =
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : String(error);
+  return /duplicate column name/i.test(message);
+}
+
+/** Applies all pending migrations. Idempotent.
+ *
+ * Audit F-02: every version now applies inside ONE transaction that also
+ * covers the PRAGMA user_version bump — SQLite rolls back DDL AND the
+ * version pragma together, so a crash mid-upgrade can never again leave a
+ * half-applied version whose re-run dies forever on `duplicate column name`
+ * (which, combined with db.ts caching the rejected openDatabase() promise,
+ * bricked the app permanently). The narrow isHalfAppliedAlter heal above
+ * additionally rescues installs that ALREADY carry such a half-state from
+ * an old build. Proven in src/__tests__/migrationsSqlite.test.ts. */
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  let version = row?.user_version ?? 0;
+  const startVersion = row?.user_version ?? 0;
 
-  if (version < 1) {
-    for (const statement of MIGRATION_V1_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 1`);
-    version = 1;
-  }
-
-  if (version < 2) {
-    for (const statement of MIGRATION_V2_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 2`);
-    version = 2;
-  }
-
-  if (version < 3) {
-    for (const statement of MIGRATION_V3_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 3`);
-    version = 3;
-  }
-
-  if (version < 4) {
-    for (const statement of MIGRATION_V4_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 4`);
-    version = 4;
-  }
-
-  if (version < 5) {
-    for (const statement of MIGRATION_V5_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 5`);
-    version = 5;
-  }
-
-  if (version < 6) {
-    for (const statement of MIGRATION_V6_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 6`);
-    version = 6;
-  }
-
-  if (version < 7) {
-    for (const statement of MIGRATION_V7_STATEMENTS) {
-      await db.execAsync(statement);
-    }
-    await db.execAsync(`PRAGMA user_version = 7`);
-    version = 7;
-  }
-
-  if (version > CURRENT_DB_VERSION) {
+  if (startVersion > CURRENT_DB_VERSION) {
     // DB created by a newer app build — do not attempt to downgrade.
     return;
+  }
+
+  for (let target = startVersion + 1; target <= CURRENT_DB_VERSION; target += 1) {
+    await db.execAsync('BEGIN IMMEDIATE');
+    try {
+      for (const statement of MIGRATIONS_BY_VERSION[target - 1]) {
+        try {
+          await db.execAsync(statement);
+        } catch (error) {
+          if (isHalfAppliedAlter(statement, error)) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      await db.execAsync(`PRAGMA user_version = ${target}`);
+      await db.execAsync('COMMIT');
+    } catch (error) {
+      await db.execAsync('ROLLBACK');
+      throw error;
+    }
   }
 }
 

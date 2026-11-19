@@ -163,16 +163,26 @@ function seedStore(videos: VideoRow[]): void {
 }
 
 describe('DB v5 migration (legacy v2.5 private-folder rows)', () => {
-  it('v5 adds the is_private column and turns old private-folder rows app-only', () => {
+  it('v5 seeds unsorted FIRST, adds the is_private column and turns old private-folder rows app-only', () => {
     // v6.5 — DB v7 adds the user-folder tables.
     expect(CURRENT_DB_VERSION).toBe(7);
-    expect(MIGRATION_V5_STATEMENTS[0]).toBe(
+    // Membership asserts (audit F-03 added a leading seed — positions no
+    // longer pin the meaning). Legacy rows: folder 'private' -> is_private=1
+    // + back to a real folder id.
+    expect(MIGRATION_V5_STATEMENTS).toContain(
       `ALTER TABLE videos ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0`,
     );
-    // Legacy rows: folder 'private' -> is_private=1 + back to a real folder id.
-    expect(MIGRATION_V5_STATEMENTS[1]).toBe(
+    expect(MIGRATION_V5_STATEMENTS).toContain(
       `UPDATE videos SET is_private = 1, folder_id = 'unsorted' WHERE storage = 'private' AND is_hidden = 0 AND folder_id = 'private'`,
     );
+    // THE F-03 landmine: the UPDATE moves rows INTO 'unsorted', which only
+    // a gallery sync ever created — the seed must exist AND run before it.
+    const seedIndex = MIGRATION_V5_STATEMENTS.findIndex((s) =>
+      /^INSERT OR IGNORE INTO folders/.test(s),
+    );
+    const updateIndex = MIGRATION_V5_STATEMENTS.findIndex((s) => /^UPDATE videos/.test(s));
+    expect(seedIndex).toBeGreaterThanOrEqual(0);
+    expect(updateIndex).toBeGreaterThan(seedIndex);
   });
 });
 
