@@ -262,7 +262,11 @@ describe('settingsStore persistence', () => {
     );
   }
 
-  it('v3.1: every cold start begins muted — the session-only policy', async () => {
+  it('v3.1: hydrate never touches the session mute — the session-only policy', async () => {
+    // Order-independent (audit F-05): `muted` is session state that hydrate
+    // deliberately never reads or writes; sibling tests may have flipped it.
+    // Seed it explicitly, then prove hydrate leaves it untouched.
+    useSettingsStore.getState().setMuted(true);
     mockSettings({});
     await useSettingsStore.getState().hydrate();
     // The reels-audio policy: each process starts silent until the user
@@ -274,9 +278,16 @@ describe('settingsStore persistence', () => {
   it('v3.1: a legacy stored muted key is IGNORED — never read from the DB', async () => {
     // Old installs may still carry muted=0/1 and mute_on_launch rows; the
     // session state must not resurrect them.
+    useSettingsStore.getState().setMuted(true); // order-independent seed (F-05)
     mockSettings({ muted: '0', mute_on_launch: '0' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().muted).toBe(true);
+    // Stronger than the value assert: hydrate never even READS the key.
+    const readKeys = (settingsRepo.getSetting as jest.Mock).mock.calls.map(
+      (call) => call[1],
+    );
+    expect(readKeys).not.toContain('muted');
+    expect(readKeys).not.toContain('mute_on_launch');
   });
 
   it('v3.1: setMuted flips the session state WITHOUT any DB write', async () => {
@@ -290,10 +301,11 @@ describe('settingsStore persistence', () => {
   });
 
   it('hydrate reads the Phase 2 settings (haptics/speed/hideWatched)', async () => {
+    useSettingsStore.getState().setMuted(true); // order-independent seed (F-05)
     mockSettings({ haptics_enabled: '0', default_speed: '1.25', hide_watched: '1' });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
-    expect(s.muted).toBe(true); // session default — untouched by hydrate
+    expect(s.muted).toBe(true); // session state — untouched by hydrate
     expect(s.hapticsEnabled).toBe(false);
     expect(s.defaultSpeed).toBe(1.25);
     expect(s.hideWatched).toBe(true);
@@ -342,10 +354,12 @@ describe('settingsStore v2.1 fields', () => {
   }
 
   it('hydrate defaults: everything off/default except the ON-by-default toggles', async () => {
+    useSettingsStore.getState().setMuted(true); // order-independent seed (F-05)
     mockSettings({});
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
-    // v3.1 — the session always starts muted (fixed policy, no setting).
+    // v3.1 — the session mute is never a hydrated default; it stays as
+    // seeded (see the order-independent policy above).
     expect(s.muted).toBe(true);
     expect(s.accentColor).toBe('#FF3B5C');
     expect(s.showActionLabels).toBe(true);
