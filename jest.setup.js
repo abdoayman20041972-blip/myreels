@@ -9,13 +9,25 @@ jest.mock('expo-local-authentication', () => ({
   authenticateAsync: jest.fn(async () => ({ success: true })),
 }));
 
-// 'mock'-prefixed so jest allows the factory to reference it (distinct
-// byte per call so key/nonce never coincide inside one test).
-let mockCryptoByte = 5;
+// 'mock'-prefixed so jest allows the factory to reference it. Audit F-06:
+// the old fill-byte generator cycled every 200 calls — any test sealing
+// more than ~200 payloads (e.g. the GCM nonce-uniqueness proof) silently
+// reused nonces. This deterministic LCG advances PER BYTE from one shared
+// stream, so every getRandomBytes call yields fresh, distinct bytes for
+// billions of calls while tests stay hermetic/reproducible.
+let mockRngState = 0x9e3779b9;
+function mockRngBytes(n) {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    mockRngState = (Math.imul(mockRngState, 1664525) + 1013904223) >>> 0;
+    out[i] = (mockRngState >>> 23) & 0xff;
+  }
+  return out;
+}
 jest.mock('expo-crypto', () => ({
-  getRandomBytes: jest.fn((n: number) => new Uint8Array(n).fill((mockCryptoByte++ % 200) + 5)),
-  getRandomBytesAsync: jest.fn(async (n: number) => new Uint8Array(n).fill(7)),
-  digestStringAsync: jest.fn(async (_alg: unknown, data: string) => `sha(${data})`),
+  getRandomBytes: jest.fn((n) => mockRngBytes(n)),
+  getRandomBytesAsync: jest.fn(async (n) => mockRngBytes(n)),
+  digestStringAsync: jest.fn(async (_alg, data) => `sha(${data})`),
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
 }));
 
