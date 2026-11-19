@@ -664,9 +664,20 @@ function AppLockBiometricScreen({
       <Icon name="lock-closed" size={56} color={accent} />
       <Text style={styles.title}>{strings.appName}</Text>
       <Text style={styles.message}>{strings.lockedTitle}</Text>
-      {/* The prompt itself carries the device-credential fallback (the
-          anti-lockout hatch when the enrolled fingerprints were removed). */}
-      <BiometricButton onPress={onBiometric} />
+      {biometricAvailable ? (
+        /* The prompt itself carries the device-credential fallback (the
+           anti-lockout hatch when the enrolled fingerprints were removed). */
+        <BiometricButton onPress={onBiometric} />
+      ) : (
+        /* L-05 — the fingerprints/screen-lock were REMOVED from the device:
+           say so instead of failing silently (the old screen rendered the
+           button no matter what, and it just did nothing). The retry re-runs
+           the system prompt (a re-enrolled fingerprint works immediately). */
+        <>
+          <Text style={styles.hintText}>{strings.lockNotAvailable}</Text>
+          <BiometricButton onPress={onBiometric} />
+        </>
+      )}
     </View>
   );
 }

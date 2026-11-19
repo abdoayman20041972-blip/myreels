@@ -311,6 +311,22 @@ export function PrivacyGroup(): React.JSX.Element {
     openSheetFor(appLockMethod, 'change');
   };
 
+  /** L-06 — closing a sheet mid-setup must not leave a DANGLING secret in
+   *  SQLite: the sheet saves the secret as soon as it is confirmed, BEFORE
+   *  the optional biometric step. A cancelled fresh activation (lock still
+   *  off) wipes every secret; a cancelled method switch wipes all but the
+   *  ACTIVE method's. A plain 'change' flow (setupMethod == null) keeps its
+   *  secret — cancelling a change must never wipe the current one. */
+  const closeSecretSheet = useCallback(() => {
+    const wasSettingUp = setupMethod != null;
+    setSheet(null);
+    setSetupMethod(null);
+    setAfterVerify(null);
+    if (wasSettingUp) {
+      void useSettingsStore.getState().purgeInactiveAppLockSecrets();
+    }
+  }, [setupMethod]);
+
   /** The companion toggle: ON needs one biometric proof; OFF needs the
    *  primary secret (weakening a security setting requires proof). */
   const toggleBiometricAlso = (next: boolean) => {
@@ -567,11 +583,7 @@ export function PrivacyGroup(): React.JSX.Element {
           visible
           mode={sheet.mode}
           offerBiometric={sheet.mode === 'set' && bioAvailable}
-          onClose={() => {
-            setSheet(null);
-            setSetupMethod(null);
-            setAfterVerify(null);
-          }}
+          onClose={closeSecretSheet}
           onDone={onSecretSheetDone}
         />
       ) : null}
@@ -581,11 +593,7 @@ export function PrivacyGroup(): React.JSX.Element {
           visible
           mode={sheet.mode}
           offerBiometric={sheet.mode === 'set' && bioAvailable}
-          onClose={() => {
-            setSheet(null);
-            setSetupMethod(null);
-            setAfterVerify(null);
-          }}
+          onClose={closeSecretSheet}
           onDone={onSecretSheetDone}
         />
       ) : null}
@@ -595,11 +603,7 @@ export function PrivacyGroup(): React.JSX.Element {
           visible
           mode={sheet.mode}
           offerBiometric={sheet.mode === 'set' && bioAvailable}
-          onClose={() => {
-            setSheet(null);
-            setSetupMethod(null);
-            setAfterVerify(null);
-          }}
+          onClose={closeSecretSheet}
           onDone={onSecretSheetDone}
         />
       ) : null}

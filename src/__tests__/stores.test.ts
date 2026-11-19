@@ -114,6 +114,9 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPatternHash: 'app_lock_pattern_hash',
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
+    // L-08 — the persisted shared lockout counter.
+    appLockFails: 'app_lock_fails',
+    appLockLockUntil: 'app_lock_lock_until',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
@@ -406,7 +409,11 @@ describe('settingsStore v2.1 fields', () => {
   });
 
   it('hydrate: legacy enabled+PIN migrates to pin (+companion: the mocked device has a fingerprint)', async () => {
-    mockSettings({ app_lock_enabled: '1', app_lock_pin_hash: 'pin1$aa$bb' });
+    mockSettings({
+      app_lock_enabled: '1',
+      app_lock_pin_salt: 'deadbeefdeadbeefdeadbeefdeadbeef',
+      app_lock_pin_hash: 'pin1$aa$bb',
+    });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
     expect(s.appLockEnabled).toBe(true);
@@ -439,6 +446,9 @@ describe('settingsStore v2.1 fields', () => {
       app_lock_enabled: '1',
       app_lock_method: 'pattern',
       app_lock_biometric_also: '1',
+      // L-05 — a secret method needs its salt+hash rows to stay enabled.
+      app_lock_pattern_salt: 'a'.repeat(32),
+      app_lock_pattern_hash: 'v2$20000$deadbeef',
     });
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();

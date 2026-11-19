@@ -47,6 +47,10 @@ export const SETTINGS_KEYS = {
   appLockPasswordHash: 'app_lock_password_hash',
   appLockPatternSalt: 'app_lock_pattern_salt',
   appLockPatternHash: 'app_lock_pattern_hash',
+  // L-08 — the SHARED wrong-attempt counter is persisted: force-closing the
+  // app from recents must not reset the 5-tries → 30s cooldown.
+  appLockFails: 'app_lock_fails',
+  appLockLockUntil: 'app_lock_lock_until',
   // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
   // and app-wide font family (cairo/tajawal/almarai/readex).
   iconStyle: 'icon_style',

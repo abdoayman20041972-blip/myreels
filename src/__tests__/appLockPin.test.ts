@@ -19,7 +19,7 @@ import { hashPasswordV2 } from '../services/hiddenFolder';
 
 const mockSetSetting = jest.fn(async (_db: unknown, _key: string, _value: string) => {});
 const mockDeleteSetting = jest.fn(async (_db: unknown, _key: string) => {});
-const mockGetSetting = jest.fn(async (_db: unknown, _key: string) => null);
+const mockGetSetting = jest.fn(async (_db: unknown, _key: string): Promise<string | null> => null);
 
 jest.mock('../data/settingsRepo', () => ({
   SETTINGS_KEYS: {
@@ -49,6 +49,10 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPasswordHash: 'app_lock_password_hash',
     appLockPatternSalt: 'app_lock_pattern_salt',
     appLockPatternHash: 'app_lock_pattern_hash',
+    // L-08 — the persisted shared lockout counter.
+    appLockFails: 'app_lock_fails',
+    appLockLockUntil: 'app_lock_lock_until',
+    pipEnabled: 'pip_enabled',
     iconStyle: 'icon_style',
     fontFamily: 'font_family',
     iconSizeScale: 'icon_size_scale',
@@ -263,3 +267,145 @@ describe('settingsStore method-model app lock (v6.9)', () => {
 
 // Keep the zustand import referenced (type-only module shape check).
 void create;
+
+describe('phase-1 hardening: L-05 fail-open, L-06 secret hygiene, L-08 persisted lockout', () => {
+  /** Key-based getSetting mock — hydrate reads by key, order-independent. */
+  function mockSettings(map: Record<string, string | null>): void {
+    mockGetSetting.mockImplementation(async (_db: unknown, key: string) => map[key] ?? null);
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettings({});
+    useSettingsStore.setState({
+      appLockEnabled: false,
+      appLockPinSalt: null,
+      appLockPinHash: null,
+      appLockMethod: null,
+      appLockBiometricAlso: false,
+      appLockPasswordSalt: null,
+      appLockPasswordHash: null,
+      appLockPatternSalt: null,
+      appLockPatternHash: null,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+    } as never);
+  });
+
+  it('L-05: an enabled PIN lock whose secret row is MISSING fails OPEN', async () => {
+    // Corrupt upgrade / tampered DB: enabled + method, but no salt/hash.
+    mockSettings({ app_lock_enabled: '1', app_lock_method: 'pin' });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    // The user is NOT stranded behind an unanswerable lock.
+    expect(s.appLockEnabled).toBe(false);
+    expect(s.appLockMethod).toBeNull();
+    expect(s.appLockBiometricAlso).toBe(false);
+    // The rescue is persisted, so the next boot starts clean too.
+    const writes = mockSetSetting.mock.calls.map((c) => [c[1], c[2]]);
+    expect(writes).toContainEqual(['app_lock_enabled', '0']);
+    const deletes = mockDeleteSetting.mock.calls.map((c) => c[1]);
+    expect(deletes).toContain('app_lock_method');
+  });
+
+  it('L-05: an enabled lock WITH its secret rows present stays enabled', async () => {
+    mockSettings({
+      app_lock_enabled: '1',
+      app_lock_method: 'password',
+      app_lock_password_salt: 'a'.repeat(32),
+      app_lock_password_hash: 'v2$20000$abcdef',
+    });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockEnabled).toBe(true);
+    expect(s.appLockMethod).toBe('password');
+  });
+
+  it('L-05: a HALF-written secret row (salt without hash) also fails open', async () => {
+    mockSettings({
+      app_lock_enabled: '1',
+      app_lock_method: 'pattern',
+      app_lock_pattern_salt: 'b'.repeat(32),
+      // hash row missing
+    });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().appLockEnabled).toBe(false);
+    expect(useSettingsStore.getState().appLockMethod).toBeNull();
+  });
+
+  it('L-08: 5 wrong attempts PERSIST the cooldown and a re-hydrate restores it', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      useSettingsStore.getState().registerAppLockFailure();
+    }
+    // Let the fire-and-forget persist land.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const saved: Record<string, string> = {};
+    mockSetSetting.mock.calls.forEach((c) => {
+      saved[c[1]] = c[2];
+    });
+    expect(saved.app_lock_lock_until).toBeDefined();
+    expect(Number(saved.app_lock_lock_until)).toBeGreaterThan(Date.now());
+    // Simulate the process restart: hydrate reads back what was persisted.
+    mockSettings(saved);
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockLockUntil).toBeGreaterThan(Date.now());
+    expect(s.appLockFails).toBeGreaterThanOrEqual(0);
+  });
+
+  it('L-08: a STALE persisted deadline hydrates as served (0)', async () => {
+    mockSettings({
+      app_lock_fails: '3',
+      app_lock_lock_until: String(Date.now() - 1_000),
+    });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.appLockLockUntil).toBe(0);
+    expect(s.appLockFails).toBe(0);
+  });
+
+  it('L-06: enableAppLock purges the OTHER methods’ secret rows', async () => {
+    await useSettingsStore.getState().setAppLockPin('2468');
+    await useSettingsStore.getState().setAppLockPassword('password123');
+    // Both pin + password rows exist; enabling PASSWORD must wipe the pin.
+    await useSettingsStore.getState().enableAppLock('password', false);
+    const s = useSettingsStore.getState();
+    expect(s.appLockPasswordHash).toMatch(/^v2\$/);
+    expect(s.appLockPinSalt).toBeNull();
+    expect(s.appLockPinHash).toBeNull();
+    const deletes = mockDeleteSetting.mock.calls.map((c) => c[1]);
+    expect(deletes).toContain('app_lock_pin_salt');
+    expect(deletes).toContain('app_lock_pin_hash');
+    // The ACTIVE method's rows are untouched.
+    expect(deletes).not.toContain('app_lock_password_salt');
+    expect(deletes).not.toContain('app_lock_password_hash');
+  });
+
+  it('L-06: purgeInactiveAppLockSecrets — a cancelled fresh activation wipes EVERYTHING', async () => {
+    // The sheet saved the secret, the user cancelled at the biometric step
+    // (the lock is still off) → nothing may linger in SQLite.
+    await useSettingsStore.getState().setAppLockPassword('password123');
+    await useSettingsStore.getState().purgeInactiveAppLockSecrets();
+    const s = useSettingsStore.getState();
+    expect(s.appLockPasswordSalt).toBeNull();
+    expect(s.appLockPasswordHash).toBeNull();
+    const deletes = mockDeleteSetting.mock.calls.map((c) => c[1]);
+    expect(deletes).toContain('app_lock_password_salt');
+    expect(deletes).toContain('app_lock_password_hash');
+  });
+
+  it('L-06: purgeInactiveAppLockSecrets — a cancelled SWITCH keeps the active secret', async () => {
+    await useSettingsStore.getState().setAppLockPin('1357');
+    await useSettingsStore.getState().enableAppLock('pin', false);
+    // The user starts switching to a pattern, the sheet saves the pattern,
+    // then they cancel: the pattern row goes, the pin row STAYS.
+    await useSettingsStore.getState().setAppLockPattern([0, 4, 8, 5]);
+    await useSettingsStore.getState().purgeInactiveAppLockSecrets();
+    const s = useSettingsStore.getState();
+    expect(s.appLockPinHash).toMatch(/^pin1\$/);
+    expect(s.appLockPatternSalt).toBeNull();
+    expect(s.appLockPatternHash).toBeNull();
+  });
+});
