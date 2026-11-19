@@ -142,6 +142,16 @@ export const VideoItem = memo(function VideoItem({
       p.muted = useSettingsStore.getState().muted;
       p.preservesPitch = true;
       p.timeUpdateEventInterval = 0.5;
+      // v6.10 — audio focus: claim EXCLUSIVE focus (doNotMix). expo-video's
+      // native AudioFocusManager then pauses every unmuted player on
+      // AUDIOFOCUS_LOSS / _LOSS_TRANSIENT (incoming call, another app
+      // starting audio) and pauses instead of ducking on a CAN_DUCK loss —
+      // our audio never mixes over, or under, anyone else's. Background
+      // playback and the now-playing notification are explicitly OFF so a
+      // future expo-video default change can't resurrect them.
+      p.audioMixingMode = 'doNotMix';
+      p.staysActiveInBackground = false;
+      p.showNowPlayingNotification = false;
       // v4.1 — ADAPTIVE buffering (was one-size-fits-all v3.2 values): the
       // policy comes from the row's known duration_ms, so a long movie gets a
       // 90s forward cushion + 3s resume gate while reels keep the snappy 30s /
@@ -182,6 +192,12 @@ export const VideoItem = memo(function VideoItem({
   // it backgrounds while THIS item is the active, playing one. On 12+ the
   // native auto-enter owns the transition (the manual call is skipped, it
   // would double-fire).
+  //
+  // v6.10 — the manual call now flags the window in the ui store BEFORE the
+  // async native call: FeedScreen's background listener (registered in
+  // unpredictable order relative to this one — listener order follows mount
+  // order) must see the imminent PiP and keep its hands off the player, or
+  // the two listeners would race and the PiP candidate would end up paused.
   const playerRef = useRef(player);
   useEffect(() => {
     playerRef.current = player;
@@ -208,8 +224,15 @@ export const VideoItem = memo(function VideoItem({
       ) {
         return;
       }
+      useUiStore.getState().setPipActive(true);
       viewRef.current?.startPictureInPicture().catch(() => {
         /* entering PiP is best-effort — never crash on the way out */
+        // v6.10 — retract the optimistic flag and silence this item: the
+        // app is already backgrounded, and FeedScreen's background listener
+        // kept its hands off because of the flag being retracted here. The
+        // confirm-timeout sweep in FeedScreen catches the rest.
+        useUiStore.getState().setPipActive(false);
+        playerRef.current?.pause();
       });
     });
     return () => sub.remove();
@@ -338,9 +361,14 @@ export const VideoItem = memo(function VideoItem({
       // must not leave a stale loop/pitch/update-interval/buffer policy
       // behind. v4.1: the buffer policy follows the (possibly changed) row.
       // v6.0: the loop flag follows the live auto-scroll setting.
+      // v6.10: the audio-focus policy is re-asserted too (doNotMix + no
+      // background playback + no now-playing notification).
       player.loop = !useSettingsStore.getState().autoScrollEnabled;
       player.preservesPitch = true;
       player.timeUpdateEventInterval = 0.5;
+      player.audioMixingMode = 'doNotMix';
+      player.staysActiveInBackground = false;
+      player.showNowPlayingNotification = false;
       player.bufferOptions = bufferPolicyForDuration(video.duration_ms);
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
@@ -454,6 +482,18 @@ export const VideoItem = memo(function VideoItem({
       void player.play();
     }
   }, [player, hasError]);
+
+  // v6.10 — PiP window lifecycle → the ui store. expo-video broadcasts both
+  // events to EVERY mounted VideoView (not just the floating one), so these
+  // fire per item; the flag is idempotent and there is exactly one system
+  // PiP window, which is exactly why a global memory-only flag is the right
+  // home for it. FeedScreen subscribes and runs the stop/resume policy.
+  const handlePipStart = useCallback(() => {
+    useUiStore.getState().setPipActive(true);
+  }, []);
+  const handlePipStop = useCallback(() => {
+    useUiStore.getState().setPipActive(false);
+  }, []);
 
   const contentFit = useMemo(() => {
     if (!video) {
@@ -576,6 +616,8 @@ export const VideoItem = memo(function VideoItem({
           videoKey={videoId}
           viewRef={viewRef}
           allowsPiP={pipEnabled && isActive && !locked}
+          onPictureInPictureStart={handlePipStart}
+          onPictureInPictureStop={handlePipStop}
         />
       )}
 

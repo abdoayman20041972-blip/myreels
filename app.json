@@ -72,7 +72,8 @@
             ]
           }
         }
-      ]
+      ],
+      "./plugins/withNoAudioCapture"
     ],
     "experiments": {
       "typedRoutes": false

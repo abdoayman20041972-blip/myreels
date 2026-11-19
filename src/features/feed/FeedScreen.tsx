@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import type { VideoPlayer } from 'expo-video';
+import { isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
 import { CommentsSheet } from './CommentsSheet';
@@ -22,6 +22,13 @@ import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { syncLibrary } from '@/services/mediaSync';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
+import {
+  decideOnAppStateChange,
+  decideOnPipStop,
+  isPipCandidateOnBackground,
+  PIP_CONFIRM_TIMEOUT_MS,
+  PIP_EXPAND_GRACE_MS,
+} from '@/domain/pip';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
 import { strings } from '@/ui/strings.ar';
@@ -98,6 +105,10 @@ function FeedScreenInner({
   const playersRef = useRef<PlayerRegistry>(new Map());
   const focusedRef = useRef(false);
   const wasPlayingBeforeBackgroundRef = useRef(false);
+  // v6.10 — PiP stop bookkeeping: when the window went away, and whether the
+  // active player was playing at that moment. The expand-grace resume reads
+  // it; a dismissal (X) consumes it silently on the next 'active'.
+  const pipStopRef = useRef<{ at: number; wasPlaying: boolean } | null>(null);
   const registerPlayer = useCallback(
     (index: number, player: VideoPlayer | null) => {
       if (player) {
@@ -108,6 +119,17 @@ function FeedScreenInner({
     },
     [],
   );
+
+  // v6.10 — pause EVERY registered player (the active one AND the mounted
+  // neighbors). Backgrounding used to pause only the active player; a
+  // neighbor left playing by some race could keep the audio alive behind the
+  // lock screen. Neighbors are also paused by their own activation effect,
+  // so this sweep is the belt to that suspenders.
+  const pauseAllRegistered = useCallback(() => {
+    for (const p of playersRef.current.values()) {
+      p.pause();
+    }
+  }, []);
 
   const activeIndex = useFeedStore((s) => s.activeIndex);
   // v5.7 — the home-tab feed stays MOUNTED while a scoped feed is pushed on
@@ -172,42 +194,146 @@ function FeedScreenInner({
   );
 
   // v2.3.2 — background/foreground playback policy, moved here from VideoItem
-  // so the SCREEN FOCUS decides: on entering the background the active player
-  // pauses; on return it resumes only when this screen is focused (never
-  // behind the Settings/Folders tab), was actually playing before, and the
-  // app lock is not up. Anything else stays paused — no stray audio from a
-  // feed the user cannot see.
+  // so the SCREEN FOCUS decides. v6.10 rewired it onto the pure decision in
+  // domain/pip.ts (decideOnAppStateChange) with three behavior changes:
+  // - Leaving the app pauses EVERY registered player, not just the active
+  //   one (no stray audio from a neighbor the pager kept mounted).
+  // - Leaving the app while a PiP window is up — or the active item is ABOUT
+  //   to enter one — keeps hands off: the window owns playback. The store
+  //   flag covers the confirmed window; the isPipCandidateOnBackground
+  //   prediction covers the race where the 'background' event beats
+  //   onPictureInPictureStart to JS (listener order follows mount order, so
+  //   the two listeners can land in either order). A PREDICTED entry that
+  //   never confirms (screen-off instead of a home swipe, a refused entry)
+  //   is swept silent after PIP_CONFIRM_TIMEOUT_MS.
+  // - Returning: if the PiP window just stopped (expand race — the stop
+  //   callback usually runs right before the matching 'active' event),
+  //   playback continues when it was playing when the window closed and
+  //   this screen is still the focused, unlocked one. Otherwise the v2.3.2
+  //   rules apply: resume only when focused, was playing, not locked.
   // v3.1 — the session mute state is NO LONGER touched here: whatever the
   // user chose (muted / unmuted) survives every background stint and only a
   // full app kill resets it.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       const player = playersRef.current.get(store.getState().activeIndex);
-      if (state !== 'active') {
-        wasPlayingBeforeBackgroundRef.current = player?.playing ?? false;
-        player?.pause();
-      } else if (
-        shouldResumePlayback(
-          wasPlayingBeforeBackgroundRef.current,
-          focusedRef.current,
-          useLockStore.getState().locked,
-        )
-      ) {
-        wasPlayingBeforeBackgroundRef.current = false;
-        if (player) {
-          // Apply the session mute state before the first frame of audio —
-          // v3.1: it never changes while backgrounded, but reading it here
-          // keeps the player honest after long stints.
-          player.muted = useSettingsStore.getState().muted;
-          void player.play();
+      const playing = player?.playing ?? false;
+      const pipActive =
+        useUiStore.getState().pipActive ||
+        (!useLockStore.getState().locked &&
+          isPipCandidateOnBackground(
+            // The prediction is about THIS screen's active item — the only
+            // one ZoomableVideo arms with allowsPiP.
+            true,
+            useSettingsStore.getState().pipEnabled,
+            playing,
+            isPictureInPictureSupported(),
+          ));
+      const decision = decideOnAppStateChange({ state, pipActive, playing });
+      switch (decision.action) {
+        case 'keep-pip-playing': {
+          // Remember the playing state for a possible no-PiP return; a
+          // dismissal (X) zeroes it in the PiP-stop subscription below.
+          wasPlayingBeforeBackgroundRef.current = decision.wasPlaying;
+          if (!useUiStore.getState().pipActive) {
+            // PREDICTION, not confirmation: if no PiP window materializes
+            // (screen-off, refused entry) silence everything after the
+            // confirm window. Self-guarding — no bookkeeping on the other
+            // paths: a returned-to-foreground app or a since-confirmed
+            // window makes the callback a no-op.
+            setTimeout(() => {
+              if (
+                AppState.currentState !== 'active' &&
+                !useUiStore.getState().pipActive
+              ) {
+                wasPlayingBeforeBackgroundRef.current = false;
+                pauseAllRegistered();
+              }
+            }, PIP_CONFIRM_TIMEOUT_MS);
+          }
+          break;
         }
-      } else {
-        wasPlayingBeforeBackgroundRef.current = false;
-        player?.pause();
+        case 'stop-all-players': {
+          wasPlayingBeforeBackgroundRef.current = decision.wasPlaying;
+          pauseAllRegistered();
+          break;
+        }
+        case 'apply-resume-policy': {
+          const stop = pipStopRef.current;
+          if (stop) {
+            pipStopRef.current = null;
+            if (
+              Date.now() - stop.at <= PIP_EXPAND_GRACE_MS &&
+              shouldResumePlayback(
+                stop.wasPlaying,
+                focusedRef.current,
+                useLockStore.getState().locked,
+              )
+            ) {
+              // The expand race completed: the PiP window became the
+              // fullscreen app again — keep playing where it left off.
+              wasPlayingBeforeBackgroundRef.current = false;
+              if (player) {
+                player.muted = useSettingsStore.getState().muted;
+                void player.play();
+              }
+              break;
+            }
+          }
+          if (
+            shouldResumePlayback(
+              wasPlayingBeforeBackgroundRef.current,
+              focusedRef.current,
+              useLockStore.getState().locked,
+            )
+          ) {
+            wasPlayingBeforeBackgroundRef.current = false;
+            if (player) {
+              // Apply the session mute state before the first frame of audio —
+              // v3.1: it never changes while backgrounded, but reading it here
+              // keeps the player honest after long stints.
+              player.muted = useSettingsStore.getState().muted;
+              void player.play();
+            }
+          } else {
+            wasPlayingBeforeBackgroundRef.current = false;
+            pauseAllRegistered();
+          }
+          break;
+        }
       }
     });
     return () => sub.remove();
-  }, [store]);
+  }, [store, pauseAllRegistered]);
+
+  // v6.10 — PiP window lifecycle: the deep VideoView reports start/stop into
+  // the ui store (mirrored by VideoItem); this subscription applies the
+  // screen policy. The dismissal case is the long-standing PiP bug (since
+  // v6.1): closing the PiP window with X while the app is hidden delivers
+  // onPictureInPictureStop but NO further AppState event — without this hook
+  // the player kept the audio alive over the home screen forever.
+  useEffect(() => {
+    const unsub = useUiStore.subscribe((state, prev) => {
+      if (!prev.pipActive || state.pipActive) {
+        return;
+      }
+      const player = playersRef.current.get(store.getState().activeIndex);
+      pipStopRef.current = { at: Date.now(), wasPlaying: player?.playing ?? false };
+      if (decideOnPipStop(AppState.currentState) === 'stop-all-players') {
+        // Dismissed with X while hidden: silence everything NOW and forbid
+        // the resume-on-return (the app is not on screen — nothing may keep
+        // playing, and reopening later must show a paused feed).
+        wasPlayingBeforeBackgroundRef.current = false;
+        pauseAllRegistered();
+      }
+      // 'keep-playing': the window was EXPANDED back to fullscreen. Either
+      // the stop event landed after the app was already active (nothing to
+      // do — playback never stopped), or it landed just before the 'active'
+      // event and the expand-grace branch in the AppState handler resumes
+      // within PIP_EXPAND_GRACE_MS.
+    });
+    return () => unsub();
+  }, [store, pauseAllRegistered]);
 
   // Insert new videos arriving from sync while the feed is open (plan 5.5).
   // Diff after every completed sync (lastSyncAt changes), not by count: a sync

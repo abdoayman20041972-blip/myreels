@@ -44,6 +44,14 @@ type ZoomableVideoProps = {
   style?: StyleProp<ViewStyle>;
   /** v6.1 — picture-in-picture: allowed + auto-enter on backgrounding. */
   allowsPiP?: boolean;
+  /** v6.10 — forwarded to VideoView: the PiP window went up / came down.
+   *  The caller (VideoItem) mirrors them into the ui store (pipActive) so
+   *  FeedScreen can apply its stop/resume policy without prop-drilling
+   *  through FeedList. Note expo-video broadcasts both events to EVERY
+   *  mounted VideoView, not just the one floating in the window. */
+  onPictureInPictureStart?: () => void;
+  /** v6.10 — see onPictureInPictureStart. */
+  onPictureInPictureStop?: () => void;
 };
 
 /**
@@ -60,6 +68,8 @@ export const ZoomableVideo = memo(function ZoomableVideo({
   viewRef,
   style,
   allowsPiP = false,
+  onPictureInPictureStart,
+  onPictureInPictureStop,
 }: ZoomableVideoProps): React.JSX.Element {
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const [isZoomed, setIsZoomed] = useState(false);
@@ -190,6 +200,8 @@ export const ZoomableVideo = memo(function ZoomableVideo({
             nativeControls={false}
             allowsPictureInPicture={allowsPiP}
             startsPictureInPictureAutomatically={allowsPiP}
+            onPictureInPictureStart={onPictureInPictureStart}
+            onPictureInPictureStop={onPictureInPictureStop}
           />
         </Animated.View>
       </Animated.View>

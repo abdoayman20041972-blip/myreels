@@ -30,6 +30,13 @@ type UiState = {
    *  request. The home feed watches it and re-syncs + rebuilds on change.
    *  Memory only. */
   videosRefreshAt: number;
+  /** v6.10: a PiP window is on screen. Set by the VideoView's
+   *  onPictureInPictureStart/Stop events (mirrored from VideoItem) and
+   *  optimistically by the manual pre-Android-12 entry right before it calls
+   *  startPictureInPicture. There is exactly one system PiP window, so a
+   *  global flag IS the truth; FeedScreen watches it to run the stop/resume
+   *  policy (dismiss-with-X must silence the audio). Memory only. */
+  pipActive: boolean;
 
   toggleCleanMode: () => void;
   setCleanMode: (on: boolean) => void;
@@ -42,6 +49,8 @@ type UiState = {
   setSystemDialogActive: (active: boolean) => void;
   /** v6.0 — bumps videosRefreshAt (tab re-press refresh signal). */
   requestVideosRefresh: () => void;
+  /** v6.10 — mirrors the PiP window state (see pipActive). */
+  setPipActive: (on: boolean) => void;
 };
 
 let toastCounter = 0;
@@ -56,6 +65,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   systemDialogActive: false,
   lockSuppressedUntil: 0,
   videosRefreshAt: 0,
+  pipActive: false,
 
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
@@ -74,6 +84,12 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setHiddenUnlocked: (unlocked) => set({ hiddenUnlocked: unlocked }),
 
   requestVideosRefresh: () => set({ videosRefreshAt: Date.now() }),
+
+  setPipActive: (on) => {
+    if (get().pipActive !== on) {
+      set({ pipActive: on });
+    }
+  },
 
   // Clearing the flag arms the grace window: the AppState 'active' event that
   // follows a closing system dialog can land a tick after the dialog promise
