@@ -40,7 +40,7 @@ export class ErrorBoundary extends Component<Props, State> {
     appendErrorLog(entry);
     this.setState({ details: formatCapturedError(entry) });
     if (__DEV__) {
-      console.warn('[MyReels] Uncaught error:', error, info.componentStack);
+      console.error('[MyReels] Uncaught error:', error, info.componentStack);
     }
   }
 

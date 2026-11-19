@@ -179,7 +179,7 @@ export default function RootLayout() {
         }, 16000);
       } catch (error) {
         if (__DEV__) {
-          console.warn('[boot] failed', error);
+          console.error('[boot] failed', error);
         }
         // F18: boot failures (db/hydrate/permission) must be visible in the
         // shareable diagnostic log — a silent catch once hid the fact that

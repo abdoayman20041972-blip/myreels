@@ -111,7 +111,7 @@ export async function getThumbnail(videoId: string, videoUri: string): Promise<s
       }
     } catch (error) {
       if (__DEV__) {
-        console.warn('[thumbnails] failed for', videoId, error);
+        console.error('[thumbnails] failed for', videoId, error);
       }
       throw error;
     } finally {

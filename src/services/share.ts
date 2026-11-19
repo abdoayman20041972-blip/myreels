@@ -86,7 +86,7 @@ export async function shareVideoFile(
     }
   } catch (error) {
     if (__DEV__) {
-      console.warn('[share] failed', error);
+      console.error('[share] failed', error);
     }
     return 'error';
   }

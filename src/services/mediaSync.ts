@@ -294,7 +294,7 @@ export async function syncLibrary(options: SyncOptions = {}): Promise<SyncOutcom
   } catch (error) {
     const err = toError(error);
     if (__DEV__) {
-      console.warn('[mediaSync] failed', err);
+      console.error('[mediaSync] failed', err);
     }
     // Release builds must not fail silently (F18): record the real error so
     // the shareable diagnostic log can prove why the library stays empty.
