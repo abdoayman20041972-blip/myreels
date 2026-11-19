@@ -1,4 +1,4 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import SettingsGroupScreen from '../app/settings/[group]';
 import { strings } from '../ui/strings.ar';
@@ -16,7 +16,9 @@ import { strings } from '../ui/strings.ar';
  *    falls back to router.replace('/(tabs)/settings').
  *
  * The group BODIES are stubbed (each has its own coverage elsewhere) — this
- * file tests the ROUTE shell: param validation, redirect, header, back key.
+ * file tests the ROUTE shell: param validation, redirect, header, back key,
+ * and the shell ScrollView's bottom padding (S-06: the 78dp tab-bar term
+ * is gone — the sub-page renders above the tab stack).
  */
 
 const mockRouter = {
@@ -144,6 +146,24 @@ describe('valid group ids render their page (incl. about — S-01)', () => {
     const screen = await render(<SettingsGroupScreen />);
     expect(screen.getByText('group-stub-about')).toBeTruthy();
     expect(screen.getByText(strings.aboutSection)).toBeTruthy();
+  });
+});
+
+describe('the shell ScrollView bottom padding (S-06)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = { group: 'gestures' };
+  });
+
+  it('clears 32dp + the safe inset — no more +78dp tab-bar term', async () => {
+    const screen = await render(<SettingsGroupScreen />);
+    const scrollers = screen.root!.queryAll((node) => node.type === 'RCTScrollView');
+    expect(scrollers.length).toBe(1);
+    const padding = StyleSheet.flatten(scrollers[0].props.contentContainerStyle)
+      .paddingBottom as number;
+    // insets.bottom is 0 in the mocked safe-area → exactly spacing.xxl (32).
+    // The old value here was 32 + 78 = 110.
+    expect(padding).toBe(32);
   });
 });
 

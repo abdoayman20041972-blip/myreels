@@ -156,10 +156,15 @@ export default function SettingsGroupScreen() {
           </Text>
         </View>
       </View>
+      {/* v6.10.2 (S-06) — the 78dp tab-bar term is GONE from this padding:
+          the sub-page renders ABOVE the tab stack (no bottom bar), so the
+          old 32+78+insets left a large dead scroll zone under short screens
+          (gestures / data). The groups' own bottom breathing room is the
+          xxl (32dp) + safe inset now. */}
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingBottom: 32 + 78 + insets.bottom,
+          paddingBottom: spacing.xxl + insets.bottom,
         }}
       >
         {entry.render()}

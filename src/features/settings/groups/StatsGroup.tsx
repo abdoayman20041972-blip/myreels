@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { openDatabase } from '@/data/db';
 import { getWatchAggregatesSince } from '@/data/videosRepo';
 import { pluralizeCount } from '@/domain/arabicPlural';
@@ -10,6 +10,7 @@ import {
   type WatchStats,
 } from '@/domain/watchStats';
 import { useLibraryStore } from '@/state/libraryStore';
+import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, radius, spacing, tints, withAlpha } from '@/ui/theme';
 
@@ -23,8 +24,12 @@ import { colors, fonts, fontSizes, radius, spacing, tints, withAlpha } from '@/u
  * - top folders by watch time with share bars,
  * - top videos with play counts.
  *
- * Pull-to-refresh; every number is computed in domain/watchStats (pure,
- * unit-tested) from the repo's SQL aggregates.
+ * Pull-to-refresh became a REFRESH KEY beside the «الإجمالي الكلي» caption
+ * in v6.10.2 (S-06): the [group] shell already wraps every body in ONE
+ * ScrollView — the nested vertical ScrollView here fought it on Android
+ * (jumpy gestures, double bottom padding) and the RefreshControl inside
+ * the nested scroller was unreliable, so the refresh action moved to a
+ * plain, always-reachable button.
  */
 export function StatsGroup(): React.JSX.Element {
   const folders = useLibraryStore((s) => s.folders);
@@ -58,16 +63,7 @@ export function StatsGroup(): React.JSX.Element {
   const folderName = (id: string): string => folders.get(id)?.display_name ?? id;
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          tintColor={colors.textSecondary}
-          refreshing={loading}
-          onRefresh={() => void load()}
-        />
-      }
-    >
+    <View style={styles.content}>
       {loading && weekly == null ? (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.textSecondary} />
@@ -78,8 +74,27 @@ export function StatsGroup(): React.JSX.Element {
         <>
           {/* v6.5.2 — the headline row is now the ALL-TIME total (the card
               the user actually reads it as). The old bottom «الإجمالي الكلي»
-              section repeated the same three numbers and is gone. */}
-          <Text style={styles.headlineCaption}>{strings.statsAllTime}</Text>
+              section repeated the same three numbers and is gone.
+              v6.10.2 (S-06) — the refresh key sits beside the caption (the
+              nested ScrollView + RefreshControl is retired). */}
+          <View style={styles.captionRow}>
+            <Text style={styles.headlineCaption}>{strings.statsAllTime}</Text>
+            <Pressable
+              onPress={() => void load()}
+              disabled={loading}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={strings.statsRefresh}
+              accessibilityState={{ busy: loading }}
+              style={styles.refreshKey}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={colors.textSecondary} />
+              ) : (
+                <Icon name="refresh" size={16} color={colors.textSecondary} />
+              )}
+            </Pressable>
+          </View>
           <View style={styles.headlineRow}>
             <HeadlineCard
               tint={tints.violet}
@@ -153,7 +168,7 @@ export function StatsGroup(): React.JSX.Element {
           <Text style={styles.emptyBody}>{strings.statsEmptyBody}</Text>
         </View>
       ) : null}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -230,11 +245,23 @@ const styles = StyleSheet.create({
   content: {
     padding: spacing.lg,
     gap: spacing.md,
-    paddingBottom: spacing.xxl + 58,
+    // v6.10.2 (S-06) — the [group] shell's ScrollView owns the bottom
+    // clearance (xxl + safe inset) now; the old +58 here doubled it.
   },
   loading: {
     padding: spacing.xl,
     alignItems: 'center',
+  },
+  /** v6.10.2 (S-06) — caption + refresh key on one line. */
+  captionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 28,
+  },
+  refreshKey: {
+    padding: spacing.xs,
+    borderRadius: radius.pill,
   },
   headlineCaption: {
     color: colors.textSecondary,

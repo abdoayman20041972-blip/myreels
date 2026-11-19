@@ -69,25 +69,23 @@ export default function SettingsTab() {
           colors={['rgba(7,7,12,0.42)', 'rgba(7,7,12,0.16)', 'rgba(7,7,12,0.72)']}
           style={StyleSheet.absoluteFill}
         />
-        {/* v6.7 — BALANCED HERO: the [mark + name] group is CENTERED as one
-            unit, the version chip centers on the title's own axis (directly
-            under «My Reels», not flush against the card edge), and the R mark
-            shrank 58→46dp at 0.92 opacity so the name — not the glyph —
-            leads the card. */}
-        <View style={styles.heroRow}>
+        {/* v6.7 — BALANCED HERO. v6.10.2 (S-05) — the [mark + name] group
+            is ONE LTR row (the RTL engine used to flip it and park the R
+            mark AFTER the Latin name), and the version chip moved OUT to
+            its own line under the row, centered on the hero's axis — so
+            the mark centers on «My Reels» alone, not on name+chip. */}
+        <View style={styles.heroRow} testID="hero-row">
           <Image
             source={require('@/assets/images/splash-icon.png')}
             style={styles.heroMark}
             resizeMode="contain"
           />
-          <View style={styles.heroText}>
-            <Text style={styles.heroTitle}>{strings.appName}</Text>
-            <View style={styles.versionChip}>
-              <Text style={styles.versionChipText}>
-                {strings.versionLabel} {aboutVersion}
-              </Text>
-            </View>
-          </View>
+          <Text style={styles.heroTitle}>{strings.appName}</Text>
+        </View>
+        <View style={styles.versionChip} testID="hero-version-chip">
+          <Text style={styles.versionChipText}>
+            {strings.versionLabel} {aboutVersion}
+          </Text>
         </View>
       </View>
 
@@ -242,14 +240,18 @@ const styles = StyleSheet.create({
   },
   heroRow: {
     flexDirection: 'row',
+    // v6.10.2 (S-05) — LTR: the Latin name + its mark read left-to-right,
+    // so the R lands BEFORE «My Reels» (visual left) instead of being
+    // mirrored to the far side by the page's RTL direction.
+    direction: 'ltr',
     alignItems: 'center',
     // v6.7 — the mark + name group centers as a whole: a balanced,
     // symmetric hero instead of everything hugging the start edge.
     justifyContent: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    paddingBottom: spacing.lg,
+    paddingBottom: spacing.md,
   },
   heroMark: {
     // v6.7 — 58→46dp, softer corner, a hair less opaque: the R reads as
@@ -259,12 +261,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     opacity: 0.92,
   },
-  heroText: {
-    // v6.7 — no flex:1 (the group centers) and children CENTER on one
-    // axis: the version chip lands exactly under the «My Reels» title.
-    alignItems: 'center',
-    gap: 6,
-  },
   heroTitle: {
     color: '#FFFFFF',
     fontFamily: fonts.bold,
@@ -273,6 +269,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   versionChip: {
+    // v6.10.2 (S-05) — OUT of the mark+name row: its own line under it,
+    // centered on the hero's axis (alignSelf, not alignItems on the wrap).
+    alignSelf: 'center',
     backgroundColor: 'rgba(7,7,12,0.45)',
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,

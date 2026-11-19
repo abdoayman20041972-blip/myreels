@@ -1,3 +1,4 @@
+import { Image, StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import SettingsTab from '../app/(tabs)/settings';
 import { AboutGroup } from '../features/settings/groups/AboutGroup';
@@ -16,6 +17,11 @@ import { strings } from '../ui/strings.ar';
  *   and the license & support rows,
  * - the share-log row tells the truth about WHY a share did not happen
  *   (S-11's three-way result).
+ *
+ * S-05 lives here too (same rendered screen): the hero's [R mark + «My
+ * Reels»] group is ONE LTR row so the mark sits BEFORE the Latin name, and
+ * the version chip moved OUT of that row onto its own centered line — the
+ * mark centers on the name alone instead of on name+chip.
  */
 
 const mockPush = jest.fn();
@@ -34,6 +40,9 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('expo-constants', () => ({
+  // __esModule: the default import must read THIS object, not wrap it
+  // (without the flag the interop fell back to «1.0.0» in the hero).
+  __esModule: true,
   default: {
     expoConfig: { version: '6.10.1', android: { versionCode: 29 } },
   },
@@ -72,6 +81,44 @@ describe('settings tab «حول التطبيق» section (S-01)', () => {
     fireEvent.press(screen.getByText(strings.aboutAppRow));
     expect(mockPush).toHaveBeenCalledWith('/settings/about');
     expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('settings hero: mark + name + version chip (S-05)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('keeps [R mark + «My Reels»] as ONE LTR centered row', async () => {
+    const screen = await render(<SettingsTab />);
+    const row = screen.getByTestId('hero-row');
+    // LTR: the RTL page must not mirror the Latin name + mark group.
+    expect(StyleSheet.flatten(row.props.style).direction).toBe('ltr');
+    expect(StyleSheet.flatten(row.props.style).justifyContent).toBe('center');
+    // DOM order inside the row: the MARK first, then the «My Reels» Text —
+    // under direction:ltr that puts the mark on the visual LEFT.
+    const kids = row.children.filter((node) => typeof node !== 'string');
+    expect(kids.length).toBe(2);
+    expect(kids[0].type === 'Text').toBe(false);
+    expect(kids[1].type === 'Text').toBe(true);
+    expect(
+      kids[1].children.filter((node) => node === strings.appName).length,
+    ).toBe(1);
+  });
+
+  it('moves the version chip OUT of the mark+name row, centered below it', async () => {
+    const screen = await render(<SettingsTab />);
+    const row = screen.getByTestId('hero-row');
+    const chip = screen.getByTestId('hero-version-chip');
+    // Sibling of the row (both under the hero wrap), NOT inside it — and
+    // centered on its own axis.
+    expect(chip.parent).toBe(row.parent);
+    expect(chip).not.toBe(row);
+    expect(row.queryAll((node) => node === chip).length).toBe(0);
+    expect(StyleSheet.flatten(chip.props.style).alignSelf).toBe('center');
+    // The chip still carries the version — once in the hero, once in the
+    // About row's hint below (exactly two, no third).
+    expect(screen.getAllByText(`${strings.versionLabel} 6.10.1`).length).toBe(2);
   });
 });
 

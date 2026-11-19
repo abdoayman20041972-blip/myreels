@@ -350,6 +350,9 @@ export const strings = {
   statsTopFoldersWeekly: 'أكثر المجلدات مشاهدة (آخر ٧ أيام)',
   statsTopVideosWeekly: 'أكثر الفيديوهات مشاهدة (آخر ٧ أيام)',
   statsAllTime: 'الإجمالي الكلي',
+  // v6.10.2 (S-06) — the refresh key beside the stats caption (replaced
+  // the pull-to-refresh that lived inside a nested ScrollView).
+  statsRefresh: 'تحديث الإحصائيات',
   statsEmptyTitle: 'لا توجد بيانات بعد',
   statsEmptyBody: 'شاهد بعض الفيديوهات وستظهر إحصائياتك هنا خلال دقائق',
   confirm: 'تأكيد',

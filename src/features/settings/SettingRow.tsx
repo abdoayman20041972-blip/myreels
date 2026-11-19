@@ -37,8 +37,22 @@ import { brandViolet, colors, fonts, radius, spacing } from '@/ui/theme';
  *
  * v6.8.2 — FONT-SWAP SAFETY: the hint's pinned 16dp line box is now
  * RELATIVE to its font size (the matchHintHeight spacer follows the same
- * constant), the label drops Android's font padding and ellipsizes at one
- * line, so the four families keep identical row heights.
+ * constant), and the label drops Android's font padding, so the four
+ * families keep identical row heights.
+ *
+ * v6.10.2 (S-03) — NO MORE LABEL TRUNCATION: the label ellipsizes at TWO
+ * lines now. The old `numberOfLines={1}` cut essential Arabic titles
+ * mid-word on 360dp screens («إظهار المجلد الخفي في الم....», «مسموح —
+ * الوصول الكامل للفيديو....»); the row's minHeight:68 + alignItems:
+ * center let it grow to two lines smoothly, and only long labels ever
+ * reach the second line anyway.
+ *
+ * v6.10.2 (S-04) — SWITCH VISIBILITY + ACCESSIBILITY: (1) the OFF thumb is
+ * light gray on a darkened track (the old white-on-#55555B was near
+ * invisible next to the violet ON state under RTL); (2) the row View no
+ * longer swallows the whole subtree into one accessible node — only
+ * `info` rows stay grouped, and a `switch` row's Switch carries its own
+ * accessibilityLabel + checked state for TalkBack.
  *
  * Variants:
  * - switch: static row + trailing Switch
@@ -105,7 +119,7 @@ export function SettingRow({
         <View style={styles.labelRow}>
           <Text
             style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {label}
           </Text>
@@ -130,10 +144,16 @@ export function SettingRow({
         <Switch
           value={value ?? false}
           onValueChange={onValueChange}
+          // v6.10.2 (S-04) — the switch speaks for itself: label + live
+          // checked state (the row View no longer groups the subtree).
+          accessibilityLabel={label}
+          accessibilityState={{ checked: Boolean(value) }}
           // v6.7 — ONE active color: the primary brand violet, regardless of
           // the row's icon tint (the per-row rainbow read as inconsistent).
-          trackColor={{ false: colors.disabled, true: brandViolet }}
-          thumbColor={colors.text}
+          // v6.10.2 (S-04) — darker OFF track + gray OFF thumb: the old
+          // white thumb on #55555B had almost no contrast against the page.
+          trackColor={{ false: '#2C2C38', true: brandViolet }}
+          thumbColor={value ? '#FFFFFF' : '#AEAEB8'}
         />
       ) : null}
       {/* v6.6 — RTL: the row's entry chevron points LEFT (‹) — the direction
@@ -161,7 +181,15 @@ export function SettingRow({
           {body}
         </Pressable>
       ) : (
-        <View style={styles.row} accessible accessibilityLabel={label} testID={testID}>
+        // v6.10.2 (S-04) — only `info` rows group into one accessible node
+        // (a static statement). switch/custom rows expose their interactive
+        // controls directly so TalkBack can read AND operate them.
+        <View
+          style={styles.row}
+          accessible={variant === 'info'}
+          accessibilityLabel={variant === 'info' ? label : undefined}
+          testID={testID}
+        >
           {body}
         </View>
       )}
