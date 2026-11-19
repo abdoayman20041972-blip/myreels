@@ -118,10 +118,10 @@ export async function relinkMove(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, is_private, category, storage)
+          playback_rate_custom, is_hidden, is_private, category, custom_name, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, is_hidden, is_private, category, 'gallery'
+              playback_rate_custom, is_hidden, is_private, category, custom_name, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -283,10 +283,10 @@ export async function relinkToGallery(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, is_private, category, storage)
+          playback_rate_custom, is_hidden, is_private, category, custom_name, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, 0, 0, category, 'gallery'
+              playback_rate_custom, 0, 0, category, custom_name, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,
