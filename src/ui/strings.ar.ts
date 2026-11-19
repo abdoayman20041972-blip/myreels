@@ -187,6 +187,20 @@ export const strings = {
   aboutSection: 'حول التطبيق',
   versionLabel: 'الإصدار',
 
+  // v6.10.2 (S-01) — the real «حول التطبيق» page (/settings/about)
+  aboutAppRow: 'عن My Reels',
+  aboutDescription: 'مشغّل ريلز محلي للفيديوهات المحفوظة على جهازك',
+  buildLabel: 'رقم البناء',
+  aboutOfflineTitle: 'يعمل دون إنترنت 100%',
+  aboutOfflineHint: 'لا يطلب إذن الإنترنت ولا يرسل أي بيانات خارج الجهاز',
+  aboutNoAdsTitle: 'بلا إعلانات وبلا تحليلات أو تتبع',
+  aboutNoAdsHint: 'لا إعلانات ولا جمع لبياناتك ولا مراقبة لاستخدامك',
+  aboutLocalTitle: 'بياناتك وملفاتك الخاصة محلية',
+  aboutLocalHint: 'تُحفظ على جهازك فقط، والنسخ الاحتياطي السحابي معطّل حفاظًا على خصوصيتها',
+  aboutLicenseSection: 'الترخيص والدعم',
+  aboutLicenseRow: 'الترخيص وحقوق الملكية',
+  aboutLicenseHint: 'My Reels تطبيق شخصي — جميع الحقوق محفوظة',
+
   // (v6.0 — the download feature and all its strings were removed.)
   rescanDoneToast: 'تم فحص المكتبة',
   rescanLibraryAction: 'فحص المكتبة الآن',
@@ -448,6 +462,9 @@ export const strings = {
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
   sendErrorLog: 'إرسال سجل الأخطاء',
   errorLogEmptyToast: 'لا يوجد سجل أخطاء بعد — لا شيء لمشاركته',
+  // v6.10.2 (S-11) — the share FAILED on a non-empty log: a separate
+  // message, so the user is never told the log is empty when it is not.
+  errorLogShareFailedToast: 'تعذّرت مشاركة سجل الأخطاء — حاول مرة أخرى',
 
   // v3.0 — settings sub-pages (grouped, tappable sections)
   settingsGroupsSection: 'الأقسام',

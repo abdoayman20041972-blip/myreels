@@ -1,0 +1,139 @@
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import {
+  appendErrorLog,
+  shareErrorLog,
+  waitForErrorLogWrites,
+} from '../ui/errorLog';
+
+/**
+ * S-11 regression pack — the error log's two honesty bugs:
+ *
+ * 1. appendErrorLog fired an UNSYNCED async write: two errors in the same
+ *    tick both read the SAME stale file and one entry silently erased the
+ *    other. Writes are serialized through a promise queue now — both
+ *    entries must land in the file.
+ * 2. shareErrorLog collapsed «the log is empty» and «the share sheet
+ *    failed» into one `false`, so the user was told «لا يوجد سجل أخطاء
+ *    بعد» while holding a non-empty log that simply failed to share. The
+ *    result is a three-way union now.
+ */
+
+jest.mock('expo-file-system', () => {
+  // One in-memory file behind every `new File(new Directory(Paths.cache), …)`
+  // call — exactly the singleton shape errorLog.ts sees on device.
+  let stored = '';
+  const theFile = {
+    get exists() {
+      return stored.length > 0;
+    },
+    uri: 'file:///mock-cache/myreels-error-log.txt',
+    text: async () => stored,
+    write: (data: string) => {
+      stored = data;
+    },
+  };
+  return {
+    Paths: { cache: '/mock-cache', document: '/mock-doc' },
+    Directory: class MockDirectory {},
+    File: class MockFile {
+      constructor() {
+        return theFile;
+      }
+    },
+    __readMockLog: async () => stored,
+    __resetMockLog: () => {
+      stored = '';
+    },
+  };
+});
+
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: jest.fn(async () => true),
+  shareAsync: jest.fn(async () => undefined),
+}));
+
+const fsMock = FileSystem as unknown as {
+  __readMockLog: () => Promise<string>;
+  __resetMockLog: () => void;
+};
+
+describe('appendErrorLog write serialization (S-11)', () => {
+  beforeEach(() => {
+    fsMock.__resetMockLog();
+  });
+
+  it('keeps BOTH entries when two appends fire in the same tick', async () => {
+    appendErrorLog({ message: 'first failure' });
+    appendErrorLog({ message: 'second failure' });
+    await waitForErrorLogWrites();
+
+    const text = await fsMock.__readMockLog();
+    expect(text).toContain('first failure');
+    expect(text).toContain('second failure');
+    // Two full entries — not one message glued onto the other.
+    expect(text.match(/^=====$/gm)?.length).toBe(2);
+  });
+
+  it('keeps ALL entries across a burst of concurrent appends', async () => {
+    for (let i = 1; i <= 5; i += 1) {
+      appendErrorLog({ message: `failure #${i}` });
+    }
+    await waitForErrorLogWrites();
+
+    const text = await fsMock.__readMockLog();
+    for (let i = 1; i <= 5; i += 1) {
+      expect(text).toContain(`failure #${i}`);
+    }
+  });
+
+  it('stamps each entry even when the caller omits the time', async () => {
+    const before = Date.now();
+    appendErrorLog({ message: 'unstamped entry' });
+    await waitForErrorLogWrites();
+    const text = await fsMock.__readMockLog();
+    // The ISO timestamp line the service itself stamped is present.
+    expect(text).toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+    expect(Date.now()).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe('shareErrorLog outcomes (S-11)', () => {
+  beforeEach(() => {
+    fsMock.__resetMockLog();
+    jest.clearAllMocks();
+  });
+
+  it('returns "empty" when nothing was ever logged', async () => {
+    await expect(shareErrorLog()).resolves.toBe('empty');
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('returns "unavailable" when the log EXISTS but sharing is not supported', async () => {
+    appendErrorLog({ message: 'boom' });
+    await waitForErrorLogWrites();
+    (Sharing.isAvailableAsync as jest.Mock).mockResolvedValueOnce(false);
+
+    await expect(shareErrorLog()).resolves.toBe('unavailable');
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('returns "unavailable" when the share itself throws (log intact)', async () => {
+    appendErrorLog({ message: 'boom' });
+    await waitForErrorLogWrites();
+    (Sharing.shareAsync as jest.Mock).mockRejectedValueOnce(new Error('no activity'));
+
+    await expect(shareErrorLog()).resolves.toBe('unavailable');
+  });
+
+  it('returns "shared" and hands the file to the share sheet when available', async () => {
+    appendErrorLog({ message: 'boom' });
+    await waitForErrorLogWrites();
+
+    await expect(shareErrorLog()).resolves.toBe('shared');
+    expect(Sharing.shareAsync).toHaveBeenCalledWith(
+      'file:///mock-cache/myreels-error-log.txt',
+      expect.objectContaining({ mimeType: 'text/plain' }),
+    );
+  });
+});

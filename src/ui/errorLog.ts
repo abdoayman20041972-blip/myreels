@@ -58,8 +58,14 @@ export function formatCapturedError(entry: StampedError): string {
   ].join('\n');
 }
 
+/** v6.10.2 (S-11) — SERIALIZED WRITES: two errors firing in the same tick
+ *  used to read the SAME stale file and one silently erased the other. Every
+ *  append now chains onto the previous write (the read happens only after
+ *  the prior write settled), so concurrent appends all land in the file. */
+let writeQueue: Promise<void> = Promise.resolve();
+
 export function appendErrorLog(entry: CapturedError): void {
-  void (async () => {
+  writeQueue = writeQueue.then(async () => {
     try {
       const file = logFile();
       const previous = file.exists ? await file.text() : '';
@@ -74,7 +80,13 @@ export function appendErrorLog(entry: CapturedError): void {
     } catch {
       // Swallow: diagnostics must never take the app down.
     }
-  })();
+  });
+}
+
+/** Resolves once every queued append has settled (tests flush the queue
+ *  with this instead of sleeping on a timer). */
+export function waitForErrorLogWrites(): Promise<void> {
+  return writeQueue;
 }
 
 async function readErrorLog(): Promise<string> {
@@ -86,15 +98,20 @@ async function readErrorLog(): Promise<string> {
   }
 }
 
+/** v6.10.2 (S-11) — the share outcome, SPLIT so the caller stops telling
+ *  the user «لا يوجد سجل أخطاء بعد» when the log EXISTS but the share sheet
+ *  was unavailable or failed. */
+export type ShareErrorLogResult = 'shared' | 'empty' | 'unavailable';
+
 /** Shares the log file through the system share sheet (text/plain). */
-export async function shareErrorLog(): Promise<boolean> {
+export async function shareErrorLog(): Promise<ShareErrorLogResult> {
   try {
     const text = await readErrorLog();
     if (!text) {
-      return false;
+      return 'empty';
     }
     if (!(await Sharing.isAvailableAsync())) {
-      return false;
+      return 'unavailable';
     }
     const file = logFile();
     if (!file.exists) {
@@ -104,8 +121,8 @@ export async function shareErrorLog(): Promise<boolean> {
       mimeType: 'text/plain',
       dialogTitle: 'MyReels error log',
     });
-    return true;
+    return 'shared';
   } catch {
-    return false;
+    return 'unavailable';
   }
 }

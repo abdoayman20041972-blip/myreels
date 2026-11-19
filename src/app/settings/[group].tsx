@@ -10,6 +10,7 @@ import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
 import { StatsGroup } from '@/features/settings/groups/StatsGroup';
 import { SearchGroup } from '@/features/settings/groups/SearchGroup';
+import { AboutGroup } from '@/features/settings/groups/AboutGroup';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
@@ -80,6 +81,15 @@ const GROUPS = {
     tint: tints.red,
     render: () => <DataGroup />,
   },
+  // v6.10.2 (S-01) — the real About page: identity card + privacy
+  // promises + license, under the same header and back key as every
+  // other group (/settings/about works via deep link too).
+  about: {
+    title: strings.aboutSection,
+    icon: 'information-circle-outline' as IconName,
+    tint: tints.blue,
+    render: () => <AboutGroup />,
+  },
 } as const;
 
 type SettingsGroupId = keyof typeof GROUPS;
@@ -87,9 +97,17 @@ type SettingsGroupId = keyof typeof GROUPS;
 export default function SettingsGroupScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ group: string }>();
-  const group = params.group as SettingsGroupId | undefined;
-  const known = group != null && group in GROUPS;
+  const params = useLocalSearchParams<{ group?: string | string[] }>();
+  // v6.10.2 (S-02) — two hardening fixes on the param check:
+  // 1. `group in GROUPS` walked the WHOLE prototype chain, so inherited
+  //    keys like /settings/toString or /settings/constructor passed the
+  //    check and crashed at `entry.render()` (Object.prototype.toString).
+  //    Object.hasOwn() looks at OWN keys only — and is native in Hermes.
+  // 2. useLocalSearchParams can hand back a string[] for repeated params;
+  //    only a real single string can be a group id.
+  const rawGroup = Array.isArray(params.group) ? params.group[0] : params.group;
+  const known = typeof rawGroup === 'string' && Object.hasOwn(GROUPS, rawGroup);
+  const group = known ? (rawGroup as SettingsGroupId) : undefined;
 
   // Stale deep link / bad param: back to the settings tab.
   useEffect(() => {
@@ -98,11 +116,22 @@ export default function SettingsGroupScreen() {
     }
   }, [known, router]);
 
-  if (!known || !group) {
+  if (!group) {
     return <View style={styles.root} />;
   }
 
   const entry = GROUPS[group];
+
+  // v6.10.2 (S-02) — a deep link / hard reload can leave NOTHING to go
+  // back to; router.back() then strands the user on a dead page. Fall
+  // back to replacing with the settings tab.
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)/settings');
+    }
+  };
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -110,9 +139,10 @@ export default function SettingsGroupScreen() {
           and the one-line description. */}
       <View style={styles.headerCard}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={handleBack}
           style={styles.backButton}
           hitSlop={10}
+          accessibilityRole="button"
           accessibilityLabel={strings.backToSettings}
         >
           {/* v6.6 — RTL back chevron: points RIGHT (›) toward the start edge

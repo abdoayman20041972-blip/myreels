@@ -157,10 +157,20 @@ export default function SettingsTab() {
       </View>
 
       {/* ── حول ───────────────────────────────────────────────────
-       * v6.5.2 — the version row is GONE from here: it duplicated the hero
-       * chip verbatim («6.5.0» twice on one screen). The hero version chip
-       * at the top is now the single place the build number appears. */}
+       * v6.5.2 — the version row was retired here (it duplicated the hero
+       * chip verbatim). v6.10.2 (S-01) — the section finally LEADS
+       * somewhere: «عن My Reels» opens the real About page
+       * (/settings/about: identity card, privacy promises, license), and
+       * «إرسال سجل الأخطاء» stays for one-tap access during a crash. */}
       <SettingsSection title={strings.aboutSection}>
+        <SettingRow
+          icon="information-circle-outline"
+          tint={tints.blue}
+          label={strings.aboutAppRow}
+          hint={`${strings.versionLabel} ${aboutVersion}`}
+          variant="action"
+          onPress={() => router.push('/settings/about')}
+        />
         {/* v5.6 — the shareable diagnostic log was reachable only from the
             crash screen; a row here lets the user send it for ANY issue. */}
         <SettingRow
@@ -169,9 +179,13 @@ export default function SettingsTab() {
           label={strings.sendErrorLog}
           variant="action"
           onPress={() => {
-            void shareErrorLog().then((ok) => {
-              if (!ok) {
+            // v6.10.2 (S-11) — three outcomes: only a truly EMPTY log says
+            // «لا يوجد سجل»; a failed share says so honestly.
+            void shareErrorLog().then((result) => {
+              if (result === 'empty') {
                 showToast(strings.errorLogEmptyToast);
+              } else if (result === 'unavailable') {
+                showToast(strings.errorLogShareFailedToast);
               }
             });
           }}
