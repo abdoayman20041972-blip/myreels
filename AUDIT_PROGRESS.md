@@ -1,0 +1,277 @@
+# Audit progress ledger (re-applied 2026-11-19, v6.10.1 release)
+
+Statuses: READ-FULL | SKIMMED | TOOL-ONLY | NOT-READ
+
+> The original ledger was written on the lost branch `audit/2026-11-19`
+> (environment recycle before push; GitHub held only `main`). This is the
+> re-application on `audit/cleanup-2026-11-19` from the same base (`1e33ec9`).
+> Files authored by the audit itself are READ-FULL by construction.
+
+| File | Status |
+| --- | --- |
+| index.js | READ-FULL |
+| plugins/withNoAudioCapture.js | READ-FULL |
+| scripts/audit/bench.mjs | READ-FULL (authored) |
+| scripts/audit/migration-replay.mjs | READ-FULL (authored) |
+| scripts/audit/secrets-scan.js | READ-FULL (authored) |
+| scripts/audit/ts-hooks.mjs | READ-FULL (authored) |
+| scripts/audit/ts-resolve.mjs | READ-FULL (authored) |
+| src/__tests__/appLockPin.test.ts | TOOL-ONLY |
+| src/__tests__/appOnly.test.ts | SKIMMED (v5 block rewritten by the audit) |
+| src/__tests__/appPin.test.ts | TOOL-ONLY |
+| src/__tests__/arabicPlural.test.ts | TOOL-ONLY |
+| src/__tests__/aspectFit.test.ts | TOOL-ONLY |
+| src/__tests__/autoAdvance.test.ts | TOOL-ONLY |
+| src/__tests__/copyGalleryFallback.test.ts | TOOL-ONLY |
+| src/__tests__/decryptedCache.test.ts | TOOL-ONLY |
+| src/__tests__/displayName.test.ts | TOOL-ONLY |
+| src/__tests__/feedOrder.test.ts | TOOL-ONLY |
+| src/__tests__/feedScreen.test.tsx | TOOL-ONLY |
+| src/__tests__/filename.test.ts | TOOL-ONLY |
+| src/__tests__/folderMapping.test.ts | TOOL-ONLY |
+| src/__tests__/fontFamily.test.ts | TOOL-ONLY |
+| src/__tests__/frontendPolish.test.tsx | TOOL-ONLY |
+| src/__tests__/helpers/sqliteDriver.ts | READ-FULL (authored) |
+| src/__tests__/hiddenPassword.test.ts | TOOL-ONLY |
+| src/__tests__/iconStyle.test.ts | TOOL-ONLY |
+| src/__tests__/imageZoom.test.ts | TOOL-ONLY |
+| src/__tests__/kdfDisplayCache.test.ts | TOOL-ONLY |
+| src/__tests__/leakScan.test.ts | TOOL-ONLY |
+| src/__tests__/legacyPurge.test.ts | READ-FULL (authored) |
+| src/__tests__/likeRules.test.ts | TOOL-ONLY |
+| src/__tests__/lockLogic.test.ts | TOOL-ONLY |
+| src/__tests__/lockMethods.test.ts | TOOL-ONLY |
+| src/__tests__/mediaVault.test.ts | TOOL-ONLY |
+| src/__tests__/mediaVaultImport.test.ts | TOOL-ONLY |
+| src/__tests__/migrations.test.ts | SKIMMED (verified compatible with the new runner) |
+| src/__tests__/migrationsSqlite.test.ts | READ-FULL (authored) |
+| src/__tests__/nonceUniqueness.test.ts | READ-FULL (authored) |
+| src/__tests__/orderedQueue.test.ts | TOOL-ONLY |
+| src/__tests__/orphans.test.ts | TOOL-ONLY |
+| src/__tests__/partialDeleteSurvivors.test.ts | TOOL-ONLY |
+| src/__tests__/photoPager.test.ts | TOOL-ONLY |
+| src/__tests__/pinPadSheet.test.tsx | TOOL-ONLY |
+| src/__tests__/pip.test.ts | TOOL-ONLY |
+| src/__tests__/playbackBuffer.test.ts | TOOL-ONLY |
+| src/__tests__/playbackRate.test.ts | TOOL-ONLY |
+| src/__tests__/powerGestures.test.tsx | TOOL-ONLY |
+| src/__tests__/relink.test.ts | TOOL-ONLY |
+| src/__tests__/reposSqlite.test.ts | READ-FULL (authored) |
+| src/__tests__/rescanFailureToast.test.tsx | TOOL-ONLY |
+| src/__tests__/resume.test.ts | TOOL-ONLY |
+| src/__tests__/resumeAudio.test.ts | TOOL-ONLY |
+| src/__tests__/search.test.ts | TOOL-ONLY |
+| src/__tests__/searchSuggestions.test.ts | TOOL-ONLY |
+| src/__tests__/seekGestures.test.ts | TOOL-ONLY |
+| src/__tests__/seenRules.test.ts | TOOL-ONLY |
+| src/__tests__/selectionCap.test.tsx | TOOL-ONLY |
+| src/__tests__/stores.test.ts | SKIMMED (four muted tests rewritten by the audit) |
+| src/__tests__/syncDiff.test.ts | TOOL-ONLY |
+| src/__tests__/syncFailure.test.ts | TOOL-ONLY |
+| src/__tests__/syncProgressBar.test.tsx | TOOL-ONLY |
+| src/__tests__/systemDialogGuard.test.ts | TOOL-ONLY |
+| src/__tests__/timestamp.test.ts | TOOL-ONLY |
+| src/__tests__/useWatchTracker.test.ts | TOOL-ONLY |
+| src/__tests__/userFolders.test.ts | TOOL-ONLY |
+| src/__tests__/vaultCrypto.test.ts | SKIMMED |
+| src/__tests__/verifyWatchdog.test.ts | TOOL-ONLY |
+| src/__tests__/videoItemHooks.test.tsx | TOOL-ONLY |
+| src/__tests__/videoSort.test.ts | TOOL-ONLY |
+| src/__tests__/visibility.test.ts | TOOL-ONLY |
+| src/__tests__/volumeUnmute.test.ts | TOOL-ONLY |
+| src/__tests__/watchStats.test.ts | TOOL-ONLY |
+| src/__tests__/watchedProgress.test.ts | TOOL-ONLY |
+| src/app/(tabs)/_layout.tsx | SKIMMED |
+| src/app/(tabs)/folders.tsx | SKIMMED |
+| src/app/(tabs)/index.tsx | TOOL-ONLY |
+| src/app/(tabs)/settings.tsx | SKIMMED |
+| src/app/_layout.tsx | READ-FULL (boot chain + F18 comment verified) |
+| src/app/comments-history.tsx | TOOL-ONLY |
+| src/app/feed/[scope].tsx | TOOL-ONLY |
+| src/app/folder/[id].tsx | SKIMMED |
+| src/app/hidden.tsx | TOOL-ONLY |
+| src/app/settings/[group].tsx | TOOL-ONLY |
+| src/app/user-folder/[id].tsx | SKIMMED |
+| src/app/vault/[kind].tsx | TOOL-ONLY |
+| src/data/commentsRepo.ts | TOOL-ONLY |
+| src/data/db.ts | READ-FULL |
+| src/data/foldersRepo.ts | READ-FULL |
+| src/data/leakRepo.ts | READ-FULL |
+| src/data/migrations.ts | READ-FULL (rewritten runner) |
+| src/data/settingsRepo.ts | TOOL-ONLY |
+| src/data/types.ts | TOOL-ONLY |
+| src/data/userFoldersRepo.ts | READ-FULL |
+| src/data/videosRepo.ts | READ-FULL (relink fix) |
+| src/domain/arabicPlural.ts | TOOL-ONLY |
+| src/domain/aspectFit.ts | TOOL-ONLY |
+| src/domain/autoAdvance.ts | TOOL-ONLY |
+| src/domain/decryptedCache.ts | TOOL-ONLY |
+| src/domain/displayName.ts | TOOL-ONLY |
+| src/domain/feedOrder.ts | TOOL-ONLY |
+| src/domain/filename.ts | TOOL-ONLY |
+| src/domain/folderMapping.ts | TOOL-ONLY |
+| src/domain/fontFamily.ts | TOOL-ONLY |
+| src/domain/iconStyle.ts | TOOL-ONLY |
+| src/domain/imageZoom.ts | TOOL-ONLY |
+| src/domain/leakScan.ts | READ-FULL |
+| src/domain/likeRules.ts | TOOL-ONLY |
+| src/domain/lockLogic.ts | READ-FULL |
+| src/domain/lockMethods.ts | TOOL-ONLY |
+| src/domain/mediaVault.ts | READ-FULL |
+| src/domain/orphans.ts | READ-FULL |
+| src/domain/photoPager.ts | TOOL-ONLY |
+| src/domain/pip.ts | TOOL-ONLY |
+| src/domain/playbackBuffer.ts | TOOL-ONLY |
+| src/domain/playbackRate.ts | TOOL-ONLY |
+| src/domain/relink.ts | READ-FULL |
+| src/domain/resume.ts | TOOL-ONLY |
+| src/domain/resumeAudio.ts | TOOL-ONLY |
+| src/domain/search.ts | TOOL-ONLY |
+| src/domain/seekGestures.ts | TOOL-ONLY |
+| src/domain/seenRules.ts | TOOL-ONLY |
+| src/domain/syncDiff.ts | TOOL-ONLY |
+| src/domain/timestamp.ts | TOOL-ONLY |
+| src/domain/userFolders.ts | TOOL-ONLY |
+| src/domain/vaultCrypto.ts | READ-FULL |
+| src/domain/verifyWatchdog.ts | TOOL-ONLY |
+| src/domain/videoSort.ts | TOOL-ONLY |
+| src/domain/visibility.ts | TOOL-ONLY |
+| src/domain/watchStats.ts | TOOL-ONLY |
+| src/domain/watchedProgress.ts | TOOL-ONLY |
+| src/features/feed/CommentsSheet.tsx | TOOL-ONLY |
+| src/features/feed/EndOfFeedCard.tsx | TOOL-ONLY |
+| src/features/feed/ErrorCard.tsx | TOOL-ONLY |
+| src/features/feed/FeedList.tsx | TOOL-ONLY |
+| src/features/feed/FeedScreen.tsx | TOOL-ONLY |
+| src/features/feed/MoreSheet.tsx | TOOL-ONLY |
+| src/features/feed/PowerGestureLayer.tsx | TOOL-ONLY |
+| src/features/feed/ProgressBar.tsx | TOOL-ONLY |
+| src/features/feed/SeekBubble.tsx | TOOL-ONLY |
+| src/features/feed/SideActions.tsx | TOOL-ONLY |
+| src/features/feed/SpeedSheet.tsx | TOOL-ONLY |
+| src/features/feed/TopBar.tsx | TOOL-ONLY |
+| src/features/feed/VideoInfo.tsx | TOOL-ONLY |
+| src/features/feed/VideoItem.tsx | TOOL-ONLY |
+| src/features/feed/ZoomableVideo.tsx | TOOL-ONLY |
+| src/features/feed/useWatchTracker.ts | TOOL-ONLY |
+| src/features/folders/AddToFolderSheet.tsx | TOOL-ONLY |
+| src/features/folders/AddVideosToFolderSheet.tsx | TOOL-ONLY |
+| src/features/folders/CreateFolderSheet.tsx | TOOL-ONLY |
+| src/features/folders/FolderCard.tsx | TOOL-ONLY |
+| src/features/folders/FolderMetaSheet.tsx | TOOL-ONLY |
+| src/features/folders/SelectionBar.tsx | TOOL-ONLY |
+| src/features/folders/VideoGrid.tsx | TOOL-ONLY |
+| src/features/folders/useVideoSelection.ts | TOOL-ONLY |
+| src/features/library/LeakBanner.tsx | TOOL-ONLY |
+| src/features/onboarding/LimitedAccessBanner.tsx | TOOL-ONLY |
+| src/features/onboarding/PermissionScreen.tsx | TOOL-ONLY |
+| src/features/security/AppLockGate.tsx | SKIMMED |
+| src/features/security/PasswordPrompt.tsx | TOOL-ONLY |
+| src/features/security/PasswordSheet.tsx | TOOL-ONLY |
+| src/features/security/PatternGrid.tsx | TOOL-ONLY |
+| src/features/security/PatternSheet.tsx | TOOL-ONLY |
+| src/features/security/PinPadSheet.tsx | TOOL-ONLY |
+| src/features/security/useHiddenAccess.tsx | TOOL-ONLY |
+| src/features/settings/ColorSwatches.tsx | TOOL-ONLY |
+| src/features/settings/FontSwatches.tsx | TOOL-ONLY |
+| src/features/settings/SegmentedControl.tsx | TOOL-ONLY |
+| src/features/settings/SettingRow.tsx | TOOL-ONLY |
+| src/features/settings/SettingsSection.tsx | TOOL-ONLY |
+| src/features/settings/groups/AppearanceGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/DataGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/GesturesGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/LibraryGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/PlaybackGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/PrivacyGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/SearchGroup.tsx | TOOL-ONLY |
+| src/features/settings/groups/StatsGroup.tsx | TOOL-ONLY |
+| src/features/sync/SyncProgressBar.tsx | TOOL-ONLY |
+| src/features/vault/ImagePickerModal.tsx | TOOL-ONLY |
+| src/features/vault/VaultScreen.tsx | TOOL-ONLY |
+| src/features/vault/ZoomableImage.tsx | TOOL-ONLY |
+| src/services/appFonts.ts | TOOL-ONLY |
+| src/services/appLock.ts | READ-FULL |
+| src/services/appPin.ts | READ-FULL |
+| src/services/deleteRecovery.ts | READ-FULL |
+| src/services/hiddenFolder.ts | READ-FULL |
+| src/services/legacyDownloadRemoval.ts | READ-FULL (rewritten predicate) |
+| src/services/mediaSync.ts | READ-FULL (console line verified by `od -c`) |
+| src/services/mediaVault.ts | READ-FULL |
+| src/services/permissions.ts | READ-FULL |
+| src/services/privateFileSweep.ts | READ-FULL |
+| src/services/privateStore.ts | READ-FULL |
+| src/services/share.ts | READ-FULL |
+| src/services/thumbnails.ts | TOOL-ONLY |
+| src/services/vaultCrypto.ts | READ-FULL (key lifecycle + seal path) |
+| src/services/vaultMigration.ts | READ-FULL |
+| src/services/videoDelete.ts | READ-FULL |
+| src/services/volumeUnmute.ts | TOOL-ONLY |
+| src/state/feedStore.ts | TOOL-ONLY |
+| src/state/gestureOverlayStore.ts | TOOL-ONLY |
+| src/state/leakStore.ts | TOOL-ONLY |
+| src/state/libraryStore.ts | READ-FULL |
+| src/state/lockStore.ts | READ-FULL |
+| src/state/pendingQueue.ts | TOOL-ONLY |
+| src/state/settingsStore.ts | READ-FULL |
+| src/state/uiStore.ts | READ-FULL |
+| src/state/userFoldersStore.ts | TOOL-ONLY |
+| src/state/vaultStore.ts | TOOL-ONLY |
+| src/ui/ErrorBoundary.tsx | TOOL-ONLY |
+| src/ui/Icon.tsx | TOOL-ONLY (rejected a bad duplicate-import edit found in the tree) |
+| src/ui/IconChip.tsx | TOOL-ONLY |
+| src/ui/Scrim.tsx | TOOL-ONLY |
+| src/ui/Sheet.tsx | TOOL-ONLY |
+| src/ui/Toast.tsx | TOOL-ONLY |
+| src/ui/errorLog.ts | READ-FULL |
+| src/ui/haptics.ts | TOOL-ONLY |
+| src/ui/strings.ar.ts | SKIMMED |
+| src/ui/theme.ts | SKIMMED (accent tokens re-verified by computation) |
+| src/ui/useAccent.ts | TOOL-ONLY |
+| src/ui/useDebouncedValue.ts | TOOL-ONLY |
+| src/ui/useKeyboardLift.ts | TOOL-ONLY |
+
+**Totals:** 221 files — READ-FULL 45, SKIMMED 18, TOOL-ONLY 158, NOT-READ 0.
+**Effective coverage (full + 0.3×skimmed + 0.1×tool-only): 27 %**
+
+---
+
+## Command log (re-application run, 2026-11-19)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `git ls-remote --heads origin` | only `refs/heads/main @ 1e33ec9` — confirms nothing was ever pushed |
+| 2 | `git status --porcelain` / `git branch -vv` | branch `audit/cleanup-2026-11-19` at main's tip; 8 interrupted working-tree edits (console cleanup + a bad Icon.tsx duplicate import) |
+| 3 | `git checkout -- src/ui/Icon.tsx` | reverted the duplicate `ComponentProps` import |
+| 4 | `sed -i 's/"version": "7.0.0"/"version": "6.10.1"/' app.json package.json` | release version fixed to 6.10.1 |
+| 5 | `npx tsc --noEmit` | 0 errors (baseline) |
+| 6 | `npx expo lint` | 0 errors, 86 warnings (baseline) |
+| 7 | `npx jest --ci` | 60 suites / 638 tests pass (baseline) |
+| 8 | commit `e61304f` | console.error hygiene (5 catches) |
+| 9 | write `helpers/sqliteDriver.ts` + `migrationsSqlite.test.ts` → `npx jest migrationsSqlite` | **4 of 5 FAILED pre-fix** (duplicate-column bricks ×2, v5 FK hazard, rollback leaves column applied) |
+| 10 | `node scripts/probe-heal.mjs` (temp probe, deleted after) | heal logic works in plain Node → isolated the jest-only failure cause |
+| 11 | debug test (temp, deleted) | node:sqlite errors: `constructor.name === 'Error'` but `instanceof Error === false` under jest — heal made realm-safe (duck-typed message extraction) |
+| 12 | `npx jest migrationsSqlite migrations appOnly` | 29/29 pass post-fix |
+| 13 | commit `baebbe8` | atomic crash-healing migrations + v5 unsorted seed |
+| 14 | write `legacyPurge.test.ts` → run | **3 of 4 FAILED pre-fix** (`removed = 2` vs expected 1 — hidden/app-only/mixed rows destroyed); happy path passed |
+| 15 | apply F-01 predicate fix → run | 4/4 pass |
+| 16 | commit `381d00d` | purge scoped to `uri LIKE '%/myreels-downloads/%'` + NOT EXISTS folder delete |
+| 17 | add F-04 test → run | FAILED pre-wiring (orphaned watch_event survived) |
+| 18 | wire `pruneOrphanWatchEvents` → run | 5/5 pass; full suite 648/648 |
+| 19 | commit `814922a` | watch_events sweep wired |
+| 20 | write `nonceUniqueness.test.ts` → run vs old mock | **FAILED: 512 seals → 200 distinct nonces** (the documented 200-cycle) |
+| 21 | LCG mock in `jest.setup.js` → run | 512/512 distinct; crypto suites (vaultCrypto, mediaVault, mediaVaultImport, appLockPin, appPin) 56/56 green |
+| 22 | commit `1b90671` | RNG mock + nonce proof |
+| 23 | write `reposSqlite.test.ts` → run | **2 failures**: relink dropped `custom_name` (NEW bug F-21) + fixture expectation (migration-seeded unsorted) |
+| 24 | fix both relinks + fixture → run | 8/8 pass; full suite 658/658 |
+| 25 | commits `9070bc0` | real-SQL repo coverage + F-21 fix |
+| 26 | `npx jest stores.test.ts --randomize --seed=1..6` | **5 of 6 seeds FAILED pre-fix** (order-dependent muted asserts) |
+| 27 | de-flake 4 tests → `--seed=1..8` | 8/8 seeds green (48/48 each) |
+| 28 | commit `6d5f28f` | de-flake |
+| 29 | `node scripts/audit/migration-replay.mjs` | 4/4 PASS (fresh replay, 2 pre-fix shapes reproduced, heal verified) |
+| 30 | `node scripts/audit/secrets-scan.js` | 241 tracked files + 1,314 history blobs, ZERO hits |
+| 31 | `node --import ./scripts/audit/ts-resolve.mjs scripts/audit/bench.mjs` | leakScan 500/5k/50k → 1.4/3.1/55.1 ms (linear); bytesToHex 10k → 6.3 ms; bytesToBase64 1 MB → 86 ms, 10 MB → 1.35 s, 50 MB → FATAL heap OOM (2 GB) — F-13 reproduced |
+| 32 | WCAG computation (7 accent pairs + tertiary + ink) | all cited ratios match EXACTLY (3.48/3.96/3.68/3.53/2.54/2.15/4.23; ink 7.74–9.15) |
+| 33 | `npm audit --omit=dev --json` | `{"moderate":24,"high":2,"total":26}` — matches F-16 |
+| 34 | `npx expo export --platform android` | succeeds; single Hermes bundle 5,108,924 bytes |
+| 35 | `python3 -c "yaml.safe_load(eas-build.yml)"` | valid; push branches `['main']`; `workflow_dispatch` present (the `ain]` display artifact re-disproven by `od -c`) |
+| 36 | final: `tsc` / `expo lint` / `jest --ci` / secrets-scan | 0 errors / 0 errors+86 warnings / 64 suites 658 tests / zero hits |
