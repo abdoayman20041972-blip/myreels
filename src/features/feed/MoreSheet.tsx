@@ -6,6 +6,7 @@ import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
+import { formatClock } from '@/domain/seekGestures';
 import { formatDateArabic } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 
@@ -37,17 +38,6 @@ type MoreSheetProps = {
   onRename: (name: string | null) => void;
   onClose: () => void;
 };
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 
 export function MoreSheet({
   visible,
@@ -249,7 +239,7 @@ export function MoreSheet({
           <Text style={styles.infoTitle}>{strings.videoInfo}</Text>
           <InfoRow label={strings.infoFilename} value={video.custom_name ?? video.filename} />
           <InfoRow label={strings.infoFolder} value={folderName ?? '-'} />
-          <InfoRow label={strings.infoDuration} value={formatDuration(video.duration_ms)} />
+          <InfoRow label={strings.infoDuration} value={formatClock(video.duration_ms)} />
           <InfoRow
             label={strings.infoResolution}
             value={video.width && video.height ? `${video.width} × ${video.height}` : '-'}
