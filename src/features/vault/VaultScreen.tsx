@@ -21,6 +21,7 @@ import Animated, {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
+import { ToastHost } from '@/ui/Toast';
 import {
   deleteVaultEntry,
   exportVaultEntryToGallery,
@@ -553,6 +554,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
               </Pressable>
             </View>
           ) : null}
+          {/* Deep-audit P1-2 — Android draws this fullscreen Modal in its OWN
+              system window above the app window, so the export/delete toasts
+              fired from these buttons used to render BEHIND the viewer.
+              ToastHost layers itself: this (newest) mount paints, the root
+              one yields. */}
+          <ToastHost />
         </GestureHandlerRootView>
       </Modal>
 
@@ -642,10 +649,12 @@ function VaultViewerCell({
   onZoomChange: (zoomed: boolean) => void;
 }): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setUri(null);
+    setFailed(false);
     decryptToDisplayUri(entry.uri, width)
       .then((data) => {
         if (!cancelled) {
@@ -654,7 +663,10 @@ function VaultViewerCell({
       })
       .catch(() => {
         if (!cancelled) {
-          setUri(null);
+          // Deep-audit P0-4 — a corrupted/unreadable entry must SHOW its
+          // failure: the old catch just cleared the uri, so the spinner
+          // below spun forever with no explanation.
+          setFailed(true);
         }
       });
     return () => {
@@ -675,9 +687,17 @@ function VaultViewerCell({
           <View style={styles.viewerFrameEmpty} />
         )}
       </View>
-      {/* The decrypt indicator — OUTSIDE the photo frame (below it). */}
+      {/* The decrypt indicator — OUTSIDE the photo frame (below it). A
+          failed decrypt replaces the spinner with an explicit error mark. */}
       <View style={styles.viewerLoadingRow} pointerEvents="none">
-        {uri ? null : <ActivityIndicator size="small" color={colors.textSecondary} />}
+        {failed ? (
+          <>
+            <Icon name="alert-circle-outline" size={18} color={colors.textSecondary} />
+            <Text style={styles.viewerErrorText}>{strings.vaultDecryptFailed}</Text>
+          </>
+        ) : uri ? null : (
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+        )}
       </View>
     </View>
   );
@@ -1079,11 +1099,21 @@ const styles = StyleSheet.create({
   viewerFrameEmpty: {
     flex: 1,
   },
-  /** v6.0 — the decrypt spinner row, OUTSIDE the frame (below it). */
+  /** v6.0 — the decrypt spinner row, OUTSIDE the frame (below it). Row
+   *  layout: the P0-4 failure state pairs its icon with a caption. */
   viewerLoadingRow: {
     height: 30,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  /** Deep-audit P0-4 — the decrypt-failure caption under a dead frame. */
+  viewerErrorText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    marginStart: spacing.sm,
   },
   /** v5.6 — position chip "3 / 12" (digits stay LTR under the RTL locale). */
   viewerCounter: {

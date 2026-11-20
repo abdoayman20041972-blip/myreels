@@ -531,6 +531,7 @@ export const strings = {
   vaultDeleteConfirmTitle: 'حذف نهائي',
   vaultDeleteDoneToast: 'تم الحذف نهائيًا',
   vaultDeleteFailedToast: 'تعذّر الحذف',
+  vaultDecryptFailed: 'تعذّر فتح الصورة — قد تكون تالفة',
   vaultExportAction: 'إرجاع إلى المعرض',
   vaultExportDoneToast: 'أُعيد الملف إلى معرض الهاتف',
   vaultExportFailedToast: 'تعذّرت إعادة الملف إلى المعرض',

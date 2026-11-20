@@ -38,7 +38,7 @@ export function SelectionBar({ actions }: SelectionBarProps): React.JSX.Element 
             <Icon
               name={action.icon as never}
               size={22}
-              color={action.destructive ? '#FF5C5C' : accent}
+              color={action.destructive ? colors.danger : accent}
             />
             <Text
               style={[styles.actionText, action.destructive && styles.destructiveText]}
@@ -92,6 +92,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xs,
   },
   destructiveText: {
-    color: '#FF5C5C',
+    color: colors.danger,
   },
 });

@@ -378,6 +378,10 @@ export function PowerGestureLayer({
       edgeBegunRef.current = true;
       edgeHeightRef.current = containerSize.height;
       edgeLastApplyWallMsRef.current = 0;
+      // Deep-audit P1-3 — re-arm the limit buzz per drag: the latch used to
+      // stay true after the FIRST 0%/100% hit, silencing the haptic for the
+      // rest of the session.
+      edgeBuzzedRef.current = false;
       edgeLastValueRef.current = edgeBaseValueRef.current ?? 0.5;
       setEdgeMode(mode);
       store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
@@ -402,6 +406,10 @@ export function PowerGestureLayer({
       if (atExtreme && !edgeBuzzedRef.current) {
         edgeBuzzedRef.current = true;
         hapticSelect();
+      } else if (!atExtreme) {
+        // Deep-audit P1-3 — the finger LEFT the limit: the next hit buzzes
+        // again (previously only the first arrival of the whole session did).
+        edgeBuzzedRef.current = false;
       }
       const now = nowMs();
       if (now - edgeLastApplyWallMsRef.current >= EDGE_APPLY_INTERVAL_MS) {
@@ -415,8 +423,11 @@ export function PowerGestureLayer({
   const onEdgeFinalized = useCallback(() => {
     if (edgeBegunRef.current) {
       const mode = edgeModeRef.current;
-      if (mode) {
-        // Always commit the final value (the throttle may have skipped it).
+      if (mode && edgeBaseValueRef.current != null) {
+        // Commit the final value (the throttle may have skipped it) — but
+        // ONLY when the base value had actually loaded. A very fast swipe
+        // that finalized before readEdgeBase() resolved used to slam the
+        // system volume/brightness to the 0.5 placeholder (deep-audit P0-3).
         applyEdgeValue(mode, edgeLastValueRef.current);
       }
       store.getState().setScrollEnabled(true);
@@ -554,13 +565,16 @@ const layerStyles = StyleSheet.create({
 /** v3.6 — the "2x" boost pill as an isolated leaf (store-driven). */
 function HoldPill(): React.JSX.Element | null {
   const hold = useGestureOverlayStore((s) => s.hold);
+  // Deep-audit P2-3 — follow the USER'S accent (the layer's other overlays
+  // do); the hardcoded colors.accent ignored the customization.
+  const accent = useAccent();
   if (hold == null) {
     return null;
   }
   return (
     <View style={holdStyles.wrap} pointerEvents="none">
       <View style={holdStyles.pill}>
-        <Icon name="play-forward" size={16} color={colors.accent} />
+        <Icon name="play-forward" size={16} color={accent} />
         <Text style={holdStyles.text}>{hold}x</Text>
       </View>
     </View>

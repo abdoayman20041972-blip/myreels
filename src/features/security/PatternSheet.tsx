@@ -74,6 +74,23 @@ export function PatternSheet({
     return () => clearInterval(timer);
   }, [locked]);
 
+  // Deep-audit P0-2 — a reopen must start the flow FROM SCRATCH (same fix
+  // as PasswordSheet): the component outlives its hidden sheet, so the
+  // `step`/`newPattern` state used to resume at a stale «confirm» drawing.
+  // `attempt` also resets so the grid remounts clean.
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    setStep(mode === 'set' ? 'new' : 'entry');
+    setAttempt(0);
+    setNewPattern([]);
+    setBusy(false);
+    setError(false);
+    setMessage(null);
+    setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
+  }, [visible, mode]);
+
   const showError = useCallback(
     (text: string) => {
       setError(true);
@@ -312,7 +329,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     minHeight: 20,
-    color: '#FF6B7F',
+    color: colors.danger,
     textAlign: 'center',
     marginTop: spacing.sm,
     includeFontPadding: false,

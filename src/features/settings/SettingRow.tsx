@@ -118,7 +118,7 @@ export function SettingRow({
             long hints into an ellipsized sliver). */}
         <View style={styles.labelRow}>
           <Text
-            style={[styles.label, variant === 'danger' && { color: '#FF6B7F' }]}
+            style={[styles.label, variant === 'danger' && { color: colors.danger }]}
             numberOfLines={2}
           >
             {label}

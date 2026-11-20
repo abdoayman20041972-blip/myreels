@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -50,6 +50,20 @@ export default function RootLayout() {
   // a fresh mount, so the appearance screen bumps the tick once the native
   // re-registration succeeded. Session-only; 0 = never remount.
   const fontRemountTick = useSettingsStore((s) => s.fontRemountTick);
+
+  // Deep-audit P1-1 — the «تم تطبيق الخط» toast fires only AFTER the remount
+  // settles. bumpFontRemount tears the whole keyed tree down (the root
+  // ToastHost included), so toasting from the dying AppearanceGroup raced the
+  // remount. The ROOT LAYOUT survives the key change — watching the tick here
+  // guarantees the toast lands in the NEW tree, wherever the reset navigation
+  // leaves the user.
+  const lastFontRemountTickRef = useRef(fontRemountTick);
+  useEffect(() => {
+    if (fontRemountTick !== lastFontRemountTickRef.current) {
+      lastFontRemountTickRef.current = fontRemountTick;
+      useUiStore.getState().showToast(strings.fontAppliedToast);
+    }
+  }, [fontRemountTick]);
 
   useEffect(() => {
     let cancelled = false;

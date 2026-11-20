@@ -93,6 +93,9 @@ export function AppearanceGroup(): React.JSX.Element {
   // v6.5 — the LIVE font swap, fixed: swap the NATIVE registration first,
   // persist the choice second, and remount the tree ONLY on success (the
   // remount is what makes already-mounted screens paint the new typeface).
+  // Deep-audit P1-1 — the success toast is NOT fired from here anymore: the
+  // remount unmounts this very component (and the root ToastHost with it).
+  // The ROOT layout watches the tick and toasts once the new tree is up.
   const [fontBusy, setFontBusy] = useState(false);
   const pickFont = useCallback(
     (id: FontFamilyId) => {
@@ -106,7 +109,7 @@ export function AppearanceGroup(): React.JSX.Element {
         setFontBusy(false);
         if (applied) {
           bumpFontRemount();
-          showToast(strings.fontAppliedToast);
+          // fontAppliedToast → fired by the root layout after the remount.
         } else {
           showToast(strings.fontRestartToast);
         }

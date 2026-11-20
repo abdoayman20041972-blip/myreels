@@ -4,6 +4,7 @@ import {
   AppState,
   BackHandler,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -34,6 +35,8 @@ import {
   spacing,
   withAlpha,
 } from '@/ui/theme';
+// Deep-audit P2-6 — the error states below use the semantic colors.danger
+// (replacing the scattered #FF3B5C / #FF6B7F literals this file carried).
 import { PatternGrid } from './PatternGrid';
 
 /**
@@ -368,7 +371,7 @@ function AppLockPinScreen({
   const canConfirm = digits.length === 4 && !locked && !busy && phase !== 'error';
   const dotFill = (i: number): string | undefined => {
     if (phase === 'error') {
-      return '#FF3B5C';
+      return colors.danger;
     }
     return i < digits.length ? accent : undefined;
   };
@@ -520,7 +523,18 @@ function AppLockPasswordScreen({
   const canSubmit = draft.length > 0 && !busy && !locked && !error;
 
   return (
-    <View style={styles.overlay}>
+    // Deep-audit P2-2 — the system keyboard can shrink the viewport below
+    // the gate's natural height on small screens / large system fonts: the
+    // old fixed centered overlay CLIPPED the input and the unlock button
+    // with no way to reach them. A scrollable, centered container keeps
+    // everything reachable (keyboardShouldPersistTaps so the button works
+    // while the keyboard is up). Same look when there IS room.
+    <ScrollView
+      style={styles.overlayScroll}
+      contentContainerStyle={styles.overlayContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
       <LockHeader message={strings.lockPasswordEnter} />
       <Animated.View style={{ transform: [{ translateX: shake }], alignSelf: 'stretch' }}>
         <TextInput
@@ -558,7 +572,7 @@ function AppLockPasswordScreen({
         <Text style={styles.submitText}>{strings.lockPasswordUnlock}</Text>
       </Pressable>
       {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -693,6 +707,23 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     paddingHorizontal: spacing.xl,
   },
+  /** Deep-audit P2-2 — the PASSWORD screen's keyboard-proof shell: same
+   *  full-screen dark overlay, but SCROLLABLE so a raised keyboard can
+   *  never clip the input / unlock button out of reach. */
+  overlayScroll: {
+    ...absoluteFill,
+    backgroundColor: '#07070C',
+    zIndex: 1000,
+    elevation: 1000,
+  },
+  overlayContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
+  },
   /** v6.2 — the gradient glow behind the lock chip (top area). */
   lockGlow: {
     position: 'absolute',
@@ -762,7 +793,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     minHeight: 20,
-    color: '#FF6B7F',
+    color: colors.danger, // P2-6 — the semantic danger red
     includeFontPadding: false,
   },
   hintText: {
@@ -828,7 +859,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   passwordInputError: {
-    borderColor: '#FF6B7F',
+    borderColor: colors.danger,
   },
   submit: {
     minHeight: 48,

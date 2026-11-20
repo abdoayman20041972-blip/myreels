@@ -50,10 +50,12 @@ export default function SettingsTab() {
       style={styles.root}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
-        /* v6.5.2 — decisive clearance under the floating tab bar: the old
-           32+78+insets still let the bottom tiles sit cut in half behind it
-           on the reported device. */
-        paddingBottom: insets.bottom + 160,
+        /* v6.8 retired the FLOATING tab bar for the DOCKED merged bar (in
+           the layout flow — nothing renders under it anymore), so the old
+           insets.bottom + 160 clearance for the floating pill left a huge
+           dead zone under «حول التطبيق». Deep-audit P2-4: plain breathing
+           room now, same as the [group] sub-pages' xxl convention. */
+        paddingBottom: spacing.xxl,
       }}
     >
       {/* ── v6.2 — gradient hero: the brand ramp, full bleed ── */}

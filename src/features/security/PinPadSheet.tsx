@@ -300,7 +300,7 @@ export function PinPadSheet({
 
   const dotFill = (i: number): string | undefined => {
     if (phase === 'error') {
-      return '#FF3B5C';
+      return colors.danger;
     }
     return i < digits.length ? accent : undefined;
   };
@@ -465,7 +465,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     minHeight: 20,
-    color: '#FF6B7F',
+    color: colors.danger,
     textAlign: 'center',
   },
   hint: {

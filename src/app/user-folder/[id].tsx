@@ -52,6 +52,10 @@ export default function UserFolderScreen() {
   const videos = useLibraryStore((s) => s.videos);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const folder = useUserFoldersStore((s) => s.userFolders.find((f) => f.id === folderId));
+  // Deep-audit P1-5 — a cold-opened deep link reaches this screen BEFORE the
+  // folders store hydrates; without the flag the `!folder → back()` guard
+  // below used to eject the user instantly even though the folder exists.
+  const foldersHydrated = useUserFoldersStore((s) => s.hydrated);
   const removeFromUserFolder = useUserFoldersStore((s) => s.removeFromUserFolder);
   const renameUserFolder = useUserFoldersStore((s) => s.renameUserFolder);
   const setUserFolderIcon = useUserFoldersStore((s) => s.setUserFolderIcon);
@@ -113,12 +117,14 @@ export default function UserFolderScreen() {
     return () => sub.remove();
   }, [selection.active, selection.exit]);
 
-  // A folder deleted from under the screen pops back gracefully.
+  // A folder deleted from under the screen pops back gracefully — but ONLY
+  // once the store has hydrated (deep-audit P1-5): popping on a not-yet-
+  // loaded store ejected cold deep links the moment they opened.
   useEffect(() => {
-    if (!folder) {
+    if (foldersHydrated && !folder) {
       router.back();
     }
-  }, [folder, router]);
+  }, [foldersHydrated, folder, router]);
 
   const handleVideoPress = useCallback(
     (videoId: string) => {
@@ -137,6 +143,16 @@ export default function UserFolderScreen() {
     },
     [selection],
   );
+
+  // Deep-audit P1-5 — «تحديد الكل / مسح التحديد» parity with folder/[id]:
+  // removing a batch from the folder used to demand tapping every cell one
+  // by one. The folder's OWN order fills the (capped) batch.
+  const allSelected =
+    folderVideos.length > 0 && folderVideos.every((v) => selection.selected.has(v.id));
+
+  const selectAllInFolder = useCallback(() => {
+    selection.selectAll(folderVideos.map((v) => v.id));
+  }, [selection, folderVideos]);
 
   const bulkRemoveFromFolder = useCallback(() => {
     const n = selectedIds.length;
@@ -235,6 +251,20 @@ export default function UserFolderScreen() {
               {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
             </Text>
           </View>
+          <Pressable
+            style={[styles.selectToggle, { borderColor: accent }]}
+            onPress={() => (allSelected ? selection.selectAll([]) : selectAllInFolder())}
+            accessibilityLabel={allSelected ? strings.clearSelection : strings.selectAll}
+          >
+            <Icon
+              name={allSelected ? 'remove-circle-outline' : 'checkmark-circle-outline'}
+              size={18}
+              color={accent}
+            />
+            <Text style={[styles.selectToggleText, { color: accent }]}>
+              {allSelected ? strings.clearSelection : strings.selectAll}
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <View style={styles.headerRow}>
@@ -268,12 +298,12 @@ export default function UserFolderScreen() {
             <Icon name="create-outline" size={20} color={accent} />
           </Pressable>
           <Pressable
-            style={[styles.menuButton, { borderColor: withAlpha('#F87171', 0.5) }]}
+            style={[styles.menuButton, { borderColor: withAlpha(colors.danger, 0.5) }]}
             onPress={confirmDeleteFolder}
             accessibilityRole="button"
             accessibilityLabel={strings.deleteFolder}
           >
-            <Icon name="trash-outline" size={20} color="#F87171" />
+            <Icon name="trash-outline" size={20} color={colors.danger} />
           </Pressable>
         </View>
       )}
@@ -415,6 +445,22 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  /** Deep-audit P1-5 — the selection header's «تحديد الكل» toggle (same
+   *  shape as folder/[id]). */
+  selectToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  selectToggleText: {
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
   },
   actionsRow: {
     flexDirection: 'row',

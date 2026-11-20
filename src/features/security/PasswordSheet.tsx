@@ -87,6 +87,25 @@ export function PasswordSheet({
     return () => clearInterval(timer);
   }, [locked]);
 
+  // Deep-audit P0-2 — a reopen must start the flow FROM SCRATCH. The sheet's
+  // CONTENT unmounts while hidden (Sheet renders null below `visible`), but
+  // THIS component stays mounted in its parent, so `step`/`newPw`/`draft`
+  // used to survive a close→reopen: a user who left the «set» flow at the
+  // confirm step reopened straight into that stale confirm step. Reset the
+  // whole flow (and re-read the lockout clock) every time the sheet opens.
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    setStep(mode === 'set' ? 'new' : 'entry');
+    setDraft('');
+    setNewPw('');
+    setBusy(false);
+    setMessage(null);
+    setError(false);
+    setLockRemainingMs(pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil));
+  }, [visible, mode]);
+
   const showError = useCallback(
     (text: string) => {
       setError(true);
@@ -396,13 +415,13 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   inputError: {
-    borderColor: '#FF6B7F',
+    borderColor: colors.danger,
   },
   statusText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     minHeight: 20,
-    color: '#FF6B7F',
+    color: colors.danger,
     textAlign: 'center',
     marginTop: spacing.sm,
     includeFontPadding: false,

@@ -5,7 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { formatClock } from '@/domain/seekGestures';
 import { formatDateArabic } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
@@ -69,9 +69,13 @@ export function MoreSheet({
 
   const submitRename = (): void => {
     const clean = draft.trim();
-    const next = clean.length === 0 ? null : clean;
-    const changed = next !== (video?.custom_name ?? null) && clean !== (video?.filename ?? '');
-    if (video && changed) {
+    // Deep-audit P1-4 — typing the file's OWN name (like clearing the field)
+    // means «back to the file's name»: CLEAR the override instead of refusing
+    // the save. The old `clean !== filename` guard silently dropped the edit,
+    // leaving the stale custom name in place even though the displayed name
+    // never changed.
+    const next = clean.length === 0 || clean === (video?.filename ?? '') ? null : clean;
+    if (video && next !== (video.custom_name ?? null)) {
       onRename(next);
       hapticSuccess();
     }
@@ -113,6 +117,10 @@ export function MoreSheet({
             selectTextOnFocus
             maxLength={120}
             returnKeyType="done"
+            // Deep-audit P1-4 — the row promises a focused field (the code
+            // comment always said so): without this the user paid an extra
+            // tap to raise the keyboard.
+            autoFocus
             accessibilityLabel={strings.renameVideo}
           />
           <Pressable
@@ -218,7 +226,7 @@ export function MoreSheet({
         accessibilityRole="button"
         accessibilityLabel={strings.a11yDeleteButton}
       >
-        <Icon name="trash-outline" size={22} color={tints.red} />
+        <Icon name="trash-outline" size={22} color={colors.danger} />
         <Text style={[styles.optionText, styles.optionTextDanger]}>
           {strings.deleteFromDevice}
         </Text>
@@ -289,7 +297,7 @@ const styles = StyleSheet.create({
   },
   /** v6.6 — the destructive delete row. */
   optionTextDanger: {
-    color: tints.red,
+    color: colors.danger,
   },
   /** v6.6 — the divider that separates the destructive zone. */
   menuDivider: {

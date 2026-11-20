@@ -19,6 +19,13 @@ export const colors = {
   textTertiary: '#6B6B77',
   accent: '#FF3B5C',
   success: '#34D399',
+  /** Deep-audit P2-6 — the ONE semantic warning-red for destructive rows,
+   *  error text/borders and failed states. Five different reds used to be
+   *  scattered across the components (#FF5C5C, #FF6B7F, #FF3B5C-error,
+   *  #F87171, tints.red); they are all THIS token now. Deliberately NOT
+   *  colors.accent: the accent is the user's CUSTOMIZATION axis and must
+   *  stay independent of danger semantics. */
+  danger: '#FF6B7F',
   scrim: 'rgba(0,0,0,0.60)',
   sheetBackdrop: 'rgba(0,0,0,0.55)',
   disabled: '#55555B',

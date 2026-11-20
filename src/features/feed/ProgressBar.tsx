@@ -77,6 +77,10 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
         const duration = player.duration;
         if (duration > 0) {
           player.currentTime = fraction * duration;
+          // Deep-audit P1-4 — commit the fraction locally in the SAME frame:
+          // the bar used to bounce back to the stale position until the next
+          // timeUpdate event arrived from the player.
+          setProgress(fraction);
         }
       }
       setTouching(false);

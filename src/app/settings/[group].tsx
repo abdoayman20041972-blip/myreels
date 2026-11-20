@@ -202,5 +202,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xl,
+    // Deep-audit P2-1 — the header title's line box must not depend on the
+    // family's font padding (Cairo vs Almarai shifted the header's rhythm).
+    includeFontPadding: false,
   },
 });

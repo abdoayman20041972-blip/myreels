@@ -285,6 +285,9 @@ const styles = StyleSheet.create({
     // process started before the RTL preference applied.
     textAlign: 'right',
     writingDirection: 'rtl',
+    // Deep-audit P2-1 — relative 1.5× line box, matching comments-history
+    // and the other multi-line bodies (family-metric-safe under font swap).
+    lineHeight: fontSizes.md * 1.5,
   },
   commentDate: {
     color: colors.textSecondary,
@@ -318,6 +321,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     textAlign: 'right',
     writingDirection: 'rtl',
+    // Deep-audit P2-1 — same vertical metrics as MoreSheet's rename field:
+    // without this the input's line box differs between Cairo and Almarai.
+    includeFontPadding: false,
   },
   sendButton: {
     width: hitTarget,

@@ -275,3 +275,34 @@ Statuses: READ-FULL | SKIMMED | TOOL-ONLY | NOT-READ
 | 34 | `npx expo export --platform android` | succeeds; single Hermes bundle 5,108,924 bytes |
 | 35 | `python3 -c "yaml.safe_load(eas-build.yml)"` | valid; push branches `['main']`; `workflow_dispatch` present (the `ain]` display artifact re-disproven by `od -c`) |
 | 36 | final: `tsc` / `expo lint` / `jest --ci` / secrets-scan | 0 errors / 0 errors+86 warnings / 64 suites 658 tests / zero hits |
+
+## Deep-audit fix round (`myreels_deep_audit_report.md`, 2026-11-20)
+
+Source: the user-uploaded deep engineering audit of v6.10.1 (P0×4 / P1×5 /
+P2×6). Every item was re-verified against the LIVE branch state
+(`audit/2026-11-20` = v6.10.1 + phase-1 + phase-2 fixes) before fixing —
+the report was written against an uploaded snapshot, so a few claims no
+longer matched the code.
+
+| Item | Verdict on this branch | Action |
+| --- | --- | --- |
+| P0-1 Cairo preview pollution | **NOT REPRODUCIBLE** — `FontSwatches` already renders via `previewFontName()` (`Real_*` prefixed copies registered at boot, independent of the swapped canonical names; `PREVIEW_FACES` never existed in git history) | none (documented) |
+| P0-2 sheets: frozen lockout timer + stale step on reopen | timer ALREADY fixed (L-04); the stale-step half was REAL (the component outlives its hidden Sheet) | reset-on-open effect in `PasswordSheet` + `PatternSheet` |
+| P0-3 volume/brightness jump to 50% on a fast edge swipe | REAL — `onEdgeFinalized` committed the 0.5 placeholder when `readEdgeBase()` hadn't resolved | commit only when `edgeBaseValueRef.current != null` |
+| P0-4 infinite spinner on viewer decrypt failure | REAL — `VaultViewerCell` catch kept `uri` null | `failed` state + alert icon + new string `vaultDecryptFailed` |
+| P1-1 font-swap toast raced the remount | REAL enough — toast fired from the dying AppearanceGroup | root `_layout` now watches `fontRemountTick` and toasts after the new tree mounts; AppearanceGroup success-path toast removed |
+| P1-2 toasts invisible behind `<Modal>` windows | REAL — root ToastHost renders under the sheet/viewer dialog windows | ToastHost gained topmost-only layering; mounted inside the base `Sheet` + the vault viewer Modal |
+| P1-3 limit buzz fires once per session | REAL | latch re-armed on activation AND when leaving the extreme |
+| P1-4 rename: no autoFocus, original-name refusal; progress-bar bounce | REAL ×3 | `autoFocus`; typing the file's own name clears the override; `setProgress(fraction)` on `onEnd` |
+| P1-5 user-folder: no select-all, premature back() | REAL ×2 | select-all toggle (same shape as folder/[id]) + `hydrated` guard |
+| P2-1 lineHeight/includeFontPadding drift | PARTIAL (FolderCard already padded) | relative 1.5× lineHeight in comments-history + CommentsSheet body; `includeFontPadding: false` on CommentsSheet input + [group] title |
+| P2-2 lock password screen vs keyboard | REAL | scrollable centered container (`overlayScroll`/`overlayContent`) |
+| P2-3 HoldPill hardcoded accent | REAL | follows `useAccent()` |
+| P2-4 settings bottom padding for the retired floating bar | REAL (bar is docked since v6.8) | `paddingBottom: spacing.xxl` |
+| P2-5 hardcoded «خاص بالتطبيق» | REAL | `strings.makeAppOnly` |
+| P2-6 five scattered reds | REAL | semantic `colors.danger` ('#FF6B7F') in theme.ts; replaced in SelectionBar, SettingRow, PasswordSheet, PatternSheet, PatternGrid, PinPadSheet, AppLockGate, MoreSheet, user-folder |
+
+Verification: `npm run typecheck` 0 errors · `npm run lint` 0 errors /
+82 warnings (baseline 80; +2 = the P0-2 reset effects, the same
+"setState-in-effect" class MoreSheet/CommentsSheet already carry) ·
+`npx jest --ci` **73 suites / 742 tests, all green**. No build was run.

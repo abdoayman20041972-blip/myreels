@@ -3,6 +3,7 @@ import { BackHandler, Modal, Pressable, StyleSheet, View, type DimensionValue } 
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
+import { ToastHost } from './Toast';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
@@ -74,6 +75,12 @@ export function Sheet({
         >
           {children}
         </View>
+        {/* Deep-audit P1-2 — Android renders this Modal in its own system
+            Dialog window ABOVE the app window: toasts fired while the sheet
+            is open (comment length cap, add-to-folder failures, renames…)
+            used to paint BEHIND the dialog, invisible. ToastHost layers
+            itself — this (newest) mount paints, the root one yields. */}
+        <ToastHost />
       </GestureHandlerRootView>
     </Modal>
   );

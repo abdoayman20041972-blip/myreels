@@ -103,7 +103,7 @@ export function PatternGrid({
     [disabled, hitTest, onPatternComplete],
   );
 
-  const lineColor = error ? '#FF6B7F' : accent;
+  const lineColor = error ? colors.danger : accent;
 
   return (
     <View style={styles.wrap}>
@@ -133,7 +133,7 @@ export function PatternGrid({
           })}
           {Array.from({ length: PATTERN_DOTS }, (_, i) => {
             const center = patternDotCenter(i, side);
-            const fill = selected.includes(i) ? (error ? '#FF6B7F' : accent) : undefined;
+            const fill = selected.includes(i) ? (error ? colors.danger : accent) : undefined;
             return (
               <View
                 key={`dot-${i}`}

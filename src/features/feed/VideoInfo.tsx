@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
+import { strings } from '@/ui/strings.ar';
 import { displayVideoName } from '@/domain/displayName';
 import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/theme';
 
@@ -79,7 +80,9 @@ export function VideoInfo({
             <View style={styles.appOnlyChip}>
               <Icon name="shield-checkmark" size={13} color={colors.text} />
               <Text numberOfLines={1} style={styles.appOnlyText}>
-                خاص بالتطبيق
+                {/* Deep-audit P2-5 — the caption lives in strings.ar.ts with
+                    the rest of the copy (it drifted out of sync by design). */}
+                {strings.makeAppOnly}
               </Text>
             </View>
           ) : null}
