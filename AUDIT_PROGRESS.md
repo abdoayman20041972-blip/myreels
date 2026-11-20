@@ -333,3 +333,45 @@ Verification: `npm run typecheck` 0 errors · `npm run lint` 0 errors /
 all green** (+7 suites / +46 tests: feedListScrollSync, videoDelete,
 deleteRecovery, share, plus extended timestamp/useWatchTracker/
 videoItemHooks/powerGestures). No build was run.
+
+## Phase-6 fix round (`تقرير مراجعة المرحلة 6 — المجلد الخفي والخزنة والتشفير`, H-01..H-19)
+
+Source: the user-uploaded Phase-6 audit of v6.10.1 (vault / hidden folder /
+crypto — 1 critical / 6 high / 8 medium / 4 low). Every item was
+re-verified against the live `main` branch state (v6.10.1 + phases 1–2 +
+deep-audit + phase-4 + phase-5 fixes) before touching code; batches follow
+the report's own 1→5 order (the user's brief said "1 to 4" but the report
+defines FIVE batches and the brief's own H-15 example lives in batch 5 —
+all five were implemented, i.e. every item).
+
+| Item | Verdict on this branch | Action |
+| --- | --- | --- |
+| H-01 master-key creation race | REAL (critical) — `getMasterKey` awaited `SecureStore.getItemAsync` with no lock | ONE shared in-flight promise (`masterKeyPromise`), dropped only on failure so a transient Keystore error stays retryable |
+| H-02 `getAssetInfoAsync` failure read as "deleted" | REAL, with a twist: on Android a GONE asset makes the probe RESOLVE `null` (native cursor count 0) while a BROKEN QUERY throws — the old code mapped both to "deleted" | probe truth table: null/trashed → deleted; live → survivor; THROW → survivor when the delete call itself failed/denied (roll back, «لا ادعاء خصوصية غير محققة»), deleted when it succeeded (keeps the v5.7 anti-rollback rule; leak-guard owns the follow-up) |
+| H-03 hidden-folder videos & app-private videos not encrypted | REAL — the settings row claimed «كل ملفات المجلد الخفي مشفّرة» | DESIGN DECISION (documented in PrivacyGroup + encryptBytes): honest text over chunked-encryption — encrypting videos would force decrypt-to-temp on every playback (worse at-rest exposure) + an unvalidatable format migration. The row now states photos/files ≤50 MB are AES-256 encrypted, videos are sandbox-isolated |
+| H-04 decrypted display cache never purged on viewer close | PARTLY PRE-FIXED — boot wipe, background disk purge and lock-engage wipe already existed (v6.2 + deep audit); the MISSING parts were closeViewer/unmount purge and the in-memory data-URI LRU on background | closeViewer + VaultScreen unmount call `purgeViewerDisplayCache`; the root background listener now calls `clearDecryptedUriCache` (BOTH layers) |
+| H-05 image deleted without size verification | REAL — `File.size` throwing/0 on content:// rows disabled the byte gate | when the source size is unknown, the plaintext vault copy is probed with `Image.getSize` BEFORE the original joins the delete batch; a failed probe rolls the copy back and counts it failed |
+| H-06 timeout bypasses the 5-tries lockout | REAL — the `timedOut` early-return skipped `registerHiddenPwFailure` | timeouts register like any miss (the slow-guess lockout bypass is closed); the «جارٍ التحقق» recovery message stays |
+| H-07 journal written AFTER the row flip | REAL — a death between flip and journal stranded a `private` row with its original exposed forever | `journalPendingDeletes` runs BEFORE `convertToPrivate`; boot recovery (which double-checks the row is really private) owns every interrupted outcome |
+| H-08 purge doesn't cancel in-flight renders | REAL — the late promise repopulated the just-wiped cache | cache GENERATION counter: purge bumps it, in-flight renders fail their check, delete their own plaintext and reject; in-flight joins are dropped |
+| H-09 ~3x memory peak on seal/unseal | REAL (structural to the whole-file format) | `subarray` views instead of `slice` copies in `decryptBytes` (one full duplicate out of the peak). The chunked-streaming redesign was deliberately NOT taken (documented on `encryptBytes`): a new on-disk format cannot be device-validated under the no-build rule and a format bug bricks the vault |
+| H-10 plaintext temps in cache with no sweep | REAL | temps moved to the dedicated `cache/myreels-vault-tmp` dir; boot wipes it (age 0) + LEGACY `myreels-tmp-*` files in the cache root; backgrounding runs a 5-min age-gated sweep (in-flight shares survive). `shareVaultEntry` no longer deletes the temp the moment `shareAsync` resolves (receiver may still be reading); `exportVaultEntryToGallery` keeps its immediate delete — `createAssetAsync` has fully consumed the file by then |
+| H-11 hidden session not relocked on background | PARTLY PRE-FIXED — AppLockGate (outside the report's examined files) already relocked on background, but UNGUARDED: a system-dialog background (Android 13+ delete confirm) kicked users out mid-flow | the relock is now behind `isLockSuppressed` (the same predicate the app lock uses) — real backgrounding relocks, dialogs and the post-dialog grace window don't |
+| H-12 «نسيت كلمة السر؟» bypasses the biometric setting | ALREADY FIXED by the phase-1 L-07 pass (verified) — the button renders only while «فتح المجلد الخفي بالبصمة» is ON | added the missing remove-mode regression test |
+| H-13 PBKDF2 20k with a 4-char floor | REAL | `HIDDEN_PW_MIN_LENGTH = 6` for NEW passwords (prompt + store floor, one shared constant); existing shorter passwords keep verifying. Iterations stay 20k ON PURPOSE (documented): a higher JS-only work factor risks the 12s watchdog on weak phones, which H-06 now counts as failures (lockout loop). Digits-only weak-password hint warns without blocking |
+| H-14 display cache ignores targetWidth | REAL — the 480px thumb fallback poisoned the fullscreen entry | cache key is `uri@bucketedWidth`; in-flight renders shared per key; LRU drop is per-entry; `evictDecryptedUri` drops every width |
+| H-15 export keeps a silent duplicate in the vault | REAL | DESIGN DECISION (documented): an explicit ask — «نقل وحذف من الخزنة» vs «نسخ مع الإبقاء في الخزنة» — chosen as the safest+clearest option (nothing destroyed without consent). The vault entry is deleted only after a confirmed export, with an honest copy-outcome fallback if the removal fails |
+| H-16 missing try/finally freezes the sheet on busy | REAL | every async path (verify / set / clear / biometric forgot) wraps its store calls in try/finally; failures show «تعذّر التحقق» and release busy |
+| H-17 originalsKept counts failed non-media picks | REAL | the counter increments inside the success branch only — kept-originals are reported for copies that actually landed |
+| H-18 non-constant-time hash compare + trim weakens passwords | REAL | new `constantTimeEqual` (XOR accumulator) on every v2/legacy compare; new passwords hash the RAW text (spaces are content); verify tries raw first with a trimmed retry for pre-fix rows — nobody gets locked out |
+| H-19 ZoomableImage rebuilds its gesture gates every render | REAL (suspected) | pinch/pan/doubleTap/simultaneous wrapped in `useMemo` (the PhotoPager v6.5 pattern; frozen-ref closures, `pan` alone rebuilds on `zoomed`). Gesture smoothness stays on the on-device checklist per the report |
+
+Verification: `npm run typecheck` 0 errors · `npm run lint` 0 errors /
+93 warnings (baseline 89 at phase-4; the +4 are the same tolerated
+test-file classes — `no-require-imports` in the fresh-module loader,
+`Array<T>` in fixtures — the production-code warnings are unchanged
+pre-existing ones) · `npm test` **88 suites / 837 tests, all green**
+(+8 suites / +49 tests: masterKeyRace, privateStoreSurvivors,
+vaultMigrationOrder, vaultDisplayCache, hiddenSessionLock,
+vaultScreenViewer, vaultScreenExport, passwordPromptTimeout, plus H-05/
+H-14/H-17/H-18 blocks in the existing suites). No build was run.
