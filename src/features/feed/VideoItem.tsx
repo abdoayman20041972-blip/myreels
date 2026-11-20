@@ -17,7 +17,7 @@ import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
-import { useFeedStoreInstance } from '@/state/feedStore';
+import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
@@ -59,7 +59,14 @@ type VideoItemProps = {
   itemHeight: number;
   sourceLabel: string | null;
   onSkip: () => void;
-  registerPlayer: (index: number, player: VideoPlayer | null) => void;
+  /** v6.10.x (V-08) — `expected` rides along on unregister so the screen
+   *  registry only drops THIS cell's player (a recycled cell may have
+   *  already re-registered a new one under the same index). */
+  registerPlayer: (
+    index: number,
+    player: VideoPlayer | null,
+    expected?: VideoPlayer | null,
+  ) => void;
   index: number;
 };
 
@@ -90,6 +97,10 @@ export const VideoItem = memo(function VideoItem({
   const cleanMode = useUiStore((s) => s.cleanMode);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
+  // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
+  // the home-tab feed stays mounted behind Folders/Settings, and Android 12+
+  // auto-entered PiP for the paused background video on the way out.
+  const screenFocused = useFeedStore((s) => s.screenFocused);
   const accent = useAccent();
   const window = useWindowDimensions();
   // v3.1 — audio isolation: read NON-reactively (getState) at effect-run
@@ -182,7 +193,10 @@ export const VideoItem = memo(function VideoItem({
     if (player) {
       registerPlayer(index, player);
     }
-    return () => registerPlayer(index, null);
+    // v6.10.x (V-08) — identity-guarded unregister: a recycled cell can
+    // register its NEW player under this index before the outgoing cell's
+    // cleanup runs; deleting unconditionally then killed the live player.
+    return () => registerPlayer(index, null, player);
   }, [player, index, registerPlayer]);
 
   // v6.2 — PiP on Android 8–11 («ميزة pip لا تعمل لاني اندرويد ١١»):
@@ -298,6 +312,12 @@ export const VideoItem = memo(function VideoItem({
       const duration = Number.isFinite(player.duration) ? player.duration : 0;
       if (shouldResetAdvanceLatch(currentTime, duration)) {
         advanceFiredRef.current = false;
+      }
+      // v6.10.x (V-08) — recycled cell: a stale end-of-playback tick from the
+      // OLD source must not skip the NEW video. readyRef stays false until
+      // the replacement source fires its own readyToPlay.
+      if (!readyRef.current) {
+        return;
       }
       if (
         shouldAutoAdvance(
@@ -523,15 +543,18 @@ export const VideoItem = memo(function VideoItem({
   const actionsBottom = useMemo(() => {
     // v2.3.2 — the info block sits right above the progress bar now, so the
     // rail's baseline tracks the block's own bottom edge (infoBottomInset).
+    // v6.10.x (V-10) — the app-only badge counts as info-block content too:
+    // it renders even with both name toggles off.
     const base = feedLayout.infoBottomInset;
-    if (cleanMode || hasError || (!showFolderChip && !showFilename)) {
+    const infoVisible = showFolderChip || showFilename || video?.is_private === 1;
+    if (cleanMode || hasError || !infoVisible) {
       return base;
     }
     if (showFolderChip && sourceLabel != null && infoChipH != null && infoBlockH > 0) {
       return base + infoBlockH - infoChipH + feedLayout.chipBaselineFudge;
     }
     return base;
-  }, [cleanMode, hasError, showFolderChip, showFilename, sourceLabel, infoChipH, infoBlockH]);
+  }, [cleanMode, hasError, showFolderChip, showFilename, video, sourceLabel, infoChipH, infoBlockH]);
 
   const handleShare = useCallback(() => {
     if (!video) {
@@ -615,7 +638,7 @@ export const VideoItem = memo(function VideoItem({
           onDoubleTap={isActive ? handleDoubleTap : null}
           videoKey={videoId}
           viewRef={viewRef}
-          allowsPiP={pipEnabled && isActive && !locked}
+          allowsPiP={pipEnabled && isActive && screenFocused && !locked}
           onPictureInPictureStart={handlePipStart}
           onPictureInPictureStop={handlePipStop}
         />
@@ -639,8 +662,11 @@ export const VideoItem = memo(function VideoItem({
       ) : null}
 
       {/* v2.1 — bottom scrim + info block (folder chip above the video name).
-          Replaces the old bare filename caption. */}
-      {!cleanMode && !hasError ? (
+          Replaces the old bare filename caption.
+          v6.10.x (V-10) — the scrim rides along with the info block: hiding
+          both name toggles used to leave a bare gradient over nothing (the
+          app-only badge alone does not justify it). */}
+      {!cleanMode && !hasError && (showFolderChip || showFilename || video.is_private === 1) ? (
         <>
           <BottomScrim />
           <VideoInfo

@@ -29,6 +29,13 @@ import { appendErrorLog } from '../ui/errorLog';
  *     registry — a batch delete once failed silently). Deleting the video
  *     now deletes that original too, in the SAME single system dialog, and
  *     the gallery part runs FIRST: a denial then deletes nothing at all.
+ *
+ *  v6.10.x (تقرير المرحلة 4، V-06) — ordering + outcome hardening:
+ *  - the DB transaction (markMissing) now runs FIRST and the private-file
+ *    unlinks AFTER it: file-system operations cannot roll back, so a failed
+ *    commit used to leave files already gone while the rows stayed alive;
+ *  - a failed transaction returns 'error' (the outcome existed but was
+ *    never produced — the UI could not tell a fault from a denial).
  */
 
 type DeleteOutcome = 'ok' | 'denied' | 'error';
@@ -109,17 +116,36 @@ export async function deleteVideosFromDevice(
   const missingIds = [...privateIds, ...galleryIds, ...leakedRowIds];
   const total = missingIds.length;
   let done = 0;
-  await db.withTransactionAsync(async () => {
-    for (const id of missingIds) {
-      const v = videos.get(id);
-      if (v && v.storage === 'private') {
-        deletePrivateFile(v.uri);
+  // v6.10.x (V-06) — DB FIRST: the missing flags are the only reversible
+  // half of the delete. If the transaction fails, NOTHING has been touched
+  // and the caller hears 'error' instead of a silent half-delete.
+  try {
+    await db.withTransactionAsync(async () => {
+      for (const id of missingIds) {
+        await videosRepo.markMissing(db, id);
+        done += 1;
+        onProgress?.(done, total);
       }
-      await videosRepo.markMissing(db, id);
-      done += 1;
-      onProgress?.(done, total);
+    });
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    appendErrorLog({
+      message: `[videoDelete] mark-missing transaction failed: ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    return 'error';
+  }
+  // ...THEN the irreversible half, one row at a time: only sandbox files of
+  // rows whose flags actually committed. deletePrivateFile swallows its own
+  // errors (logged there) — the row is already missing, so a stray file is
+  // orphaned disk space, never a lie about a live video.
+  for (const id of missingIds) {
+    const v = videos.get(id);
+    if (v && v.storage === 'private') {
+      deletePrivateFile(v.uri);
     }
-  });
+  }
   libraryStore.getState().markVideosMissing(missingIds);
   if (leakedAssetIds.length > 0 || privateIds.length > 0) {
     await removeGalleryLeaks(db, {
@@ -145,8 +171,17 @@ type DailyCleanupResult = {
 /**
  * Daily auto-delete: on the FIRST app open of each day, delete every
  * fully-watched (is_seen = 1) file from the device. Off by default and
- * gated by the explicit settings toggle; the timestamp is recorded before
- * the deletion so a denied system dialog cannot turn into a retry loop.
+ * gated by the explicit settings toggle.
+ *
+ * v6.10.x (تقرير المرحلة 4، V-06) — two hardenings:
+ * - PRIVATE rows (the hidden vault, app-only videos, private downloads) are
+ *   EXCLUDED from the silent auto-delete: only gallery files go, through
+ *   the one system dialog; a vault video is the user's explicit private
+ *   property and must never vanish without a per-file confirmation.
+ * - the day key is recorded only AFTER a settled 'ok'/'no-videos' outcome.
+ *   It used to be written up front, so a denied dialog (or a failed delete)
+ *   suppressed the cleanup for a whole day. Re-prompting on the next open
+ *   is the safer behavior (the report's accepted side effect).
  */
 export async function runDailyCleanupIfNeeded(): Promise<DailyCleanupResult> {
   const settings = useSettingsStore.getState();
@@ -162,17 +197,23 @@ export async function runDailyCleanupIfNeeded(): Promise<DailyCleanupResult> {
   if (last === today) {
     return { ran: false, deleted: 0, outcome: 'already-done' };
   }
-  await setSetting(db, SETTINGS_KEYS.lastDailyDeleteAt, today);
 
   const seenIds: string[] = [];
   for (const v of libraryStore.getState().videos.values()) {
-    if (v.is_missing === 0 && v.is_seen === 1) {
+    // v6.10.x (V-06) — gallery rows only: private storage covers the hidden
+    // vault, «خاص بالتطبيق» rows and private downloads; none of those may be
+    // silently deleted without a per-file confirmation.
+    if (v.is_missing === 0 && v.is_seen === 1 && v.storage !== 'private') {
       seenIds.push(v.id);
     }
   }
   if (seenIds.length === 0) {
+    await setSetting(db, SETTINGS_KEYS.lastDailyDeleteAt, today);
     return { ran: true, deleted: 0, outcome: 'no-videos' };
   }
   const outcome = await deleteVideosFromDevice(seenIds);
+  if (outcome === 'ok') {
+    await setSetting(db, SETTINGS_KEYS.lastDailyDeleteAt, today);
+  }
   return { ran: true, deleted: outcome === 'ok' ? seenIds.length : 0, outcome };
 }

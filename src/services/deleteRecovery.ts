@@ -1,6 +1,7 @@
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
+import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
 import { deleteFromGallery } from './privateStore';
 import { hasVideoPermission } from './permissions';
 import { appendErrorLog } from '../ui/errorLog';
@@ -89,7 +90,14 @@ export async function removePendingDeletes(ids: readonly string[]): Promise<void
 }
 
 /** Boot recovery: finish any interrupted batch. Returns how many originals
- *  were cleaned up (0 = nothing to do / denied / no permission). */
+ *  were cleaned up (0 = nothing to do / denied / no permission).
+ *
+ *  v6.10.x (تقرير المرحلة 4، V-06) — closing the bookkeeping hole: a
+ *  recovered batch used to leave its `gallery_leaks` records and any
+ *  duplicate gallery rows behind (the same cleanup videoDelete does after
+ *  a delete never ran here). Related leak assets (fingerprint matches on
+ *  the recovered rows) join the SAME system dialog, then leak records and
+ *  duplicate rows are settled together with the journal. */
 export async function recoverPendingGalleryDeletes(): Promise<number> {
   let entries: PendingGalleryDelete[];
   try {
@@ -121,8 +129,20 @@ export async function recoverPendingGalleryDeletes(): Promise<number> {
   if (!(await hasVideoPermission())) {
     return 0; // retry next boot
   }
+  // v6.10.x (V-06) — the originals about to go include any OTHER gallery
+  // copies the leak registry holds for these rows (fingerprint matches),
+  // exactly like videoDelete does for private rows being deleted.
+  const validIds = valid.map((e) => e.id);
+  const validIdSet = new Set(validIds);
+  const relatedLeakAssets: string[] = [];
+  for (const leak of await getGalleryLeaks(db)) {
+    if (validIdSet.has(leak.videoId) && !validIdSet.has(leak.assetId)) {
+      relatedLeakAssets.push(leak.assetId);
+    }
+  }
+  const deletedAssets = [...validIds, ...relatedLeakAssets];
   try {
-    await deleteFromGallery(valid.map((e) => e.id));
+    await deleteFromGallery(deletedAssets);
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
     appendErrorLog({
@@ -131,6 +151,19 @@ export async function recoverPendingGalleryDeletes(): Promise<number> {
     });
     return 0; // keep the journal — the next boot asks again
   }
-  await removePendingDeletes(valid.map((e) => e.id));
+  // v6.10.x (V-06) — duplicate gallery rows keyed by the deleted assets go
+  // missing with their originals (the duplicate-row bug's leftovers).
+  for (const assetId of deletedAssets) {
+    try {
+      const row = await videosRepo.getVideoById(db, assetId);
+      if (row && row.storage === 'gallery') {
+        await videosRepo.markMissing(db, assetId);
+      }
+    } catch {
+      /* skip unreadable rows */
+    }
+  }
+  await removeGalleryLeaks(db, { assetIds: deletedAssets, videoIds: validIds });
+  await removePendingDeletes(validIds);
   return valid.length;
 }

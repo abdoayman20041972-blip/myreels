@@ -53,7 +53,10 @@ export function VideoInfo({
   onBlockHeight,
   onChipHeight,
 }: VideoInfoProps): React.JSX.Element | null {
-  if (!showFolderChip && !showFilename) {
+  // v6.10.x (V-10) — the app-only badge keeps the block alive when both
+  // name toggles are off: the privacy chip must stay visible no matter
+  // what the display settings hide (it used to vanish with them).
+  if (!showFolderChip && !showFilename && !appOnly) {
     return null;
   }
   const showChip = showFolderChip && folderName != null;

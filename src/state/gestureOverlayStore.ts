@@ -24,6 +24,12 @@ type GestureOverlayState = {
   /** The boost rate while a press-and-hold is live (e.g. 2), else null. */
   hold: number | null;
   setHold: (rate: number | null) => void;
+  /** v6.10.x (تقرير المرحلة 4، V-05) — true while the surface that owns the
+   *  active video is zoomed past 1.01. Published by ZoomableVideo so the
+   *  feed-level power gestures (seek / hold) can refuse to start — a
+   *  zoom-pan or a two-finger pinch must never become a scrub or a boost. */
+  isZoomed: boolean;
+  setZoomed: (zoomed: boolean) => void;
 };
 
 export const useGestureOverlayStore = create<GestureOverlayState>()((set) => ({
@@ -31,4 +37,13 @@ export const useGestureOverlayStore = create<GestureOverlayState>()((set) => ({
   setSeek: (seek) => set({ seek }),
   hold: null,
   setHold: (rate) => set({ hold: rate }),
+  isZoomed: false,
+  setZoomed: (zoomed) =>
+    set((s) => {
+      // Same-value sets skip the notification (a pan updates values ~60/s).
+      if (s.isZoomed === zoomed) {
+        return s;
+      }
+      return { isZoomed: zoomed };
+    }),
 }));

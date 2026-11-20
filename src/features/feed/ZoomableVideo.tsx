@@ -4,6 +4,7 @@ import { VideoView, type VideoPlayer } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { clampTranslation, clampZoom } from '@/domain/aspectFit';
 import { useFeedStore } from '@/state/feedStore';
+import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { feedLayout } from '@/ui/theme';
 
 /**
@@ -81,9 +82,27 @@ export const ZoomableVideo = memo(function ZoomableVideo({
 
   const setScrollEnabled = useFeedStore((s) => s.setScrollEnabled);
 
+  // v6.10.x (V-05) — only the surface that PUBLISHED zoom=true may clear it:
+  // a neighbor mounting at zoom 1 (FlatList window shift, queue rebuild)
+  // must never clobber the active surface's zoomed bit.
+  const publishedZoomRef = useRef(false);
+  const publishZoom = (zoomed: boolean): void => {
+    if (zoomed) {
+      publishedZoomRef.current = true;
+      useGestureOverlayStore.getState().setZoomed(true);
+    } else if (publishedZoomRef.current) {
+      publishedZoomRef.current = false;
+      useGestureOverlayStore.getState().setZoomed(false);
+    }
+  };
+
   const applyValues = (zoom: number, x: number, y: number) => {
     animRef.current = { zoom, x, y };
-    setIsZoomed(zoom > 1.01);
+    const zoomed = zoom > 1.01;
+    setIsZoomed(zoomed);
+    // v6.10.x (V-05) — mirror the zoom bit for the feed-level power
+    // gestures: while zoomed, seek/hold refuse to start (see gestureGates).
+    publishZoom(zoomed);
     scale.setValue(zoom);
     translateX.setValue(x);
     translateY.setValue(y);
@@ -103,7 +122,9 @@ export const ZoomableVideo = memo(function ZoomableVideo({
     }
   };
 
-  // Zoom resets on video change (plan 5.11).
+  // Zoom resets on video change (plan 5.11). v6.10.x (V-05) — the reset
+  // also retracts this surface's zoomed bit in the overlay store (when it
+  // had published one), so the next video's seek/hold work immediately.
   useEffect(() => {
     applyValues(1, 0, 0);
     baseRef.current = { zoom: 1, x: 0, y: 0 };

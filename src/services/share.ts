@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
@@ -72,7 +73,15 @@ export async function shareVideoFile(
       // separator would create unintended nested dirs and an empty name
       // would throw. Display names elsewhere stay untouched.
       const copy = new File(cacheDir, `${Date.now()}-${sanitizeFilename(video.filename)}`);
-      new File(localUri).copy(copy);
+      // v6.10.x (تقرير المرحلة 4، V-11) — the new File API only speaks
+      // app-sandbox paths: a `content://` uri (the getAssetInfoAsync
+      // fallback) makes `new File(uri).copy()` throw. The legacy
+      // ContentResolver-backed copyAsync handles content uris natively.
+      if (localUri.startsWith('content://')) {
+        await LegacyFileSystem.copyAsync({ from: localUri, to: copy.uri });
+      } else {
+        new File(localUri).copy(copy);
+      }
       try {
         await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });
         return 'ok';

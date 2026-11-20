@@ -52,7 +52,17 @@ export function useWatchTracker(
       if (!isPlaying || AppState.currentState !== 'active') {
         return;
       }
-      if (!isCountableDelta(deltaMs)) {
+      // v6.10.x (تقرير المرحلة 4، V-09) — at 3x/4x (hold boost stacked on a
+      // 1.5x/2x base rate) a 0.5 s tick advances 1.5–2.0 s of media time.
+      // Normalizing the delta by the playback rate keeps the SAME 1.5 s
+      // ceiling separating natural playback from seeks, while the FULL media
+      // delta still counts as watch time (the seen threshold is duration-
+      // based, and the user did consume that content).
+      const rate = Math.max(
+        1,
+        Number.isFinite(player.playbackRate) ? player.playbackRate : 1,
+      );
+      if (!isCountableDelta(deltaMs / rate)) {
         return;
       }
       accumulatedRef.current += deltaMs;

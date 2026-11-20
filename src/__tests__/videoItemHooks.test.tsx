@@ -1,7 +1,9 @@
-import { render } from '@testing-library/react-native';
+import { render, act } from '@testing-library/react-native';
+import { Text } from 'react-native';
 import { VideoItem } from '../features/feed/VideoItem';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { useSettingsStore } from '../state/settingsStore';
 import type { VideoRow } from '../data/types';
 import type { VideoPlayer } from 'expo-video';
 
@@ -21,31 +23,65 @@ import type { VideoPlayer } from 'expo-video';
  * read it imperatively inside the effect.
  */
 
-function mockFakePlayer(): VideoPlayer {
-  return {
-    loop: false,
-    muted: false,
-    preservesPitch: true,
-    timeUpdateEventInterval: 0,
-    playbackRate: 1,
-    currentTime: 0,
-    duration: 60,
-    playing: false,
-    videoTrack: null,
-    play: jest.fn(),
-    pause: jest.fn(),
-    release: jest.fn(),
-    addListener: jest.fn(() => ({ remove: jest.fn() })),
-    removeListener: jest.fn(),
-  } as unknown as VideoPlayer;
+type Listener = (event: unknown) => void;
+
+/** v6.10.x — a CAPTURING fake player: the V-03/V-08 tests must drive the
+ * same statusChange/timeUpdate listeners the real player wires. */
+class FakeVideoPlayer {
+  listeners = new Map<string, Listener[]>();
+  loop = false;
+  muted = false;
+  preservesPitch = true;
+  timeUpdateEventInterval = 0;
+  playbackRate = 1;
+  currentTime = 0;
+  duration = 60;
+  playing = false;
+  videoTrack: unknown = null;
+  play = jest.fn(async () => {});
+  pause = jest.fn();
+  release = jest.fn();
+  addListener(event: string, cb: Listener): { remove: () => void } {
+    const arr = this.listeners.get(event) ?? [];
+    arr.push(cb);
+    this.listeners.set(event, arr);
+    return {
+      remove: () => {
+        const a = this.listeners.get(event) ?? [];
+        const i = a.indexOf(cb);
+        if (i >= 0) {
+          a.splice(i, 1);
+        }
+      },
+    };
+  }
+  removeListener = jest.fn();
+  emit(event: string, payload: unknown): void {
+    for (const cb of [...(this.listeners.get(event) ?? [])]) {
+      cb(payload);
+    }
+  }
+  asPlayer(): VideoPlayer {
+    return this as unknown as VideoPlayer;
+  }
 }
+
+let mockPlayer: FakeVideoPlayer;
+/** v6.10.x (V-03) — the props VideoItem hands to ZoomableVideo. */
+let zoomableProps: Record<string, unknown> | null = null;
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
 }));
 
 jest.mock('expo-video', () => ({
-  useVideoPlayer: (_source: unknown, _setup: unknown) => mockFakePlayer(),
+  useVideoPlayer: (_source: unknown, setup: (p: unknown) => void) => {
+    if (setup) {
+      setup(mockPlayer);
+    }
+    return mockPlayer;
+  },
+  isPictureInPictureSupported: () => false,
 }));
 
 jest.mock('expo-keep-awake', () => ({
@@ -53,7 +89,12 @@ jest.mock('expo-keep-awake', () => ({
   deactivateKeepAwake: jest.fn(),
 }));
 
-jest.mock('../features/feed/ZoomableVideo', () => ({ ZoomableVideo: () => null }));
+jest.mock('../features/feed/ZoomableVideo', () => ({
+  ZoomableVideo: (props: Record<string, unknown>) => {
+    zoomableProps = props;
+    return null;
+  },
+}));
 jest.mock('../features/feed/TopBar', () => ({ TopBar: () => null }));
 jest.mock('../features/feed/SideActions', () => ({ SideActions: () => null }));
 jest.mock('../features/feed/VideoInfo', () => ({ VideoInfo: () => null }));
@@ -61,7 +102,14 @@ jest.mock('../features/feed/ProgressBar', () => ({ ProgressBar: () => null }));
 jest.mock('../features/feed/ErrorCard', () => ({ ErrorCard: () => null }));
 jest.mock('../features/feed/useWatchTracker', () => ({ useWatchTracker: () => {} }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
-jest.mock('../ui/Scrim', () => ({ BottomScrim: () => null, TopScrim: () => null }));
+// v6.10.x (V-10) — text markers so the tests can see which scrims render.
+jest.mock('../ui/Scrim', () => {
+  const RN = jest.requireActual('react-native');
+  return {
+    BottomScrim: () => <RN.Text>bottom-scrim-marker</RN.Text>,
+    TopScrim: () => <RN.Text>top-scrim-marker</RN.Text>,
+  };
+});
 jest.mock('../ui/haptics', () => ({
   hapticLight: jest.fn(),
   hapticSelect: jest.fn(),
@@ -111,6 +159,20 @@ function setLibraryVideos(videos: VideoRow[]): void {
     syncProgress: null,
   });
 }
+
+beforeEach(() => {
+  mockPlayer = new FakeVideoPlayer();
+  zoomableProps = null;
+  useSettingsStore.setState({
+    hydrated: true,
+    muted: false,
+    pipEnabled: true,
+    autoScrollEnabled: false,
+    showFolderChip: true,
+    showFilename: true,
+    defaultSpeed: 1,
+  } as Partial<ReturnType<typeof useSettingsStore.getState>>);
+});
 
 async function renderInactiveItem(index = 1) {
   // A real per-screen store, frozen as a stuck gesture would leave it.
@@ -170,6 +232,172 @@ describe('VideoItem deactivation effect (v3.4 Invalid-hook-call regression)', ()
     );
     // Active items never run the deactivation branch.
     expect(store.getState().scrollEnabled).toBe(false);
+    await utils.unmount();
+  });
+});
+
+describe('VideoItem PiP gating (V-03 — screenFocused guard)', () => {
+  it('arms allowsPiP only while the screen is focused, even for the active item', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    const store = createFeedStore();
+    store.getState().setScreenFocused(true);
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    // Focused + active + enabled + unlocked -> armed.
+    expect(zoomableProps?.allowsPiP).toBe(true);
+
+    // The home-tab feed stays MOUNTED behind Folders/Settings: the store's
+    // screenFocused flips false, and PiP must disarm even though isActive
+    // is still true (the Android 12+ auto-enter bug the report describes).
+    await act(async () => {
+      store.getState().setScreenFocused(false);
+    });
+    expect(zoomableProps?.allowsPiP).toBe(false);
+
+    await act(async () => {
+      store.getState().setScreenFocused(true);
+    });
+    expect(zoomableProps?.allowsPiP).toBe(true);
+    await utils.unmount();
+  });
+
+  it('never arms PiP for an inactive item, focused screen or not', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    const store = createFeedStore();
+    store.getState().setScreenFocused(true);
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={false}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    expect(zoomableProps?.allowsPiP).toBe(false);
+    await utils.unmount();
+  });
+});
+
+describe('VideoItem auto-advance gating (V-08 — recycled-cell stale ticks)', () => {
+  it('ignores an end-of-playback timeUpdate that lands BEFORE readyToPlay of the new source', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ autoScrollEnabled: true });
+    const store = createFeedStore();
+    const onSkip = jest.fn();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={onSkip}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+
+    // The recycled-cell race: the OLD source's final tick (within the
+    // advance tolerance of the duration) arrives before the NEW source
+    // fires readyToPlay. The skip must NOT fire.
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.6 }); // >= 60 - 0.55
+    });
+    expect(onSkip).not.toHaveBeenCalled();
+
+    // Once the new source is actually ready, the same tick advances once.
+    await act(async () => {
+      mockPlayer.emit('statusChange', { status: 'readyToPlay' });
+    });
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.6 });
+    });
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    await utils.unmount();
+  });
+});
+
+describe('VideoItem scrim gating (V-10 — no bare gradient)', () => {
+  it('hides the bottom scrim when every info element is disabled', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ showFolderChip: false, showFilename: false });
+    const store = createFeedStore();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={false}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    expect(utils.queryByText('bottom-scrim-marker')).toBeNull();
+    await utils.unmount();
+  });
+
+  it('keeps the bottom scrim (and the app-only badge) for a private video with both toggles off', async () => {
+    setLibraryVideos([
+      makeVideo('v1', { storage: 'private' as const, is_private: 1, is_hidden: 0 }),
+    ]);
+    useSettingsStore.setState({ showFolderChip: false, showFilename: false });
+    const store = createFeedStore();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={false}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    // The privacy badge keeps the info block (and its scrim) alive.
+    expect(utils.queryByText('bottom-scrim-marker')).not.toBeNull();
+    await utils.unmount();
+  });
+
+  it('shows the bottom scrim when the filename is on', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ showFolderChip: false, showFilename: true });
+    const store = createFeedStore();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={false}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    expect(utils.queryByText('bottom-scrim-marker')).not.toBeNull();
     await utils.unmount();
   });
 });

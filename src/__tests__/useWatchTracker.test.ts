@@ -51,6 +51,8 @@ class FakePlayer {
   listeners = new Map<string, Listener[]>();
   currentTime = 0;
   playing = false;
+  /** v6.10.x (V-09) — the live playback rate the tracker normalizes by. */
+  playbackRate = 1;
 
   addListener(event: string, cb: Listener): { remove: () => void } {
     const arr = this.listeners.get(event) ?? [];
@@ -221,5 +223,63 @@ describe('useWatchTracker delta filtering', () => {
     });
     await rendered.unmount();
     expect(addWatchTime).not.toHaveBeenCalled();
+  });
+});
+
+describe('useWatchTracker rate compensation (V-09 — hold-boost 3x/4x)', () => {
+  it('counts 2.0 s media deltas at 4x (2000/4 = 500 <= 1500 ceiling) and adds the FULL media time', async () => {
+    const player = new FakePlayer();
+    player.playing = true;
+    player.playbackRate = 4; // 2x base + hold boost
+    const { rendered } = await setup(true, player);
+
+    await act(async () => {
+      // At 4x a 0.5 s wall tick advances 2.0 s of media time: the raw delta
+      // (2000) used to be rejected as a seek, so NOTHING ever counted and a
+      // fully-watched video stayed is_seen = 0.
+      player.emit('timeUpdate', { currentTime: 2.0 }); // +2000 media ms
+      player.emit('timeUpdate', { currentTime: 4.0 }); // +2000
+      player.emit('timeUpdate', { currentTime: 6.0 }); // +2000
+    });
+    await act(async () => {
+      player.emit('playingChange', { isPlaying: false }); // flush
+    });
+    // The full media time counts (duration-based seen threshold).
+    expect(addWatchTime).toHaveBeenCalledWith('v1', 6000);
+    await rendered.unmount();
+  });
+
+  it('still rejects REAL seeks while boosted (a 10 s jump at 4x = 2.5 s normalized > ceiling)', async () => {
+    const player = new FakePlayer();
+    player.playing = true;
+    player.playbackRate = 4;
+    const { rendered } = await setup(true, player);
+
+    await act(async () => {
+      player.emit('timeUpdate', { currentTime: 0.5 }); // +500 -> counts
+      player.emit('timeUpdate', { currentTime: 10.5 }); // +10000 -> seek, skipped
+    });
+    await act(async () => {
+      player.emit('playingChange', { isPlaying: false }); // flush
+    });
+    expect(addWatchTime).toHaveBeenCalledWith('v1', 500);
+    await rendered.unmount();
+  });
+
+  it('treats a missing playbackRate as 1x (defensive: pre-SDK players / stubs)', async () => {
+    const player = new FakePlayer();
+    player.playing = true;
+    (player as unknown as { playbackRate?: number }).playbackRate = undefined;
+    const { rendered } = await setup(true, player);
+
+    await act(async () => {
+      player.emit('timeUpdate', { currentTime: 0.5 }); // +500 at 1x -> counts
+      player.emit('timeUpdate', { currentTime: 2.5 }); // +2000 at 1x -> seek, skipped
+    });
+    await act(async () => {
+      player.emit('playingChange', { isPlaying: false });
+    });
+    expect(addWatchTime).toHaveBeenCalledWith('v1', 500);
+    await rendered.unmount();
   });
 });

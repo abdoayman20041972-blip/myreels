@@ -2,6 +2,7 @@ import {
   formatDateArabic,
   formatDateTimeArabic,
   normalizeEpochMs,
+  videoDisplayDate,
 } from '@/domain/timestamp';
 
 /**
@@ -77,5 +78,42 @@ describe('formatDateTimeArabic', () => {
   it('returns a dash for unusable values', () => {
     expect(formatDateTimeArabic(0)).toBe('-');
     expect(formatDateTimeArabic(Number.NaN)).toBe('-');
+  });
+});
+
+describe('videoDisplayDate (V-02 — the Info-sheet date fallback chain)', () => {
+  const ms = new Date(2026, 10, 17, 13, 51).getTime(); // 2026/11/17
+
+  it('uses file_created_at when it holds a real value', () => {
+    expect(
+      videoDisplayDate({ file_created_at: ms, file_modified_at: null, added_to_library_at: ms + 5 }),
+    ).toBe('2026/11/17');
+  });
+
+  it('falls back to file_modified_at, then added_to_library_at, when created is 0', () => {
+    // The report's reproduction: downloaded/private rows store
+    // file_created_at = 0 and used to render a lone "-".
+    expect(
+      videoDisplayDate({ file_created_at: 0, file_modified_at: ms, added_to_library_at: ms + 5 }),
+    ).toBe('2026/11/17');
+    expect(
+      videoDisplayDate({ file_created_at: 0, file_modified_at: null, added_to_library_at: ms }),
+    ).toBe('2026/11/17');
+  });
+
+  it('still renders a dash when every field is empty', () => {
+    expect(
+      videoDisplayDate({ file_created_at: 0, file_modified_at: null, added_to_library_at: 0 }),
+    ).toBe('-');
+  });
+
+  it('normalizes second-epoch fallbacks too (legacy rows)', () => {
+    expect(
+      videoDisplayDate({
+        file_created_at: 0,
+        file_modified_at: Math.round(ms / 1000), // seconds
+        added_to_library_at: 0,
+      }),
+    ).toBe('2026/11/17');
   });
 });

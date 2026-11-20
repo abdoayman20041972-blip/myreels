@@ -29,6 +29,18 @@ import { hapticLight } from '@/ui/haptics';
  * the rail stops reaching toward mid-screen; (2) every circle gains a
  * hairline border (matching the TopBar chips), so the glyphs read as framed
  * BUTTONS instead of blending into bright footage like watermarks.
+ *
+ * v6.10.x (تقرير المرحلة 4، V-01) — LABEL + BADGE SURVIVAL:
+ * - the comment count badge moved OUT of the clipped circle into a
+ *   `circleWrap` sleeve — the circle's `overflow: 'hidden'` used to cut the
+ *   badge's outer edge (the "99+" pill lost its rim on the far side);
+ * - labels cap font scaling at 1.1× and drop to 10px in the six-button
+ *   variant, so an Android fontScale of 1.3 no longer clips
+ *   «ملء الشاشة» into "- الشاشة";
+ * - the whole rail compacts (44→40dp circles, 23dp glyphs) when the
+ *   fullscreen button is mounted, keeping the six-button column below the
+ *   horizontal video's mid-screen band. The Pressable keeps its 48dp
+ *   minHeight, so the touch targets never shrink.
  */
 type SideActionsProps = {
   liked: boolean;
@@ -51,6 +63,7 @@ function ActionButton({
   onPress,
   a11yLabel,
   flipX,
+  compact = false,
 }: {
   icon: IconName;
   label: string | null;
@@ -58,6 +71,8 @@ function ActionButton({
   a11yLabel: string;
   /** v6.8.2 — mirrors directional glyphs (share) under RTL. */
   flipX?: boolean;
+  /** v6.10.x (V-01) — the six-button (fullscreen) variant's compact circle. */
+  compact?: boolean;
 }): React.JSX.Element {
   return (
     <Pressable
@@ -66,11 +81,11 @@ function ActionButton({
       accessibilityRole="button"
       accessibilityLabel={a11yLabel}
     >
-      <View style={styles.circle}>
-        <Icon name={icon} size={26} flipX={flipX} />
+      <View style={[styles.circle, compact && styles.circleCompact]}>
+        <Icon name={icon} size={compact ? 23 : 26} flipX={flipX} />
       </View>
       {label ? (
-        <Text numberOfLines={1} style={styles.label}>{label}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>{label}</Text>
       ) : null}
     </Pressable>
   );
@@ -92,7 +107,11 @@ export function SideActions({
   const scale = useRef(new Animated.Value(1)).current;
   // v6.8 — the 6-button variant (fullscreen mounted for landscape videos)
   // tightens its rhythm so the column never stretches toward mid-screen.
-  const columnGap = onFullscreen ? 8 : 14;
+  // v6.10.x (V-01) — it also compacts every circle (44→40dp) so the tall
+  // rail stays clear of a landscape video's mid-screen band.
+  const compact = onFullscreen != null;
+  const columnGap = compact ? 8 : 14;
+  const glyphSize = compact ? 23 : 26;
 
   useEffect(() => {
     Animated.sequence([
@@ -114,16 +133,22 @@ export function SideActions({
         accessibilityRole="button"
         accessibilityLabel={liked ? strings.a11yUnlikeButton : strings.a11yLikeButton}
       >
-        <View style={styles.circle}>
-          <Animated.View style={{ transform: [{ scale }] }}>
-            <Icon
-              name={liked ? 'heart' : 'heart-outline'}
-              size={26}
-              color={liked ? accent : colors.text}
-            />
-          </Animated.View>
+        <View style={styles.circleWrap}>
+          <View style={[styles.circle, compact && styles.circleCompact]}>
+            <Animated.View style={{ transform: [{ scale }] }}>
+              <Icon
+                name={liked ? 'heart' : 'heart-outline'}
+                size={glyphSize}
+                color={liked ? accent : colors.text}
+              />
+            </Animated.View>
+          </View>
         </View>
-        {showLabels ? <Text numberOfLines={1} style={styles.label}>{likeLabel}</Text> : null}
+        {showLabels ? (
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>
+            {likeLabel}
+          </Text>
+        ) : null}
       </Pressable>
 
       <Pressable
@@ -132,16 +157,24 @@ export function SideActions({
         accessibilityRole="button"
         accessibilityLabel={strings.a11yCommentsButton}
       >
-        <View style={styles.circle}>
-          <Icon name="chatbubble-outline" size={26} />
+        {/* v6.10.x (V-01) — the badge sits on the WRAP, not inside the
+            circle: the circle's overflow:hidden clipped its outer rim. */}
+        <View style={styles.circleWrap}>
+          <View style={[styles.circle, compact && styles.circleCompact]}>
+            <Icon name="chatbubble-outline" size={glyphSize} />
+          </View>
           {commentCount > 0 ? (
             <View style={[styles.countBadge, { backgroundColor: accent }]}>
-              <Text style={styles.countText}>{commentCount > 99 ? '99+' : commentCount}</Text>
+              <Text allowFontScaling={false} style={styles.countText}>
+                {commentCount > 99 ? '99+' : commentCount}
+              </Text>
             </View>
           ) : null}
         </View>
         {showLabels ? (
-          <Text numberOfLines={1} style={styles.label}>{strings.actionComments}</Text>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>
+            {strings.actionComments}
+          </Text>
         ) : null}
       </Pressable>
 
@@ -151,6 +184,7 @@ export function SideActions({
         onPress={onShare}
         a11yLabel={strings.a11yShareButton}
         flipX
+        compact={compact}
       />
 
       {onFullscreen ? (
@@ -159,6 +193,7 @@ export function SideActions({
           label={showLabels ? strings.actionFullscreen : null}
           onPress={onFullscreen}
           a11yLabel={strings.a11yFullscreenButton}
+          compact
         />
       ) : null}
 
@@ -167,6 +202,7 @@ export function SideActions({
         label={showLabels ? strings.actionCleanMode : null}
         onPress={onCleanMode}
         a11yLabel={strings.a11yCleanModeButton}
+        compact={compact}
       />
 
       <ActionButton
@@ -174,6 +210,7 @@ export function SideActions({
         label={showLabels ? strings.actionMore : null}
         onPress={onMore}
         a11yLabel={strings.a11yMoreButton}
+        compact={compact}
       />
     </View>
   );
@@ -189,7 +226,12 @@ const styles = StyleSheet.create({
   },
   action: {
     alignItems: 'center',
-    minHeight: 48, // whole item is the touch target
+    minHeight: 48, // whole item is the touch target — survives the compact circle
+  },
+  /** v6.10.x (V-01) — an UNclipped sleeve the badge can overflow safely. */
+  circleWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   circle: {
     width: 44,
@@ -205,6 +247,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  /** v6.10.x (V-01) — the six-button variant's compact circle (40dp): the
+   *  tall rail stays below a landscape video's mid-screen band. */
+  circleCompact: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   label: {
     color: colors.text,

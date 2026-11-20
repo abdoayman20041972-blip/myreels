@@ -7,7 +7,7 @@ import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { formatClock } from '@/domain/seekGestures';
-import { formatDateArabic } from '@/domain/timestamp';
+import { videoDisplayDate } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 
 /**
@@ -251,22 +251,36 @@ export function MoreSheet({
           <InfoRow
             label={strings.infoResolution}
             value={video.width && video.height ? `${video.width} × ${video.height}` : '-'}
+            ltr
           />
           {/* v6.5.2 — normalized epoch + fixed "2026/11/17" format: the raw
               value used to hit `new Date()` as seconds-or-double-ms and render
-              a corrupted far-future year. */}
-          <InfoRow label={strings.infoDate} value={formatDateArabic(video.file_created_at)} />
+              a corrupted far-future year.
+              v6.10.x (V-02) — the fallback chain: downloaded/private rows with
+              `file_created_at = 0` used to render a lone "-" while the row
+              still carried a sane modified/added date. */}
+          <InfoRow label={strings.infoDate} value={videoDisplayDate(video)} ltr />
         </View>
       ) : null}
     </Sheet>
   );
 }
 
-function InfoRow({ label, value }: { label: string; value: string }): React.JSX.Element {
+function InfoRow({
+  label,
+  value,
+  ltr = false,
+}: {
+  label: string;
+  value: string;
+  /** v6.10.x (V-02) — digits/slashes/× must keep their LEFT-to-right order
+   *  under the RTL locale, or "2026/11/17" renders mirrored. */
+  ltr?: boolean;
+}): React.JSX.Element {
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue} numberOfLines={1}>
+      <Text style={[styles.infoValue, ltr && styles.infoValueLtr]} numberOfLines={1}>
         {value}
       </Text>
     </View>
@@ -334,6 +348,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     flexShrink: 1,
+  },
+  /** v6.10.x (V-02) — pinned LTR for numeric values (dates, resolutions). */
+  infoValueLtr: {
+    direction: 'ltr',
   },
   /** v6.1 — the inline rename row. */
   renameBox: {

@@ -53,6 +53,24 @@ export function formatDateArabic(value: number): string {
 }
 
 /**
+ * v6.10.x (تقرير المرحلة 4، V-02) — the date a video row can actually SHOW.
+ *
+ * Many providers (and every private/imported row without a probed
+ * DATE_TAKEN) store `file_created_at = 0`, while the row still carries a
+ * sane `file_modified_at` and always an `added_to_library_at`. Rendering
+ * the bare `file_created_at` then produced a lone "-" in the Info sheet.
+ * The fallback chain keeps the first field that actually holds a value.
+ */
+export function videoDisplayDate(video: {
+  file_created_at: number;
+  file_modified_at: number | null;
+  added_to_library_at: number;
+}): string {
+  const value = video.file_created_at || video.file_modified_at || video.added_to_library_at;
+  return formatDateArabic(value ?? 0);
+}
+
+/**
  * "2026/11/17 — 1:51 م" — date, an em-dash separator, then 12-hour time
  * with ص/م. Replaces `toLocaleString('ar')`, whose output glues the time
  * straight onto the date with no separator.

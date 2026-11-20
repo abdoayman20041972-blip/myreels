@@ -306,3 +306,30 @@ Verification: `npm run typecheck` 0 errors · `npm run lint` 0 errors /
 82 warnings (baseline 80; +2 = the P0-2 reset effects, the same
 "setState-in-effect" class MoreSheet/CommentsSheet already carry) ·
 `npx jest --ci` **73 suites / 742 tests, all green**. No build was run.
+
+## Phase-4 fix round (`تقرير مراجعة المرحلة الرابعة — التغذية والتشغيل والإيماءات`, V-01..V-11)
+
+Source: the user-uploaded Phase-4 audit of v6.10.1 (feed, player, gestures —
+5 high / 4 medium / 2 low). Every item was re-verified against the live
+`main` branch state (v6.10.1 + phases 1–2 + deep-audit + phase-5 fixes)
+before touching code; batches follow the report's own 1→2→3 order.
+
+| Item | Verdict on this branch | Action |
+| --- | --- | --- |
+| V-01 side-rail labels/badge clipped, 6-button rail over landscape video | REAL (rotation sub-item NOT APPLICABLE: neither VideoRow nor expo-video's VideoTrack carries rotation metadata — MediaStore width/height are already display-corrected) | badge moved out of the `overflow:hidden` circle into a `circleWrap` sleeve; `maxFontSizeMultiplier={1.1}` on labels, `allowFontScaling={false}` on the badge count; compact 40dp circles + 23dp glyphs + 10px labels in the 6-button variant (48dp touch targets kept) |
+| V-02 Info date renders "-" when `file_created_at` is 0 | REAL | domain `videoDisplayDate()` fallback chain (`file_created_at → file_modified_at → added_to_library_at`) + `direction:'ltr'` on date/resolution values |
+| V-03 PiP auto-enters from behind Folders/Settings tabs (Android 12+) | REAL | `allowsPiP` now requires the per-screen `screenFocused` flag |
+| V-04 previous video plays audibly behind EndOfFeedCard after deleting the last item | REAL | FeedList queue-shrink effect re-syncs `scrollToOffset` to the clamped activeIndex (`animated:false`) |
+| V-05 zoom-pan/pinch fires the seek scrub or the boost | REAL | `isZoomed` bit in gestureOverlayStore (published by ZoomableVideo through a publish-owner guard so neighbors can't clobber it); `seek.maxPointers(1)`; pure gates `canBeginSeekDrag`/`canBeginHoldBoost` in domain/gestureGates |
+| V-06 recovery/delete bookkeeping holes | REAL ×3 | `deleteVideosFromDevice`: DB transaction FIRST, private unlinks after, failed tx → `'error'`; `runDailyCleanupIfNeeded`: private rows excluded from the silent sweep, day key recorded only on settled ok/no-videos; `recoverPendingGalleryDeletes`: related leak assets join the same system dialog, then `markMissing` for duplicate gallery rows + `removeGalleryLeaks` + journal clear |
+| V-07 edge-drag races | PARTLY PRE-FIXED (the 0.5 slam and the once-per-session buzz were the deep audit's P0-3/P1-3 — kept and now regression-tested); the REMAINING parts were real | monotonic `edgeSeqRef` cancels stale base reads (late resolutions, post-finalize); the `[activeIndex]` reset effect now also clears the edge mode/base/fill/overlay (its deps dropped the shared values — they are write-only boxes, and the jest reanimated stub re-identifies them per render) |
+| V-08 registry hole + false auto-advance on recycled cells | REAL ×2 | identity-guarded unregister (`removePlayerIfCurrent` in domain/playerRegistry, `expected` rides the cleanup); `timeUpdate` advance gated on `readyRef` (stale end-of-playback ticks from the old source can't skip the new video) |
+| V-09 watch time never counts at 3x/4x hold-boost | REAL | delta normalized by `player.playbackRate` for the 1.5s seek ceiling; full media delta still accumulates |
+| V-10 bare bottom scrim + rename-original refusal | rename half ALREADY the deep audit's P1-4; scrim half REAL | scrim renders only with actual info content (`showFolderChip \|\| showFilename \|\| is_private`); `VideoInfo` keeps the block alive for the app-only badge alone |
+| V-11 RefreshControl / gesture toggles / content:// share | mixed: RefreshControl = device-verification only (left as is); gesture toggles = NOT APPLICABLE (verified: `settingsStore` has only `edgeGesturesEnabled` and it IS wired; the other four rows in «الإيماءات» are the S-08 cheatsheet, not switches); content:// share REAL | `content://` cache copies route through the legacy `copyAsync` (the new File API only speaks sandbox paths) |
+
+Verification: `npm run typecheck` 0 errors · `npm run lint` 0 errors /
+89 warnings (baseline 91 — net −2) · `npm test` **80 suites / 788 tests,
+all green** (+7 suites / +46 tests: feedListScrollSync, videoDelete,
+deleteRecovery, share, plus extended timestamp/useWatchTracker/
+videoItemHooks/powerGestures). No build was run.

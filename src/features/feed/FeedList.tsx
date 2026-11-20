@@ -45,7 +45,12 @@ type FeedListProps = {
   onBack: (() => void) | null;
   /** Screen-local player registry (sheet pause/resume + focus pause/resume). */
   players: PlayerRegistry;
-  registerPlayer: (index: number, player: VideoPlayer | null) => void;
+  /** v6.10.x (V-08) — identity-guarded unregister (see VideoItem). */
+  registerPlayer: (
+    index: number,
+    player: VideoPlayer | null,
+    expected?: VideoPlayer | null,
+  ) => void;
   /** v6.0 — pull-to-refresh state + handler (library rescan + queue rebuild). */
   refreshing: boolean;
   onRefresh: () => void;
@@ -82,6 +87,23 @@ export function FeedList({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
+
+  // v6.10.x (V-04) — queue-shrink scroll sync: deleting or hiding the LAST
+  // item slides the END_SENTINEL into the current offset while
+  // removeFromQueue pulls activeIndex back — without this re-sync the pager
+  // kept showing the EndOfFeedCard while the PREVIOUS video played audibly
+  // behind it. animated:false both avoids a visible flash (mid-list deletes
+  // land on the same offset anyway) and skips onMomentumScrollEnd noise.
+  const prevQueueLenRef = useRef(queue.length);
+  useEffect(() => {
+    const prevLen = prevQueueLenRef.current;
+    prevQueueLenRef.current = queue.length;
+    if (itemHeight > 0 && queue.length > 0 && queue.length < prevLen) {
+      const target = store.getState().activeIndex;
+      listRef.current?.scrollToOffset({ offset: target * itemHeight, animated: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue.length]);
 
   const data = useMemo(() => (queue.length > 0 ? [...queue, END_SENTINEL] : []), [queue]);
 
@@ -168,6 +190,7 @@ export function FeedList({
   return (
     <View
       style={{ flex: 1 }}
+      testID="feed-list-root"
       onLayout={(e) => {
         const h = e.nativeEvent.layout.height;
         if (h > 0 && h !== itemHeight) {

@@ -31,6 +31,7 @@ import {
 } from '@/domain/pip';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
+import { removePlayerIfCurrent } from '@/domain/playerRegistry';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, colors } from '@/ui/theme';
@@ -110,11 +111,15 @@ function FeedScreenInner({
   // it; a dismissal (X) consumes it silently on the next 'active'.
   const pipStopRef = useRef<{ at: number; wasPlaying: boolean } | null>(null);
   const registerPlayer = useCallback(
-    (index: number, player: VideoPlayer | null) => {
+    (index: number, player: VideoPlayer | null, expected?: VideoPlayer | null) => {
       if (player) {
         playersRef.current.set(index, player);
       } else {
-        playersRef.current.delete(index);
+        // v6.10.x (V-08) — identity-guarded unregister: a recycled cell may
+        // have re-registered a NEW player under this index before the
+        // outgoing cell's cleanup ran; deleting unconditionally killed the
+        // live player (dead seek/boost gestures, unstoppable audio).
+        removePlayerIfCurrent(playersRef.current, index, expected);
       }
     },
     [],

@@ -1,9 +1,15 @@
-import { render } from '@testing-library/react-native';
+import { render, act, cleanup } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
+import { VolumeManager } from 'react-native-volume-manager';
 import { PowerGestureLayer } from '../features/feed/PowerGestureLayer';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
 import { useGestureOverlayStore } from '../state/gestureOverlayStore';
+import {
+  canBeginHoldBoost,
+  canBeginSeekDrag,
+  isCurrentEdgeRead,
+} from '../domain/gestureGates';
 import type { VideoPlayer } from 'expo-video';
 
 /**
@@ -76,18 +82,55 @@ function asComposed(g: unknown): ComposedLike {
   return g as ComposedLike;
 }
 
+/** The edge pan = Simultaneous(Exclusive(edge, seek), hold).gestures[0][0]. */
+function edgeGestureOf(): { handlers: Record<string, (event?: unknown) => void> } {
+  const sim = asComposed(capturedGesture);
+  const [drags] = sim.gestures as unknown[];
+  const [edge] = asComposed(drags).gestures as unknown[];
+  return edge as unknown as { handlers: Record<string, (event?: unknown) => void> };
+}
+
 async function renderLayer() {
   const store = createFeedStore();
   const players = new Map<number, VideoPlayer>([[0, mockPlayer()]]);
   const edgeRef = { current: undefined as GestureType | undefined };
-  await render(
+  const utils = await render(
     <FeedStoreContext.Provider value={store}>
       <PowerGestureLayer players={players} edgeRef={edgeRef}>
         <Text>feed</Text>
       </PowerGestureLayer>
     </FeedStoreContext.Provider>,
   );
-  return { store, players, edgeRef };
+  return { store, players, edgeRef, utils };
+}
+
+/** Lay the layer out (the edge zones need a real width) and drive a VOLUME
+ *  edge drag through the REAL worklet path: touchesDown in the right-edge
+ *  zone → a 20 dp downward move (activates) → onStart/onUpdate/onFinalize. */
+async function beginVolumeEdgeDrag(utils: Awaited<ReturnType<typeof render>>) {
+  const root = utils.getByTestId('power-gesture-root');
+  await act(async () => {
+    root.props.onLayout({ nativeEvent: { layout: { width: 360, height: 640 } } });
+  });
+  const edge = edgeGestureOf();
+  const stateManager = { fail: jest.fn(), activate: jest.fn() };
+  const fire = (name: string, event?: unknown): void => {
+    // The worklet callbacks formally take (event, stateManager); the touch
+    // handlers need both, the phase handlers ignore them.
+    (edge.handlers[name] as unknown as (...args: unknown[]) => void)?.(
+      event,
+      stateManager,
+    );
+  };
+  await act(async () => {
+    fire('onTouchesDown', { allTouches: [{ x: 355, y: 300 }] });
+    fire('onTouchesMove', { allTouches: [{ x: 355, y: 280 }] });
+  });
+  expect(stateManager.activate).toHaveBeenCalled();
+  await act(async () => {
+    fire('onStart');
+  });
+  return edge;
 }
 
 describe('PowerGestureLayer composition (v3.6 gesture fix)', () => {
@@ -159,5 +202,219 @@ describe('PowerGestureLayer composition (v3.6 gesture fix)', () => {
     expect(useGestureOverlayStore.getState().hold).toBe(2);
     s.setHold(null);
     expect(useGestureOverlayStore.getState().hold).toBeNull();
+  });
+});
+
+/**
+ * v6.10.x (تقرير المرحلة 4، V-05) — the zoom gate: while the active surface
+ * is zoomed, a horizontal drag pans the frame and a two-finger touch is a
+ * pinch; NEITHER may become a seek scrub or a hold-to-boost.
+ */
+describe('zoom gate (V-05 — seek/hold refuse to start while zoomed)', () => {
+  /** The seek pan = Simultaneous(Exclusive(edge, seek), hold).gestures[0][1]. */
+  function seekGestureOf(): { config: { maxPointers?: number }; handlers: Record<string, () => void> } {
+    const sim = asComposed(capturedGesture);
+    const [drags] = sim.gestures as unknown[];
+    const [, seek] = asComposed(drags).gestures as unknown[];
+    return seek as unknown as {
+      config: { maxPointers?: number };
+      handlers: Record<string, () => void>;
+    };
+  }
+
+  function holdGestureOf(): { handlers: Record<string, () => void> } {
+    const sim = asComposed(capturedGesture);
+    const [, hold] = sim.gestures as unknown[];
+    return hold as unknown as { handlers: Record<string, () => void> };
+  }
+
+  it('the seek pan caps at ONE pointer (a second finger is a pinch, not a scrub)', async () => {
+    await renderLayer();
+    expect(seekGestureOf().config.maxPointers).toBe(1);
+  });
+
+  it('a zoomed surface blocks the seek start — and un-zooming re-enables it', async () => {
+    const { players } = await renderLayer();
+    const player = players.get(0) as unknown as {
+      duration: number;
+      currentTime: number;
+      playing: boolean;
+      pause: jest.Mock;
+    };
+    player.duration = 60;
+    player.currentTime = 10;
+    player.playing = true;
+    const seek = seekGestureOf();
+
+    useGestureOverlayStore.getState().setZoomed(true);
+    await act(async () => {
+      seek.handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().seek).toBeNull();
+    expect(player.pause).not.toHaveBeenCalled();
+
+    useGestureOverlayStore.getState().setZoomed(false);
+    await act(async () => {
+      seek.handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().seek).not.toBeNull();
+    expect(player.pause).toHaveBeenCalled();
+    // Clean the drag up so later assertions start from a blank slate.
+    await act(async () => {
+      seek.handlers.onFinalize?.();
+    });
+    expect(useGestureOverlayStore.getState().seek).toBeNull();
+  });
+
+  it('a zoomed surface blocks the hold-to-boost start', async () => {
+    const { players } = await renderLayer();
+    const player = players.get(0) as unknown as {
+      duration: number;
+      playing: boolean;
+      playbackRate: number;
+    };
+    player.duration = 60;
+    player.playing = true;
+    player.playbackRate = 1;
+    const hold = holdGestureOf();
+
+    useGestureOverlayStore.getState().setZoomed(true);
+    await act(async () => {
+      hold.handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().hold).toBeNull();
+    expect(player.playbackRate).toBe(1);
+
+    useGestureOverlayStore.getState().setZoomed(false);
+    await act(async () => {
+      hold.handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().hold).not.toBeNull();
+    await act(async () => {
+      hold.handlers.onFinalize?.();
+    });
+    expect(useGestureOverlayStore.getState().hold).toBeNull();
+  });
+
+  it('the pure gates agree (domain gestureGates)', () => {
+    expect(canBeginSeekDrag(false, false)).toBe(true);
+    expect(canBeginSeekDrag(true, false)).toBe(false); // a boost owns the touch
+    expect(canBeginSeekDrag(false, true)).toBe(false); // zoomed
+    expect(canBeginHoldBoost(false, false, false)).toBe(true);
+    expect(canBeginHoldBoost(true, false, false)).toBe(false);
+    expect(canBeginHoldBoost(false, true, false)).toBe(false);
+    expect(canBeginHoldBoost(false, false, true)).toBe(false); // zoomed
+    expect(isCurrentEdgeRead(3, 3)).toBe(true);
+    expect(isCurrentEdgeRead(3, 4)).toBe(false); // stale read
+  });
+});
+
+/**
+ * v6.10.x (تقرير المرحلة 4، V-07) — the edge-drag race fixes.
+ *
+ * The base reads (volume/brightness) are async; a drag that finalized used
+ * to let its late resolution (or the 0.5 placeholder) poison the NEXT
+ * drag's baseline. The volume read is DEFERRED here so each test controls
+ * exactly when (and in what order) the reads resolve.
+ */
+describe('edge drag sequencing (V-07 — stale reads and state resets)', () => {
+  let getVolume: jest.Mock;
+  let setVolume: jest.Mock;
+  let deferreds: Array<(v: { volume: number }) => void>;
+
+  beforeEach(() => {
+    getVolume = VolumeManager.getVolume as jest.Mock;
+    setVolume = VolumeManager.setVolume as jest.Mock;
+    deferreds = [];
+    getVolume.mockImplementation(() => new Promise((res) => deferreds.push(res)));
+  });
+
+  afterEach(() => {
+    // v6.10.x — explicit teardown: the layer's async base reads can outlive
+    // the assertions; a dangling tree poisons the NEXT render's act scope.
+    cleanup();
+    getVolume.mockImplementation(async () => ({ volume: 0.5 }));
+  });
+
+  it('a finalize BEFORE the base read resolves applies NOTHING (no 0.5 slam)', async () => {
+    const { utils } = await renderLayer();
+    setVolume.mockClear();
+
+    // Drag #1 activates on the RIGHT-edge zone (volume) with its read still
+    // pending (D1) — finalizing now must NOT slam the system volume to the
+    // 0.5 placeholder (deep-audit P0-3, kept green by this regression).
+    const edge = await beginVolumeEdgeDrag(utils);
+    expect(deferreds.length).toBe(1);
+    await act(async () => {
+      edge.handlers.onFinalize?.();
+    });
+    expect(setVolume).not.toHaveBeenCalled();
+
+    // The late resolution belongs to a finalized drag — dropped by the seq
+    // guard, so it still applies nothing afterwards.
+    deferreds[0]({ volume: 0.5 });
+    await act(async () => {});
+    expect(setVolume).not.toHaveBeenCalled();
+  });
+
+  it('a LATE resolution from a finalized drag never writes the next drag\'s baseline', async () => {
+    const { utils } = await renderLayer();
+
+    // Drag #1: activate and finalize while its read (D1) is still pending.
+    const edge1 = await beginVolumeEdgeDrag(utils);
+    expect(deferreds.length).toBe(1);
+    await act(async () => {
+      edge1.handlers.onFinalize?.();
+    });
+
+    // Drag #2 activates and starts its OWN read (D2). The STALE D1 from
+    // the finalized drag #1 is still in flight.
+    const edge2 = await beginVolumeEdgeDrag(utils);
+    expect(deferreds.length).toBe(2);
+
+    // The FRESH read resolves first (real volume 0.2)…
+    deferreds[1]({ volume: 0.2 });
+    await act(async () => {});
+    // …and THEN the stale drag-#1 read lands (0.9). Pre-fix it overwrote
+    // the baseline mid-drag; the seq guard must drop it.
+    deferreds[0]({ volume: 0.9 });
+    await act(async () => {});
+
+    setVolume.mockClear();
+    await act(async () => {
+      // Half the track height upward from the FRESH 0.2 base = 0.7.
+      edge2.handlers.onUpdate?.({ translationY: -320 });
+      edge2.handlers.onFinalize?.();
+    });
+    const calls = setVolume.mock.calls.map((c) => c[0] as number);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const value of calls) {
+      expect(value).toBeCloseTo(0.7, 5); // NEVER the poisoned 1.0 (0.9 + 0.5)
+    }
+  });
+
+  it('changing the active video mid-drag clears the edge state (no zombie writes)', async () => {
+    const { utils, store } = await renderLayer();
+
+    // A live volume drag: the fresh base loads, a real value applies.
+    const edge = await beginVolumeEdgeDrag(utils);
+    deferreds[0]({ volume: 0.5 });
+    await act(async () => {});
+    setVolume.mockClear();
+    await act(async () => {
+      edge.handlers.onUpdate?.({ translationY: -320 });
+    });
+    expect(setVolume).toHaveBeenCalled(); // live drag writes
+
+    // The video changes underneath (delete/hide/queue rebuild): the reset
+    // must kill the mode so late moves write NOTHING further.
+    setVolume.mockClear();
+    await act(async () => {
+      store.getState().setActiveIndex(1);
+    });
+    await act(async () => {
+      edge.handlers.onUpdate?.({ translationY: -320 });
+    });
+    expect(setVolume).not.toHaveBeenCalled();
   });
 });

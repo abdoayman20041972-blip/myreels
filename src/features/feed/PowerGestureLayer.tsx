@@ -10,6 +10,7 @@ import {
   setBrightnessAsync,
 } from 'expo-brightness';
 import { SEEK_RTL, holdRate, seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
+import { canBeginHoldBoost, canBeginSeekDrag, isCurrentEdgeRead } from '@/domain/gestureGates';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -184,10 +185,16 @@ export function PowerGestureLayer({
   const edgeLastApplyWallMsRef = useRef(0);
   const edgeLastValueRef = useRef(0);
   const edgeBuzzedRef = useRef(false);
+  // v6.10.x (V-07) — monotonic counter for the async base reads: a read
+  // from a PREVIOUS drag must never write the live drag's baseline.
+  const edgeSeqRef = useRef(0);
 
   // Leaving the active slot mid-gesture (queue rebuild, delete, hide) must
   // not leak a frozen pager or a stale bubble — the per-item handlers that
   // used to guarantee the terminal callback are gone.
+  // v6.10.x (V-07) — the EDGE drag now resets here too: its mode/base refs
+  // used to survive an active-index change, so a late onEdgeMove kept
+  // writing system brightness/volume with a dead baseline.
   useEffect(() => {
     useGestureOverlayStore.getState().setSeek(null);
     useGestureOverlayStore.getState().setHold(null);
@@ -195,8 +202,20 @@ export function PowerGestureLayer({
     holdActiveSv.value = false;
     seekBegunRef.current = false;
     seekActiveSv.value = false;
+    edgeModeRef.current = null;
+    edgeBegunRef.current = false;
+    edgeBaseValueRef.current = null;
+    edgeSeqRef.current += 1; // cancel any in-flight base read
+    edgeFill.setValue(0);
+    setEdgeMode(null);
     store.getState().setScrollEnabled(true);
-  }, [activeIndex, store, holdActiveSv, seekActiveSv]);
+    // Deps note: the shared values are MUTABLE BOXES this effect only writes
+    // (never reads) — they must stay OUT of the deps. In production they are
+    // stable per component anyway, but the jest reanimated stub hands back a
+    // fresh object every render, which would re-run this reset on every
+    // re-render and cancel legitimate in-flight edge reads (V-07).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIndex, store]);
 
   // ---- hold-to-boost ----
   const longPress = useMemo(
@@ -208,8 +227,16 @@ export function PowerGestureLayer({
         .numberOfPointers(1)
         .shouldCancelWhenOutside(false)
         .onStart(() => {
-          if (edgeBegunRef.current || seekBegunRef.current) {
-            return; // a drag owns this touch
+          // v6.10.x (V-05) — zoomed surfaces own their touches: a pinch or a
+          // zoom-pan must never become a 2x/3x/4x boost.
+          if (
+            !canBeginHoldBoost(
+              edgeBegunRef.current,
+              seekBegunRef.current,
+              useGestureOverlayStore.getState().isZoomed,
+            )
+          ) {
+            return;
           }
           const player = getActivePlayer();
           if (!player || !player.playing || locked) {
@@ -246,11 +273,23 @@ export function PowerGestureLayer({
     () =>
       Gesture.Pan()
         .runOnJS(true)
+        // v6.10.x (V-05) — a two-finger touch is a pinch, never a scrub:
+        // without the cap the second finger of a pinch could activate the
+        // seek and pause the video mid-zoom.
+        .maxPointers(1)
         .activeOffsetX([-SEEK_ACTIVATE_OFFSET_X, SEEK_ACTIVATE_OFFSET_X])
         .failOffsetY([-SEEK_FAIL_OFFSET_Y, SEEK_FAIL_OFFSET_Y])
         .onStart(() => {
-          if (holdBegunRef.current) {
-            return; // a boost owns this touch
+          // v6.10.x (V-05) — while the surface is zoomed a horizontal drag
+          // pans the frame; the scrub must stay dormant (and a boost owns
+          // the touch anyway).
+          if (
+            !canBeginSeekDrag(
+              holdBegunRef.current,
+              useGestureOverlayStore.getState().isZoomed,
+            )
+          ) {
+            return;
           }
           const player = getActivePlayer();
           if (!player) {
@@ -335,20 +374,31 @@ export function PowerGestureLayer({
 
   // ---- edge drag: brightness (left) / volume (right) ----
   const readEdgeBase = useCallback(async (mode: EdgeMode): Promise<void> => {
+    // v6.10.x (V-07) — claim the sequence FIRST: a read from a previous,
+    // already-finalized drag resolving late must never write this one's
+    // baseline (the old code let the LAST resolution win, whatever drag
+    // it belonged to).
+    const seq = ++edgeSeqRef.current;
     edgeBaseValueRef.current = null;
     try {
       if (mode === 'volume') {
         const v = await VolumeManager.getVolume();
-        edgeBaseValueRef.current = typeof v === 'number' ? v : v.volume;
+        if (isCurrentEdgeRead(seq, edgeSeqRef.current)) {
+          edgeBaseValueRef.current = typeof v === 'number' ? v : v.volume;
+        }
       } else {
         let v = await getBrightnessAsync();
         if (v == null || v < 0) {
           v = await getSystemBrightnessAsync(); // -1 window value = "follow system"
         }
-        edgeBaseValueRef.current = Math.min(1, Math.max(0, v));
+        if (isCurrentEdgeRead(seq, edgeSeqRef.current)) {
+          edgeBaseValueRef.current = Math.min(1, Math.max(0, v));
+        }
       }
     } catch {
-      edgeBaseValueRef.current = 0.5;
+      if (isCurrentEdgeRead(seq, edgeSeqRef.current)) {
+        edgeBaseValueRef.current = 0.5;
+      }
     }
   }, []);
 
@@ -433,6 +483,9 @@ export function PowerGestureLayer({
       store.getState().setScrollEnabled(true);
       edgeBegunRef.current = false;
     }
+    // v6.10.x (V-07) — invalidate any still-in-flight base read from the
+    // drag that just ended: its late resolution belongs to nobody.
+    edgeSeqRef.current += 1;
     edgeModeRef.current = null;
     edgeBaseValueRef.current = null;
     edgeFill.setValue(0);
@@ -534,6 +587,7 @@ export function PowerGestureLayer({
       <View
         style={layerStyles.fill}
         collapsable={false}
+        testID="power-gesture-root"
         onLayout={(e) => {
           const { width, height } = e.nativeEvent.layout;
           setContainerSize((prev) =>
