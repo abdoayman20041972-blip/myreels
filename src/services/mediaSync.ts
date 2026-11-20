@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { toError } from '../domain/toError';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
@@ -42,10 +43,6 @@ type SyncOutcome =
   | { status: 'ok'; result: SyncResult }
   | { status: 'skipped'; reason: 'permission' | 'busy' }
   | { status: 'failed'; error: Error };
-
-function toError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
 
 const PAGE_SIZE = 200;
 const LISTENER_DEBOUNCE_MS = 1500;

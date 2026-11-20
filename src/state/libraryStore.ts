@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toError } from '../domain/toError';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
@@ -133,7 +134,7 @@ function cloneMap<K, V>(map: Map<K, V>): Map<K, V> {
 }
 
 function logMoveFailure(where: string, error: unknown): void {
-  const err = error instanceof Error ? error : new Error(String(error));
+  const err = toError(error);
   appendErrorLog({
     message: `[libraryStore] ${where}: ${err.message}`,
     stack: err.stack,

@@ -1,4 +1,5 @@
 import { Directory, Paths } from 'expo-file-system';
+import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import { pruneOrphanWatchEvents } from '../data/videosRepo';
 import { privateDirIfExisting } from './privateStore';
@@ -45,7 +46,7 @@ export async function purgeLegacyDownloads(): Promise<number> {
     // cascades. The pruner existed but was never called; boot is the place.
     await pruneOrphanWatchEvents(db);
   } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     appendErrorLog({
       message: `[legacyDownloadRemoval] db purge failed: ${err.message}`,
       at: Date.now(),

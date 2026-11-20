@@ -1,4 +1,5 @@
 import { File } from 'expo-file-system';
+import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import { findOrphanPrivateFiles } from '../domain/orphans';
@@ -27,7 +28,7 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
     const rows = await videosRepo.getAllVideos(db);
     referenced = new Set(rows.map((r) => r.uri));
   } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     appendErrorLog({
       message: `[privateFileSweep] skipped (db unavailable): ${err.message}`,
       at: Date.now(),
@@ -53,7 +54,7 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
         deleted += 1;
       }
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
       appendErrorLog({
         message: `[privateFileSweep] area ${area} failed: ${err.message}`,
         at: Date.now(),

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import { getGalleryLeaks, removeGalleryLeaks, setGalleryLeaks } from '../data/leakRepo';
 import type { LeakEntry } from '../domain/leakScan';
@@ -67,7 +68,7 @@ export const useLeakStore = create<LeakState>()((set, get) => ({
         // verifies the deletion actually happened before resolving.
         await deleteFromGallery(leaks.map((l) => l.assetId));
       } catch (error) {
-        const err = error instanceof Error ? error : new Error(String(error));
+        const err = toError(error);
         appendErrorLog({
           message: `[leakStore] fix denied/failed: ${err.message}`,
           at: Date.now(),

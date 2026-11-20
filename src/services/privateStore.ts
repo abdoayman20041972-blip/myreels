@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { toError } from '../domain/toError';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
@@ -192,7 +193,7 @@ export async function copyGalleryFileToPrivate(
     sourceDurationSec = info.duration ?? 0;
   } catch (error) {
     if (!fallbackUri) {
-      throw error instanceof Error ? error : new Error(String(error));
+      throw toError(error);
     }
     appendErrorLog({
       message: `[privateStore] getAssetInfoAsync failed for ${assetId} — copying from the fallback uri (${(error as Error).message})`,
@@ -222,7 +223,7 @@ export async function copyGalleryFileToPrivate(
     } catch {
       /* best effort */
     }
-    throw error instanceof Error ? error : new Error(String(error));
+    throw toError(error);
   }
   const rejectCopy = (reason: string): never => {
     appendErrorLog({

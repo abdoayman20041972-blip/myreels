@@ -1,4 +1,5 @@
 import { openDatabase } from '../data/db';
+import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
@@ -144,7 +145,7 @@ export async function recoverPendingGalleryDeletes(): Promise<number> {
   try {
     await deleteFromGallery(deletedAssets);
   } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     appendErrorLog({
       message: `[deleteRecovery] batch completion denied/failed: ${err.message}`,
       at: Date.now(),

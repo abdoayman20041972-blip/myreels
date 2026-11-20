@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toError } from '../domain/toError';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -145,7 +146,7 @@ export default function RootLayout() {
           // myreels-tmp-* files pre-fix versions dropped in Paths.cache.
           sweepVaultTempFiles(0);
         } catch (purgeError) {
-          const err = purgeError instanceof Error ? purgeError : new Error(String(purgeError));
+          const err = toError(purgeError);
           appendErrorLog({ message: `[boot:purge] ${err.message}`, stack: err.stack });
         }
         try {
@@ -219,7 +220,7 @@ export default function RootLayout() {
         // F18: boot failures (db/hydrate/permission) must be visible in the
         // shareable diagnostic log — a silent catch once hid the fact that
         // startSyncListeners() below never ran, so the library stayed empty.
-        const err = error instanceof Error ? error : new Error(String(error));
+        const err = toError(error);
         appendErrorLog({
           message: `[boot] ${err.message}`,
           stack: err.stack,

@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { toError } from '../domain/toError';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Image } from 'react-native';
@@ -242,7 +243,7 @@ async function copyIntoVault(
     } catch {
       /* best effort */
     }
-    throw error instanceof Error ? error : new Error(String(error));
+    throw toError(error);
   }
   if (!target.exists || target.size === 0) {
     try {

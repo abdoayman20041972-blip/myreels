@@ -1,4 +1,5 @@
 import { openDatabase } from '../data/db';
+import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { libraryStore } from '../state/libraryStore';
@@ -92,7 +93,7 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
         copy,
       });
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
       appendErrorLog({
         message: `[vaultMigration] copy failed for ${row.id}: ${err.message}`,
         at: Date.now(),

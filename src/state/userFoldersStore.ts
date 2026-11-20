@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import * as userFoldersRepo from '../data/userFoldersRepo';
 import type { UserFolderRow } from '../data/types';
@@ -57,7 +58,7 @@ type UserFoldersState = {
 };
 
 function logFolderFailure(where: string, error: unknown): void {
-  const err = error instanceof Error ? error : new Error(String(error));
+  const err = toError(error);
   appendErrorLog({
     message: `[userFolders] ${where}: ${err.message}`,
     stack: err.stack,

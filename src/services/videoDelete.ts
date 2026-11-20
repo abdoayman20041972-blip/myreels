@@ -1,4 +1,5 @@
 import { openDatabase } from '../data/db';
+import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
 import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
@@ -102,7 +103,7 @@ export async function deleteVideosFromDevice(
       // The dialog itself is lock-guarded inside deleteFromGallery.
       await deleteFromGallery(galleryTargets);
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
       appendErrorLog({
         message: `[videoDelete] gallery delete denied/failed: ${err.message}`,
         stack: err.stack,
@@ -128,7 +129,7 @@ export async function deleteVideosFromDevice(
       }
     });
   } catch (error) {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     appendErrorLog({
       message: `[videoDelete] mark-missing transaction failed: ${err.message}`,
       stack: err.stack,
