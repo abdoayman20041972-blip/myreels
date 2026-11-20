@@ -1,6 +1,6 @@
 import { useSettingsStore } from '@/state/settingsStore';
 
-export { withAlpha, ACCENT_PRESETS } from '@/ui/theme';
+export { withAlpha } from '@/ui/theme';
 
 /** The user's accent color (a preset hex). Falls back to the theme default
  *  until the settings hydrate. */

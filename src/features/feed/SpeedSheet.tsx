@@ -9,7 +9,7 @@ import { hapticSelect } from '@/ui/haptics';
 /**
  * Speed sheet: 0.5 / 0.75 / 1 / 1.25 / 1.5 / 2 — saved PER VIDEO (plan 5.8).
  */
-export const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 type SpeedSheetProps = {
   visible: boolean;

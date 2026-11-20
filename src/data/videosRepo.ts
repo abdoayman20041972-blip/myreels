@@ -209,44 +209,6 @@ export async function setHidden(
 /* v2.4 — private storage (app sandbox: link downloads + hidden vault) */
 /* ------------------------------------------------------------------ */
 
-type PrivateInsert = {
-  id: string;
-  uri: string; // file:// uri inside the app sandbox
-  filename: string;
-  folder_id: string;
-  duration_ms: number;
-  width: number | null;
-  height: number | null;
-  file_created_at: number;
-  file_modified_at: number;
-};
-
-/** Inserts a brand-new private row (a finished link download). */
-export async function insertPrivateVideo(
-  db: SQLiteDatabase,
-  v: PrivateInsert,
-): Promise<void> {
-  await db.runAsync(
-    `INSERT INTO videos
-       (id, uri, filename, folder_id, duration_ms, width, height,
-        file_created_at, file_modified_at, added_to_library_at, is_missing, storage)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'private')
-     ON CONFLICT(id) DO NOTHING`,
-    [
-      v.id,
-      v.uri,
-      v.filename,
-      v.folder_id,
-      v.duration_ms,
-      v.width,
-      v.height,
-      v.file_created_at,
-      v.file_modified_at,
-      Date.now(),
-    ],
-  );
-}
-
 /** A gallery file became private (hidden into the vault or marked
  *  "خاص بالتطبيق"): repoint the row at the sandbox file. Id stays the same
  *  so likes/comments/watch state keep working. The row's folder_id is NEVER

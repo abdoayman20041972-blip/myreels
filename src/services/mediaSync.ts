@@ -3,7 +3,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
-import type { VideoRow, VideoScanInput } from '../data/types';
+import type { VideoScanInput } from '../data/types';
 import {
   UNSORTED_DISPLAY_NAME,
   UNSORTED_FOLDER_ID,
@@ -361,5 +361,3 @@ export function startSyncListeners(): void {
 
   void syncLibrary();
 }
-
-export type { VideoRow };

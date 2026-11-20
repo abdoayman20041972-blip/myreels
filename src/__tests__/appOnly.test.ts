@@ -42,7 +42,6 @@ jest.mock('../data/videosRepo', () => ({
   convertToPrivate: jest.fn(async () => {}),
   revertToGallery: jest.fn(async () => {}),
   relinkToGallery: jest.fn(async () => {}),
-  insertPrivateVideo: jest.fn(async () => {}),
   setMissingState: jest.fn(async () => {}),
   backfillDuration: jest.fn(async () => {}),
 }));

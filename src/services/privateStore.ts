@@ -77,25 +77,6 @@ function uniqueNameIn(dir: Directory, filename: string): string {
   return `${base}-${Date.now()}${ext}`;
 }
 
-/**
- * Moves a finished temp/cache file into a private area (rename — the temp dir
- * and the files dir share the same filesystem, so this is instant).
- */
-export async function moveIntoPrivate(
-  tempUri: string,
-  preferredName: string,
-  area: PrivateArea,
-): Promise<{ uri: string; filename: string }> {
-  const dir = privateDir(area);
-  const name = uniqueNameIn(dir, preferredName);
-  const target = new File(dir, name);
-  await new File(tempUri).move(target);
-  if (!target.exists) {
-    throw new Error(`moving into ${area} failed`);
-  }
-  return { uri: target.uri, filename: name };
-}
-
 /** Moves a file between private areas (downloads <-> vault <-> private). */
 export async function moveWithinPrivate(
   uri: string,

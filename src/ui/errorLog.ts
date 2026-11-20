@@ -101,7 +101,7 @@ async function readErrorLog(): Promise<string> {
 /** v6.10.2 (S-11) — the share outcome, SPLIT so the caller stops telling
  *  the user «لا يوجد سجل أخطاء بعد» when the log EXISTS but the share sheet
  *  was unavailable or failed. */
-export type ShareErrorLogResult = 'shared' | 'empty' | 'unavailable';
+type ShareErrorLogResult = 'shared' | 'empty' | 'unavailable';
 
 /** Shares the log file through the system share sheet (text/plain). */
 export async function shareErrorLog(): Promise<ShareErrorLogResult> {

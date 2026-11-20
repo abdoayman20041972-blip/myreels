@@ -15,9 +15,6 @@ import {
 } from '@expo-google-fonts/readex-pro';
 import { FONT_FAMILY_IDS, type FontFamilyId } from '../domain/fontFamily';
 
-export { FONT_FAMILY_IDS } from '../domain/fontFamily';
-export type { FontFamilyId } from '../domain/fontFamily';
-
 /**
  * v6.4 — app-wide FONT FAMILY customization.
  *
