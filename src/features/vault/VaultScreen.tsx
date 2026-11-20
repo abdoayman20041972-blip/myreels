@@ -331,19 +331,61 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     [refresh, kind, showToast, entries.length],
   );
 
+  // H-15 (تقرير المرحلة 6) — «إرجاع إلى المعرض» now asks MOVE vs COPY.
+  // The old flow silently kept the encrypted copy in the vault after the
+  // gallery export — a duplicate the user never asked for. The explicit
+  // choice is the safest+clearest option (nothing is destroyed without
+  // consent; a copy-only intent stays one tap away).
+  const runExport = useCallback(
+    (entry: VaultEntry, remove: boolean) => {
+      setBusy(true);
+      void exportVaultEntryToGallery(entry.uri)
+        .then((ok) => {
+          setBusy(false);
+          if (!ok) {
+            showToast(strings.vaultExportFailedToast);
+            return;
+          }
+          if (!remove) {
+            showToast(strings.vaultExportCopyDoneToast);
+            return;
+          }
+          // Move: the gallery copy is confirmed — the vault entry goes.
+          // (deleteVaultEntry only after a `true` export, never before.)
+          const removed = deleteVaultEntry(entry.uri);
+          refresh(kind);
+          // Keep the viewer on the nearest surviving photo (like delete).
+          setViewerIndex((current) => {
+            if (current == null) {
+              return null;
+            }
+            const remaining = entries.length - 1;
+            if (remaining <= 0) {
+              return null;
+            }
+            return Math.min(current, remaining - 1);
+          });
+          // Honest fallback: if the vault removal itself failed the file
+          // exists in BOTH places — that is the copy outcome, so say so.
+          showToast(removed ? strings.vaultExportDoneToast : strings.vaultExportCopyDoneToast);
+        })
+        .catch(() => {
+          setBusy(false);
+          showToast(strings.vaultExportFailedToast);
+        });
+    },
+    [refresh, kind, showToast, entries.length],
+  );
+
   const exportEntry = useCallback(
     (entry: VaultEntry) => {
-      setBusy(true);
-      void exportVaultEntryToGallery(entry.uri).then((ok) => {
-        setBusy(false);
-        if (ok) {
-          showToast(strings.vaultExportDoneToast);
-        } else {
-          showToast(strings.vaultExportFailedToast);
-        }
-      });
+      Alert.alert(strings.vaultExportAskTitle, entry.filename, [
+        { text: strings.cancel, style: 'cancel' },
+        { text: strings.vaultExportCopyBtn, onPress: () => runExport(entry, false) },
+        { text: strings.vaultExportMoveBtn, onPress: () => runExport(entry, true) },
+      ]);
     },
-    [showToast],
+    [runExport],
   );
 
   const openFileActions = useCallback(

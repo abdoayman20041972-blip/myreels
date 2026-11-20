@@ -544,6 +544,12 @@ export const strings = {
   vaultDecryptFailed: 'تعذّر فتح الصورة — قد تكون تالفة',
   vaultExportAction: 'إرجاع إلى المعرض',
   vaultExportDoneToast: 'أُعيد الملف إلى معرض الهاتف',
+  // H-15 (تقرير المرحلة 6) — الإرجاع يعرض خيارًا صريحًا الآن بدل ترك نسخة
+  // مكررة صامتة داخل الخزنة: نقل (حذف من الخزنة) أو نسخ (إبقاء).
+  vaultExportAskTitle: 'إرجاع الملف إلى المعرض',
+  vaultExportMoveBtn: 'نقل وحذف من الخزنة',
+  vaultExportCopyBtn: 'نسخ مع الإبقاء في الخزنة',
+  vaultExportCopyDoneToast: 'نُسخ الملف إلى معرض الهاتف وأُبقي في الخزنة',
   vaultExportFailedToast: 'تعذّرت إعادة الملف إلى المعرض',
   vaultOpenAction: 'مشاركة أو فتح',
   vaultBusyImporting: 'جارٍ النقل إلى داخل التطبيق',

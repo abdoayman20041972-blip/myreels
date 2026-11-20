@@ -38,6 +38,7 @@ jest.mock('@/services/mediaVault', () => ({
     originalsKept: 0,
   })),
   shareVaultEntry: jest.fn(async () => true),
+  listVaultEntries: jest.fn(() => []),
 }));
 
 jest.mock('expo-router', () => ({
@@ -154,3 +155,4 @@ describe('H-04: closing the viewer / leaving the screen wipes the display cache'
     await screen.unmount();
   });
 });
+

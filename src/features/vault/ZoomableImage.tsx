@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
@@ -96,65 +96,89 @@ export const ZoomableImage = memo(function ZoomableImage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoKey]);
 
-  const pinch = Gesture.Pinch()
-    .runOnJS(true)
-    .onBegin((event) => {
-      focalRef.current = { x: event.focalX, y: event.focalY };
-    })
-    .onUpdate((event) => {
-      applyValues(
-        pinchZoom(
-          baseRef.current,
-          event.scale,
-          focalRef.current.x,
-          focalRef.current.y,
-          event.focalX,
-          event.focalY,
-          viewRef.current,
-        ),
-      );
-    })
-    .onEnd(() => {
-      // Rebase so the NEXT pinch starts from here; spring back when the
-      // fingers collapsed the photo below 1x.
-      baseRef.current = animRef.current;
-      if (!isZoomed(animRef.current)) {
-        animateTo({ zoom: 1, x: 0, y: 0 });
-      }
-    });
+  // H-19 (تقرير المرحلة 6) — the gesture gates are MEMOIZED (the
+  // PhotoPager/v6.5 pattern): the old code rebuilt Pinch/Pan/Tap/
+  // Simultaneous on EVERY render, re-binding handlers underneath an
+  // in-flight gesture whenever onZoomChange re-rendered the parent. The
+  // closures are safe to freeze: they only touch refs (baseRef/animRef/
+  // viewRef/focalRef), stable Animated values and setters — and `pan` alone
+  // rebuilds on `zoomed` (it flips .enabled).
+  /* eslint-disable react-hooks/exhaustive-deps -- frozen-ref closures */
+  const pinch = useMemo(
+    () =>
+      Gesture.Pinch()
+        .runOnJS(true)
+        .onBegin((event) => {
+          focalRef.current = { x: event.focalX, y: event.focalY };
+        })
+        .onUpdate((event) => {
+          applyValues(
+            pinchZoom(
+              baseRef.current,
+              event.scale,
+              focalRef.current.x,
+              focalRef.current.y,
+              event.focalX,
+              event.focalY,
+              viewRef.current,
+            ),
+          );
+        })
+        .onEnd(() => {
+          // Rebase so the NEXT pinch starts from here; spring back when the
+          // fingers collapsed the photo below 1x.
+          baseRef.current = animRef.current;
+          if (!isZoomed(animRef.current)) {
+            animateTo({ zoom: 1, x: 0, y: 0 });
+          }
+        }),
+    [],
+  );
 
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .enabled(zoomed)
-    .minPointers(1)
-    .maxPointers(1)
-    .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
-    .activeOffsetY([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
-    .onUpdate((event) => {
-      applyValues(
-        panZoom(
-          baseRef.current,
-          event.translationX,
-          event.translationY,
-          viewRef.current,
-        ),
-      );
-    })
-    .onEnd(() => {
-      if (isZoomed(animRef.current)) {
-        baseRef.current = animRef.current;
-      }
-    });
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .enabled(zoomed)
+        .minPointers(1)
+        .maxPointers(1)
+        .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
+        .activeOffsetY([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
+        .onUpdate((event) => {
+          applyValues(
+            panZoom(
+              baseRef.current,
+              event.translationX,
+              event.translationY,
+              viewRef.current,
+            ),
+          );
+        })
+        .onEnd(() => {
+          if (isZoomed(animRef.current)) {
+            baseRef.current = animRef.current;
+          }
+        }),
+    [zoomed],
+  );
 
-  const doubleTap = Gesture.Tap()
-    .runOnJS(true)
-    .numberOfTaps(2)
-    .maxDelay(feedLayout.tapDoubleWindowMs)
-    .onEnd((event) => {
-      animateTo(doubleTapZoom(animRef.current, event.x, event.y, viewRef.current));
-    });
+  const doubleTap = useMemo(
+    () =>
+      Gesture.Tap()
+        .runOnJS(true)
+        .numberOfTaps(2)
+        .maxDelay(feedLayout.tapDoubleWindowMs)
+        .onEnd((event) => {
+          animateTo(doubleTapZoom(animRef.current, event.x, event.y, viewRef.current));
+        }),
+    [],
+  );
 
-  const gesture = Gesture.Simultaneous(doubleTap, pinch, pan);
+  const gesture = useMemo(
+    () => Gesture.Simultaneous(doubleTap, pinch, pan),
+    [doubleTap, pinch, pan],
+  );
+  /* eslint-enable react-hooks/exhaustive-deps */
 
   return (
     <GestureDetector gesture={gesture}>

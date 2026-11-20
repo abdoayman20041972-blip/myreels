@@ -2,6 +2,7 @@ import {
   decryptToDisplayUri,
   decryptToTempFile,
   encryptBytes,
+  evictDecryptedUri,
   purgeViewerDisplayCache,
   sweepVaultTempFiles,
 } from '../services/vaultCrypto';
@@ -249,5 +250,46 @@ describe('H-10: the dedicated vault temp dir + sweeps', () => {
   it('the sweep is a no-op when the temp dir does not exist', () => {
     expect(() => sweepVaultTempFiles(0)).not.toThrow();
     expect(mockFsFiles.size).toBe(0);
+  });
+});
+
+describe('H-14: the display cache key includes the target width', () => {
+  it('480px and 1080px renders of the same entry are SEPARATE files', async () => {
+    const entryUri = 'file:///docs/myreels-vault-images/dual.jpg.mrlc';
+    await seedVaultEntry(entryUri, DOWNSAMPLE_THRESHOLD_BYTES + 100_000);
+    let renderCount = 0;
+    mockManipulate.mockImplementation(async (uri: string) => {
+      renderCount += 1;
+      const outUri = `${uri}.resized${renderCount}`;
+      mockFsFiles.set(outUri, { bytes: new Uint8Array([1]), mtime: Date.now() });
+      return { uri: outUri, width: 100, height: 100 };
+    });
+
+    const thumb = await decryptToDisplayUri(entryUri, 480);
+    const full = await decryptToDisplayUri(entryUri, 1080);
+
+    expect(thumb).not.toBe(full);
+    expect(mockFsFiles.has(thumb)).toBe(true);
+    expect(mockFsFiles.has(full)).toBe(true);
+    // Repeating a width is a cache HIT (no third render).
+    const thumbAgain = await decryptToDisplayUri(entryUri, 480);
+    expect(thumbAgain).toBe(thumb);
+    expect(renderCount).toBe(2);
+  });
+
+  it('evicting the entry drops EVERY cached width (and the data-URI entry)', async () => {
+    const entryUri = 'file:///docs/myreels-vault-images/evict.jpg.mrlc';
+    await seedVaultEntry(entryUri, DOWNSAMPLE_THRESHOLD_BYTES + 100_000);
+    const thumb = await decryptToDisplayUri(entryUri, 480);
+    const full = await decryptToDisplayUri(entryUri, 1080);
+
+    evictDecryptedUri(entryUri);
+
+    expect(mockFsFiles.has(thumb)).toBe(false);
+    expect(mockFsFiles.has(full)).toBe(false);
+    // A fresh render after the eviction produces a NEW file (no resurrection).
+    const fresh = await decryptToDisplayUri(entryUri, 1080);
+    expect(mockFsFiles.has(fresh)).toBe(true);
+    expect(fresh).not.toBe(full);
   });
 });

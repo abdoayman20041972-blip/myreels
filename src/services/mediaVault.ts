@@ -478,6 +478,13 @@ export async function importDocumentsToVault(
       const mediaId = mediaIdFromContentUri(doc.uri);
       if (mediaId) {
         deletableIds.push(mediaId);
+      } else {
+        // H-17 (تقرير المرحلة 6) — a SAF-only original is counted KEPT only
+        // when its copy actually LANDED: the old post-loop tally counted
+        // every non-media pick, including files whose copy just failed
+        // (the user was told an original was kept for a file that never
+        // imported).
+        outcome.originalsKept += 1;
       }
     } catch (error) {
       outcome.failed += 1;
@@ -496,8 +503,6 @@ export async function importDocumentsToVault(
     const { survivors } = await deleteFromGalleryWithSurvivors(deletableIds);
     outcome.originalsKept += survivors.length;
   }
-  const pickedFromNonMediaProviders = docs.filter((d) => !mediaIdFromContentUri(d.uri)).length;
-  outcome.originalsKept += pickedFromNonMediaProviders;
   void successfulUris; // listing re-reads the directory — kept for clarity
   return outcome;
 }

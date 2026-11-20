@@ -329,6 +329,15 @@ const DISPLAY_FILE_CACHE_MAX = 12;
 /** In-flight renders: parallel calls for the same uri share one promise. */
 const displayInFlight = new Map<string, Promise<string>>();
 
+/** H-14 (تقرير المرحلة 6) — the cache key: uri + the BUCKETED target width.
+ *  The old key was the bare uri, so the grid's 480px fallback render
+ *  poisoned the entry for the fullscreen viewer (window-width) — the
+ *  viewer displayed the blurry 480px file and a rotation re-used the
+ *  pre-rotation render. 320 is the floor renderDisplayFile already uses. */
+function displayCacheKey(uri: string, targetWidth: number): string {
+  return `${uri}@${Math.max(320, Math.round(targetWidth))}`;
+}
+
 /** H-08 (تقرير المرحلة 6) — cache GENERATION. `purgeViewerDisplayCache`
  *  bumps it, so a render that was still in flight when the wipe ran fails
  *  its generation check afterwards and its plaintext file is deleted
@@ -390,12 +399,19 @@ function ensureDisplayDir(): void {
   }
 }
 
-/** Deletes one entry's display file (delete/evict path). */
+/** Deletes one entry's display file (delete/evict path). H-14 — every
+ *  cached WIDTH of the uri goes (the keys are `uri@width`). */
 function evictDisplayFile(uri: string): void {
-  const file = displayFileCache.get(uri);
-  if (file != null) {
-    displayFileCache.delete(uri);
-    safeDelete(file);
+  const prefix = `${uri}@`;
+  for (const key of Array.from(displayFileCache.keys())) {
+    if (key !== uri && !key.startsWith(prefix)) {
+      continue;
+    }
+    const file = displayFileCache.get(key);
+    displayFileCache.delete(key);
+    if (file != null) {
+      safeDelete(file);
+    }
   }
 }
 
@@ -406,11 +422,14 @@ function evictDisplayFile(uri: string): void {
  * multi-MB base64 strings, no full-res bitmaps.
  */
 export async function decryptToDisplayUri(uri: string, targetWidth: number): Promise<string> {
-  const cached = displayFileCache.get(uri);
+  // H-14 — width-aware key: the 480px thumb render and the window-width
+  // viewer render are SEPARATE cache entries now.
+  const key = displayCacheKey(uri, targetWidth);
+  const cached = displayFileCache.get(key);
   if (cached != null) {
     // LRU touch.
-    displayFileCache.delete(uri);
-    displayFileCache.set(uri, cached);
+    displayFileCache.delete(key);
+    displayFileCache.set(key, cached);
     return cached;
   }
   const name = uri.slice(uri.lastIndexOf('/') + 1);
@@ -418,12 +437,12 @@ export async function decryptToDisplayUri(uri: string, targetWidth: number): Pro
     return uri; // plaintext entry — the file uri is directly usable
   }
   // Share one render across parallel callers (open + prefetch together).
-  let render = displayInFlight.get(uri);
+  let render = displayInFlight.get(key);
   if (render == null) {
     render = renderDisplayFile(uri, targetWidth).finally(() => {
-      displayInFlight.delete(uri);
+      displayInFlight.delete(key);
     });
-    displayInFlight.set(uri, render);
+    displayInFlight.set(key, render);
   }
   // H-08 — remember which cache generation this render belongs to; a purge
   // that ran while we waited must invalidate the result.
@@ -432,17 +451,22 @@ export async function decryptToDisplayUri(uri: string, targetWidth: number): Pro
   if (gen !== displayCacheGen) {
     // The wipe ran mid-render: this plaintext file must NOT outlive it.
     safeDelete(file);
-    displayFileCache.delete(uri);
+    displayFileCache.delete(key);
     throw new Error('display cache purged during render');
   }
   while (displayFileCache.size >= DISPLAY_FILE_CACHE_MAX) {
+    // H-14 — the LRU drop is per-ENTRY (one width), not per-uri.
     const oldest = displayFileCache.keys().next().value;
     if (oldest == null) {
       break;
     }
-    evictDisplayFile(oldest);
+    const oldestFile = displayFileCache.get(oldest);
+    displayFileCache.delete(oldest);
+    if (oldestFile != null) {
+      safeDelete(oldestFile);
+    }
   }
-  displayFileCache.set(uri, file);
+  displayFileCache.set(key, file);
   return file;
 }
 
