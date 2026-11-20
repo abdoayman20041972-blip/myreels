@@ -1,4 +1,4 @@
-import { Image, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import SettingsTab from '../app/(tabs)/settings';
 import { AboutGroup } from '../features/settings/groups/AboutGroup';

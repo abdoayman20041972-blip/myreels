@@ -1,5 +1,4 @@
 import { render, act } from '@testing-library/react-native';
-import { Text } from 'react-native';
 import { VideoItem } from '../features/feed/VideoItem';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
 import { useLibraryStore } from '../state/libraryStore';

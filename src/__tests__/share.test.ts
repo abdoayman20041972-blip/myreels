@@ -51,7 +51,7 @@ jest.mock('expo-sharing', () => {
   const sharing = {
     isAvailableAsync: jest.fn(async () => true),
     // The direct share always fails -> forces the cache-copy fallback.
-    shareAsync: jest.fn(async (uri: string) => {
+    shareAsync: jest.fn(async (_uri: string) => {
       if (!sharing.__firstCallDone) {
         sharing.__firstCallDone = true;
         throw new Error('FileProvider cannot expose this path');

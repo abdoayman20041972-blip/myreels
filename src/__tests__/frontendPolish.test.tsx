@@ -29,7 +29,7 @@ jest.mock('../ui/Sheet', () => ({
 jest.mock('../ui/useAccent', () => ({
   // A stable accent without pulling the settings store into every test.
   useAccent: () => '#FF3B5C',
-  withAlpha: (hex: string, a: number) => `rgba(255,59,92,${a})`,
+  withAlpha: (_hex: string, a: number) => `rgba(255,59,92,${a})`,
 }));
 
 describe('useDebouncedValue', () => {

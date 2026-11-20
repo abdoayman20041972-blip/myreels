@@ -22,7 +22,7 @@ import { strings } from '../ui/strings.ar';
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 jest.mock('../ui/useAccent', () => ({
   useAccent: () => '#FF3B5C',
-  withAlpha: (hex: string, a: number) => `rgba(255,59,92,${a})`,
+  withAlpha: (_hex: string, a: number) => `rgba(255,59,92,${a})`,
 }));
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fakeDb: true })),
