@@ -293,15 +293,20 @@ export async function deleteFromGalleryWithSurvivors(
   if (assetIds.length === 0) {
     return { deleted: [], survivors: [] };
   }
+  // H-02 (تقرير المرحلة 6) — whether the DELETE call itself failed decides
+  // how an UNVERIFIABLE probe is read below (see survivingAssetIds).
+  let deleteCallFailed = false;
   try {
     const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
     if (ok === false) {
+      deleteCallFailed = true;
       appendErrorLog({
         message: '[privateStore] deleteAssetsAsync returned false (batch silently failed)',
         at: Date.now(),
       });
     }
   } catch (error) {
+    deleteCallFailed = true;
     // Which ids died before the throw is answered by the re-query below —
     // the batch is NOT assumed all-or-nothing.
     appendErrorLog({
@@ -309,7 +314,7 @@ export async function deleteFromGalleryWithSurvivors(
       at: Date.now(),
     });
   }
-  const survivors = await survivingAssetIds(assetIds);
+  const survivors = await survivingAssetIds(assetIds, deleteCallFailed);
   const survivorSet = new Set(survivors);
   const deleted = assetIds.filter((id) => !survivorSet.has(id));
   if (survivors.length > 0) {
@@ -351,10 +356,30 @@ export async function deleteFromGallery(assetIds: string[]): Promise<void> {
 
 /** Ids of `assetIds` that still exist in MediaStore and are NOT trashed.
  *  Android 13+ routes approved deletions through the trash — a trashed asset
- *  is gone from every gallery app, so it counts as deleted. A failed probe
- *  (throw / null) counts as gone too, so a flaky query can never roll back a
- *  real delete; the sync leak-guard catches any true survivor later. */
-async function survivingAssetIds(assetIds: string[]): Promise<string[]> {
+ *  is gone from every gallery app, so it counts as deleted.
+ *
+ *  H-02 (تقرير المرحلة 6) — the probe truth table on Android
+ *  (expo-media-library): an asset that is REALLY GONE makes
+ *  `getAssetInfoAsync` RESOLVE `null` (the native cursor comes back empty),
+ *  while a BROKEN QUERY — the documented broken-device shape where the
+ *  EXIF re-read fails for every row — THROWS. The old code mapped BOTH to
+ *  "deleted", so on such a device a DENIED/failed delete was reported as
+ *  success and the originals stayed exposed in the gallery while the app
+ *  claimed privacy.
+ *
+ *  Now:
+ *  - resolves `null`, or an asset flagged trashed → DELETED (deterministic);
+ *  - resolves a live asset → SURVIVOR;
+ *  - THROWS → SURVIVOR when the delete call itself failed (nothing proves
+ *    the asset is gone — roll back, per «لا ادعاء خصوصية غير محققة»), and
+ *    DELETED when the delete call SUCCEEDED — keeping the v5.7
+ *    anti-rollback rule (a flaky probe must never roll back a REAL delete
+ *    and destroy the user's only copy; the sync leak-guard owns that
+ *    follow-up). */
+async function survivingAssetIds(
+  assetIds: string[],
+  deleteCallFailed: boolean,
+): Promise<string[]> {
   if (assetIds.length === 0) {
     return [];
   }
@@ -364,12 +389,17 @@ async function survivingAssetIds(assetIds: string[]): Promise<string[]> {
         const info = await MediaLibrary.getAssetInfoAsync(id, {
           shouldDownloadFromNetwork: false,
         });
-        if (info && (info as MediaLibrary.Asset & { isTrashed?: boolean }).isTrashed !== true) {
+        if (info == null) {
+          return null; // cursor empty — deterministically gone from MediaStore
+        }
+        if ((info as MediaLibrary.Asset & { isTrashed?: boolean }).isTrashed !== true) {
           return id;
         }
-        return null;
+        return null; // trashed = deleted as far as every gallery app is concerned
       } catch {
-        return null; // asset gone (or unreadable) — treat as deleted
+        // The QUERY itself failed (EXIF/permission/IO). Unverifiable: the
+        // delete call's own outcome breaks the tie (see the doc above).
+        return deleteCallFailed ? id : null;
       }
     }),
   );

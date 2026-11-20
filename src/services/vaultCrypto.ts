@@ -47,11 +47,21 @@ const KEY_ALIAS = 'myreels.vault.master.v1';
 
 let masterKeyCache: Uint8Array | null = null;
 
-/** The Keystore-backed master key, created on first use. Never on disk. */
-async function getMasterKey(): Promise<Uint8Array> {
-  if (masterKeyCache) {
-    return masterKeyCache;
-  }
+/**
+ * H-01 (تقرير المرحلة 6) — the ONE in-flight creation promise. Before it
+ * existed, two parallel first-use callers (e.g. an image import racing the
+ * vault's encrypt migration) BOTH read `null` from SecureStore, each
+ * generated its own random key, and the second `setItemAsync` silently
+ * replaced the first in the Keystore — every file sealed with the first
+ * key became PERMANENTLY undecryptable. All callers now await the SAME
+ * creation; the promise is dropped only on failure so a transient
+ * Keystore error stays retryable.
+ */
+let masterKeyPromise: Promise<Uint8Array> | null = null;
+
+/** Reads the stored key or creates it once (the shared in-flight promise
+ *  makes "create once" true even under parallel first use). */
+async function loadOrCreateMasterKey(): Promise<Uint8Array> {
   const stored = await SecureStore.getItemAsync(KEY_ALIAS);
   if (stored && stored.length === MASTER_KEY_BYTES * 2) {
     masterKeyCache = hexToBytes(stored);
@@ -74,6 +84,20 @@ async function getMasterKey(): Promise<Uint8Array> {
   await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
   masterKeyCache = fresh;
   return masterKeyCache;
+}
+
+/** The Keystore-backed master key, created on first use. Never on disk. */
+function getMasterKey(): Promise<Uint8Array> {
+  if (masterKeyCache) {
+    return Promise.resolve(masterKeyCache);
+  }
+  masterKeyPromise ??= loadOrCreateMasterKey().catch((error) => {
+    // Only a FAILURE drops the shared promise — retrying a transient
+    // Keystore outage must be possible.
+    masterKeyPromise = null;
+    throw error;
+  });
+  return masterKeyPromise;
 }
 
 /** AES-256-GCM seal: magic + nonce + ciphertext||tag. */

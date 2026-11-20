@@ -62,14 +62,15 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
   for (const row of rows) {
     try {
       const copy = await copyGalleryFileToPrivate(row.id, row.filename, 'vault', row.uri);
-      await videosRepo.convertToPrivate(db, row.id, {
-        uri: copy.uri,
-        filename: copy.filename,
-        hidden: true,
-      });
-      // v3.2 — journal AFTER the row is private: a process death during the
-      // batch delete below must not leave the originals exposed forever;
-      // boot recovery finishes them (the sandbox copies exist by then).
+      // H-07 (تقرير المرحلة 6) — journal BEFORE the row flip. The old order
+      // (flip → journal) left a REAL window where a process death between
+      // the two stranded the row as `private` with NO journal entry: the
+      // upgrade only re-examines `storage === 'gallery'` rows, so the
+      // gallery ORIGINAL stayed exposed forever with nothing tracking it.
+      // Journaled-first, the boot recovery (which double-checks the row is
+      // really private before finishing the delete) owns the outcome; a
+      // death BEFORE the flip leaves a plain gallery row that the next run
+      // retries (its orphan sandbox copy is swept by privateFileSweep).
       await journalPendingDeletes([
         {
           id: row.id,
@@ -79,6 +80,11 @@ export async function migrateHiddenToVaultIfNeeded(): Promise<VaultMigrationResu
           isHidden: true,
         },
       ]);
+      await videosRepo.convertToPrivate(db, row.id, {
+        uri: copy.uri,
+        filename: copy.filename,
+        hidden: true,
+      });
       succeeded.push({
         id: row.id,
         oldUri: row.uri,

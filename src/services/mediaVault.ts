@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
+import { Image } from 'react-native';
 import { sanitizeFilename } from '../domain/filename';
 import {
   mediaIdFromContentUri,
@@ -203,12 +204,20 @@ export function deleteVaultEntry(uri: string): boolean {
 
 /** Copies one source (file:// or Android content://) into the vault,
  * verifies the byte size when the source size is known, then seals the copy
- * with AES-256-GCM (v4.2). Throws on copy/verify failure. */
+ * with AES-256-GCM (v4.2). Throws on copy/verify failure.
+ *
+ * H-05 (تقرير المرحلة 6) — `verifyPlainCopy`: when the SOURCE size is
+ * unknown (content:// rows where File.size throws or reports 0) the byte
+ * gate above is disabled, and a silently truncated copy used to become
+ * the app's ONLY copy right before the gallery original was deleted.
+ * The caller's decode probe runs on the PLAINTEXT copy (before sealing)
+ * and a failed probe rejects the copy exactly like a size mismatch. */
 async function copyIntoVault(
   sourceUri: string,
   preferredName: string,
   kind: VaultKind,
   expectedBytes: number | null,
+  verifyPlainCopy?: (plainUri: string) => Promise<boolean>,
 ): Promise<{ uri: string; filename: string; sizeBytes: number }> {
   const dir = vaultDir(kind);
   const name = uniqueVaultName(dir, preferredName);
@@ -252,6 +261,19 @@ async function copyIntoVault(
       /* best effort */
     }
     throw new Error(`size mismatch (copy ${target.size}, source ${expectedBytes})`);
+  }
+  // H-05 — the byte gate is DISABLED when the source size is unknown; the
+  // caller's decode probe is the substitute integrity signal.
+  if (expectedBytes == null && verifyPlainCopy != null) {
+    const sound = await verifyPlainCopy(target.uri);
+    if (!sound) {
+      try {
+        target.delete();
+      } catch {
+        /* best effort */
+      }
+      throw new Error('unverifiable copy (source size unknown, decode probe failed)');
+    }
   }
   // v4.2 — seal the verified copy (encrypt + rename to .mrlc + thumbnail).
   // A crypto failure NEVER loses the file: the plaintext entry survives and
@@ -304,6 +326,34 @@ export function imageContentUri(id: string): string {
   return `content://media/external/images/media/${id}`;
 }
 
+/** H-05 (تقرير المرحلة 6) — decodability probe for a copied photo whose
+ *  SOURCE size could not be read: a bounds decode of the plaintext copy
+ *  (no re-encode, no temp file — unlike the manipulator) is the strongest
+ *  integrity signal available without the source size. Resolves false on
+ *  any failure or a 10s stall; never throws. */
+function probeImageDecodable(uri: string): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      }
+    };
+    const timer = setTimeout(() => finish(false), 10_000);
+    try {
+      Image.getSize(
+        uri,
+        (width, height) => finish(width > 0 && height > 0),
+        () => finish(false),
+      );
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 /**
  * Imports gallery photos into the images vault: copy each (size-verified),
  * then delete ALL originals in one guarded batch. A denied delete rolls the
@@ -345,7 +395,14 @@ export async function importPhotosToVault(
         expectedBytes = null;
       }
       try {
-        const copy = await copyIntoVault(source, preferred, 'images', expectedBytes);
+        const copy = await copyIntoVault(
+          source,
+          preferred,
+          'images',
+          expectedBytes,
+          // H-05 — the decode probe only runs when the byte gate is off.
+          expectedBytes == null ? probeImageDecodable : undefined,
+        );
         copied.push({ uri: copy.uri });
         assetIds.push(pick.id);
         done = true;

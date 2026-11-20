@@ -30,6 +30,9 @@ type FileEntry = { size: number };
 
 const mockFsFiles = new Map<string, FileEntry>();
 const mockCopyFailures = new Set<string>();
+/** H-05 (تقرير المرحلة 6) — uris whose File.size THROWS even though the
+ *  entry exists (content:// rows on some devices) — the size gate is off. */
+const mockStatFailures = new Set<string>();
 let mockDeleteFromGalleryImpl: (
   ids: string[],
 ) => Promise<{ deleted: string[]; survivors: string[] }> = async (ids) => ({
@@ -58,6 +61,9 @@ jest.mock('expo-file-system', () => {
     }
     get size(): number {
       const entry = mockFsFiles.get(this.uri);
+      if (mockStatFailures.has(this.uri)) {
+        throw new Error(`EIO: stat ${this.uri}`);
+      }
       if (!entry) {
         throw new Error(`ENOENT: ${this.uri}`);
       }
@@ -133,6 +139,17 @@ const mockMediaLibrary = jest.requireMock('expo-media-library/legacy') as {
   getAssetInfoAsync: jest.Mock;
 };
 
+// H-05 — mediaVault probes an unverifiable copy's decodability through
+// react-native's Image.getSize; the harness controls its outcome here.
+// (Minimal RN stub: this suite's import graph needs NOTHING else from RN,
+// and requireActual would pull unregistered TurboModules into node.)
+jest.mock('react-native', () => ({
+  Image: { getSize: jest.fn() },
+}));
+const mockImageGetSize = (jest.requireMock('react-native') as {
+  Image: { getSize: jest.Mock };
+}).Image.getSize;
+
 jest.mock('../services/privateStore', () => ({
   deleteFromGalleryWithSurvivors: jest.fn((ids: string[]) => mockDeleteFromGalleryImpl(ids)),
   exportPrivateToGallery: jest.fn(async () => ({})),
@@ -170,8 +187,10 @@ function pick(id: string, overrides: Partial<PhotoPickAsset> = {}): PhotoPickAss
 beforeEach(() => {
   mockFsFiles.clear();
   mockCopyFailures.clear();
+  mockStatFailures.clear();
   mockDeleteFromGalleryImpl = async (ids: string[]) => ({ deleted: ids, survivors: [] });
   mockMediaLibrary.getAssetInfoAsync.mockClear();
+  mockImageGetSize.mockReset();
 });
 
 describe('imageContentUri', () => {
@@ -273,5 +292,53 @@ describe('importPhotosToVault (v5.7 — partial original-delete)', () => {
     expect(mockFsFiles.has('file:///docs/myreels-vault-images/21.jpg')).toBe(true);
     // 22's copy was rolled back — the original stayed in the gallery.
     expect(mockFsFiles.has('file:///docs/myreels-vault-images/22.jpg')).toBe(false);
+  });
+});
+
+describe('importPhotosToVault (H-05 — unverifiable source size)', () => {
+  it('a failed decode probe rejects the copy and NEVER deletes the original', async () => {
+    // content:// row whose stat THROWS → expectedBytes = null → the byte
+    // gate is off; the copy is corrupt and the decode probe must catch it
+    // BEFORE the gallery original is put up for deletion.
+    mockStatFailures.add('content://media/external/images/media/31');
+    mockFsFiles.set('content://media/external/images/media/31', { size: 310 });
+    mockImageGetSize.mockImplementation((_uri, _ok, fail) => fail(new Error('corrupt image')));
+    const deleted: string[][] = [];
+    mockDeleteFromGalleryImpl = async (ids: string[]) => {
+      deleted.push(ids);
+      return { deleted: ids, survivors: [] };
+    };
+
+    const outcome = await importPhotosToVault([pick('31', { fileUri: null })]);
+
+    expect(outcome.imported).toBe(0);
+    expect(outcome.failed).toBe(1);
+    // The gallery original was never put up for deletion.
+    expect(deleted).toEqual([]);
+    // The truncated copy was rolled back too.
+    expect(mockFsFiles.has('file:///docs/myreels-vault-images/31.jpg')).toBe(false);
+  });
+
+  it('a SOUND decode probe (dimensions readable) lets the verified import proceed', async () => {
+    mockStatFailures.add('content://media/external/images/media/32');
+    mockFsFiles.set('content://media/external/images/media/32', { size: 320 });
+    mockImageGetSize.mockImplementation((_uri, ok) => ok(480, 640));
+    const deleted: string[][] = [];
+    mockDeleteFromGalleryImpl = async (ids: string[]) => {
+      deleted.push(ids);
+      return { deleted: ids, survivors: [] };
+    };
+
+    const outcome = await importPhotosToVault([pick('32', { fileUri: null })]);
+
+    expect(outcome.imported).toBe(1);
+    expect(outcome.failed).toBe(0);
+    // The probe examined the vault COPY (not the gallery original).
+    expect(mockImageGetSize).toHaveBeenCalledWith(
+      'file:///docs/myreels-vault-images/32.jpg',
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(deleted).toEqual([['32']]);
   });
 });
