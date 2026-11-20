@@ -24,7 +24,11 @@ import {
 import { parseFontFamilyId, type FontFamilyId } from '../domain/fontFamily';
 import { normalizeSearchText } from '../domain/search';
 import { ACCENT_PRESETS } from '../ui/theme';
-import { hashPasswordAsync, verifyPasswordAsync } from '../services/hiddenFolder';
+import {
+  HIDDEN_PW_MIN_LENGTH,
+  hashPasswordAsync,
+  verifyPasswordAsync,
+} from '../services/hiddenFolder';
 import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { isBiometricAvailable } from '../services/appLock';
@@ -753,7 +757,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   setHiddenPassword: async (pw) => {
     const trimmed = pw.trim();
-    if (trimmed.length < 4) {
+    // H-13 (تقرير المرحلة 6) — the floor for NEW passwords is 6 (was 4):
+    // a 4-digit PBKDF2-20k hash is offline-crackable in under a second.
+    // Enforced here too, not only in the UI — but the VERIFY path keeps no
+    // length gate so existing shorter passwords never lock anyone out.
+    if (trimmed.length < HIDDEN_PW_MIN_LENGTH) {
       return; // minimum length enforced here too, not only in the UI
     }
     // v6.2 — chunked KDF: the set/change flow no longer freezes the UI for

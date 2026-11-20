@@ -37,6 +37,13 @@ import { sha256 } from '@noble/hashes/sha2.js';
 /** PBKDF2 iteration count for NEW hashes (see the v6.4 note above). */
 export const PBKDF2_ITERATIONS = 20_000;
 
+/** H-13 (تقرير المرحلة 6) — minimum length for NEW hidden-folder
+ *  passwords (was 4 since v2.1). A 4-char/4-digit PBKDF2-20k hash is
+ *  brute-forceable offline in under a second, so set/change flows now
+ *  demand 6+; EXISTING shorter passwords keep verifying (the verify path
+ *  has no length gate) — nobody gets locked out by the upgrade. */
+export const HIDDEN_PW_MIN_LENGTH = 6;
+
 /** How often (ms) the async KDF hands the thread back to the UI.
  * v6.4 — 10→20: RN's setTimeout(0) roundtrip costs 4-16ms on weak devices,
  * so yielding twice as often nearly doubled the wall time for zero visual

@@ -7,6 +7,7 @@ import { useAccent, withAlpha } from '@/ui/useAccent';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
+import { HIDDEN_PW_MIN_LENGTH } from '@/services/hiddenFolder';
 import { pwLockRemainingMs } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
@@ -23,7 +24,12 @@ type PasswordPromptProps = {
   onDone: (ok: boolean) => void;
 };
 
-const MIN_LENGTH = 4;
+/** H-13 (تقرير المرحلة 6) — the minimum length for NEW hidden-folder
+ *  passwords. v2.1 shipped 4; with the offline-cracking reality of a
+ *  4-digit PBKDF2-20k hash (<1s on a laptop) the floor is now 6. EXISTING
+ *  shorter passwords keep verifying (the verify path has no length gate) —
+ *  only set/change enforce this. Kept in one place with the service. */
+const MIN_LENGTH = HIDDEN_PW_MIN_LENGTH;
 
 /**
  * v2.1 — hidden-folder password prompt (Modal sheet).
@@ -109,6 +115,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     setBusy(true);
     // v6.4 — watchdog + a visible «جارٍ التحقق…» label: the hidden-password
     // verify used to freeze the inputs with NO feedback at all.
+    // H-16 — try/finally: ANY rejection must release `busy` (the old code
+    // could leave the sheet frozen with a dead confirm button).
     let ok = false;
     let timedOut = false;
     try {
@@ -121,21 +129,18 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
         });
       }
       ok = false;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
     if (!ok) {
-      if (timedOut) {
-        showError(strings.appPinSlow);
-        return;
-      }
-      // v4.2 — register the miss; the 5th consecutive one engages the 30s
-      // cooldown (stored in the session state, so closing the sheet does
-      // not reset the attempt counter).
+      // H-06 (تقرير المرحلة 6) — a TIMED-OUT verify counts as a failed
+      // attempt too: the old early-return let the timeout path bypass the
+      // 5-tries lockout entirely (slow guesses never armed the cooldown).
       const next = useSettingsStore.getState().registerHiddenPwFailure();
       if (next.lockedUntil > 0) {
         setLockRemainingMs(pwLockRemainingMs(next.lockedUntil, Date.now()));
       }
-      showError(strings.wrongPassword);
+      showError(timedOut ? strings.appPinSlow : strings.wrongPassword);
       return;
     }
     useSettingsStore.getState().resetHiddenPwFailures();
@@ -144,8 +149,17 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       finish(true);
     } else if (mode === 'remove') {
       setBusy(true);
-      await useSettingsStore.getState().clearHiddenPassword();
-      setBusy(false);
+      try {
+        await useSettingsStore.getState().clearHiddenPassword();
+      } catch (error) {
+        appendErrorLog({
+          message: `[hiddenFolder] clear password failed: ${(error as Error).message}`,
+        });
+        showError(strings.appPinError);
+        return;
+      } finally {
+        setBusy(false);
+      }
       finish(true);
     } else {
       // change: verified the old one — move on to the new-password step.
@@ -168,15 +182,35 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
       return;
     }
     setBusy(true);
-    await useSettingsStore.getState().setHiddenPassword(pw);
-    setBusy(false);
+    // H-16 — try/finally: a failing save must never freeze the sheet on
+    // «جارٍ التحقق…» with every control disabled.
+    try {
+      await useSettingsStore.getState().setHiddenPassword(pw);
+    } catch (error) {
+      appendErrorLog({
+        message: `[hiddenFolder] save password failed: ${(error as Error).message}`,
+      });
+      showError(strings.appPinError);
+      return;
+    } finally {
+      setBusy(false);
+    }
     finish(true);
   };
 
   const forgot = async () => {
     setBusy(true);
-    const ok = await authenticateUser(strings.lockPrompt, strings.cancel);
-    setBusy(false);
+    let ok = false;
+    try {
+      ok = await authenticateUser(strings.lockPrompt, strings.cancel);
+    } catch (error) {
+      appendErrorLog({
+        message: `[hiddenFolder] biometric fallback failed: ${(error as Error).message}`,
+      });
+      ok = false;
+    } finally {
+      setBusy(false);
+    }
     if (!ok) {
       return;
     }
@@ -184,8 +218,17 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     if (mode === 'verify' || mode === 'remove') {
       if (mode === 'remove') {
         setBusy(true);
-        await useSettingsStore.getState().clearHiddenPassword();
-        setBusy(false);
+        try {
+          await useSettingsStore.getState().clearHiddenPassword();
+        } catch (error) {
+          appendErrorLog({
+            message: `[hiddenFolder] clear password failed: ${(error as Error).message}`,
+          });
+          showError(strings.appPinError);
+          return;
+        } finally {
+          setBusy(false);
+        }
       }
       finish(true);
     } else {
@@ -266,6 +309,13 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             />
           ) : null}
           {error ? <Text style={[styles.error, { color: accent }]}>{error}</Text> : null}
+          {/* H-13 (تقرير المرحلة 6) — the weak-password notice: digits-only
+              passwords are the easiest to brute-force offline; the user is
+              warned but NOT blocked (a numeric password stays a valid
+              choice). */}
+          {!isEntry && /^\d+$/.test(value.trim()) ? (
+            <Text style={styles.weakHint}>{strings.passwordNumericWeakHint}</Text>
+          ) : null}
           {/* v6.4 — a VISIBLE busy label: the verify used to disable the
               inputs with no feedback, which read as a frozen sheet. */}
           {busy ? (
@@ -353,6 +403,15 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing.sm,
     minHeight: 18,
+  },
+  /** H-13 — the digits-only weak-password notice (informational). */
+  weakHint: {
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    color: colors.textTertiary,
+    textAlign: 'center',
+    marginTop: spacing.xs,
+    includeFontPadding: false,
   },
   actions: {
     flexDirection: 'row',

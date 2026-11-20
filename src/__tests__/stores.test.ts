@@ -532,11 +532,15 @@ describe('settingsStore v2.1 fields', () => {
 
   it('hidden password: set -> verify -> clear, with a minimum length', async () => {
     (settingsRepo.setSetting as jest.Mock).mockClear();
+    // H-13 (تقرير المرحلة 6) — the floor for NEW passwords moved 4 → 6
+    // (a 4-digit PBKDF2-20k hash is offline-crackable in under a second).
     await useSettingsStore.getState().setHiddenPassword('123'); // too short -> no-op
+    expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
+    await useSettingsStore.getState().setHiddenPassword('12345'); // still short -> no-op
     expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
     expect(settingsRepo.setSetting).not.toHaveBeenCalled();
 
-    await useSettingsStore.getState().setHiddenPassword('1234');
+    await useSettingsStore.getState().setHiddenPassword('123456');
     const s = useSettingsStore.getState();
     expect(s.hiddenPwSalt).toBeTruthy();
     expect(s.hiddenPwHash).toBeTruthy();
@@ -546,8 +550,8 @@ describe('settingsStore v2.1 fields', () => {
       s.hiddenPwSalt,
     );
 
-    await expect(useSettingsStore.getState().verifyHiddenPassword('1234')).resolves.toBe(true);
-    await expect(useSettingsStore.getState().verifyHiddenPassword('9999')).resolves.toBe(false);
+    await expect(useSettingsStore.getState().verifyHiddenPassword('123456')).resolves.toBe(true);
+    await expect(useSettingsStore.getState().verifyHiddenPassword('999999')).resolves.toBe(false);
 
     await useSettingsStore.getState().clearHiddenPassword();
     expect(useSettingsStore.getState().hiddenPwHash).toBeNull();

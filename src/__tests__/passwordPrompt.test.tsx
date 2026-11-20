@@ -1,6 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { PasswordPrompt } from '../features/security/PasswordPrompt';
 import { useSettingsStore } from '../state/settingsStore';
+import { hashPasswordAsync } from '../services/hiddenFolder';
 import { strings } from '../ui/strings.ar';
 
 /**
@@ -145,5 +146,164 @@ describe('L-10: the keyboard Done key submits', () => {
       expect(onDone).toHaveBeenCalledWith(true);
     });
     expect(useSettingsStore.getState().hiddenPwHash).toMatch(/^v2\$\d+\$/);
+  }, 20000);
+});
+
+describe('H-13: new passwords need 6+ characters (old short ones keep working)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSettingsStore.setState({
+      hiddenPwSalt: null,
+      hiddenPwHash: null,
+      hiddenBiometricUnlock: false,
+      hiddenPwFails: 0,
+      hiddenPwLockUntil: 0,
+    } as never);
+  });
+
+  it('a 5-character password is rejected with the updated message', async () => {
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="set" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.setPassword, '12345');
+    await typeInto(screen, strings.confirmPassword, '12345');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    expect(screen.getByText(strings.passwordTooShort)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
+  }, 20000);
+
+  it('a 6-character password is accepted', async () => {
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="set" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.setPassword, '123456');
+    await typeInto(screen, strings.confirmPassword, '123456');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith(true);
+    });
+    expect(useSettingsStore.getState().hiddenPwHash).toMatch(/^v2\$\d+\$/);
+  }, 20000);
+
+  it('the digits-only weak hint shows for numeric passwords and hides otherwise', async () => {
+    const screen = await render(
+      <PasswordPrompt visible mode="set" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    await typeInto(screen, strings.setPassword, '123456');
+    expect(screen.getByText(strings.passwordNumericWeakHint)).toBeTruthy();
+    await typeInto(screen, strings.setPassword, 'ab12cd');
+    expect(screen.queryByText(strings.passwordNumericWeakHint)).toBeNull();
+  });
+
+  it('the store floor refuses to hash anything shorter than 6', async () => {
+    await useSettingsStore.getState().setHiddenPassword('12345');
+    expect(useSettingsStore.getState().hiddenPwHash).toBeNull();
+    await useSettingsStore.getState().setHiddenPassword('123456');
+    expect(useSettingsStore.getState().hiddenPwHash).toMatch(/^v2\$/);
+  }, 20000);
+
+  it('an EXISTING 4-character password still verifies (no lockout upgrade)', async () => {
+    // Simulate a pre-H-13 row by hashing directly through the service.
+    const { salt, hash } = await hashPasswordAsync('4242');
+    useSettingsStore.setState({ hiddenPwSalt: salt, hiddenPwHash: hash } as never);
+    await expect(useSettingsStore.getState().verifyHiddenPassword('4242')).resolves.toBe(true);
+  }, 20000);
+});
+
+describe('H-16: a failing save/clear never freezes the sheet on busy', () => {
+  // The failure mocks below replace store METHODS — keep the real ones and
+  // restore them after every test so later describes seed passwords normally.
+  const realSetHiddenPassword = useSettingsStore.getState().setHiddenPassword;
+  const realClearHiddenPassword = useSettingsStore.getState().clearHiddenPassword;
+  afterEach(() => {
+    useSettingsStore.setState({
+      setHiddenPassword: realSetHiddenPassword,
+      clearHiddenPassword: realClearHiddenPassword,
+    } as never);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSettingsStore.setState({
+      hiddenPwSalt: null,
+      hiddenPwHash: null,
+      hiddenBiometricUnlock: false,
+      hiddenPwFails: 0,
+      hiddenPwLockUntil: 0,
+    } as never);
+  });
+
+  it('a setHiddenPassword rejection releases busy and shows an error', async () => {
+    useSettingsStore.setState({
+      setHiddenPassword: jest.fn(async () => {
+        throw new Error('db locked');
+      }),
+    } as never);
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="set" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.setPassword, '123456');
+    await typeInto(screen, strings.confirmPassword, '123456');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    // busy was released — the label is gone and the cancel button works.
+    expect(screen.queryByText(strings.appPinChecking)).toBeNull();
+    expect(screen.getByText(strings.appPinError)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText(strings.cancel));
+  }, 20000);
+
+  it('a clearHiddenPassword rejection in remove mode releases busy', async () => {
+    await useSettingsStore.getState().setHiddenPassword('hidden123');
+    useSettingsStore.setState({
+      clearHiddenPassword: jest.fn(async () => {
+        throw new Error('db locked');
+      }),
+    } as never);
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="remove" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.enterPassword, 'hidden123');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await waitFor(() => {
+      expect(screen.getByText(strings.appPinError)).toBeTruthy();
+    });
+    expect(screen.queryByText(strings.appPinChecking)).toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+    // The password is still set (the clear failed).
+    expect(useSettingsStore.getState().hiddenPwHash).toMatch(/^v2\$/);
+  }, 20000);
+});
+
+describe('H-12 (already fixed by the L-07 pass): the biometric escape respects the setting', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSettingsStore.setState({
+      hiddenPwSalt: null,
+      hiddenPwHash: null,
+      hiddenBiometricUnlock: false,
+      hiddenPwFails: 0,
+      hiddenPwLockUntil: 0,
+    } as never);
+  });
+
+  it('remove mode with the setting OFF: «نسيت كلمة السر؟» is GONE (no biometric removal)', async () => {
+    await useSettingsStore.getState().setHiddenPassword('hidden123');
+    const screen = await render(
+      <PasswordPrompt visible mode="remove" onClose={jest.fn()} onDone={jest.fn()} />,
+    );
+    expect(screen.queryByText(strings.forgotPassword)).toBeNull();
   }, 20000);
 });
