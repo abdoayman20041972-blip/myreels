@@ -313,6 +313,12 @@ const DISPLAY_FILE_CACHE_MAX = 12;
 /** In-flight renders: parallel calls for the same uri share one promise. */
 const displayInFlight = new Map<string, Promise<string>>();
 
+/** H-08 (تقرير المرحلة 6) — cache GENERATION. `purgeViewerDisplayCache`
+ *  bumps it, so a render that was still in flight when the wipe ran fails
+ *  its generation check afterwards and its plaintext file is deleted
+ *  instead of silently repopulating the just-purged cache. */
+let displayCacheGen = 0;
+
 /** Render + seal one display file for `uri`. Returns its file uri. */
 async function renderDisplayFile(uri: string, targetWidth: number): Promise<string> {
   const plain = await decryptBytes(await new File(uri).bytes());
@@ -403,7 +409,16 @@ export async function decryptToDisplayUri(uri: string, targetWidth: number): Pro
     });
     displayInFlight.set(uri, render);
   }
+  // H-08 — remember which cache generation this render belongs to; a purge
+  // that ran while we waited must invalidate the result.
+  const gen = displayCacheGen;
   const file = await render;
+  if (gen !== displayCacheGen) {
+    // The wipe ran mid-render: this plaintext file must NOT outlive it.
+    safeDelete(file);
+    displayFileCache.delete(uri);
+    throw new Error('display cache purged during render');
+  }
   while (displayFileCache.size >= DISPLAY_FILE_CACHE_MAX) {
     const oldest = displayFileCache.keys().next().value;
     if (oldest == null) {
@@ -415,8 +430,14 @@ export async function decryptToDisplayUri(uri: string, targetWidth: number): Pro
   return file;
 }
 
-/** v6.2 — wipes the whole display-file cache (files + map). Safe anytime. */
+/** v6.2 — wipes the whole display-file cache (files + map). Safe anytime.
+ *  H-08 — also bumps the cache generation: renders still in flight fail
+ *  their check and delete their own plaintext instead of repopulating the
+ *  cache the moment this wipe returns. */
 export function purgeViewerDisplayCache(): void {
+  displayCacheGen += 1;
+  // Joins on the OLD generation are doomed — new callers start fresh.
+  displayInFlight.clear();
   for (const file of displayFileCache.values()) {
     safeDelete(file);
   }
@@ -432,10 +453,33 @@ export function purgeViewerDisplayCache(): void {
 }
 
 /**
- * Decrypts an encrypted vault file into a plaintext TEMP file (app cache —
- * still invisible to other apps) for the ONE case where the system needs a
- * real file: the share sheet / gallery export. Returns the temp uri; the
- * caller deletes it when the system flow is done.
+ * H-10 (تقرير المرحلة 6) — the DEDICATED temp directory for decrypted
+ * plaintext files (share sheet / open-with / gallery export). The old code
+ * dropped `myreels-tmp-*` files directly into Paths.cache, where a crash or
+ * a force-kill left plaintext sitting FOREVER (nothing swept that prefix).
+ * Everything in here is wiped at boot (age 0) and age-swept (5 min) every
+ * time the app backgrounds — see sweepVaultTempFiles.
+ */
+const vaultTmpDirName = 'myreels-vault-tmp';
+const vaultTmpDir = new Directory(Paths.cache, vaultTmpDirName);
+
+function ensureVaultTmpDir(): void {
+  try {
+    if (!vaultTmpDir.exists) {
+      vaultTmpDir.create();
+    }
+  } catch {
+    /* best effort — the write below fails loudly if the dir is unusable */
+  }
+}
+
+/**
+ * Decrypts an encrypted vault file into a plaintext TEMP file inside the
+ * dedicated `myreels-vault-tmp` cache dir (app-private, OS-purgeable) for
+ * the ONE case where the system needs a real file: the share sheet /
+ * gallery export. The sweep (boot wipe + age-gated background sweep) owns
+ * the file's lifetime; callers may delete it earlier when the consumer has
+ * provably finished (see exportVaultEntryToGallery).
  */
 export async function decryptToTempFile(uri: string): Promise<string> {
   const name = uri.slice(uri.lastIndexOf('/') + 1);
@@ -444,7 +488,8 @@ export async function decryptToTempFile(uri: string): Promise<string> {
   }
   const plain = await decryptBytes(await new File(uri).bytes());
   const display = displayNameOf(name);
-  const temp = new File(Paths.cache, `myreels-tmp-${Date.now()}-${display}`);
+  ensureVaultTmpDir();
+  const temp = new File(vaultTmpDir, `myreels-tmp-${Date.now()}-${display}`);
   await temp.write(plain);
   return temp.uri;
 }
@@ -459,6 +504,47 @@ export function deleteTempFile(uri: string): void {
   } catch {
     /* best effort */
   }
+}
+
+/**
+ * H-10 — deletes vault temp files older than `maxAgeMs`:
+ *  - everything inside `myreels-vault-tmp` (crash leftovers, finished
+ *    share sheets), and
+ *  - LEGACY `myreels-tmp-*` files that pre-fix versions dropped directly
+ *    into Paths.cache (they used to stay forever).
+ * Boot calls it with 0 (wipe all — nothing is in flight); the background
+ * listener calls it with the 5-minute default so an in-flight share (its
+ * receiver may still be reading) is never yanked. Best effort, silent.
+ */
+export function sweepVaultTempFiles(maxAgeMs: number = 5 * 60_000): void {
+  const now = Date.now();
+  const sweepDir = (dir: Directory, prefix: string | null): void => {
+    try {
+      if (!dir.exists) {
+        return;
+      }
+      for (const item of dir.list()) {
+        if (!(item instanceof File)) {
+          continue;
+        }
+        if (prefix != null && !item.name.startsWith(prefix)) {
+          continue;
+        }
+        try {
+          const mtime = item.modificationTime ?? item.creationTime ?? 0;
+          if (now - mtime >= maxAgeMs) {
+            item.delete();
+          }
+        } catch {
+          /* stat failed — leave it alone */
+        }
+      }
+    } catch {
+      /* best effort */
+    }
+  };
+  sweepDir(new Directory(Paths.cache, vaultTmpDirName), null);
+  sweepDir(new Directory(Paths.cache), 'myreels-tmp-');
 }
 
 /** The sibling encrypted-thumbnail uri of a vault entry uri (pure path math). */

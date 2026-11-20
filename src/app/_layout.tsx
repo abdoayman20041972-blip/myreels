@@ -31,7 +31,11 @@ import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { clearShareCache } from '@/services/share';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
-import { purgeViewerDisplayCache } from '@/services/vaultCrypto';
+import {
+  clearDecryptedUriCache,
+  purgeViewerDisplayCache,
+  sweepVaultTempFiles,
+} from '@/services/vaultCrypto';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -123,6 +127,10 @@ export default function RootLayout() {
           // left in the cache dir (the in-run purges below cover the
           // normal exits).
           purgeViewerDisplayCache();
+          // H-10 (تقرير المرحلة 6) — full wipe of the vault temp dir (age
+          // 0 — nothing is in flight at boot) plus the LEGACY
+          // myreels-tmp-* files pre-fix versions dropped in Paths.cache.
+          sweepVaultTempFiles(0);
         } catch (purgeError) {
           const err = purgeError instanceof Error ? purgeError : new Error(String(purgeError));
           appendErrorLog({ message: `[boot:purge] ${err.message}`, stack: err.stack });
@@ -262,10 +270,17 @@ export default function RootLayout() {
   // v6.2 — privacy: the vault viewer's decrypted display files live only in
   // the app-private cache; they are wiped whenever the app leaves the
   // foreground (the lock gate wipes them again when it engages).
+  // H-04 (تقرير المرحلة 6) — the IN-MEMORY decrypted data-URI LRU is wiped
+  // on backgrounding too now (clearDecryptedUriCache purges both layers):
+  // with the app lock disabled the old listener left plaintext photo
+  // strings resident in memory across backgrounding.
+  // H-10 — the age-gated vault-temp sweep keeps every in-flight share
+  // (younger than 5 min) alive while crash leftovers die.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
-        purgeViewerDisplayCache();
+        clearDecryptedUriCache();
+        sweepVaultTempFiles();
       }
     });
     return () => sub.remove();

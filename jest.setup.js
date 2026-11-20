@@ -49,10 +49,16 @@ jest.mock('expo-brightness', () => ({
  * (initializeReanimatedModule -> JSReanimated.setCSSEventHandler). The app
  * only uses runOnJS + useSharedValue from it (the PowerGestureLayer worklets),
  * so this hermetic stub is all the tests need. RNGH wraps its own reanimated
- * require in try/catch and tolerates the stub (setGestureState fallback). */
+ * require in try/catch and tolerates the stub (setGestureState fallback).
+ * v6.10.x (المرحلة 6) — withSpring/useAnimatedStyle joined the stub so the
+ * vault PhotoPager can render in component tests (they are identity/pass-
+ * through; nothing asserts on animation values). */
 jest.mock('react-native-reanimated', () => ({
   runOnJS: (fn: unknown) => fn,
   useSharedValue: (init: unknown) => ({ value: init }),
+  withSpring: (toValue: unknown) => toValue,
+  withTiming: (toValue: unknown) => toValue,
+  useAnimatedStyle: (fn: () => unknown) => fn(),
   // RNGH's v3 detector reads Reanimated.default.createAnimatedComponent at
   // module scope; an identity wrapper keeps the native detector usable.
   default: { createAnimatedComponent: (component: unknown) => component },

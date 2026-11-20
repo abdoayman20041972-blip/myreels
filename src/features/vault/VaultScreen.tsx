@@ -38,6 +38,7 @@ import {
   decryptToDataUri,
   decryptToDisplayUri,
   migrateVaultToEncrypted,
+  purgeViewerDisplayCache,
   thumbUriFor,
 } from '@/services/vaultCrypto';
 import { THUMB_WIDTH_PX } from '@/domain/vaultCrypto';
@@ -196,7 +197,21 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const closeViewer = useCallback(() => {
     setViewerIndex(null);
     setViewerZoomed(false);
+    // H-04 (تقرير المرحلة 6) — closing the viewer wipes its decrypted
+    // display files: the plaintext JPEGs must not sit in the cache dir
+    // after the user leaves (re-opening re-decrypts — a small delay that
+    // is the honest price of not leaving plaintext behind).
+    purgeViewerDisplayCache();
   }, []);
+
+  // H-04 — leaving the vault screens unmounts them: the display cache
+  // dies with the screen that owned it.
+  useEffect(
+    () => () => {
+      purgeViewerDisplayCache();
+    },
+    [],
+  );
 
   const finishImport = useCallback(() => {
     setBusy(false);

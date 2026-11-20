@@ -504,7 +504,11 @@ export async function importDocumentsToVault(
 
 /** Exports a vault file back into the phone gallery (un-hide). v4.2 —
  *  encrypted entries are decrypted to an app-cache temp file first (the
- *  gallery needs a real file), and the temp is wiped right after. */
+ *  gallery needs a real file), and the temp is wiped right after.
+ *  H-10 note (تقرير المرحلة 6): the IMMEDIATE delete is safe HERE only
+ *  because createAssetAsync fully copies the file into MediaStore before
+ *  it resolves — unlike the share sheet, whose receiver may still be
+ *  reading when shareAsync resolves (see shareVaultEntry). */
 export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
   let tempUri: string | null = null;
   try {
@@ -564,20 +568,22 @@ export async function fetchGalleryPhotos(
 
 /** Shares/opens a vault file with the system sheet (expo-sharing). v4.2 —
  *  encrypted entries are decrypted to an app-cache temp file (the system
- *  sheet needs a real file); the temp is wiped once the sheet closes. */
+ *  sheet needs a real file).
+ *  H-10 (تقرير المرحلة 6) — the temp is intentionally NOT deleted the
+ *  moment shareAsync resolves: on Android the receiving app can still be
+ *  reading it through the FileProvider, and yanking the file at that point
+ *  was a suspected cause of broken shares (device verification pending).
+ *  The file lives in the dedicated myreels-vault-tmp cache dir now — the
+ *  age-gated sweep (5 min, on backgrounding) and the boot wipe guarantee
+ *  it never outlives the session on disk. */
 export async function shareVaultEntry(uri: string): Promise<boolean> {
-  let tempUri: string | null = null;
   try {
-    tempUri = await decryptToTempFile(uri);
+    const tempUri = await decryptToTempFile(uri);
     await withSystemDialogGuard(() =>
-      import('expo-sharing').then((m) => m.shareAsync(tempUri as string)),
+      import('expo-sharing').then((m) => m.shareAsync(tempUri)),
     );
     return true;
   } catch {
     return false;
-  } finally {
-    if (tempUri != null && tempUri !== uri) {
-      deleteTempFile(tempUri);
-    }
   }
 }

@@ -79,7 +79,17 @@ export function AppLockGate(): React.JSX.Element | null {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
         backgroundedAtRef.current = Date.now();
-        useUiStore.getState().setHiddenUnlocked(false);
+        // H-11 (تقرير المرحلة 6) — the hidden-folder session relocks on a
+        // REAL background stint (the app lock being disabled or long-timeout
+        // must not leave the hidden folder open after the user leaves the
+        // app). The isLockSuppressed guard keeps the Android 13+ system
+        // dialogs (delete confirms, share sheets) from kicking the user out
+        // mid-flow: those background the app for a moment too, and the grace
+        // window after them covers the return.
+        const ui = useUiStore.getState();
+        if (!isLockSuppressed(ui.systemDialogActive, ui.lockSuppressedUntil, Date.now())) {
+          useUiStore.getState().setHiddenUnlocked(false);
+        }
       } else if (state === 'active') {
         const s = useSettingsStore.getState();
         const ui = useUiStore.getState();
