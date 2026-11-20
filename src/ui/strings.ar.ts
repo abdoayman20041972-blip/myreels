@@ -152,8 +152,15 @@ export const strings = {
   gestureHoldTitle: 'ضغط مطوّل',
   gestureSeekTitle: 'سحب أفقي',
   gesturePinchTitle: 'قرص بإصبعين',
-
-  // Folder detail
+  // v6.10.2 (S-08) — the gesture CHEATSHEET: what each gesture DOES in the
+  // player, as a live-value badge beside its name (the rows were bare
+  // two-word titles since the v6.8.1 hint purge — they read as broken
+  // settings with missing controls).
+  gesturesGuideSection: 'دليل الإيماءات',
+  gestureDoubleTapDesc: 'إعجاب بالفيديو',
+  gestureHoldDesc: 'تسريع 2x مؤقتًا',
+  gestureSeekDesc: 'تقديم وترجيع',
+  gesturePinchDesc: 'تكبير وملء الشاشة',
 
   // Settings
   playbackSection: 'التشغيل',
@@ -177,7 +184,6 @@ export const strings = {
   statsWatched: 'مشاهدة',
   statsLiked: 'إعجاب',
   // v3.1 — library counts in Settings
-  libraryStatsSection: 'إحصائيات المكتبة',
   appOnlyCountLabel: 'خاصة بالتطبيق',
   resetWatch: 'إعادة تعيين سجل المشاهدة',
   resetWatchConfirmTitle: 'إعادة تعيين سجل المشاهدة',
@@ -353,6 +359,11 @@ export const strings = {
   // v6.10.2 (S-06) — the refresh key beside the stats caption (replaced
   // the pull-to-refresh that lived inside a nested ScrollView).
   statsRefresh: 'تحديث الإحصائيات',
+  // v6.10.2 (S-07) — all-time data with an EMPTY last-7-days window used to
+  // blank both weekly lists with no explanation (the empty state keyed to
+  // allTime === 0 only). This says it plainly.
+  statsWeeklyEmptyTitle: 'لا مشاهدات في آخر ٧ أيام',
+  statsWeeklyEmptyBody: 'إحصائياتك الكلية محفوظة أعلاه — شاهد فيديوهات خلال الأيام القادمة لتظهر القائمتان هنا',
   statsEmptyTitle: 'لا توجد بيانات بعد',
   statsEmptyBody: 'شاهد بعض الفيديوهات وستظهر إحصائياتك هنا خلال دقائق',
   confirm: 'تأكيد',
@@ -379,8 +390,10 @@ export const strings = {
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
   vaultEncryptionFailedToast: 'تعذر تشفير %1 ملفًا — سيُعاد المحاولة تلقائيًا عند فتح المجلد الخفي',
   backupProtection: 'النسخ الاحتياطي معطّل',
-  // title that says «معطّل», which read as a contradiction. It now states
-  // plainly that cloud backup is OFF for privacy and what that protects.
+  // v6.10.2 (S-10) — the row's WHY: «معطّل» read as a broken toggle; this
+  // states that cloud backup being OFF is a privacy FEATURE.
+  backupProtectionHint:
+    'تعطيل النسخ الاحتياطي السحابي ميزة أمان — يمنع صعود فيديوهاتك وبياناتك لأي خدمة سحابية',
   pwLockoutShort: 'انتظر %1 ثانية قبل المحاولة مجددًا',
 
   // Private downloads (v2.4)
@@ -523,7 +536,6 @@ export const strings = {
   vaultExportFailedToast: 'تعذّرت إعادة الملف إلى المعرض',
   vaultOpenAction: 'مشاركة أو فتح',
   vaultBusyImporting: 'جارٍ النقل إلى داخل التطبيق',
-  // v5.6 — التنقل داخل عارض الصور الخاصة
 
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',

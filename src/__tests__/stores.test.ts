@@ -516,10 +516,12 @@ describe('settingsStore v2.1 fields', () => {
       '60',
     );
 
-    await useSettingsStore.getState().setAppLockEnabled(true);
+    // v6.10.2 (S-10) — setAppLockEnabled is retired (the v6.9 method model
+    // owns the lock); setHideWatched stands in as the plain boolean setter.
+    await useSettingsStore.getState().setHideWatched(true);
     expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
       expect.anything(),
-      'app_lock_enabled',
+      'hide_watched',
       '1',
     );
 

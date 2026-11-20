@@ -159,21 +159,30 @@ export function LibraryGroup(): React.JSX.Element {
           {rescanning ? strings.rescaning : strings.rescan}
         </Text>
       </Pressable>
+      {/* v6.10.2 (S-09) — the permission block's three states:
+          - denied: status + «إصلاح الوصول» + «فتح إعدادات النظام»;
+          - LIMITED (Android 14+ partial grant): status + «توسيع التحديد» +
+            «فتح إعدادات النظام» — the limited case used to show NO fix at
+            all because the rows keyed on !granted only;
+          - granted in full: the status row closes the card with `last` (no
+            dangling divider under the final row). */}
       <SettingRow
         icon={permission?.granted ? 'lock-open-outline' : 'lock-closed-outline'}
         label={permissionLabel}
         matchHintHeight
+        testID="permission-status-row"
+        last={Boolean(permission?.granted && !permission?.limited)}
       />
-      {permission && !permission.granted ? (
+      {permission && (!permission.granted || permission.limited) ? (
         <SettingRow
           icon="refresh-outline"
           tint={tints.blue}
-          label={strings.fixPermission}
+          label={permission.limited ? strings.expandAccess : strings.fixPermission}
           variant="action"
           onPress={() => void readVideoPermission()}
         />
       ) : null}
-      {permission && !permission.granted ? (
+      {permission && (!permission.granted || permission.limited) ? (
         <SettingRow
           icon="settings-outline"
           tint={tints.red}

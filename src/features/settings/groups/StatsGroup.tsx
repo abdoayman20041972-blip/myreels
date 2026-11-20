@@ -112,6 +112,17 @@ export function StatsGroup(): React.JSX.Element {
               value={String(allTime ? allTime.sessions : 0)}
             />
           </View>
+
+          {/* v6.10.2 (S-07) — all-time data with an EMPTY last-7-days window
+              used to blank BOTH weekly lists with no explanation (the empty
+              state was keyed to allTime === 0 only, so this middle case fell
+              through to a near-empty screen). Say it plainly. */}
+          {allTime && allTime.totalMs > 0 && weekly && weekly.totalMs === 0 ? (
+            <View style={styles.weeklyEmpty}>
+              <Text style={styles.weeklyEmptyTitle}>{strings.statsWeeklyEmptyTitle}</Text>
+              <Text style={styles.weeklyEmptyBody}>{strings.statsWeeklyEmptyBody}</Text>
+            </View>
+          ) : null}
         </>
       ) : null}
 
@@ -195,7 +206,15 @@ function HeadlineCard({
   return (
     <View style={styles.headlineCard}>
       <View style={[styles.headlineDot, { backgroundColor: tint }]} />
-      <Text style={styles.headlineValue} numberOfLines={1} adjustsFontSizeToFit>
+      {/* v6.10.2 (S-07) — md (15) + minimumFontScale 0.75: the old lg (17)
+          with no floor let adjustsFontSizeToFit shave the last Arabic
+          glyph («45 د 57 ث» rendered as «45 د 57») on third-width cards. */}
+      <Text
+        style={styles.headlineValue}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+      >
         {value}
       </Text>
       <Text style={styles.headlineLabel} numberOfLines={2}>
@@ -291,7 +310,9 @@ const styles = StyleSheet.create({
   headlineValue: {
     color: colors.text,
     fontFamily: fonts.bold,
-    fontSize: fontSizes.lg,
+    // v6.10.2 (S-07) — lg→md: room for «45 د 57 ث» on a third-width card
+    // before the fit-to-scale shrink even kicks in.
+    fontSize: fontSizes.md,
     // v6.5.3 — the durations are Arabic now («16 د 54 ث»); RTL lets the
     // number-then-unit chunks read in their natural Arabic order.
     direction: 'rtl',
@@ -413,6 +434,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: spacing.xxl,
     gap: spacing.sm,
+  },
+  /** v6.10.2 (S-07) — the light notice card for "all-time yes, this week
+   *  no" (NOT the heavy empty state — the user HAS data). */
+  weeklyEmpty: {
+    alignItems: 'center',
+    gap: spacing.xs,
+    padding: spacing.lg,
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  weeklyEmptyTitle: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  weeklyEmptyBody: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    textAlign: 'center',
+    lineHeight: fontSizes.sm * 1.5,
   },
   emptyTitle: {
     color: colors.text,

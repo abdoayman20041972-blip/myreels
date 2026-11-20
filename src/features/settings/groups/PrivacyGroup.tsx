@@ -527,8 +527,9 @@ export function PrivacyGroup(): React.JSX.Element {
           icon="cloud-offline-outline"
           tint={tints.blue}
           label={strings.backupProtection}
+          // v6.10.2 (S-10) — the WHY: «معطّل» alone read as a broken toggle.
+          hint={strings.backupProtectionHint}
           variant="info"
-          matchHintHeight
         />
         {totalVaultCount === 0 || plainVaultCount === 0 ? (
           <SettingRow

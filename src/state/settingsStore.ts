@@ -245,7 +245,11 @@ type SettingsState = {
   recordSearchQuery: (query: string) => Promise<void>;
   clearSearchHistory: () => Promise<void>;
 
-  setAppLockEnabled: (on: boolean) => Promise<void>;
+  // v6.10.2 (S-10) — setAppLockEnabled is GONE: the v6.9 method model is
+  // the only way to change the lock (enableAppLock(method, biometricAlso) /
+  // disableAppLock()); the old action wrote app_lock_enabled without a
+  // method and would have resurrected exactly the corrupt half-state the
+  // L-05 hydrate guard exists to clean up.
   setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
   setHiddenFolderVisible: (visible: boolean) => Promise<void>;
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
@@ -700,12 +704,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ searchHistory: [] });
     const db = await openDatabase();
     await deleteSetting(db, SETTINGS_KEYS.searchHistory);
-  },
-
-  setAppLockEnabled: async (on) => {
-    set({ appLockEnabled: on });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.appLockEnabled, on ? '1' : '0');
   },
 
   setLockTimeoutSec: async (sec) => {

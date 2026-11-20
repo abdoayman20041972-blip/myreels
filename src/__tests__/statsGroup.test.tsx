@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { StatsGroup } from '../features/settings/groups/StatsGroup';
 import { getWatchAggregatesSince } from '../data/videosRepo';
@@ -32,6 +33,80 @@ const agg = (videoId: string, ms: number, plays = 1) => ({
   display: `video ${videoId}`,
   total_ms: ms,
   plays,
+});
+
+describe('StatsGroup weekly-empty middle case (S-07)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getWatchAggregatesSince as jest.Mock).mockImplementation(
+      async (_db: unknown, since: number) =>
+        since === 0 ? [agg('v1', 3_000_000, 6)] : [], // all-time only
+    );
+    useLibraryStore.setState({
+      hydrated: true,
+      videos: new Map(),
+      folders: new Map(),
+      commentCounts: {},
+      lastSyncAt: null,
+      syncing: false,
+      syncProgress: null,
+    });
+  });
+
+  it('explains the empty week instead of blanking the screen', async () => {
+    const screen = await render(<StatsGroup />);
+    await waitFor(() => {
+      expect(screen.getByText(strings.statsWeeklyEmptyTitle)).toBeTruthy();
+    });
+    expect(screen.getByText(strings.statsWeeklyEmptyBody)).toBeTruthy();
+    // The heavy «لا توجد بيانات بعد» state is for a truly empty ALL-TIME log.
+    expect(screen.queryByText(strings.statsEmptyTitle)).toBeNull();
+    // The weekly lists are hidden (no data) but the ALL-TIME headline shows.
+    expect(screen.queryByText(strings.statsTopFoldersWeekly)).toBeNull();
+    expect(screen.queryByText(strings.statsTopVideosWeekly)).toBeNull();
+    expect(screen.getAllByText('50 د 0 ث').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the heavy empty state when even the ALL-TIME log is empty', async () => {
+    (getWatchAggregatesSince as jest.Mock).mockResolvedValue([]);
+    const screen = await render(<StatsGroup />);
+    await waitFor(() => {
+      expect(screen.getByText(strings.statsEmptyTitle)).toBeTruthy();
+    });
+    expect(screen.queryByText(strings.statsWeeklyEmptyTitle)).toBeNull();
+  });
+});
+
+describe('HeadlineCard font safety (S-07)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getWatchAggregatesSince as jest.Mock).mockResolvedValue([agg('v1', 2_757_000, 57)]);
+    useLibraryStore.setState({
+      hydrated: true,
+      videos: new Map(),
+      folders: new Map(),
+      commentCounts: {},
+      lastSyncAt: null,
+      syncing: false,
+      syncProgress: null,
+    });
+  });
+
+  it('shrinks to at most 0.75× from a 15pt base — «45 د 57 ث» fits whole', async () => {
+    const screen = await render(<StatsGroup />);
+    await waitFor(() => {
+      expect(screen.getByText(strings.statsAllTime)).toBeTruthy();
+    });
+    const scaled = screen.root!.queryAll((node) => node.props.minimumFontScale === 0.75);
+    expect(scaled.length).toBe(3); // one per headline card
+    for (const text of scaled) {
+      expect(StyleSheet.flatten(text.props.style).fontSize).toBe(15);
+      expect(text.props.adjustsFontSizeToFit).toBe(true);
+      expect(text.props.numberOfLines).toBe(1);
+    }
+    // The exact duration the report saw clipped («45 د 57 ث» = 2_757_000 ms).
+    expect(screen.getAllByText('45 د 57 ث').length).toBeGreaterThan(0);
+  });
 });
 
 describe('StatsGroup scroller + refresh (S-06)', () => {
