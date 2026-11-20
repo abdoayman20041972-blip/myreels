@@ -108,8 +108,12 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     if (locked || busy) {
       return;
     }
-    const pw = value.trim();
-    if (!pw) {
+    // H-18 (تقرير المرحلة 6) — the RAW input is tried first: passwords set
+    // since this fix hash the raw text (spaces are content). A trimmed
+    // retry follows for rows stored by older versions (they hashed the
+    // trimmed text) — nobody gets locked out by the change.
+    const pw = value;
+    if (pw.length === 0) {
       return;
     }
     setBusy(true);
@@ -121,6 +125,10 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     let timedOut = false;
     try {
       ok = await withVerifyTimeout(useSettingsStore.getState().verifyHiddenPassword(pw));
+      if (!ok && pw.trim() !== pw) {
+        // H-18 — the backward-compat retry for pre-fix (trimmed) rows.
+        ok = await withVerifyTimeout(useSettingsStore.getState().verifyHiddenPassword(pw.trim()));
+      }
     } catch (error) {
       if (error instanceof VerifyTimeoutError) {
         timedOut = true;
@@ -171,8 +179,10 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   };
 
   const submitNew = async () => {
-    const pw = value.trim();
-    const pw2 = confirm.trim();
+    // H-18 — RAW values: leading/trailing spaces are CONTENT of the new
+    // password now (the old trim silently weakened such passwords).
+    const pw = value;
+    const pw2 = confirm;
     if (pw.length < MIN_LENGTH) {
       showError(strings.passwordTooShort);
       return;
@@ -240,7 +250,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   };
 
   const isEntry = step === 'entry';
-  const canSubmit = !locked && (isEntry ? value.trim().length > 0 : value.trim().length > 0 && confirm.trim().length > 0);
+  // H-18 — raw lengths gate the submit button (spaces count as content).
+  const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
     <Sheet visible={visible} onClose={onClose} offset={lift}>

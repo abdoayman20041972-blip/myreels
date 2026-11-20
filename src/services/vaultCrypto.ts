@@ -100,7 +100,19 @@ function getMasterKey(): Promise<Uint8Array> {
   return masterKeyPromise;
 }
 
-/** AES-256-GCM seal: magic + nonce + ciphertext||tag. */
+/** AES-256-GCM seal: magic + nonce + ciphertext||tag.
+ *
+ * H-09 (تقرير المرحلة 6) — DESIGN DECISION, documented: the report proposes
+ * chunked/streaming AES-GCM (a 0x02 header) for large files to cut the
+ * ~3x memory peak. That redesign was deliberately NOT taken here: a new
+ * on-disk format means re-migrating every existing vault entry and cannot
+ * be validated on a real device under the project's no-build rule — a
+ * format bug bricks the vault permanently. The chosen safety profile
+ * keeps the proven whole-file 0x01 format + the 50 MB cap (over-cap files
+ * stay sandboxed-but-plaintext and are LISTED as encrypted:false), and
+ * takes the free win below: the unseal path no longer copies the payload
+ * twice (subarray views instead of slices), which removes a full
+ * file-size duplicate from the decrypt peak. */
 export async function encryptBytes(plain: Uint8Array): Promise<Uint8Array> {
   const key = await getMasterKey();
   const nonce = Crypto.getRandomBytes(GCM_NONCE_BYTES);
@@ -112,15 +124,19 @@ export async function encryptBytes(plain: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
-/** Unseal a whole encrypted payload (throws on bad magic or bad GCM tag). */
+/** Unseal a whole encrypted payload (throws on bad magic or bad GCM tag).
+ *  H-09 — `subarray` VIEWS instead of `slice` COPIES: unsealing a 50 MB
+ *  entry used to duplicate the whole payload twice more on top of the
+ *  plaintext it returns (~150 MB peak under Hermes); the views are
+ *  zero-copy and @noble's GCM consumes them directly. */
 export async function decryptBytes(payload: Uint8Array): Promise<Uint8Array> {
   const headerLen = VAULT_MAGIC.length + GCM_NONCE_BYTES;
   if (!hasVaultMagic(payload) || payload.length <= headerLen) {
     throw new Error('not a myreels encrypted file');
   }
   const key = await getMasterKey();
-  const nonce = payload.slice(VAULT_MAGIC.length, headerLen);
-  const sealed = payload.slice(headerLen);
+  const nonce = payload.subarray(VAULT_MAGIC.length, headerLen);
+  const sealed = payload.subarray(headerLen);
   return gcm(key, nonce).decrypt(sealed);
 }
 

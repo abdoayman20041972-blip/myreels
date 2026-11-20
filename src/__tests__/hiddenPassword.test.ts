@@ -8,6 +8,7 @@
 import {
   hashPassword,
   hashPasswordAsync,
+  constantTimeEqual,
   hashPasswordLegacy,
   hashPasswordV2,
   newSalt,
@@ -142,5 +143,35 @@ describe('hiddenFolder v6.4 — iteration rebalance + downgrade', () => {
     const salt = 'abcdef0123456789abcdef0123456789';
     const { hash } = await hashPasswordAsync('secret', salt);
     expect(hash).toBe(hashPasswordV2('secret', salt, PBKDF2_ITERATIONS));
+  });
+});
+
+describe('H-18: constant-time comparison + exact (untrimmed) verification', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('constantTimeEqual agrees with === on equal/different strings', () => {
+    expect(constantTimeEqual('abc', 'abc')).toBe(true);
+    expect(constantTimeEqual('abc', 'abd')).toBe(false);
+    expect(constantTimeEqual('abc', 'abcd')).toBe(false);
+    expect(constantTimeEqual('', '')).toBe(true);
+    // A difference in the LAST character is caught (===-style early exit
+    // is exactly what this helper removes).
+    const hash = 'a'.repeat(64);
+    expect(constantTimeEqual(hash, 'a'.repeat(63) + 'b')).toBe(false);
+    expect(constantTimeEqual(hash, hash)).toBe(true);
+  });
+
+  it('a password with leading/trailing spaces hashes and verifies EXACTLY', async () => {
+    const { salt, hash } = await hashPasswordAsync(' 1234 ');
+    await expect(verifyPasswordAsync(' 1234 ', salt, hash)).resolves.toEqual({ ok: true });
+    await expect(verifyPasswordAsync('1234', salt, hash)).resolves.toEqual({ ok: false });
+  }, 20000);
+
+  it('the legacy (single SHA-256) path also compares exactly, spaces included', async () => {
+    const legacy = await hashPasswordLegacy(' 12 ', 'salt');
+    await expect(verifyPasswordAsync(' 12 ', 'salt', legacy)).resolves.toMatchObject({ ok: true });
+    await expect(verifyPasswordAsync('12', 'salt', legacy)).resolves.toEqual({ ok: false });
   });
 });

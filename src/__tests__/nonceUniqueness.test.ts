@@ -1,4 +1,4 @@
-import { encryptBytes } from '../services/vaultCrypto';
+import { decryptBytes, encryptBytes } from '../services/vaultCrypto';
 import {
   GCM_NONCE_BYTES,
   VAULT_MAGIC,
@@ -39,5 +39,42 @@ describe('GCM nonce uniqueness (vault seals through the real service)', () => {
     expect(n1).not.toBe(n2);
     // Equal plaintext, different nonce => different ciphertexts entirely.
     expect(bytesToHex(first)).not.toBe(bytesToHex(second));
+  });
+});
+
+describe('H-09: unseal round-trip + integrity through the copy-free views', () => {
+  // H-09 — decryptBytes now consumes the payload through subarray VIEWS
+  // (zero-copy) instead of slice COPIES; the observable contract is that
+  // large payloads unseal byte-exactly and any tamper still fails the GCM
+  // tag. (The chunked-streaming redesign was deliberately NOT taken — see
+  // the design note on encryptBytes; the whole-file 0x01 format and the
+  // 50 MB cap stay.)
+  it('a 2 MB payload round-trips byte-exactly', async () => {
+    const plain = new Uint8Array(2 * 1024 * 1024);
+    for (let i = 0; i < plain.length; i += 1) {
+      plain[i] = i & 0xff;
+    }
+    const sealed = await encryptBytes(plain);
+    expect(sealed.length).toBe(VAULT_MAGIC.length + GCM_NONCE_BYTES + plain.length + 16);
+    const out = await decryptBytes(sealed);
+    expect(out.length).toBe(plain.length);
+    expect(bytesToHex(out.subarray(0, 64))).toBe(bytesToHex(plain.subarray(0, 64)));
+    expect(bytesToHex(out.subarray(out.length - 64))).toBe(
+      bytesToHex(plain.subarray(plain.length - 64)),
+    );
+  });
+
+  it('any single-byte tamper fails the GCM tag — silent corruption is impossible', async () => {
+    const sealed = await encryptBytes(new Uint8Array(256).fill(7));
+    const positions = [
+      VAULT_MAGIC.length + GCM_NONCE_BYTES, // first ciphertext byte
+      Math.floor(sealed.length / 2), // middle
+      sealed.length - 1, // the tag itself
+    ];
+    for (const pos of positions) {
+      const tampered = sealed.slice();
+      tampered[pos] ^= 0x01;
+      await expect(decryptBytes(tampered)).rejects.toThrow();
+    }
   });
 });

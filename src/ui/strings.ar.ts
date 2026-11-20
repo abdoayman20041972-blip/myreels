@@ -385,10 +385,16 @@ export const strings = {
   // Super security (v4.2)
   superSecuritySection: 'الحماية الفائقة',
   blockScreenshots: 'منع لقطات الشاشة',
-  vaultEncryption: 'تشفير ملفات المجلد الخفي',
+  // H-03 (تقرير المرحلة 6) — the row's scope is now stated HONESTLY: the
+  // AES-256 at-rest encryption covers the private PHOTOS and FILES vaults
+  // (up to the 50 MB cap); hidden-folder videos live in the app sandbox
+  // (invisible to every other app, backups blocked) but are NOT encrypted
+  // — the old text claimed «كل ملفات المجلد الخفي مشفّرة» which was false.
+  vaultEncryption: 'تشفير الصور والملفات الخاصة',
   // The LRI/PDI pair (U+2066/U+2069) isolates «AES-256» as one LTR run so it
   // never renders reversed («256-AES») inside the RTL line.
-  vaultEncryptionAllDone: 'كل ملفات المجلد الخفي مشفّرة (\u2066AES-256\u2069)',
+  vaultEncryptionAllDone:
+    'الصور والملفات الخاصة مشفّرة (\u2066AES-256\u2069) حتى 50 ميجابايت · الفيديوهات محمية بعزل مجلد التطبيق',
   vaultEncryptionStatus: 'مشفّر %1 من %2 · غير مشفّر %3',
   vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',

@@ -61,6 +61,22 @@ function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** H-18 (تقرير المرحلة 6) — CONSTANT-TIME string equality for the fixed-
+ *  charset secret comparisons (hex digests / full v2 rows). A `===` bails
+ *  at the first differing character, leaking a matching-prefix oracle into
+ *  timing; the XOR accumulator reads every character regardless. Length
+ *  mismatches return fast — these formats have PUBLIC, fixed lengths. */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 /** PBKDF2-SHA256, v2 format. Synchronous (pure JS, ~100-300ms on device). */
 export function hashPasswordV2(pw: string, salt: string, iterations = PBKDF2_ITERATIONS): string {
   const digest = pbkdf2(sha256, pw, salt, { c: iterations, dkLen: 32 });
@@ -135,9 +151,10 @@ export async function verifyPassword(
     if (!Number.isFinite(iterations) || iterations <= 0) {
       return { ok: false };
     }
-    return { ok: hashPasswordV2(pw, parts[2], iterations) === hash };
+    // H-18 — constant-time compare (see constantTimeEqual).
+    return { ok: constantTimeEqual(hashPasswordV2(pw, parts[2], iterations), hash) };
   }
-  const legacyOk = (await hashPasswordLegacy(pw, salt)) === hash;
+  const legacyOk = constantTimeEqual(await hashPasswordLegacy(pw, salt), hash);
   if (!legacyOk) {
     return { ok: false };
   }
@@ -173,7 +190,8 @@ export async function verifyPasswordAsync(
       return { ok: false };
     }
     const digest = await runKdf(pw, parts[2], iterations);
-    if (`v2$${iterations}$${parts[2]}$${toHex(digest)}` !== hash) {
+    // H-18 — constant-time compare (see constantTimeEqual).
+    if (!constantTimeEqual(`v2$${iterations}$${parts[2]}$${toHex(digest)}`, hash)) {
       return { ok: false };
     }
     // v6.4 — a heavier-than-today row that just verified: hand the caller a
@@ -190,7 +208,7 @@ export async function verifyPasswordAsync(
     }
     return { ok: true };
   }
-  const legacyOk = (await hashPasswordLegacy(pw, salt)) === hash;
+  const legacyOk = constantTimeEqual(await hashPasswordLegacy(pw, salt), hash);
   if (!legacyOk) {
     return { ok: false };
   }

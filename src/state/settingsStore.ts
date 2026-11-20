@@ -756,17 +756,16 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
 
   setHiddenPassword: async (pw) => {
-    const trimmed = pw.trim();
-    // H-13 (تقرير المرحلة 6) — the floor for NEW passwords is 6 (was 4):
-    // a 4-digit PBKDF2-20k hash is offline-crackable in under a second.
-    // Enforced here too, not only in the UI — but the VERIFY path keeps no
-    // length gate so existing shorter passwords never lock anyone out.
-    if (trimmed.length < HIDDEN_PW_MIN_LENGTH) {
+    // H-18 (تقرير المرحلة 6) — hash the RAW password: leading/trailing
+    // spaces are content now (the old trim silently accepted " 1234 " as
+    // "1234", weakening such passwords). The VERIFY side keeps a trimmed
+    // retry purely as backward compatibility for pre-fix rows.
+    if (pw.length < HIDDEN_PW_MIN_LENGTH) {
       return; // minimum length enforced here too, not only in the UI
     }
     // v6.2 — chunked KDF: the set/change flow no longer freezes the UI for
     // the whole 100k rounds.
-    const { salt, hash } = await hashPasswordAsync(trimmed);
+    const { salt, hash } = await hashPasswordAsync(pw);
     set({ hiddenPwSalt: salt, hiddenPwHash: hash });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);

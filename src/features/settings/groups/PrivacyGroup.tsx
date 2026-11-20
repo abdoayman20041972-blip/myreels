@@ -531,6 +531,17 @@ export function PrivacyGroup(): React.JSX.Element {
           hint={strings.backupProtectionHint}
           variant="info"
         />
+        {/* H-03 (تقرير المرحلة 6) — DESIGN DECISION, documented: the report
+            offered (a) chunked AES-GCM for hidden-folder VIDEOS + >50 MB
+            files, or (b) an honest settings text. (b) was taken as the
+            safer+clearer option: (a) needs expo-video to play from a
+            DECRYPTED TEMP FILE (plaintext on disk for every playback — a
+            WORSE at-rest exposure than today's sandboxed video), a new
+            streaming on-disk format, and a migration of every existing
+            entry — none of which can be device-validated under the
+            project's no-build rule. The row now states exactly what is
+            encrypted (photos/files ≤ 50 MB) and how videos are protected
+            (app-sandbox isolation + allowBackup=false). */}
         {totalVaultCount === 0 || plainVaultCount === 0 ? (
           <SettingRow
             icon="lock-closed-outline"

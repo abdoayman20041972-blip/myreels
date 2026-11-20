@@ -307,3 +307,66 @@ describe('H-12 (already fixed by the L-07 pass): the biometric escape respects t
     expect(screen.queryByText(strings.forgotPassword)).toBeNull();
   }, 20000);
 });
+
+describe('H-18: raw passwords (spaces are content) + trimmed legacy retry', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useSettingsStore.setState({
+      hiddenPwSalt: null,
+      hiddenPwHash: null,
+      hiddenBiometricUnlock: false,
+      hiddenPwFails: 0,
+      hiddenPwLockUntil: 0,
+    } as never);
+  });
+
+  it('a space-bearing password is stored and verified EXACTLY (no trim)', async () => {
+    await useSettingsStore.getState().setHiddenPassword(' spaced1 ');
+    // The exact raw text unlocks.
+    const onDone = jest.fn();
+    let screen = await render(
+      <PasswordPrompt visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.enterPassword, ' spaced1 ');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith(true);
+    });
+    await screen.unmount();
+    // The trimmed form does NOT (spaces are content now).
+    onDone.mockClear();
+    screen = await render(
+      <PasswordPrompt visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.enterPassword, 'spaced1');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await waitFor(() => {
+      expect(screen.getByText(strings.wrongPassword)).toBeTruthy();
+    });
+    expect(onDone).not.toHaveBeenCalled();
+    await screen.unmount();
+  }, 20000);
+
+  it('a PRE-fix row (stored trimmed) still unlocks via the trimmed retry', async () => {
+    // What the old code stored for the input " spaced1 ": hashPasswordAsync
+    // of the TRIMMED text.
+    const { salt, hash } = await hashPasswordAsync('spaced1');
+    useSettingsStore.setState({ hiddenPwSalt: salt, hiddenPwHash: hash } as never);
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.enterPassword, ' spaced1 ');
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await waitFor(() => {
+      expect(onDone).toHaveBeenCalledWith(true);
+    });
+    await screen.unmount();
+  }, 20000);
+});
