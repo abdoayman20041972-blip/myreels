@@ -4,7 +4,7 @@
 
 import * as videosRepo from '../data/videosRepo';
 import * as settingsRepo from '../data/settingsRepo';
-import { useLibraryStore } from '../state/libraryStore';
+import { useLibraryStore, selectVideoById } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { createFeedStore } from '../state/feedStore';
 import { useUiStore } from '../state/uiStore';
@@ -254,6 +254,41 @@ describe('libraryStore write-through', () => {
       5000,
       expect.any(Number),
     );
+  });
+});
+
+// ── Comprehensive-audit finding 4.4 — selectVideoById + the in-place Map
+// contract documented on LibraryState.videos ──
+describe('selectVideoById (per-row subscription contract)', () => {
+  beforeEach(() => {
+    seedStore([makeVideo(), makeVideo({ id: 'v2' })]);
+  });
+
+  it('returns the live row for a known id and null for unknown ids', () => {
+    const state = useLibraryStore.getState();
+    expect(selectVideoById('v1')(state)).toBe(state.videos.get('v1'));
+    expect(selectVideoById('nope')(state)).toBeNull();
+  });
+
+  it('re-selects the UPDATED row after addWatchTime (per-row subscribers see progress)', async () => {
+    const before = selectVideoById('v1')(useLibraryStore.getState());
+    await useLibraryStore.getState().addWatchTime('v1', 5000);
+    const after = selectVideoById('v1')(useLibraryStore.getState());
+    expect(after?.watched_ms).toBe(5000);
+    // A fresh row object is published for the watched video — that is the
+    // re-render signal for per-row subscribers.
+    expect(after).not.toBe(before);
+  });
+
+  it('CONTRACT: a non-seen-flip addWatchTime keeps the SAME Map reference (whole-Map subscribers stay idle)', async () => {
+    const mapBefore = useLibraryStore.getState().videos;
+    await useLibraryStore.getState().addWatchTime('v1', 1000);
+    expect(useLibraryStore.getState().videos).toBe(mapBefore);
+    // …while crossing the seen threshold still publishes a NEW Map so
+    // derived collections (folder unseen counts) refresh immediately.
+    await useLibraryStore.getState().addWatchTime('v1', 15000); // 16 s of 20 s
+    expect(useLibraryStore.getState().videos).not.toBe(mapBefore);
+    expect(useLibraryStore.getState().videos.get('v1')?.is_seen).toBe(1);
   });
 });
 

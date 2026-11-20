@@ -71,6 +71,19 @@ export default function RootLayout() {
 
   useEffect(() => {
     let cancelled = false;
+    // Comprehensive-audit finding 4.5 — the four staggered maintenance
+    // timers below were fire-and-forget: the cleanup could not cancel them,
+    // so an unmount (tests, future re-parenting of the root layout) would
+    // let them fire into a torn-down tree. Every timer id is now tracked and
+    // cleared on unmount, and nothing is scheduled once the effect is
+    // cancelled (boot raced past an unmount).
+    const bootTimers: ReturnType<typeof setTimeout>[] = [];
+    const scheduleBootTask = (delayMs: number, task: () => void): void => {
+      if (cancelled) {
+        return;
+      }
+      bootTimers.push(setTimeout(task, delayMs));
+    };
     (async () => {
       try {
         await openDatabase();
@@ -159,7 +172,7 @@ export default function RootLayout() {
         // v2.2 — daily auto-delete of fully-watched files (opt-in setting).
         // A short delay lets the UI settle first; the result toast then has
         // a mounted ToastHost to appear in.
-        setTimeout(() => {
+        scheduleBootTask(4000, () => {
           void runDailyCleanupIfNeeded().then((result) => {
             if (result.ran && result.outcome === 'ok' && result.deleted > 0) {
               useUiStore
@@ -167,12 +180,12 @@ export default function RootLayout() {
                 .showToast(`${result.deleted} ${strings.dailyDeleteDoneToast}`);
             }
           });
-        }, 4000);
+        });
         // v3.2 — finish any INTERRUPTED batch delete: rows already private
         // whose gallery originals may still be alive (the process died while
         // the system confirm dialog was up). One guarded dialog at most; a
         // denial retries on the next boot.
-        setTimeout(() => {
+        scheduleBootTask(6000, () => {
           void recoverPendingGalleryDeletes().then((cleaned) => {
             if (cleaned > 0) {
               useUiStore
@@ -180,25 +193,25 @@ export default function RootLayout() {
                 .showToast(strings.leakRecoveredToast.replace('%1', String(cleaned)));
             }
           });
-        }, 6000);
+        });
         // v2.4 — one-time move of PRE-EXISTING hidden videos into the app
         // vault: before this version "hidden" was a UI flag and the files
         // stayed in the phone gallery. Runs after the recovery so a single
         // system delete-dialog never stacks on top of another; a denial is
         // remembered for 3 days before asking again.
-        setTimeout(() => {
+        scheduleBootTask(11000, () => {
           void migrateHiddenToVaultIfNeeded().then((result) => {
             if (result.moved > 0) {
               useUiStore.getState().showToast(strings.vaultMigratedToast);
             }
           });
-        }, 11000);
+        });
         // v3.3 — sweep private-area files NO row references (crashed ops,
         // rolled-back hides): pure sandbox cleanup, silent, no dialog, with
         // a 60 s grace window so in-flight writes are never touched.
-        setTimeout(() => {
+        scheduleBootTask(16000, () => {
           void sweepOrphanPrivateFiles();
-        }, 16000);
+        });
       } catch (error) {
         if (__DEV__) {
           console.error('[boot] failed', error);
@@ -231,6 +244,9 @@ export default function RootLayout() {
     })();
     return () => {
       cancelled = true;
+      for (const timer of bootTimers) {
+        clearTimeout(timer);
+      }
     };
   }, []);
 

@@ -62,6 +62,14 @@ type BulkRestoreOutcome = {
 let watchTimeQueue: Promise<void> = Promise.resolve();
 type LibraryState = {
   hydrated: boolean;
+  /** PERFORMANCE CONTRACT (comprehensive-audit finding 4.4): addWatchTime
+   *  mutates the watched row IN PLACE inside this SAME Map reference (v3.2
+   *  surgical update — a NEW Map is published only when the seen flag flips,
+   *  so derived collections like folder unseen-counts still refresh). The
+   *  Map's identity is therefore NOT a change signal for watched_ms: new
+   *  components must subscribe per-row via `s.videos.get(id)` or the
+   *  selectVideoById(id) selector exported next to the store, and must
+   *  never derive watched/seen state from the Map as a whole. */
   videos: Map<string, VideoRow>;
   folders: Map<string, FolderRow>;
   commentCounts: Record<string, number>;
@@ -912,3 +920,25 @@ export const libraryStore = {
   getState: useLibraryStore.getState,
   setState: useLibraryStore.setState,
 };
+
+/**
+ * Comprehensive-audit finding 4.4 — the sanctioned per-row selector.
+ *
+ * addWatchTime deliberately mutates the row inside the SAME videos Map
+ * reference (see the PERFORMANCE CONTRACT on LibraryState.videos), so a
+ * component selecting the WHOLE Map never re-renders on watched_ms changes,
+ * while a component selecting the single row re-renders exactly when that
+ * row changes. Use this helper (or `s.videos.get(id)` directly) instead of
+ * subscribing to the Map itself:
+ *
+ *   const video = useLibraryStore(selectVideoById(id));
+ *
+ * Returns null for unknown/removed ids so callers can render a fallback
+ * without optional chaining everywhere (mirrors getVideoById in the repo
+ * layer).
+ */
+export function selectVideoById(
+  id: string,
+): (state: LibraryState) => VideoRow | null {
+  return (state) => state.videos.get(id) ?? null;
+}
