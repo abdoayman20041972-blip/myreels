@@ -94,34 +94,42 @@ function byName(a: string, b: string): number {
 
 /**
  * Returns a NEW array sorted for the given mode.
- *  - newest:  file_created_at desc, ties by filename asc
- *  - oldest:  file_created_at asc, ties by filename asc
- *  - name:    filename asc (Arabic-aware, numeric so "2" < "10")
- *  - duration: duration_ms desc, ties by filename asc
+ *  - newest:  file_created_at desc, ties by display name asc
+ *  - oldest:  file_created_at asc, ties by display name asc
+ *  - name:    display name asc (Arabic-aware, numeric so "2" < "10")
+ *  - duration: duration_ms desc, ties by display name asc
+ *
+ * G-10 (phase-5 audit) — the display name is custom_name ?? filename: the
+ * 'name' mode used to ignore the in-app rename, so a video renamed to
+ * «أ - مقدمة» stayed at the tail under its original VID_999.mp4. The
+ * optional custom_name keeps every existing fixture compatible (absent =
+ * filename, exactly as before).
  */
-export function sortVideos<T extends Pick<VideoRow, 'filename' | 'file_created_at' | 'duration_ms'>>(
-  list: readonly T[],
-  mode: SortMode,
-): T[] {
+export function sortVideos<
+  T extends Pick<VideoRow, 'filename' | 'file_created_at' | 'duration_ms'> & {
+    custom_name?: string | null;
+  },
+>(list: readonly T[], mode: SortMode): T[] {
+  const displayOf = (v: T): string => v.custom_name ?? v.filename;
   const sorted = [...list];
   switch (mode) {
     case 'oldest':
       sorted.sort(
-        (a, b) => a.file_created_at - b.file_created_at || byName(a.filename, b.filename),
+        (a, b) => a.file_created_at - b.file_created_at || byName(displayOf(a), displayOf(b)),
       );
       break;
     case 'name':
-      sorted.sort((a, b) => byName(a.filename, b.filename));
+      sorted.sort((a, b) => byName(displayOf(a), displayOf(b)));
       break;
     case 'duration':
       sorted.sort(
-        (a, b) => b.duration_ms - a.duration_ms || byName(a.filename, b.filename),
+        (a, b) => b.duration_ms - a.duration_ms || byName(displayOf(a), displayOf(b)),
       );
       break;
     case 'newest':
     default:
       sorted.sort(
-        (a, b) => b.file_created_at - a.file_created_at || byName(a.filename, b.filename),
+        (a, b) => b.file_created_at - a.file_created_at || byName(displayOf(a), displayOf(b)),
       );
       break;
   }

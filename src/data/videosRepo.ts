@@ -100,7 +100,15 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
  *      failed whenever the old row has comments, because comments.video_id still
  *      references the old id at statement end).
  *   2. Re-point the comments to the new id (parent row now exists).
- *   3. DELETE the old row (its comments were already moved, so the ON DELETE
+ *   3. G-02 (phase-5 audit) — re-point «مجلداتي» membership (user_folder_items)
+ *      and watch_events to the new id too: the old code moved ONLY comments,
+ *      so a video filed in a user folder silently vanished from «مجلداتي»
+ *      the moment the gallery re-indexed the file under a new asset id
+ *      (file moved/renamed on the device). UPDATE OR IGNORE keeps the row's
+ *      position; the DELETE that follows drops rows the UPDATE could not
+ *      move because the new id already sits in the SAME folder (PK
+ *      conflict) — the membership survives under the new id either way.
+ *   4. DELETE the old row (its comments were already moved, so the ON DELETE
  *      CASCADE has nothing left to remove).
  */
 export async function relinkMove(
@@ -138,6 +146,15 @@ export async function relinkMove(
       ],
     );
     await db.runAsync(`UPDATE comments SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`UPDATE OR IGNORE user_folder_items SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`DELETE FROM user_folder_items WHERE video_id = ?`, [oldId]);
+    await db.runAsync(`UPDATE watch_events SET video_id = ? WHERE video_id = ?`, [
       scan.id,
       oldId,
     ]);
@@ -267,7 +284,10 @@ export async function revertToGallery(
 
 /** A private file was exported back to the gallery: the new MediaStore asset
  *  has a NEW id, so this is a relink (comments move with the row; user state
- *  is copied; the row ends up as a normal gallery row). */
+ *  is copied; the row ends up as a normal gallery row). G-02 (phase-5 audit):
+ *  user_folder_items + watch_events follow the new id exactly like in
+ *  relinkMove — otherwise an app-only video returned to the library dropped
+ *  out of every «مجلداتي» folder that held it. */
 export async function relinkToGallery(
   db: SQLiteDatabase,
   oldId: string,
@@ -303,6 +323,15 @@ export async function relinkToGallery(
       ],
     );
     await db.runAsync(`UPDATE comments SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`UPDATE OR IGNORE user_folder_items SET video_id = ? WHERE video_id = ?`, [
+      scan.id,
+      oldId,
+    ]);
+    await db.runAsync(`DELETE FROM user_folder_items WHERE video_id = ?`, [oldId]);
+    await db.runAsync(`UPDATE watch_events SET video_id = ? WHERE video_id = ?`, [
       scan.id,
       oldId,
     ]);

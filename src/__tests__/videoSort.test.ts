@@ -57,6 +57,25 @@ describe('sortVideos', () => {
     expect(ids(sortVideos(eps, 'name'))).toBe('e2,e10');
   });
 
+  it('name mode sorts by the in-app custom_name when one exists (G-10)', () => {
+    const renamed: (Item & { custom_name?: string | null })[] = [
+      // Renamed in-app to «ياسمين»: must rank under ي, NOT under its stale
+      // camera filename VID_999.mp4 (which used to pin it to the tail).
+      { id: 'r1', filename: 'VID_999.mp4', file_created_at: 1, duration_ms: 1, custom_name: 'ياسمين' },
+      { id: 'r2', filename: 'أمل.mp4', file_created_at: 2, duration_ms: 1, custom_name: null },
+      // No override at all: falls back to the filename, as before.
+      { id: 'r3', filename: 'بسمة.mp4', file_created_at: 3, duration_ms: 1 },
+    ];
+    expect(ids(sortVideos(renamed, 'name'))).toBe('r2,r3,r1');
+
+    // Same-timestamp ties break by the DISPLAY name too, consistently.
+    const burst: (Item & { custom_name?: string | null })[] = [
+      { id: 't1', filename: 'zzz.mp4', file_created_at: 500, duration_ms: 1, custom_name: 'أول' },
+      { id: 't2', filename: 'aaa.mp4', file_created_at: 500, duration_ms: 1 },
+    ];
+    expect(ids(sortVideos(burst, 'newest'))).toBe('t1,t2');
+  });
+
   it('never mutates the input array', () => {
     const input = [...ITEMS];
     sortVideos(input, 'duration');

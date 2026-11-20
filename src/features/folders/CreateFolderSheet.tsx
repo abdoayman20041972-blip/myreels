@@ -38,9 +38,15 @@ import type { VideoRow } from '@/data/types';
  * flow starts directly at step 2 (name + icon).
  */
 
+/** G-01 (phase-5 audit) — the stable default for `preselectedIds`. A fresh
+ *  inline `[]` per parent render would re-run the open-sync effect below and
+ *  wipe the user's in-sheet toggles while the picker is open; a module-level
+ *  constant keeps the effect deps stable when the prop is omitted. */
+const EMPTY_IDS: string[] = [];
+
 export function CreateFolderSheet({
   visible,
-  preselectedIds = [],
+  preselectedIds = EMPTY_IDS,
   startAtNameStep = false,
   onClose,
 }: {
@@ -66,17 +72,24 @@ export function CreateFolderSheet({
   // Reset the flow once the sheet closes (async hop — the codebase's
   // set-state-in-effect pattern), so a cancelled create never leaks its
   // half-picked state into the next open.
+  //
+  // G-01 (phase-5 audit) — the sheet mounts ONCE with visible=false and
+  // empty ids; `useState(() => new Set(preselectedIds))` captured that empty
+  // set forever, so opening it later from the selection bar showed «0
+  // فيديو» and created an EMPTY folder. The sync now runs on EVERY visible
+  // flip: opening adopts the caller's preselected ids, closing clears them.
+  // Callers must pass a STABLE preselectedIds reference while the sheet is
+  // open (folder/[id] memoizes its selection ids; AddToFolderSheet memoizes
+  // its seeded array; the EMPTY_IDS default covers everyone else) so an
+  // unrelated parent re-render can never reset in-progress picks.
   useEffect(() => {
-    if (visible) {
-      return undefined;
-    }
     const t = setTimeout(() => {
       setStep(startAtNameStep ? 'name' : 'pick');
-      setSelected(new Set());
+      setSelected(visible ? new Set(preselectedIds) : new Set());
       setQuery('');
     }, 0);
     return () => clearTimeout(t);
-  }, [visible, startAtNameStep]);
+  }, [visible, startAtNameStep, preselectedIds]);
 
   // Same debounced matcher the main search uses.
   const debouncedQuery = useDebouncedValue(query, 180);

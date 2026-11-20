@@ -42,6 +42,14 @@ export function AddToFolderSheet({
     [videoId, videos],
   );
 
+  // G-01 (phase-5 audit) — the seed ids passed to CreateFolderSheet must be
+  // a STABLE reference while that sheet is open, or its open-sync effect
+  // re-runs on every unrelated re-render here and resets the selection.
+  const createSeedIds = useMemo(
+    () => (videoId && canAdd ? [videoId] : []),
+    [videoId, canAdd],
+  );
+
   const foldersWithCounts = useMemo(
     () =>
       userFolders.map((f) => ({
@@ -75,9 +83,15 @@ export function AddToFolderSheet({
                   if (!videoId || !canAdd) {
                     return;
                   }
-                  void addToUserFolder(folder.id, [videoId]).then(() => {
-                    hapticSuccess();
-                    showToast(strings.addedToFolderToast.replace('%1', folder.name));
+                  // G-09 (phase-5 audit) — addToUserFolder reports how many
+                  // ids were ACTUALLY added: the folder that already holds
+                  // this video (or a failed write) must not vibrate/show a
+                  // success toast that never happened.
+                  void addToUserFolder(folder.id, [videoId]).then((added) => {
+                    if (added > 0) {
+                      hapticSuccess();
+                      showToast(strings.addedToFolderToast.replace('%1', folder.name));
+                    }
                     onClose();
                   });
                 }}
@@ -121,7 +135,7 @@ export function AddToFolderSheet({
       {/* Create seeded with the current video → straight to the name step. */}
       <CreateFolderSheet
         visible={createVisible}
-        preselectedIds={videoId && canAdd ? [videoId] : []}
+        preselectedIds={createSeedIds}
         startAtNameStep
         onClose={() => setCreateVisible(false)}
       />

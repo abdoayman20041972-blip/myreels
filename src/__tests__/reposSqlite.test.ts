@@ -284,3 +284,109 @@ describe('foldersRepo + userFoldersRepo + leakRepo over real SQLite', () => {
     expect(await getGalleryLeaks(db)).toEqual([]);
   });
 });
+
+describe('relinks keep «مجلداتي» membership + watch events (G-02, phase-5 audit)', () => {
+  let db: RealSqliteDb;
+
+  beforeEach(async () => {
+    db = await openTestDb();
+    await runMigrations(db);
+    await seedFolder(db, 'cam');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('relinkMove moves user_folder_items (same position) and watch_events to the new id', async () => {
+    await seedVideo(db, { id: 'm1', folder: 'cam' });
+    await seedVideo(db, { id: 'm2', folder: 'cam' });
+    await userFoldersRepo.createUserFolder(
+      db,
+      { id: 'ufg2', name: 'قائمتي', icon: 'heart', created_at: 1 },
+      ['m2', 'm1'],
+    );
+    await videosRepo.recordWatchEvent(db, 'm1', 1200, 10);
+    await videosRepo.recordWatchEvent(db, 'm1', 800, 20);
+
+    await videosRepo.relinkMove(db, 'm1', {
+      id: 'm1-new',
+      uri: 'content://media/m1-new',
+      filename: 'm1.mp4',
+      folder_id: 'cam',
+      duration_ms: 5000,
+      width: 1080,
+      height: 1920,
+      file_created_at: 1,
+      file_modified_at: 2,
+    });
+
+    // The membership survived WITH its add order (position is untouched).
+    expect(await userFoldersRepo.getUserFolderVideoIds(db, 'ufg2')).toEqual(['m2', 'm1-new']);
+    // The watch stats followed the new id — no orphaned rows left behind.
+    const events = await db.getAllAsync<{ video_id: string }>(
+      'SELECT video_id FROM watch_events ORDER BY occurred_at ASC',
+    );
+    expect(events.map((e) => String(e.video_id))).toEqual(['m1-new', 'm1-new']);
+  });
+
+  it('relinkMove keeps ONE membership row when the new id already sits in the same folder', async () => {
+    await seedVideo(db, { id: 'dup-old', folder: 'cam' });
+    await seedVideo(db, { id: 'keeper', folder: 'cam' });
+    // The membership already holds the target id (a stale id-only member —
+    // user_folder_items has NO FK on video_id, so this needs no videos row).
+    // Relinking old→new must not blow up on the (folder_id, video_id) PK.
+    await userFoldersRepo.createUserFolder(
+      db,
+      { id: 'ufdup', name: 'مكرر', icon: 'star', created_at: 1 },
+      ['dup-new', 'keeper', 'dup-old'],
+    );
+
+    await videosRepo.relinkMove(db, 'dup-old', {
+      id: 'dup-new',
+      uri: 'content://media/dup-new',
+      filename: 'dup-old.mp4',
+      folder_id: 'cam',
+      duration_ms: 5000,
+      width: 1080,
+      height: 1920,
+      file_created_at: 1,
+      file_modified_at: 2,
+    });
+
+    // UPDATE OR IGNORE refused to move the (folder, dup-new) row onto the
+    // existing membership; the follow-up DELETE dropped the stale one —
+    // exactly one row remains, no PK crash, order kept.
+    expect(await userFoldersRepo.getUserFolderVideoIds(db, 'ufdup')).toEqual([
+      'dup-new',
+      'keeper',
+    ]);
+  });
+
+  it('relinkToGallery moves user_folder_items and watch_events as well', async () => {
+    await seedVideo(db, { id: 'pold', folder: 'cam', storage: 'private' });
+    await db.runAsync(`UPDATE videos SET is_private = 1 WHERE id = 'pold'`);
+    await userFoldersRepo.createUserFolder(
+      db,
+      { id: 'ufp', name: 'خاصة', icon: 'flame', created_at: 1 },
+      ['pold'],
+    );
+    await videosRepo.recordWatchEvent(db, 'pold', 300, 5);
+
+    await videosRepo.relinkToGallery(db, 'pold', {
+      id: 'pnew',
+      uri: 'content://media/pnew',
+      filename: 'pold.mp4',
+      folder_id: 'cam',
+      duration_ms: 5000,
+      width: 1080,
+      height: 1920,
+      file_created_at: 1,
+      file_modified_at: 2,
+    });
+
+    expect(await userFoldersRepo.getUserFolderVideoIds(db, 'ufp')).toEqual(['pnew']);
+    const events = await db.getAllAsync<{ video_id: string }>('SELECT video_id FROM watch_events');
+    expect(events.map((e) => String(e.video_id))).toEqual(['pnew']);
+  });
+});

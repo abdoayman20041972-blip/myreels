@@ -312,8 +312,14 @@ export default function FolderDetailScreen() {
     return actions;
   }, [selectedIds, videos, bulkMakeAppOnly, bulkRestore, bulkToHidden, bulkDelete]);
 
+  // G-03 (phase-5 audit) — "everything selected" must respect the 20-cap:
+  // the batch can never hold more than maxCount, so comparing against the
+  // folder's TOTAL length left the button stuck on «تحديد الكل» in folders
+  // with more than 20 videos (a re-tap just re-filled the batch). Folders
+  // with ≤ 20 videos keep the exact previous behavior.
+  const maxSelectable = Math.min(folderVideos.length, selection.maxCount);
   const allSelected =
-    selection.active && folderVideos.length > 0 && selectedIds.length === folderVideos.length;
+    selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
 
   // v5.6 — the first hardware back during multi-select EXITS the selection
   // instead of popping the whole screen and silently losing it.

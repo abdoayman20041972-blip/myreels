@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -31,7 +31,7 @@ import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
-import { hashtagRow, matchesQuery, suggestTokens } from '@/domain/search';
+import { hashtagRow, matchesQuery, normalizeSearchText, suggestTokens } from '@/domain/search';
 import { usableFolderVideoIds } from '@/domain/userFolders';
 import type { VideoRow } from '@/data/types';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
@@ -41,6 +41,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
+import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 
 /**
@@ -238,6 +239,16 @@ export default function FoldersTab() {
     [searchHashtagsEnabled, query, searchHistory, displayNames],
   );
 
+  // G-08 (phase-5 audit) — hashtagRow dedupes the recent searches by
+  // NORMALIZED text (أحمد and احمد collapse into one chip), so the first
+  // `searchHistory.length` chips are NOT necessarily the recent ones: a
+  // library hashtag used to wear the clock icon and skip the history on
+  // tap. Membership is checked against the normalized set instead.
+  const recentSet = useMemo(
+    () => new Set(searchHistory.map((q) => normalizeSearchText(q))),
+    [searchHistory],
+  );
+
   // v6.5 — the user-folder cards row («مجلداتي»): icon + name + live count.
   const userFolderCards = useMemo(
     () =>
@@ -255,6 +266,14 @@ export default function FoldersTab() {
       tintColor={colors.textSecondary}
     />
   );
+
+  // G-05 (phase-5 audit) — while the search field holds focus, the open
+  // keyboard used to cover the last result rows with no way past it. The
+  // results host now measures its REAL overlap with the keyboard
+  // (useKeyboardLift) and the grid scrolls that much extra content; the
+  // first drag also dismisses the keyboard (keyboardDismissMode below).
+  const resultsRef = useRef<ComponentRef<typeof View> | null>(null);
+  const keyboardLift = useKeyboardLift(resultsRef, searchFocused);
 
   // v3.0 — stable handler for search-result taps (keeps grid cells memoized).
   // v6.3 — stage the SEARCH RESULTS as the queue (request #1): videos under
@@ -395,8 +414,8 @@ export default function FoldersTab() {
                     </Text>
                   </Pressable>
                 ))
-              : idleChips.map((entry, i) => {
-                  const isRecent = i < searchHistory.length;
+              : idleChips.map((entry) => {
+                  const isRecent = recentSet.has(normalizeSearchText(entry));
                   return (
                     <Pressable
                       key={`tag-${entry}`}
@@ -440,7 +459,10 @@ export default function FoldersTab() {
       {searchResults ? (
         // v3.0 — the grid virtualizes itself; the pull-to-refresh control and
         // the keyboard-tap policy forward straight into its FlatList.
-        <>
+        // G-05 — the host View carries the ref useKeyboardLift measures, so
+        // the grid gains exactly the keyboard's overlap as extra bottom
+        // content while the search field holds focus.
+        <View ref={resultsRef} style={styles.resultsFlex}>
           <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]}>
             {strings.searchResults} · {pluralizeCount(searchResults.length, strings.videosCountForms)}
           </Text>
@@ -452,12 +474,15 @@ export default function FoldersTab() {
               videos={searchResults}
               commentCounts={commentCounts}
               onVideoPress={openVideoInItsFolder}
-              contentContainerStyle={styles.gridWrap}
+              contentContainerStyle={
+                keyboardLift > 0 ? [styles.gridWrap, { paddingBottom: keyboardLift }] : styles.gridWrap
+              }
               refreshControl={refreshControl}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             />
           )}
-        </>
+        </View>
       ) : !hydrated ? (
         // v6.5.1 — Phase B still loading the library: a quiet loader instead
         // of a false "empty library" flash.
@@ -810,6 +835,11 @@ const styles = StyleSheet.create({
   gridWrap: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
+  },
+  /** G-05 — the search-results host: same flex slot the bare fragment had,
+   *  but measurable (the keyboard lift needs a real View to measure). */
+  resultsFlex: {
+    flex: 1,
   },
   gridFlex: {
     flex: 1,

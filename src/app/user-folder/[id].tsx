@@ -147,8 +147,13 @@ export default function UserFolderScreen() {
   // Deep-audit P1-5 — «تحديد الكل / مسح التحديد» parity with folder/[id]:
   // removing a batch from the folder used to demand tapping every cell one
   // by one. The folder's OWN order fills the (capped) batch.
+  // G-03/G-09 (phase-5 audit) — "everything selected" must respect the 20-cap
+  // (same fix as folder/[id]): the old `.every()` never flipped to true in
+  // folders with more than 20 videos, so the button stayed «تحديد الكل» and
+  // a second tap just re-filled the batch.
+  const maxSelectable = Math.min(folderVideos.length, selection.maxCount);
   const allSelected =
-    folderVideos.length > 0 && folderVideos.every((v) => selection.selected.has(v.id));
+    selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
 
   const selectAllInFolder = useCallback(() => {
     selection.selectAll(folderVideos.map((v) => v.id));
@@ -391,9 +396,14 @@ export default function UserFolderScreen() {
         submitLabel={strings.confirm}
         onSubmit={(name, icon) => {
           setMetaSheetVisible(false);
-          void renameUserFolder(folderId, name);
-          void setUserFolderIcon(folderId, icon);
-          showToast(strings.folderRenamedToast);
+          // G-09 (phase-5 audit) — the success toast used to fire before the
+          // writes settled; it now follows them (a failed write still logs
+          // via the store, but the UI no longer celebrates ahead of the DB).
+          void (async () => {
+            await renameUserFolder(folderId, name);
+            await setUserFolderIcon(folderId, icon);
+            showToast(strings.folderRenamedToast);
+          })();
         }}
         onClose={() => setMetaSheetVisible(false)}
       />

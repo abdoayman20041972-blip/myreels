@@ -48,6 +48,12 @@ type UserFoldersState = {
   renameUserFolder: (folderId: string, name: string) => Promise<void>;
   setUserFolderIcon: (folderId: string, icon: UserFolderIcon) => Promise<void>;
   deleteUserFolder: (folderId: string) => Promise<void>;
+  /** G-02 — a relink changed a video's asset id (file moved/renamed on the
+   *  device, or an app-only video returned to the gallery): swap the id
+   *  inside every folder's ordered membership so «مجلداتي» never silently
+   *  loses a video. Pure memory sync — the DB rows were already re-pointed
+   *  inside the relink transaction (videosRepo). */
+  relinkVideoId: (oldId: string, newId: string) => void;
 };
 
 function logFolderFailure(where: string, error: unknown): void {
@@ -204,5 +210,29 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
       return;
     }
     set({ userFolders: get().userFolders.filter((f) => f.id !== folderId) });
+  },
+
+  relinkVideoId: (oldId, newId) => {
+    if (oldId === newId) {
+      return;
+    }
+    let changed = false;
+    const userFolders = get().userFolders.map((f) => {
+      if (!f.videoIds.includes(oldId)) {
+        return f;
+      }
+      changed = true;
+      // Mirror the DB's UPDATE OR IGNORE + DELETE semantics: when the new id
+      // is already a member it keeps its own position (the old row is simply
+      // dropped); otherwise the new id takes over the old id's slot, so the
+      // folder's add order survives the relink untouched.
+      const videoIds = f.videoIds.includes(newId)
+        ? f.videoIds.filter((id) => id !== oldId)
+        : f.videoIds.map((id) => (id === oldId ? newId : id));
+      return { ...f, videoIds };
+    });
+    if (changed) {
+      set({ userFolders });
+    }
   },
 }));

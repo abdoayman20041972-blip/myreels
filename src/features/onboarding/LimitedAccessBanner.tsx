@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 import { presentPermissionsPicker, readVideoPermission } from '@/services/permissions';
+import { syncLibrary } from '@/services/mediaSync';
 
 /**
  * Android 14 partial-access banner (plan 5.1): expand the selection.
@@ -23,6 +24,13 @@ export function LimitedAccessBanner(): React.JSX.Element | null {
             if (ok) {
               await readVideoPermission();
               setVisible(false);
+              // G-06 (phase-5 audit) — the freshly granted videos must reach
+              // the library NOW: the AppState listener skips focus re-syncs
+              // within 30s of the last completed one, so without an explicit
+              // manual sync the new picks only appeared after an app restart
+              // or a manual pull-to-refresh. syncLibrary is mutex-guarded —
+              // a concurrent run simply schedules one follow-up.
+              void syncLibrary({ manual: true });
             }
           })();
         }}

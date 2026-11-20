@@ -6,6 +6,7 @@ import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
 import * as commentsRepo from '../data/commentsRepo';
 import type { FolderRow, VideoRow, VideoScanInput } from '../data/types';
+import { useUserFoldersStore } from './userFoldersStore';
 import { isSeen as domainIsSeen, stepWatch } from '../domain/seenRules';
 import { normalizeEpochMs } from '../domain/timestamp';
 import { isLibraryVisible } from '../domain/visibility';
@@ -203,6 +204,11 @@ async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
   // FK: the target folder row must exist before the relinked row references it.
   await foldersRepo.upsertFolders(db, folderInputs);
   await videosRepo.relinkToGallery(db, row.id, scan);
+  // G-02 (phase-5 audit) — the gallery asset came back under a NEW id: the
+  // DB membership rows were re-pointed inside the relink transaction above;
+  // the in-memory «مجلداتي» lists must follow or the video disappears from
+  // every user folder until the next full store re-hydrate.
+  useUserFoldersStore.getState().relinkVideoId(row.id, scan.id);
 
   const newRow: VideoRow = {
     ...row,

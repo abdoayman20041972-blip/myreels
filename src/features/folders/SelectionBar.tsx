@@ -43,6 +43,10 @@ export function SelectionBar({ actions }: SelectionBarProps): React.JSX.Element 
             <Text
               style={[styles.actionText, action.destructive && styles.destructiveText]}
               numberOfLines={1}
+              // G-04 — with flex:1 + minWidth:0 sharing a 360dp row across up
+              // to five actions, the label may shrink instead of clipping.
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
               {action.label}
             </Text>
@@ -71,16 +75,21 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    gap: spacing.sm,
+    // G-04 (phase-5 audit) — five actions with minWidth:72 + gaps summed to
+    // 416dp and overflowed 360dp screens, clipping the edge buttons. The
+    // actions now SHARE the row (flex:1, minWidth:0, tight xs gap) so every
+    // button always fits, whatever the screen width.
+    justifyContent: 'space-between',
+    gap: spacing.xs,
   },
   action: {
+    flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    minWidth: 72,
     minHeight: 56,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 2,
     borderRadius: radius.card,
   },
   actionPressed: {

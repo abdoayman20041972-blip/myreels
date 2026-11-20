@@ -3,7 +3,6 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
-import { SETTINGS_KEYS, setSetting } from '../data/settingsRepo';
 import type { VideoRow, VideoScanInput } from '../data/types';
 import {
   UNSORTED_DISPLAY_NAME,
@@ -15,6 +14,7 @@ import { normalizeEpochMs } from '../domain/timestamp';
 import { dropLeakedInserts, findLeakedOriginals } from '../domain/leakScan';
 import type { FingerprintAsset } from '../domain/relink';
 import { libraryStore } from '../state/libraryStore';
+import { useUserFoldersStore } from '../state/userFoldersStore';
 import { useLeakStore } from '../state/leakStore';
 import { hasVideoPermission } from './permissions';
 import { privateFileExists } from './privateStore';
@@ -240,6 +240,10 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   });
   for (const { oldId, scan } of plan.relinks) {
     await videosRepo.relinkMove(db, oldId, scan);
+    // G-02 — keep the in-memory «مجلداتي» membership in step with the DB
+    // rows the relink just re-pointed (a moved/renamed file must not fall
+    // out of the user's folders until the next hydrate).
+    useUserFoldersStore.getState().relinkVideoId(oldId, scan.id);
   }
 
   // Persist + publish the leak registry (replace semantics — the fresh scan
@@ -254,8 +258,10 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   libraryStore.getState().applySyncResult({ videos: allVideos, folders: allFolders });
 
   const now = Date.now();
-  await setSetting(db, SETTINGS_KEYS.lastSyncAt, String(now));
-  libraryStore.getState().setLastSyncAt(now);
+  // G-10 (phase-5 audit) — one write, not two: setLastSyncAt already persists
+  // the timestamp through the settings repo (the old direct setSetting here
+  // wrote the identical value a second time on every sync).
+  await libraryStore.getState().setLastSyncAt(now);
 
   return {
     added: inserts.length,

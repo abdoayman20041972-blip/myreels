@@ -15,6 +15,7 @@ import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
+import { useLibraryStore } from '@/state/libraryStore';
 import { formatClock } from '@/domain/seekGestures';
 import { partitionAppOnly } from '@/domain/videoSort';
 import { strings } from '@/ui/strings.ar';
@@ -68,6 +69,10 @@ type VideoGridProps = {
   contentContainerStyle?: StyleProp<ViewStyle>;
   refreshControl?: React.ReactElement | null;
   keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+  /** G-05 (phase-5 audit) — forwarded to the FlatList so a screen with a
+   *  search field above the grid (folders tab) can dismiss the keyboard on
+   *  the first drag instead of letting it cover the last result rows. */
+  keyboardDismissMode?: 'none' | 'on-drag' | 'interactive';
   style?: StyleProp<{ flex?: number }>;
   /** v4.1: partition the list into gallery-then-app-only groups with a
    * labeled full-width divider between them (folder detail view). The input
@@ -117,10 +122,21 @@ function ThumbCell({
 
   const durationLabel = useMemo(() => formatClock(video.duration_ms), [video.duration_ms]);
 
+  // G-07 (phase-5 audit) — the watched fraction must be read from the
+  // STORE, not from the `video` prop. addWatchTime's surgical update swaps
+  // the row inside the SAME Map reference (so screens selecting `s.videos`
+  // never re-render), which left this cell holding a stale prop object — the
+  // partial-progress bar only refreshed after some unrelated change. A
+  // numeric per-id selector re-renders exactly THIS cell when its number
+  // moves, with zero cost while scrolling.
+  const watchedMs = useLibraryStore(
+    (s) => s.videos.get(video.id)?.watched_ms ?? video.watched_ms,
+  );
+
   // Phase 5 — watched-progress fraction (null = no bar).
   const progress = useMemo(
-    () => watchedFraction(video.watched_ms, video.duration_ms),
-    [video.watched_ms, video.duration_ms],
+    () => watchedFraction(watchedMs, video.duration_ms),
+    [watchedMs, video.duration_ms],
   );
 
   return (
@@ -228,6 +244,7 @@ export function VideoGrid({
   contentContainerStyle,
   refreshControl,
   keyboardShouldPersistTaps,
+  keyboardDismissMode,
   style,
   separateAppOnly = false,
 }: VideoGridProps): React.JSX.Element {
@@ -301,6 +318,7 @@ export function VideoGrid({
       contentContainerStyle={contentContainerStyle}
       refreshControl={refreshControl ?? undefined}
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
+      keyboardDismissMode={keyboardDismissMode}
       showsVerticalScrollIndicator={false}
     />
   );
