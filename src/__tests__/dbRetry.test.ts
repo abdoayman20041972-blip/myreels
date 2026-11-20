@@ -31,7 +31,9 @@ type DbModule = typeof import('../data/db');
 /** dbPromise is module-scoped — a fresh require gives a clean cache slot. */
 function freshDbModule(): DbModule {
   jest.resetModules();
-  // eslint-disable-next-line global-require
+  // Deliberate fresh require: dbPromise is module-scoped, so a named import
+  // would reuse a cached module and never re-run the open logic.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   return require('../data/db') as DbModule;
 }
 
