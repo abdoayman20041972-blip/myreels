@@ -10,7 +10,13 @@
  *  - findLeakedOriginals (domain/leakScan): the sync-time gallery-leak scan;
  *    expect linear (Map-indexed) growth.
  *
- * Usage: node scripts/audit/bench.mjs [--quick]   (--quick skips the 50 MB case)
+ * Usage: node --import ./scripts/audit/register-ts-resolve.mjs scripts/audit/bench.mjs [--quick]
+ *   (--quick skips the 50 MB case)
+ *
+ * PART-2 note: the sources now use extensionless relative imports (TS
+ * 'bundler' resolution), which Node type-stripping cannot resolve alone —
+ * hence the register-ts-resolve.mjs resolve hook (added by the Part-2 audit
+ * after this tool crashed with ERR_MODULE_NOT_FOUND for './relink').
  */
 import { bytesToBase64, bytesToHex } from '../../src/domain/vaultCrypto.ts';
 import { findLeakedOriginals } from '../../src/domain/leakScan.ts';

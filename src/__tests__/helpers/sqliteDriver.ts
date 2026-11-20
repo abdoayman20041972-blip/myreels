@@ -32,7 +32,16 @@ export async function openTestDb(): Promise<RealSqliteDb> {
     runAsync: async (sql: string, params: readonly BindValue[] = []) => {
       const stmt = db.prepare(sql);
       const info = stmt.run(...params);
-      return { changes: Number(info.changes), lastInsertRowid: info.lastInsertRowid };
+      // node:sqlite spells it `lastInsertRowid`; expo-sqlite — the surface
+      // this helper mirrors — uses `lastInsertRowId`. Expose BOTH so repo
+      // code compiled against the expo types behaves identically here
+      // (part-2 audit fix: commentsRepo.addComment reads the expo spelling
+      // and used to receive undefined).
+      return {
+        changes: Number(info.changes),
+        lastInsertRowId: info.lastInsertRowid,
+        lastInsertRowid: info.lastInsertRowid,
+      };
     },
     getFirstAsync: async <T = unknown>(
       sql: string,
