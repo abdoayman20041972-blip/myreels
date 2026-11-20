@@ -76,6 +76,26 @@ describe('syncLibrary outcome contract (F18 regression)', () => {
     expect(useLibraryStore.getState().lastSyncAt).toBeNull();
   });
 
+  // PART-1 audit addition: guard the diagnostic-log tag format. The
+  // shareable error log is the ONLY signal a release build gives when the
+  // library stays empty (F18), so a refactor that drops or mangles the
+  // bracketed mediaSync tag here must fail this test instead of shipping
+  // a garbled diagnostic.
+  it('labels the diagnostic log entry with the proper mediaSync tag', async () => {
+    (MediaLibrary.getAlbumsAsync as jest.Mock).mockImplementation(async () => {
+      throw new Error('scan blew up');
+    });
+
+    const outcome = await syncLibrary({ manual: true });
+
+    expect(outcome.status).toBe('failed');
+    expect(appendErrorLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringMatching(/^\[mediaSync\] /),
+      }),
+    );
+  });
+
   it('reports busy (not a silent null) while another scan is still running', async () => {
     let release!: (error?: Error) => void;
     let nativeCalls = 0;
