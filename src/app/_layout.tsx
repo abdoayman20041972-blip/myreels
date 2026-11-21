@@ -30,6 +30,13 @@ import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
+import { pauseAllPlayers } from '@/services/playerRegistry';
+import {
+  BACKGROUND_SWEEP_INTERVAL_MS,
+  STALE_PIP_AFTER_ACTIVE_MS,
+  isPipFlagStale,
+  shouldSweepSilent,
+} from '@/domain/audioGate';
 import { clearShareCache } from '@/services/share';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
@@ -301,6 +308,56 @@ export default function RootLayout() {
       }
     });
     return () => sub.remove();
+  }, []);
+
+  // v7.0.0 — «الصوت يكمل بعد ما أطلع من التطبيق». The feed's own background
+  // handling is one JS timer inside ONE screen, and it deliberately keeps
+  // hands off while it believes a PiP window is up. Two ways that went wrong
+  // for good: the PiP flag could be left stale (the stop callback never
+  // arrived), and the timer lived in a screen that may not be mounted. This
+  // root-level net is independent of both: while the app is hidden it keeps
+  // sweeping EVERY live player silent unless a real PiP window is up, and it
+  // clears a PiP flag that outlived its window.
+  useEffect(() => {
+    let sweep: ReturnType<typeof setInterval> | null = null;
+    let staleTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopSweep = (): void => {
+      if (sweep != null) {
+        clearInterval(sweep);
+        sweep = null;
+      }
+    };
+    const stopStale = (): void => {
+      if (staleTimer != null) {
+        clearTimeout(staleTimer);
+        staleTimer = null;
+      }
+    };
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        stopSweep();
+        stopStale();
+        staleTimer = setTimeout(() => {
+          staleTimer = null;
+          if (isPipFlagStale(AppState.currentState ?? 'background', useUiStore.getState().pipActive)) {
+            useUiStore.getState().setPipActive(false);
+          }
+        }, STALE_PIP_AFTER_ACTIVE_MS);
+        return;
+      }
+      stopStale();
+      stopSweep();
+      sweep = setInterval(() => {
+        if (shouldSweepSilent(AppState.currentState ?? 'background', useUiStore.getState().pipActive)) {
+          pauseAllPlayers();
+        }
+      }, BACKGROUND_SWEEP_INTERVAL_MS);
+    });
+    return () => {
+      sub.remove();
+      stopSweep();
+      stopStale();
+    };
   }, []);
 
   const renderContent = useCallback(() => {

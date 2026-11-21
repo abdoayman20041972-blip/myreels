@@ -11,13 +11,17 @@ import { colors, fonts, radius, softShadow, spacing } from '@/ui/theme';
 export function SettingsSection({
   title,
   children,
-}: PropsWithChildren<{ title: string }>): React.JSX.Element {
+}: PropsWithChildren<{ title?: string }>): React.JSX.Element {
   return (
     <View style={styles.wrap}>
-      <View style={styles.titleRow}>
-        <View style={styles.titleDot} />
-        <Text style={styles.title}>{title}</Text>
-      </View>
+      {/* v7.0.0 — the title is optional: a card whose rows already say what
+          it is (the «عن التطبيق» row) needs no heading repeating it. */}
+      {title ? (
+        <View style={styles.titleRow}>
+          <View style={styles.titleDot} />
+          <Text style={styles.title}>{title}</Text>
+        </View>
+      ) : null}
       <View style={styles.card}>{children}</View>
     </View>
   );

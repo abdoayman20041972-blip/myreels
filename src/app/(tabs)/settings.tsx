@@ -162,7 +162,7 @@ export default function SettingsTab() {
        * somewhere: «عن My Reels» opens the real About page
        * (/settings/about: identity card, privacy promises, license), and
        * «إرسال سجل الأخطاء» stays for one-tap access during a crash. */}
-      <SettingsSection title={strings.aboutSection}>
+      <SettingsSection>
         <SettingRow
           icon="information-circle-outline"
           tint={tints.blue}

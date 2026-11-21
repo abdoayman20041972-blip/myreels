@@ -184,7 +184,14 @@ function FeedScreenInner({
       if (wasPlayingBeforeBlurRef.current) {
         wasPlayingBeforeBlurRef.current = false;
         const player = playersRef.current.get(store2.getState().activeIndex);
-        if (player) {
+        // v7.0.0 — resume only when the app is really on screen and not
+        // locked: a refocus that lands while hidden or behind the lock
+        // overlay used to start the sound there.
+        if (
+          player &&
+          AppState.currentState === 'active' &&
+          !useLockStore.getState().locked
+        ) {
           void player.play();
         }
       }
@@ -193,9 +200,12 @@ function FeedScreenInner({
         store.getState().setScreenFocused(false);
         const player = playersRef.current.get(store2.getState().activeIndex);
         wasPlayingBeforeBlurRef.current = player?.playing ?? false;
-        player?.pause();
+        // v7.0.0 — silence EVERY mounted player of this screen, not only the
+        // active one: a neighbor left playing by a race kept sounding behind
+        // the other tab.
+        pauseAllRegistered();
       };
-    }, [store]),
+    }, [store, pauseAllRegistered]),
   );
 
   // v2.3.2 — background/foreground playback policy, moved here from VideoItem
@@ -419,7 +429,15 @@ function FeedScreenInner({
       wasPlayingBeforeSheetRef.current = player?.playing ?? false;
       player?.pause();
     } else {
-      if (wasPlayingBeforeSheetRef.current && player) {
+      // v7.0.0 — the global activeSheet state also drives every OTHER mounted
+      // feed (the home feed behind a pushed scoped feed): only the focused,
+      // unlocked screen may resume.
+      if (
+        wasPlayingBeforeSheetRef.current &&
+        player &&
+        focusedRef.current &&
+        !useLockStore.getState().locked
+      ) {
         void player.play();
       }
       wasPlayingBeforeSheetRef.current = false;

@@ -76,6 +76,11 @@ describe('settings tab «حول التطبيق» section (S-01)', () => {
     expect(screen.getByText(strings.sendErrorLog)).toBeTruthy();
   });
 
+  it('does not repeat «حول التطبيق» as a heading above the single «عن التطبيق» row (v7.0.0)', async () => {
+    const screen = await render(<SettingsTab />);
+    expect(screen.queryByText('حول التطبيق')).toBeNull();
+  });
+
   it('opens /settings/about when the About row is pressed', async () => {
     const screen = await render(<SettingsTab />);
     fireEvent.press(screen.getByText(strings.aboutAppRow));

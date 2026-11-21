@@ -190,7 +190,6 @@ export const strings = {
   resetWatchConfirmBody:
     'ستصبح كل الفيديوهات غير مشاهدة. الإعجابات والتعليقات لن تتأثر. هل تريد المتابعة؟',
   resetDoneToast: 'تم إعادة تعيين سجل المشاهدة',
-  aboutSection: 'حول التطبيق',
   versionLabel: 'الإصدار',
 
   // v6.10.2 (S-01) — the real «حول التطبيق» page (/settings/about)

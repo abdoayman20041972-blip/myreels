@@ -9,6 +9,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useVideoPlayer, VideoView, isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
+import { mayPlayAudio } from '@/domain/audioGate';
+import { trackPlayer } from '@/services/playerRegistry';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
 import { TopBar } from './TopBar';
@@ -190,13 +192,19 @@ export const VideoItem = memo(function VideoItem({
 
   // Register/unregister for sheet pause/resume control.
   useEffect(() => {
+    // v7.0.0 — also tracked process-wide so the root layout's background
+    // sweep can silence a player no FeedScreen map still knows about.
+    const untrack = player ? trackPlayer(player) : null;
     if (player) {
       registerPlayer(index, player);
     }
     // v6.10.x (V-08) — identity-guarded unregister: a recycled cell can
     // register its NEW player under this index before the outgoing cell's
     // cleanup runs; deleting unconditionally then killed the live player.
-    return () => registerPlayer(index, null, player);
+    return () => {
+      untrack?.();
+      registerPlayer(index, null, player);
+    };
   }, [player, index, registerPlayer]);
 
   // v6.2 — PiP on Android 8–11 («ميزة pip لا تعمل لاني اندرويد ١١»):
@@ -303,6 +311,23 @@ export const VideoItem = memo(function VideoItem({
       }
     });
     const playingSub = player.addListener('playingChange', ({ isPlaying: playing }) => {
+      // v7.0.0 — THE AUDIO GATE. Whatever started this player (a late play(),
+      // a source swap, a retry, a recycled cell), it may only be audible when
+      // this is the active item on the focused screen, unlocked, with no
+      // sheet open. Otherwise cut it off right here, at the one point every
+      // start path shares.
+      if (
+        playing &&
+        !mayPlayAudio({
+          isActiveItem: isActiveRef.current,
+          screenFocused: feedStore.getState().screenFocused,
+          locked: useLockStore.getState().locked,
+          sheetOpen: useUiStore.getState().activeSheet != null,
+        })
+      ) {
+        player.pause();
+        return;
+      }
       setIsPlaying(playing);
     });
     // v6.0 — auto-scroll end detection: the player's last timeUpdate before
@@ -337,7 +362,7 @@ export const VideoItem = memo(function VideoItem({
       playingSub.remove();
       timeSub.remove();
     };
-  }, [player]);
+  }, [player, feedStore]);
 
   // Keep the resume listener's view of the row fresh, and re-arm the
   // once-per-video latch when the underlying video changes.
