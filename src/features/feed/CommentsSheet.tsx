@@ -14,7 +14,6 @@ import { strings } from '@/ui/strings.ar';
 import { formatDateTimeArabic } from '@/domain/timestamp';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 import { useAccent } from '@/ui/useAccent';
-import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { openDatabase } from '@/data/db';
 import * as commentsRepo from '@/data/commentsRepo';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -72,7 +71,8 @@ export function CommentsSheet({
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
   const accent = useAccent();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const lift = useKeyboardLift(wrapRef, visible, 20);
+  const [typing, setTyping] = useState(false);
+  const lift = typing ? 1 : 0;
   const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
 
@@ -164,7 +164,7 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} offset={lift}>
+    <Sheet visible={visible} onClose={onClose} anchorTop={typing}>
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
@@ -196,8 +196,8 @@ export function CommentsSheet({
           <TextInput
             ref={inputRef}
             style={styles.input}
-            onPressIn={() => inputRef.current?.focus()}
-            showSoftInputOnFocus
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
             value={draft}
             onChangeText={setDraft}
             placeholder={editingId != null ? strings.editComment : strings.commentHint}

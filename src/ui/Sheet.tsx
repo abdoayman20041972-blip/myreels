@@ -23,6 +23,11 @@ type SheetProps = PropsWithChildren<{
    *  text input, and the extra root wrapped around ALL sheets since v6.10.2
    *  is the prime suspect for the comment field never raising the keyboard. */
   gestures?: boolean;
+  /** v7.0.1 — while a text field has focus, dock the panel to the TOP of the
+   *  screen. The soft keyboard can then never cover it, whatever the window
+   *  insets / keyboard events do on this device (they proved unreliable
+   *  inside an Android Dialog). */
+  anchorTop?: boolean;
 }>;
 
 /**
@@ -34,6 +39,7 @@ export function Sheet({
   height,
   offset = 0,
   gestures = false,
+  anchorTop = false,
   children,
 }: SheetProps): React.JSX.Element | null {
   useEffect(() => {
@@ -69,7 +75,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root style={styles.root}>
+      <Root style={[styles.root, anchorTop && styles.rootTop]}>
         <Pressable
           style={styles.backdrop}
           onPress={onClose}
@@ -79,6 +85,7 @@ export function Sheet({
           style={[
             styles.sheet,
             height != null && { height },
+            anchorTop && styles.sheetTop,
             offset > 0 && { transform: [{ translateY: -offset }] },
           ]}
         >
@@ -108,6 +115,14 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'transparent',
+  },
+  rootTop: {
+    justifyContent: 'flex-start',
+  },
+  sheetTop: {
+    marginTop: 40,
+    borderRadius: radius.sheet,
+    paddingBottom: 12,
   },
   backdrop: {
     ...absoluteFill,

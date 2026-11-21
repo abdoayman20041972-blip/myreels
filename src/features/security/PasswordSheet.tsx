@@ -63,6 +63,7 @@ export function PasswordSheet({
     mode === 'set' ? 'new' : 'entry',
   );
   const [draft, setDraft] = useState('');
+  const [typing, setTyping] = useState(false);
   const [newPw, setNewPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -273,7 +274,7 @@ export function PasswordSheet({
       : false;
 
   return (
-    <Sheet visible={visible} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} anchorTop={typing}>
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
@@ -306,6 +307,8 @@ export function PasswordSheet({
               <TextInput
                 style={[styles.input, error && styles.inputError]}
                 value={draft}
+                onFocus={() => setTyping(true)}
+                onBlur={() => setTyping(false)}
                 onChangeText={setDraft}
                 placeholder={
                   step === 'entry'

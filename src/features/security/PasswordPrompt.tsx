@@ -4,7 +4,6 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { HIDDEN_PW_MIN_LENGTH } from '@/services/hiddenFolder';
@@ -59,7 +58,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const locked = lockRemainingMs > 0;
   const shake = useRef(new Animated.Value(0)).current;
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const lift = useKeyboardLift(wrapRef, visible, 20);
+  const [typing, setTyping] = useState(false);
 
   // Reset on every open / mode change.
   useEffect(() => {
@@ -254,7 +253,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
-    <Sheet visible={visible} onClose={onClose} offset={lift}>
+    <Sheet visible={visible} onClose={onClose} anchorTop={typing}>
       {/* L-10 — the lift is now the Sheet's translate (offset): padding
           inside the panel used to push the bottom rows past the modal's
           maxHeight and clip them out of sight on short screens. */}
@@ -273,6 +272,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
           <TextInput
             style={[styles.input, error != null && { borderColor: accent }]}
             value={value}
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
             onChangeText={(t) => {
               setValue(t);
               setError(null);
@@ -298,6 +299,8 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             <TextInput
               style={[styles.input, styles.confirmInput, error != null && { borderColor: accent }]}
               value={confirm}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
               onChangeText={(t) => {
                 setConfirm(t);
                 setError(null);

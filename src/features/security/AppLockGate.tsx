@@ -821,9 +821,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.xs,
-    // v6.8.2 — LTR ON PURPOSE: phone keypads read 1-2-3 left-to-right in
-    // every locale (the system lock screen included).
-    direction: 'ltr',
+        // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
+    direction: 'rtl',
   },
   key: {
     width: 80,

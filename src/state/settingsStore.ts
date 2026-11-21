@@ -368,7 +368,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
 
   blockScreenshots: true, // v4.2 — super security default: ON
   autoScrollEnabled: true, // v6.3 — default ON (sequential playback)
-  pipEnabled: true, // v6.1 — default ON (a video app's expected behavior)
+  pipEnabled: false, // v7.0.1 — default OFF: a floating window that keeps playing sound after leaving the app read as a bug
   iconStyle: 'default', // v6.4 — the designed filled/outline mix
   iconSizeScale: 'normal', // v6.5 — 1:1 glyph sizes
   iconChipStyle: 'rounded', // v6.5 — the v6.2 rounded-square chip look
@@ -566,7 +566,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
-      pipEnabled: pipRaw !== '0', // v6.1 — default ON
+      pipEnabled: pipRaw === '1', // v7.0.1 — default OFF (only an explicit opt-in turns it on)
       iconStyle: isIconStyleId(iconStyleRaw) ? iconStyleRaw : 'default', // v6.4
       fontFamily: parseFontFamilyId(fontFamilyRaw), // v6.4 — unknown → Cairo
       iconSizeScale: parseIconSizeScaleId(iconSizeScaleRaw), // v6.5

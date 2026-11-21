@@ -1,6 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import {
   PATTERN_DOTS,
   PATTERN_MIN_DOTS,
@@ -66,51 +65,78 @@ export function PatternGrid({
     [side],
   );
 
-  const pan = useMemo(
-    () =>
-      Gesture.Pan()
-        .runOnJS(true)
-        .minDistance(0)
-        .onBegin((e) => {
-          if (disabled) {
-            return;
-          }
-          const next = hitTest(e.x, e.y, selectedRef.current);
-          selectedRef.current = next;
-          setSelected(next);
-        })
-        .onUpdate((e) => {
-          if (disabled) {
-            return;
-          }
-          const next = hitTest(e.x, e.y, selectedRef.current);
-          if (next.length !== selectedRef.current.length) {
-            selectedRef.current = next;
-            setSelected(next);
-          }
-        })
-        .onEnd((e) => {
-          if (disabled) {
-            return;
-          }
-          const next = hitTest(e.x, e.y, selectedRef.current);
-          selectedRef.current = next;
-          setSelected(next);
-          if (next.length >= PATTERN_MIN_DOTS) {
-            onPatternComplete(next);
-          }
-        }),
-    [disabled, hitTest, onPatternComplete],
+  // v7.0.1 — plain touch events + the grid's REAL on-screen origin.
+  // The RNGH Pan reported coordinates that were offset inside the sheet's
+  // Dialog window (a finger on one dot drew on another). pageX/pageY are
+  // measured against the same window as measureInWindow, so the two always
+  // agree, whatever the window insets are.
+  const gridRef = useRef<ComponentRef<typeof View>>(null);
+  const originRef = useRef({ x: 0, y: 0, w: side });
+
+  const feed = useCallback(
+    (pageX: number, pageY: number) => {
+      const o = originRef.current;
+      const scale = o.w > 0 ? side / o.w : 1;
+      const next = hitTest((pageX - o.x) * scale, (pageY - o.y) * scale, selectedRef.current);
+      if (next.length !== selectedRef.current.length) {
+        selectedRef.current = next;
+        setSelected(next);
+      }
+    },
+    [hitTest, side],
+  );
+
+  const onStart = useCallback(
+    (e: GestureResponderEvent) => {
+      if (disabled) {
+        return;
+      }
+      const { pageX, pageY } = e.nativeEvent;
+      gridRef.current?.measureInWindow((x, y, w) => {
+        originRef.current = { x, y, w };
+        feed(pageX, pageY);
+      });
+    },
+    [disabled, feed],
+  );
+
+  const onMove = useCallback(
+    (e: GestureResponderEvent) => {
+      if (!disabled) {
+        feed(e.nativeEvent.pageX, e.nativeEvent.pageY);
+      }
+    },
+    [disabled, feed],
+  );
+
+  const onEnd = useCallback(
+    (e: GestureResponderEvent) => {
+      if (disabled) {
+        return;
+      }
+      feed(e.nativeEvent.pageX, e.nativeEvent.pageY);
+      if (selectedRef.current.length >= PATTERN_MIN_DOTS) {
+        onPatternComplete(selectedRef.current);
+      }
+    },
+    [disabled, feed, onPatternComplete],
   );
 
   const lineColor = error ? colors.danger : accent;
 
   return (
     <View style={styles.wrap}>
-      <GestureDetector gesture={pan}>
-        <View
-          style={[styles.grid, { width: side, height: side }, disabled && styles.gridDisabled]}
-        >
+      <View
+        ref={gridRef}
+        collapsable={false}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={onStart}
+        onResponderMove={onMove}
+        onResponderRelease={onEnd}
+        style={[styles.grid, { width: side, height: side }, disabled && styles.gridDisabled]}
+      >
           {selected.slice(0, -1).map((dot, i) => {
             const from = patternDotCenter(dot, side);
             const to = patternDotCenter(selected[i + 1], side);
@@ -149,8 +175,7 @@ export function PatternGrid({
               />
             );
           })}
-        </View>
-      </GestureDetector>
+      </View>
       {/* The reset affordance sits OUTSIDE the gesture area (a touch inside
           the grid draws; it must not double as a button). */}
       <Pressable
