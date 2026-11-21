@@ -370,12 +370,26 @@ describe('userFolders randomized invariants', () => {
   });
 
   it('newUserFolderId: unique and well-formed across 1000 mints', () => {
+    // The id is `ms timestamp + 16-bit random tail`. Real folders are created
+    // one at a time (a human tapping), so each mint lands in a different ms.
+    // A tight loop would mint hundreds of ids inside ONE ms, where a 16-bit
+    // tail collides by the birthday bound (~7 expected per 1000) — which made
+    // this test fail intermittently on fast CI runners. The clock therefore
+    // advances 1 ms per mint, modelling real use deterministically.
+    const nowSpy = jest.spyOn(Date, 'now');
+    const base = 1_700_000_000_000;
     const seen = new Set<string>();
-    for (let i = 0; i < 1000; i += 1) {
-      const id = newUserFolderId();
-      expect(id).toMatch(/^uf_[0-9a-z]+_[0-9a-f]{4}$/);
-      expect(seen.has(id)).toBe(false);
-      seen.add(id);
+    try {
+      for (let i = 0; i < 1000; i += 1) {
+        nowSpy.mockReturnValue(base + i);
+        const id = newUserFolderId();
+        expect(id).toMatch(/^uf_[0-9a-z]+_[0-9a-f]{4}$/);
+        expect(seen.has(id)).toBe(false);
+        seen.add(id);
+      }
+    } finally {
+      nowSpy.mockRestore();
     }
+    expect(seen.size).toBe(1000);
   });
 });
