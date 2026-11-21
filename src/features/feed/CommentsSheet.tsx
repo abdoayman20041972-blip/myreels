@@ -65,6 +65,9 @@ export function CommentsSheet({
   // v5.6 — auto-scroll to the newest comment after a reload (the list is
   // oldest-first, so a fresh comment landed BELOW the fold invisibly).
   const listRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  // v7.0.0 — the field is focused explicitly on press so the keyboard rises
+  // even when the touch is swallowed by the dialog window's focus handling.
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
   const accent = useAccent();
@@ -191,7 +194,10 @@ export function CommentsSheet({
         </ScrollView>
         <View style={styles.inputRow}>
           <TextInput
+            ref={inputRef}
             style={styles.input}
+            onPressIn={() => inputRef.current?.focus()}
+            showSoftInputOnFocus
             value={draft}
             onChangeText={setDraft}
             placeholder={editingId != null ? strings.editComment : strings.commentHint}

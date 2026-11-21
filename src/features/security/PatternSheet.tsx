@@ -235,7 +235,7 @@ export function PatternSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} gestures>
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>

@@ -85,7 +85,7 @@ const GROUPS = {
   // promises + license, under the same header and back key as every
   // other group (/settings/about works via deep link too).
   about: {
-    title: strings.aboutSection,
+    title: strings.aboutPageTitle,
     icon: 'information-circle-outline' as IconName,
     tint: tints.blue,
     render: () => <AboutGroup />,

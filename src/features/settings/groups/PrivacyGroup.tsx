@@ -189,6 +189,25 @@ export function PrivacyGroup(): React.JSX.Element {
     void appendErrorLog({
       message: `[appLock] chooseMethod: switch to ${method} — verifying ${appLockMethod} first`,
     });
+    if (appLockMethod === 'biometric') {
+      // v7.0.0 — the active method is the FINGERPRINT: it has no secret sheet
+      // (openSheetFor returns for it), so the old path only showed the hint
+      // toast and changed nothing. Prove the fingerprint, then run the new
+      // method's setup — same follow-up as the secret-sheet switch.
+      setSetupMethod(null);
+      setAfterVerify(null);
+      void (async () => {
+        const ok = await authenticateUser(strings.lockConfirmChange, strings.cancel, {
+          disableDeviceFallback: false,
+        });
+        if (!ok) {
+          return;
+        }
+        setSetupMethod(method);
+        setTimeout(() => openSheetFor(method, 'set'), 120);
+      })();
+      return;
+    }
     showToast(strings.lockSwitchVerifyHint);
     setSetupMethod(null);
     setAfterVerify({ action: 'switch', method });

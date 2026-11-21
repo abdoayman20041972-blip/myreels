@@ -194,18 +194,19 @@ export const strings = {
   versionLabel: 'الإصدار',
 
   // v6.10.2 (S-01) — the real «حول التطبيق» page (/settings/about)
-  aboutAppRow: 'عن My Reels',
-  aboutDescription: 'مشغّل ريلز محلي للفيديوهات المحفوظة على جهازك',
+  aboutAppRow: 'عن التطبيق',
+  aboutPageTitle: 'عن التطبيق',
+  aboutDescription:
+    'تطبيق لمشاهدة الفيديوهات المحفوظة على جهازك بطريقة الريلز: تتنقل بينها بالسحب، وتنظّمها في مجلدات، وتحمي ما تريد بقفل أو مجلد مخفي.',
   buildLabel: 'رقم البناء',
-  aboutOfflineTitle: 'يعمل دون إنترنت 100%',
-  aboutOfflineHint: 'لا يطلب إذن الإنترنت ولا يرسل أي بيانات خارج الجهاز',
-  aboutNoAdsTitle: 'بلا إعلانات وبلا تحليلات أو تتبع',
-  aboutNoAdsHint: 'لا إعلانات ولا جمع لبياناتك ولا مراقبة لاستخدامك',
-  aboutLocalTitle: 'بياناتك وملفاتك الخاصة محلية',
-  aboutLocalHint: 'تُحفظ على جهازك فقط، والنسخ الاحتياطي السحابي معطّل حفاظًا على خصوصيتها',
-  aboutLicenseSection: 'الترخيص والدعم',
-  aboutLicenseRow: 'الترخيص وحقوق الملكية',
-  aboutLicenseHint: 'My Reels تطبيق شخصي — جميع الحقوق محفوظة',
+  aboutDeveloperSection: 'المطوّر',
+  aboutDeveloperName: 'Abdo Nawar',
+  aboutDeveloperRole: 'التصميم والتطوير',
+  aboutOfflineTitle: 'يعمل دون إنترنت',
+  aboutOfflineHint: 'لا يستخدم التطبيق الإنترنت ولا يرسل أي بيانات خارج جهازك',
+  aboutLocalTitle: 'بياناتك على جهازك فقط',
+  aboutLocalHint: 'الفيديوهات والتعليقات والإعدادات تبقى في هاتفك، ولا تُرفع إلى أي مكان',
+  aboutFooter: '© 2026 Abdo Nawar. تطبيق شخصي.',
 
   // (v6.0 — the download feature and all its strings were removed.)
   rescanDoneToast: 'تم فحص المكتبة',

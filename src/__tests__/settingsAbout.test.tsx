@@ -44,7 +44,7 @@ jest.mock('expo-constants', () => ({
   // (without the flag the interop fell back to «1.0.0» in the hero).
   __esModule: true,
   default: {
-    expoConfig: { version: '6.10.1', android: { versionCode: 29 } },
+    expoConfig: { version: '7.0.0', android: { versionCode: 30 } },
   },
 }));
 
@@ -118,7 +118,7 @@ describe('settings hero: mark + name + version chip (S-05)', () => {
     expect(StyleSheet.flatten(chip.props.style).alignSelf).toBe('center');
     // The chip still carries the version — once in the hero, once in the
     // About row's hint below (exactly two, no third).
-    expect(screen.getAllByText(`${strings.versionLabel} 6.10.1`).length).toBe(2);
+    expect(screen.getAllByText(`${strings.versionLabel} 7.0.0`).length).toBe(2);
   });
 });
 
@@ -132,28 +132,39 @@ describe('AboutGroup — /settings/about page body (S-01)', () => {
     const screen = await render(<AboutGroup />);
     expect(screen.getByText(strings.appName)).toBeTruthy();
     expect(screen.getByText(strings.aboutDescription)).toBeTruthy();
-    expect(screen.getByText(`${strings.versionLabel} 6.10.1`)).toBeTruthy();
-    expect(screen.getByText(`${strings.buildLabel} 29`)).toBeTruthy();
+    expect(screen.getByText(`${strings.versionLabel} 7.0.0`)).toBeTruthy();
+    expect(screen.getByText(`${strings.buildLabel} 30`)).toBeTruthy();
   });
 
-  it('states the three privacy promises: offline, no ads/tracking, local data', async () => {
+  it('states the two privacy lines: offline and local data', async () => {
     const screen = await render(<AboutGroup />);
     expect(screen.getByText(strings.aboutOfflineTitle)).toBeTruthy();
     expect(screen.getByText(strings.aboutOfflineHint)).toBeTruthy();
-    expect(screen.getByText(strings.aboutNoAdsTitle)).toBeTruthy();
     expect(screen.getByText(strings.aboutLocalTitle)).toBeTruthy();
     expect(screen.getByText(strings.aboutLocalHint)).toBeTruthy();
   });
 
-  it('carries the license row and the shareable error-log row', async () => {
+  it('names the developer (Abdo Nawar)', async () => {
     const screen = await render(<AboutGroup />);
-    expect(screen.getByText(strings.aboutLicenseRow)).toBeTruthy();
-    expect(screen.getByText(strings.sendErrorLog)).toBeTruthy();
+    expect(screen.getByText(strings.aboutDeveloperSection)).toBeTruthy();
+    expect(screen.getByText('Abdo Nawar')).toBeTruthy();
+  });
+
+  it('has NO error-log row inside the About page (it lives in the settings tab only)', async () => {
+    const screen = await render(<AboutGroup />);
+    expect(screen.queryByText(strings.sendErrorLog)).toBeNull();
+  });
+});
+
+describe('settings tab error-log row (S-11)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useUiStore.setState({ toast: null });
   });
 
   it('says «لا يوجد سجل» only for a truly empty log, and the failure toast for a failed share (S-11)', async () => {
     (shareErrorLog as jest.Mock).mockResolvedValueOnce('empty');
-    const screen = await render(<AboutGroup />);
+    const screen = await render(<SettingsTab />);
     fireEvent.press(screen.getByText(strings.sendErrorLog));
     await waitFor(() => {
       expect(useUiStore.getState().toast?.message).toBe(strings.errorLogEmptyToast);
@@ -169,9 +180,8 @@ describe('AboutGroup — /settings/about page body (S-01)', () => {
 
   it('stays silent (no toast) when the log shares successfully', async () => {
     (shareErrorLog as jest.Mock).mockResolvedValueOnce('shared');
-    const screen = await render(<AboutGroup />);
+    const screen = await render(<SettingsTab />);
     fireEvent.press(screen.getByText(strings.sendErrorLog));
-    // Give the promise chain a beat to settle.
     await waitFor(() => {
       expect(shareErrorLog).toHaveBeenCalledTimes(1);
     });

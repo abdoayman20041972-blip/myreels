@@ -2,31 +2,22 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
-import { useUiStore } from '@/state/uiStore';
-import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { brandGradient, colors, fonts, fontSizes, radius, softShadow, spacing, tints, withAlpha } from '@/ui/theme';
 
 /**
- * v6.10.2 (S-01) — the real «حول التطبيق» page (/settings/about).
+ * «عن التطبيق» — /settings/about.
  *
- * Before this, the settings tab's «حول التطبيق» section held ONE row
- * («إرسال سجل الأخطاء») and nothing else: no identity card, no version /
- * build numbers (versionCode), no privacy statement, no license. The page
- * owns all four now:
- *
- * - an identity card (the splash mark, the name, version + build number
- *   straight from expoConfig, and a one-line description),
- * - the privacy promises the app actually keeps (offline 100%, no ads /
- *   analytics / tracking, data stays local with cloud backup disabled),
- * - the license & support card with the shareable diagnostic log.
+ * v7.0.0 — rewritten in plain words: the identity card (mark, name, what the
+ * app is for, version + build), who made it, and two honest privacy lines.
+ * The marketing-style promise cards, the license row and the duplicated
+ * error-log row are gone (the log is sent from the settings tab alone).
  */
 export function AboutGroup(): React.JSX.Element {
-  const showToast = useUiStore((s) => s.showToast);
-  // The pinned fallbacks mirror the shipped app.json (6.10.1 / versionCode 29)
+  // The pinned fallbacks mirror the shipped app.json (7.0.0 / versionCode 30)
   // for the pathological case where Constants is unavailable.
-  const version = Constants.expoConfig?.version ?? '6.10.1';
-  const build = Constants.expoConfig?.android?.versionCode ?? 29;
+  const version = Constants.expoConfig?.version ?? '7.0.0';
+  const build = Constants.expoConfig?.android?.versionCode ?? 30;
 
   return (
     <>
@@ -50,7 +41,18 @@ export function AboutGroup(): React.JSX.Element {
         </View>
       </View>
 
-      {/* ── privacy promises (all true of this app) ── */}
+      {/* ── who made it ── */}
+      <SettingsSection title={strings.aboutDeveloperSection}>
+        <SettingRow
+          icon="person-outline"
+          tint={tints.violet}
+          label={strings.aboutDeveloperName}
+          hint={strings.aboutDeveloperRole}
+          last
+        />
+      </SettingsSection>
+
+      {/* ── privacy, in two plain lines ── */}
       <SettingsSection title={strings.privacySecurity}>
         <SettingRow
           icon="cloud-offline-outline"
@@ -59,47 +61,15 @@ export function AboutGroup(): React.JSX.Element {
           hint={strings.aboutOfflineHint}
         />
         <SettingRow
-          icon="eye-off-outline"
-          tint={tints.cyan}
-          label={strings.aboutNoAdsTitle}
-          hint={strings.aboutNoAdsHint}
-        />
-        <SettingRow
           icon="lock-closed-outline"
-          tint={tints.violet}
+          tint={tints.cyan}
           label={strings.aboutLocalTitle}
           hint={strings.aboutLocalHint}
           last
         />
       </SettingsSection>
 
-      {/* ── license & support ── */}
-      <SettingsSection title={strings.aboutLicenseSection}>
-        <SettingRow
-          icon="document-text-outline"
-          tint={tints.blue}
-          label={strings.aboutLicenseRow}
-          hint={strings.aboutLicenseHint}
-        />
-        <SettingRow
-          icon="bug-outline"
-          tint={tints.amber}
-          label={strings.sendErrorLog}
-          variant="action"
-          onPress={() => {
-            // v6.10.2 (S-11) — three outcomes: only a truly EMPTY log says
-            // «لا يوجد سجل»; a failed share says so honestly.
-            void shareErrorLog().then((result) => {
-              if (result === 'empty') {
-                showToast(strings.errorLogEmptyToast);
-              } else if (result === 'unavailable') {
-                showToast(strings.errorLogShareFailedToast);
-              }
-            });
-          }}
-          last
-        />
-      </SettingsSection>
+      <Text style={styles.footer}>{strings.aboutFooter}</Text>
     </>
   );
 }
@@ -159,5 +129,13 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: 2,
     backgroundColor: colors.textTertiary,
+  },
+  footer: {
+    color: colors.textTertiary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    textAlign: 'center',
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
   },
 });

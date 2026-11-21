@@ -81,7 +81,7 @@ const GROUP_TITLES: ReadonlyArray<[string, string]> = [
   ['privacy', strings.privacySecurity],
   ['library', strings.librarySection],
   ['data', strings.dataSection],
-  ['about', strings.aboutSection],
+  ['about', strings.aboutPageTitle],
 ];
 
 describe('unknown / hostile group ids (S-02)', () => {
@@ -145,7 +145,7 @@ describe('valid group ids render their page (incl. about — S-01)', () => {
     mockParams = { group: 'about' };
     const screen = await render(<SettingsGroupScreen />);
     expect(screen.getByText('group-stub-about')).toBeTruthy();
-    expect(screen.getByText(strings.aboutSection)).toBeTruthy();
+    expect(screen.getByText(strings.aboutPageTitle)).toBeTruthy();
   });
 });
 

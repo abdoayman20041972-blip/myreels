@@ -18,6 +18,11 @@ type SheetProps = PropsWithChildren<{
    *  rows past the modal's maxHeight and clip them out of sight — the
    *  comments input used to disappear behind the keyboard on short screens. */
   offset?: number;
+  /** v7.0.0 — wrap the dialog in its OWN gesture root. Only the pattern
+   *  sheet needs it (PatternGrid's Pan). Every other sheet is plain touch +
+   *  text input, and the extra root wrapped around ALL sheets since v6.10.2
+   *  is the prime suspect for the comment field never raising the keyboard. */
+  gestures?: boolean;
 }>;
 
 /**
@@ -28,6 +33,7 @@ export function Sheet({
   onClose,
   height,
   offset = 0,
+  gestures = false,
   children,
 }: SheetProps): React.JSX.Element | null {
   useEffect(() => {
@@ -45,6 +51,8 @@ export function Sheet({
     return null;
   }
 
+  const Root = gestures ? GestureHandlerRootView : View;
+
   return (
     <Modal
       transparent
@@ -58,9 +66,10 @@ export function Sheet({
           OUTSIDE the app's single GestureHandlerRootView (_layout). RNGH
           gestures (PatternGrid's Pan) therefore received no touches inside
           sheets: the pattern could never be drawn in settings. A gesture
-          root HERE gives the dialog its own — the fix the lock screens never
-          needed (they render as plain Views under the app root). */}
-      <GestureHandlerRootView style={styles.root}>
+          root HERE gives the dialog its own — but ONLY for the sheets that
+          ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
+          sheets (comments, rename, folders, password) in it. */}
+      <Root style={styles.root}>
         <Pressable
           style={styles.backdrop}
           onPress={onClose}
@@ -81,7 +90,7 @@ export function Sheet({
             used to paint BEHIND the dialog, invisible. ToastHost layers
             itself — this (newest) mount paints, the root one yields. */}
         <ToastHost />
-      </GestureHandlerRootView>
+      </Root>
     </Modal>
   );
 }
