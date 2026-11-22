@@ -160,7 +160,11 @@ export function patternDotCenter(
 
 /** The touch radius around a dot that counts as a hit (dp). */
 export function patternHitRadius(side: number): number {
-  return (side / PATTERN_GRID_SIZE) * 0.55;
+  // v7.0.2 — was 0.55: the hit circles of neighbouring dots OVERLAPPED
+  // (1.1 cells across for 1 cell of spacing), so a touch between two dots
+  // grabbed whichever had the lower index — «أضغط على ناحية ويرسم في
+  // ناحية أخرى». 0.38 keeps every dot's circle on its own.
+  return (side / PATTERN_GRID_SIZE) * 0.38;
 }
 
 /**

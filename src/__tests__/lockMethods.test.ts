@@ -209,8 +209,8 @@ describe('pattern geometry (v6.9)', () => {
   });
 
   it('the hit radius is ~55% of a cell', () => {
-    expect(patternHitRadius(300)).toBeCloseTo(55, 5);
-    expect(patternHitRadius(270)).toBeCloseTo(49.5, 5);
+    expect(patternHitRadius(300)).toBeCloseTo(38, 5);
+    expect(patternHitRadius(270)).toBeCloseTo(34.2, 5);
   });
 
   it('horizontal segment: full width, zero angle, midpoint centered', () => {

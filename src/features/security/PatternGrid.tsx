@@ -50,17 +50,23 @@ export function PatternGrid({
 
   const hitTest = useCallback(
     (x: number, y: number, current: number[]): number[] => {
+      // v7.0.2 — the NEAREST free dot inside the radius (not the first one
+      // in index order), so a touch always lands on the dot it is closest to.
       const radius = patternHitRadius(side);
+      let best = -1;
+      let bestDist = Infinity;
       for (let i = 0; i < PATTERN_DOTS; i += 1) {
         if (current.includes(i)) {
           continue;
         }
         const c = patternDotCenter(i, side);
-        if (Math.hypot(x - c.x, y - c.y) <= radius) {
-          return [...current, i];
+        const dist = Math.hypot(x - c.x, y - c.y);
+        if (dist <= radius && dist < bestDist) {
+          best = i;
+          bestDist = dist;
         }
       }
-      return current;
+      return best >= 0 ? [...current, best] : current;
     },
     [side],
   );
@@ -73,11 +79,28 @@ export function PatternGrid({
   const gridRef = useRef<ComponentRef<typeof View>>(null);
   const originRef = useRef({ x: 0, y: 0, w: side });
 
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+
   const feed = useCallback(
-    (pageX: number, pageY: number) => {
+    (pageX: number, pageY: number, restart = false) => {
       const o = originRef.current;
       const scale = o.w > 0 ? side / o.w : 1;
-      const next = hitTest((pageX - o.x) * scale, (pageY - o.y) * scale, selectedRef.current);
+      const x = (pageX - o.x) * scale;
+      const y = (pageY - o.y) * scale;
+      const from = restart ? null : lastPointRef.current;
+      lastPointRef.current = { x, y };
+      // Walk the straight line from the previous touch sample to this one in
+      // small steps: a fast swipe across the grid skips frames, and without
+      // this the dot in the middle of the swipe was never touched.
+      const dist = from ? Math.hypot(x - from.x, y - from.y) : 0;
+      const steps = from ? Math.max(1, Math.ceil(dist / 8)) : 1;
+      let next = selectedRef.current;
+      for (let k = 1; k <= steps; k += 1) {
+        const t = k / steps;
+        const px = from ? from.x + (x - from.x) * t : x;
+        const py = from ? from.y + (y - from.y) * t : y;
+        next = hitTest(px, py, next);
+      }
       if (next.length !== selectedRef.current.length) {
         selectedRef.current = next;
         setSelected(next);
@@ -94,7 +117,7 @@ export function PatternGrid({
       const { pageX, pageY } = e.nativeEvent;
       gridRef.current?.measureInWindow((x, y, w) => {
         originRef.current = { x, y, w };
-        feed(pageX, pageY);
+        feed(pageX, pageY, true);
       });
     },
     [disabled, feed],
