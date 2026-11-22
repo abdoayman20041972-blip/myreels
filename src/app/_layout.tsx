@@ -30,7 +30,7 @@ import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
-import { pauseAllPlayers } from '@/services/playerRegistry';
+import { enforceAudioPolicy, pauseAllPlayers } from '@/services/playerRegistry';
 import {
   BACKGROUND_SWEEP_INTERVAL_MS,
   STALE_PIP_AFTER_ACTIVE_MS,
@@ -353,10 +353,16 @@ export default function RootLayout() {
         }
       }, BACKGROUND_SWEEP_INTERVAL_MS);
     });
+    // v7.0.1 — the always-on watchdog (every 500 ms, foreground AND
+    // background): silences any player playing where it must not.
+    const watchdog = setInterval(() => {
+      enforceAudioPolicy();
+    }, 500);
     return () => {
       sub.remove();
       stopSweep();
       stopStale();
+      clearInterval(watchdog);
     };
   }, []);
 

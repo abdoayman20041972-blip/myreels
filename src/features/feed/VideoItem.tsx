@@ -194,7 +194,24 @@ export const VideoItem = memo(function VideoItem({
   useEffect(() => {
     // v7.0.0 — also tracked process-wide so the root layout's background
     // sweep can silence a player no FeedScreen map still knows about.
-    const untrack = player ? trackPlayer(player) : null;
+    const untrack = player
+      ? trackPlayer(player, () => {
+          // v7.0.1 — audible only on the active item of the focused, unlocked
+          // screen with no sheet open, and only while the app is on screen
+          // (or its own PiP window is up).
+          const appOnScreen =
+            AppState.currentState === 'active' || useUiStore.getState().pipActive;
+          return (
+            appOnScreen &&
+            mayPlayAudio({
+              isActiveItem: isActiveRef.current,
+              screenFocused: feedStore.getState().screenFocused,
+              locked: useLockStore.getState().locked,
+              sheetOpen: useUiStore.getState().activeSheet != null,
+            })
+          );
+        })
+      : null;
     if (player) {
       registerPlayer(index, player);
     }
@@ -205,7 +222,7 @@ export const VideoItem = memo(function VideoItem({
       untrack?.();
       registerPlayer(index, null, player);
     };
-  }, [player, index, registerPlayer]);
+  }, [player, index, registerPlayer, feedStore]);
 
   // v6.2 — PiP on Android 8–11 («ميزة pip لا تعمل لاني اندرويد ١١»):
   // expo-video's startsPictureInPictureAutomatically maps to

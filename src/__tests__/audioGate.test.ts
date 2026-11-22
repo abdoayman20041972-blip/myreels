@@ -105,3 +105,23 @@ describe('process-wide player registry', () => {
     expect(trackedPlayerCount()).toBe(base + 1);
   });
 });
+
+describe('enforceAudioPolicy (v7.0.1 watchdog)', () => {
+  it('silences only players that are playing while not allowed', () => {
+    const { enforceAudioPolicy } = require('../services/playerRegistry');
+    const mk = (playing: boolean) => ({ playing, pause: jest.fn() }) as never as { playing: boolean; pause: jest.Mock };
+    const bad = mk(true);
+    const okPlaying = mk(true);
+    const badButPaused = mk(false);
+    const untrackers = [
+      trackPlayer(bad as never, () => false),
+      trackPlayer(okPlaying as never, () => true),
+      trackPlayer(badButPaused as never, () => false),
+    ];
+    expect(enforceAudioPolicy()).toBe(1);
+    expect(bad.pause).toHaveBeenCalledTimes(1);
+    expect(okPlaying.pause).not.toHaveBeenCalled();
+    expect(badButPaused.pause).not.toHaveBeenCalled();
+    untrackers.forEach((u) => u());
+  });
+});
