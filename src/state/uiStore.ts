@@ -37,6 +37,17 @@ type UiState = {
    *  global flag IS the truth; FeedScreen watches it to run the stop/resume
    *  policy (dismiss-with-X must silence the audio). Memory only. */
   pipActive: boolean;
+  /** v7.0.4: the flag was CONFIRMED by the real native
+   *  onPictureInPictureStart event. Only a confirmed flag is trusted
+   *  indefinitely — an unconfirmed (optimistic) arm expires after
+   *  PIP_UNCONFIRMED_EXPIRY_MS (see domain/audioGate.isPipLive); that expiry
+   *  is what finally stops the audio when a manual PiP entry fails silently
+   *  (OEM quirks where the window never appears and the promise never
+   *  rejects). Memory only. */
+  pipConfirmed: boolean;
+  /** v7.0.4: Date.now() of the last arm — the expiry clock for unconfirmed
+   *  arms (irrelevant once confirmed). Memory only. */
+  pipSetAt: number;
 
   toggleCleanMode: () => void;
   setCleanMode: (on: boolean) => void;
@@ -49,8 +60,9 @@ type UiState = {
   setSystemDialogActive: (active: boolean) => void;
   /** v6.0 — bumps videosRefreshAt (tab re-press refresh signal). */
   requestVideosRefresh: () => void;
-  /** v6.10 — mirrors the PiP window state (see pipActive). */
-  setPipActive: (on: boolean) => void;
+  /** v6.10 — mirrors the PiP window state (see pipActive). v7.0.4: pass
+   *  confirmed=true ONLY from the real onPictureInPictureStart event. */
+  setPipActive: (on: boolean, confirmed?: boolean) => void;
 };
 
 let toastCounter = 0;
@@ -66,6 +78,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   lockSuppressedUntil: 0,
   videosRefreshAt: 0,
   pipActive: false,
+  pipConfirmed: false,
+  pipSetAt: 0,
 
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
@@ -85,10 +99,24 @@ export const useUiStore = create<UiState>()((set, get) => ({
 
   requestVideosRefresh: () => set({ videosRefreshAt: Date.now() }),
 
-  setPipActive: (on) => {
-    if (get().pipActive !== on) {
-      set({ pipActive: on });
+  setPipActive: (on, confirmed = false) => {
+    const prev = get();
+    if (!on) {
+      // v7.0.4 — a clear wipes the confirmation and the clock too, so a
+      // later arm starts a fresh expiry window.
+      if (prev.pipActive) {
+        set({ pipActive: false, pipConfirmed: false, pipSetAt: 0 });
+      }
+      return;
     }
+    // v7.0.4 — a CONFIRMED flag is never downgraded by a stray optimistic
+    // arm, and re-confirming an already-confirmed flag is a no-op (the
+    // native start event fires for EVERY mounted VideoView).
+    const nextConfirmed = confirmed || (prev.pipActive && prev.pipConfirmed);
+    if (prev.pipActive && prev.pipConfirmed && nextConfirmed) {
+      return;
+    }
+    set({ pipActive: true, pipConfirmed: nextConfirmed, pipSetAt: Date.now() });
   },
 
   // Clearing the flag arms the grace window: the AppState 'active' event that

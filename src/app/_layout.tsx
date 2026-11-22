@@ -35,6 +35,7 @@ import {
   BACKGROUND_SWEEP_INTERVAL_MS,
   STALE_PIP_AFTER_ACTIVE_MS,
   isPipFlagStale,
+  isPipLive,
   shouldSweepSilent,
 } from '@/domain/audioGate';
 import { clearShareCache } from '@/services/share';
@@ -348,14 +349,34 @@ export default function RootLayout() {
       stopStale();
       stopSweep();
       sweep = setInterval(() => {
-        if (shouldSweepSilent(AppState.currentState ?? 'background', useUiStore.getState().pipActive)) {
+        // v7.0.4 — the sweep trusts a VERIFIED PiP window only: a phantom
+        // (optimistic, unconfirmed, expired) flag no longer exempts anyone.
+        if (
+          shouldSweepSilent(
+            AppState.currentState ?? 'background',
+            isPipLive(Date.now(), useUiStore.getState()),
+          )
+        ) {
           pauseAllPlayers();
         }
       }, BACKGROUND_SWEEP_INTERVAL_MS);
     });
     // v7.0.1 — the always-on watchdog (every 500 ms, foreground AND
     // background): silences any player playing where it must not.
+    // v7.0.4 — it also EXPIRES a phantom PiP flag first: an unconfirmed arm
+    // older than PIP_UNCONFIRMED_EXPIRY_MS means no window ever came (the
+    // manual pre-Android-12 entry failed silently on this OEM — the promise
+    // never rejected). Clearing it here re-runs the PiP-stop policy
+    // (FeedScreen pauses everything and forbids resume-on-return) and ends
+    // every hands-off exemption that was based on the phantom. Before this,
+    // ONE stuck optimistic flag kept the audio alive over the home screen
+    // FOREVER: the native pause had been skipped (autoEnter armed), the
+    // sweep trusted the flag, and so did the watchdog.
     const watchdog = setInterval(() => {
+      const ui = useUiStore.getState();
+      if (ui.pipActive && !isPipLive(Date.now(), ui)) {
+        ui.setPipActive(false);
+      }
       enforceAudioPolicy();
     }, 500);
     return () => {

@@ -9,7 +9,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useVideoPlayer, VideoView, isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
-import { mayPlayAudio } from '@/domain/audioGate';
+import { mayPlayAudio, isPipLive } from '@/domain/audioGate';
 import { trackPlayer } from '@/services/playerRegistry';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
@@ -199,8 +199,15 @@ export const VideoItem = memo(function VideoItem({
           // v7.0.1 — audible only on the active item of the focused, unlocked
           // screen with no sheet open, and only while the app is on screen
           // (or its own PiP window is up).
+          // v7.0.4 — «its own PiP window is up» is now VERIFIED: a raw
+          // pipActive flag could be a phantom (the manual pre-Android-12
+          // entry armed it optimistically, the window never came, the promise
+          // never rejected) and stood the watchdog down forever — the
+          // «audio keeps playing after I leave the app» bug. An unconfirmed
+          // arm only counts while it is still young (entry in flight); see
+          // domain/audioGate.isPipLive.
           const appOnScreen =
-            AppState.currentState === 'active' || useUiStore.getState().pipActive;
+            AppState.currentState === 'active' || isPipLive(Date.now(), useUiStore.getState());
           return (
             appOnScreen &&
             mayPlayAudio({
@@ -263,7 +270,7 @@ export const VideoItem = memo(function VideoItem({
       ) {
         return;
       }
-      useUiStore.getState().setPipActive(true);
+      useUiStore.getState().setPipActive(true); // v7.0.4 — OPTIMISTIC, unconfirmed: expires if no window confirms it
       viewRef.current?.startPictureInPicture().catch(() => {
         /* entering PiP is best-effort — never crash on the way out */
         // v6.10 — retract the optimistic flag and silence this item: the
@@ -551,7 +558,9 @@ export const VideoItem = memo(function VideoItem({
   // PiP window, which is exactly why a global memory-only flag is the right
   // home for it. FeedScreen subscribes and runs the stop/resume policy.
   const handlePipStart = useCallback(() => {
-    useUiStore.getState().setPipActive(true);
+    // v7.0.4 — CONFIRMED: the native window is genuinely up. Only this
+    // confirmation keeps the flag trusted past PIP_UNCONFIRMED_EXPIRY_MS.
+    useUiStore.getState().setPipActive(true, true);
   }, []);
   const handlePipStop = useCallback(() => {
     useUiStore.getState().setPipActive(false);
