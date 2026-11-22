@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
+import { useKeyboardHeight } from './useKeyboardHeight';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
@@ -13,21 +14,19 @@ type SheetProps = PropsWithChildren<{
    *  gives a `flex: 1` child nothing to resolve against, so the grid
    *  collapses to zero height on Android and the list never shows. */
   height?: DimensionValue;
-  /** v6.8.2 — lifts the WHOLE PANEL by this many px (keyboard avoidance).
-   *  Unlike padding inside the sheet, a translate can never push the bottom
-   *  rows past the modal's maxHeight and clip them out of sight — the
-   *  comments input used to disappear behind the keyboard on short screens. */
-  offset?: number;
+  /** v7.0.6 — while the soft keyboard is up, translate the WHOLE panel up
+   *  by exactly the keyboard extent, so the sheet stays a bottom sheet that
+   *  rides just above the keyboard (the field is never covered). This
+   *  replaces v7.0.1's anchorTop, which docked the panel to the TOP of the
+   *  screen while typing; and v6.8.2's measured-overlap offset, which came
+   *  out as 0 inside the dialog (see useKeyboardHeight for why). Style-only:
+   *  nothing remounts, so the keyboard never dismisses itself mid-typing. */
+  keyboardLift?: boolean;
   /** v7.0.0 — wrap the dialog in its OWN gesture root. Only the pattern
    *  sheet needs it (PatternGrid's Pan). Every other sheet is plain touch +
    *  text input, and the extra root wrapped around ALL sheets since v6.10.2
    *  is the prime suspect for the comment field never raising the keyboard. */
   gestures?: boolean;
-  /** v7.0.1 — while a text field has focus, dock the panel to the TOP of the
-   *  screen. The soft keyboard can then never cover it, whatever the window
-   *  insets / keyboard events do on this device (they proved unreliable
-   *  inside an Android Dialog). */
-  anchorTop?: boolean;
 }>;
 
 /**
@@ -37,11 +36,15 @@ export function Sheet({
   visible,
   onClose,
   height,
-  offset = 0,
+  keyboardLift = false,
   gestures = false,
-  anchorTop = false,
   children,
 }: SheetProps): React.JSX.Element | null {
+  // v7.0.6 — keyboard extent (0 when hidden). Listeners live for the whole
+  // component lifetime (a hide event fired while the sheet is closed must
+  // not be missed), and the LIFT applies only while the sheet is visible.
+  const keyboard = useKeyboardHeight(keyboardLift);
+  const lift = visible && keyboardLift ? keyboard : 0;
   useEffect(() => {
     if (!visible) {
       return;
@@ -75,18 +78,18 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root style={[styles.root, anchorTop && styles.rootTop]}>
+      <Root style={styles.root}>
         <Pressable
           style={styles.backdrop}
           onPress={onClose}
           accessibilityLabel={strings.close}
         />
         <View
+          testID="sheet-panel"
           style={[
             styles.sheet,
             height != null && { height },
-            anchorTop && styles.sheetTop,
-            offset > 0 && { transform: [{ translateY: -offset }] },
+            lift > 0 && { transform: [{ translateY: -lift }] },
           ]}
         >
           {children}
@@ -115,14 +118,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'transparent',
-  },
-  rootTop: {
-    justifyContent: 'flex-start',
-  },
-  sheetTop: {
-    marginTop: 40,
-    borderRadius: radius.sheet,
-    paddingBottom: 12,
   },
   backdrop: {
     ...absoluteFill,

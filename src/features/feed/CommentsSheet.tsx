@@ -27,10 +27,11 @@ const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
  * Comments sheet (plan 5.7): list oldest-first with Arabic dates, add / edit /
  * delete (confirm), 2000-char limit, input stays visible with the keyboard.
  *
- * v2.1: KeyboardAvoidingView (unreliable for a Modal under Android
- * edge-to-edge) was replaced by the self-correcting useKeyboardLift — it
- * measures the real overlap, so it never double-lifts when the window
- * already resized.
+ * v7.0.6 — the panel rides just above the keyboard via Sheet's keyboardLift
+ * (an exact translate by the keyboard extent; see useKeyboardHeight). The
+ * old measured-overlap lift (useKeyboardLift, v6.8.2) always came out as 0
+ * inside the sheet's Dialog — RN 0.88 derives screenY from the activity's
+ * visible frame, which does not shrink for a keyboard owned by the dialog.
  *
  * v6.8.2 — the input-area repair pack:
  *  - the field and the send button share ONE 48dp height (44 vs 48 before);
@@ -71,8 +72,10 @@ export function CommentsSheet({
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
   const accent = useAccent();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  // v7.0.6 — still tracks focus for the compact list only (the list shrinks
+  // while typing so the panel fits above the keyboard); the panel's lift
+  // itself is driven by the keyboard events inside Sheet (keyboardLift).
   const [typing, setTyping] = useState(false);
-  const lift = typing ? 1 : 0;
   const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
 
@@ -164,13 +167,13 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} anchorTop={typing}>
+    <Sheet visible={visible} onClose={onClose} keyboardLift>
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
         <ScrollView
           ref={listRef}
-          style={[styles.list, lift > 0 && styles.listCompact]}
+          style={[styles.list, typing && styles.listCompact]}
           keyboardShouldPersistTaps="handled"
         >
           {comments.length === 0 ? (

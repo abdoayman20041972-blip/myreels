@@ -58,7 +58,6 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const locked = lockRemainingMs > 0;
   const shake = useRef(new Animated.Value(0)).current;
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const [typing, setTyping] = useState(false);
 
   // Reset on every open / mode change.
   useEffect(() => {
@@ -253,10 +252,10 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
-    <Sheet visible={visible} onClose={onClose} anchorTop={typing}>
-      {/* L-10 — the lift is now the Sheet's translate (offset): padding
-          inside the panel used to push the bottom rows past the modal's
-          maxHeight and clip them out of sight on short screens. */}
+    <Sheet visible={visible} onClose={onClose} keyboardLift>
+      {/* v7.0.6 — the panel rides just above the keyboard via the Sheet's
+          keyboardLift translate; padding inside the panel used to push the
+          bottom rows past the modal's maxHeight on short screens. */}
       <View ref={wrapRef} style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>
@@ -272,8 +271,6 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
           <TextInput
             style={[styles.input, error != null && { borderColor: accent }]}
             value={value}
-            onFocus={() => setTyping(true)}
-            onBlur={() => setTyping(false)}
             onChangeText={(t) => {
               setValue(t);
               setError(null);
@@ -299,8 +296,6 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
             <TextInput
               style={[styles.input, styles.confirmInput, error != null && { borderColor: accent }]}
               value={confirm}
-              onFocus={() => setTyping(true)}
-              onBlur={() => setTyping(false)}
               onChangeText={(t) => {
                 setConfirm(t);
                 setError(null);

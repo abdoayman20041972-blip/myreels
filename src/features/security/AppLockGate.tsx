@@ -24,6 +24,7 @@ import { Icon } from '@/ui/Icon';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
+import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import {
   absoluteFill,
   brandGradient,
@@ -532,6 +533,13 @@ function AppLockPasswordScreen({
 
   const canSubmit = draft.length > 0 && !busy && !locked && !error;
 
+  // v7.0.6 — the main window does not resize for the keyboard under
+  // edge-to-edge either: pad the centered content by the keyboard extent so
+  // the column centers in the area ABOVE the keyboard — the field can never
+  // end up behind it on short screens / large system fonts, and the scroll
+  // stays as the safety net for extreme cases.
+  const keyboard = useKeyboardHeight();
+
   return (
     // Deep-audit P2-2 — the system keyboard can shrink the viewport below
     // the gate's natural height on small screens / large system fonts: the
@@ -541,7 +549,7 @@ function AppLockPasswordScreen({
     // while the keyboard is up). Same look when there IS room.
     <ScrollView
       style={styles.overlayScroll}
-      contentContainerStyle={styles.overlayContent}
+      contentContainerStyle={[styles.overlayContent, keyboard > 0 && { paddingBottom: keyboard }]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
