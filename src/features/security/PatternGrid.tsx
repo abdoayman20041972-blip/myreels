@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import {
   PATTERN_DOTS,
@@ -11,19 +11,54 @@ import { useAccent } from '@/ui/useAccent';
 import { colors } from '@/ui/theme';
 
 /**
- * v6.9 — the 3×3 PATTERN grid (the shared drawing surface for the lock
+ * v7.0.5 — the 3×3 PATTERN grid (the shared drawing surface for the lock
  * screen and the setup sheet).
  *
- * - react-native-gesture-handler Pan (runOnJS, the codebase's established
- *   gesture pattern — see PowerGestureLayer): a finger down selects the dot
- *   it lands on, dragging over more dots extends the pattern; lifting the
- *   finger finishes it.
- * - minimum 4 linked dots (PATTERN_MIN_DOTS): a shorter drag is simply not
- *   reported (the parent's hint says «اربط 4 نقاط على الأقل»).
- * - connectors are thin rotated Views (length + angle from the PURE
- *   patternSegment helper) — no SVG dependency.
- * - to clear the drawing between attempts the PARENT remounts the grid
- *   (`key={attempt}`) — cheaper and rule-cleaner than a reset prop.
+ * ROOT-CAUSE FIX for «the line draws on another dot / dots in my path are
+ * missed». The v7.0.1 grid subtracted TWO DIFFERENT measurement pipelines:
+ *
+ *   finger  = e.nativeEvent.pageX/pageY      (native MotionEvent, relative
+ *                                             to the ROOT VIEW of whatever
+ *                                             window hosts the touch — the
+ *                                             main window OR the sheet's
+ *                                             Modal Dialog window)
+ *   origin  = measureInWindow(cb)            (a walk of the FABRIC SHADOW
+ *                                             TREE + RootViewUtil's
+ *                                             viewport offset, returned
+ *                                             ASYNCHRONOUSLY)
+ *
+ * The two disagree (Dialog window geometry, inset modes, transform
+ * handling), and every disagreement becomes a constant offset applied to
+ * every touch sample: touches map to shifted positions → wrong dots
+ * selected → corridors miss dots near the path's edge. That is why the
+ * two earlier fixes (v7.0.1 pageX+measureInWindow, v7.0.3 nearest-dot +
+ * interpolation) never fully worked on the device — both kept mixing the
+ * pipelines. measureInWindow's async callback ALSO raced the first move
+ * events of every gesture (the grid remounts `key={attempt}` per attempt,
+ * so originRef restarted at {0,0} and absolute screen coordinates were fed
+ * into the 264 dp grid).
+ *
+ * v7.0.5 calibrates from the EVENT ITSELF — one pipeline, synchronous:
+ *
+ * - the grid's visual children (dots, connectors) are pointerEvents="none",
+ *   so the native touch TARGET of any touch that starts on the grid is the
+ *   grid view itself;
+ * - onResponderGrant therefore receives locationX/locationY that are
+ *   GRID-LOCAL by construction (TouchesHelper derives them from the very
+ *   hit-test that found the target), so
+ *       origin = { pageX - locationX, pageY - locationY }
+ *   is the grid's true position in pageX-space, whatever window/insets/
+ *   transforms are in play — measured from ONE event through ONE pipeline;
+ * - every later sample maps through that offset with pageX/pageY (which,
+ *   unlike locationX, NEVER changes space mid-gesture: JSTouchDispatcher
+ *   re-resolves the hit target on every MOVE, but pageX stays root-view
+ *   relative). No measureInWindow, no async callback, no race.
+ *
+ * Everything else is unchanged from v7.0.3: minimum 4 linked dots
+ * (PATTERN_MIN_DOTS) — a shorter drag is simply not reported; connectors
+ * are thin rotated Views from the PURE patternSegment helper; the PARENT
+ * remounts the grid (`key={attempt}`) to clear the drawing between
+ * attempts.
  */
 export function PatternGrid({
   onPatternComplete,
@@ -41,17 +76,17 @@ export function PatternGrid({
   side?: number;
 }): React.JSX.Element {
   const accent = useAccent();
-  // The gesture is memoized (the codebase's PowerGestureLayer pattern) and
-  // reads/mutates the selection through a REF — RNGH callbacks fire on the
-  // JS thread between renders, so a ref is the only source that is never
-  // stale mid-drag; state mirrors it for painting.
+  // The gesture is memoized and reads/mutates the selection through a REF —
+  // responder callbacks fire on the JS thread between renders, so a ref is
+  // the only source that is never stale mid-drag; state mirrors it for
+  // painting.
   const selectedRef = useRef<number[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
 
   const hitTest = useCallback(
     (x: number, y: number, current: number[]): number[] => {
-      // v7.0.2 — the NEAREST free dot inside the radius (not the first one
-      // in index order), so a touch always lands on the dot it is closest to.
+      // The NEAREST free dot inside the radius (not the first one in index
+      // order), so a touch always lands on the dot it is closest to.
       const radius = patternHitRadius(side);
       let best = -1;
       let bestDist = Infinity;
@@ -71,22 +106,22 @@ export function PatternGrid({
     [side],
   );
 
-  // v7.0.1 — plain touch events + the grid's REAL on-screen origin.
-  // The RNGH Pan reported coordinates that were offset inside the sheet's
-  // Dialog window (a finger on one dot drew on another). pageX/pageY are
-  // measured against the same window as measureInWindow, so the two always
-  // agree, whatever the window insets are.
-  const gridRef = useRef<ComponentRef<typeof View>>(null);
-  const originRef = useRef({ x: 0, y: 0, w: side });
+  // v7.0.5 — the grid origin in pageX/pageY space, calibrated on EVERY
+  // grant from the event itself (see the header comment). null until the
+  // first grant of this mount: uncalibrated samples are DROPPED, never
+  // guessed — a late or missing calibration must not select wrong dots.
+  const originRef = useRef<{ x: number; y: number } | null>(null);
 
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const feed = useCallback(
     (pageX: number, pageY: number, restart = false) => {
       const o = originRef.current;
-      const scale = o.w > 0 ? side / o.w : 1;
-      const x = (pageX - o.x) * scale;
-      const y = (pageY - o.y) * scale;
+      if (!o) {
+        return;
+      }
+      const x = pageX - o.x;
+      const y = pageY - o.y;
       const from = restart ? null : lastPointRef.current;
       lastPointRef.current = { x, y };
       // Walk the straight line from the previous touch sample to this one in
@@ -106,7 +141,7 @@ export function PatternGrid({
         setSelected(next);
       }
     },
-    [hitTest, side],
+    [hitTest],
   );
 
   const onStart = useCallback(
@@ -114,11 +149,21 @@ export function PatternGrid({
       if (disabled) {
         return;
       }
-      const { pageX, pageY } = e.nativeEvent;
-      gridRef.current?.measureInWindow((x, y, w) => {
-        originRef.current = { x, y, w };
-        feed(pageX, pageY, true);
-      });
+      const { pageX, pageY, locationX, locationY } = e.nativeEvent;
+      // Same-event calibration (the touch target IS this grid — its children
+      // are pointerEvents="none"): locationX/locationY are grid-local, so
+      // the difference is the grid's origin in pageX-space. Guarded: if the
+      // platform ever omits them, keep the previous calibration and DROP the
+      // sample rather than feeding absolute coordinates.
+      if (
+        typeof locationX === 'number' &&
+        Number.isFinite(locationX) &&
+        typeof locationY === 'number' &&
+        Number.isFinite(locationY)
+      ) {
+        originRef.current = { x: pageX - locationX, y: pageY - locationY };
+      }
+      feed(pageX, pageY, true);
     },
     [disabled, feed],
   );
@@ -150,8 +195,7 @@ export function PatternGrid({
   return (
     <View style={styles.wrap}>
       <View
-        ref={gridRef}
-        collapsable={false}
+        testID="pattern-grid"
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
@@ -167,6 +211,7 @@ export function PatternGrid({
             return (
               <View
                 key={`seg-${i}`}
+                pointerEvents="none"
                 style={{
                   position: 'absolute',
                   left: seg.midX - seg.length / 2,
@@ -186,6 +231,7 @@ export function PatternGrid({
             return (
               <View
                 key={`dot-${i}`}
+                pointerEvents="none"
                 style={[
                   styles.dot,
                   {
