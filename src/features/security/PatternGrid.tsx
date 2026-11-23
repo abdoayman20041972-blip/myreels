@@ -323,6 +323,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   grid: {
+    // v7.0.10 — THE mirror bug. The app runs RTL (Arabic), and React Native
+    // SWAPS `left`/`right` in RTL (I18nManager.doLeftAndRightSwapInRTL, on by
+    // default): every dot and connector here is placed with `left`, so the
+    // whole drawing was painted MIRRORED horizontally while the touch
+    // coordinates (locationX) stay physical. Touch the visible right-hand dot
+    // and the left-hand one lit up; the line was drawn «somewhere else». No
+    // coordinate fix could ever cure it. Pinning the grid's own layout
+    // direction to LTR makes `left` mean left again for the whole subtree;
+    // the hit-test maths (physical x) and every saved pattern are unchanged.
+    direction: 'ltr',
     borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: StyleSheet.hairlineWidth,

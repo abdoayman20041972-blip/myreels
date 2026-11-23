@@ -386,3 +386,12 @@ describe('PatternGrid triangulated mapping (v7.0.7 hardening)', () => {
     expect(onPatternComplete.mock.calls[0][0]).toEqual(route);
   });
 });
+
+describe('PatternGrid layout direction (v7.0.10)', () => {
+  it('pins its own layout to LTR so RN does not mirror left-positioned dots in RTL', async () => {
+    const screen = await render(<PatternGrid onPatternComplete={() => undefined} />);
+    const style = screen.getByTestId('pattern-grid').props.style as unknown;
+    const flat = Object.assign({}, ...(Array.isArray(style) ? style.flat(Infinity).filter(Boolean) : [style]));
+    expect(flat.direction).toBe('ltr');
+  });
+});
