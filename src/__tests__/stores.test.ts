@@ -520,12 +520,10 @@ describe('settingsStore v2.1 fields', () => {
     expect(useSettingsStore.getState().lockTimeoutSec).toBe(0);
   });
 
-  it('v7.0.1: pipEnabled defaults OFF and its setter persists (PiP)', async () => {
+  it('v7.0.8: pipEnabled stays OFF even when an older build saved it ON', async () => {
+    mockSettings({ pip_enabled: '1' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().pipEnabled).toBe(false);
-    await useSettingsStore.getState().setPipEnabled(true);
-    expect(settingsRepo.setSetting).toHaveBeenCalledWith(fakeDb, 'pip_enabled', '1');
-    expect(useSettingsStore.getState().pipEnabled).toBe(true);
   });
 
   it('v2.1 setters persist their values', async () => {

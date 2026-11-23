@@ -409,7 +409,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       edgeGesturesRaw,
       blockScreenshotsRaw,
       autoScrollRaw,
-      pipRaw,
       appPinSaltRaw,
       appPinHashRaw,
       iconStyleRaw,
@@ -446,7 +445,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
       getSetting(db, SETTINGS_KEYS.autoScrollEnabled),
-      getSetting(db, SETTINGS_KEYS.pipEnabled),
       getSetting(db, SETTINGS_KEYS.appLockPinSalt),
       getSetting(db, SETTINGS_KEYS.appLockPinHash),
       getSetting(db, SETTINGS_KEYS.iconStyle),
@@ -566,7 +564,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
-      pipEnabled: pipRaw === '1', // v7.0.1 — default OFF (only an explicit opt-in turns it on)
+      // v7.0.8 — PiP is OFF for good, whatever an older build stored: a saved '1'
+      // armed the native auto-enter, and the native layer deliberately does NOT
+      // pause a PiP candidate when the app is left (it expects a window).
+      pipEnabled: false,
       iconStyle: isIconStyleId(iconStyleRaw) ? iconStyleRaw : 'default', // v6.4
       fontFamily: parseFontFamilyId(fontFamilyRaw), // v6.4 — unknown → Cairo
       iconSizeScale: parseIconSizeScaleId(iconSizeScaleRaw), // v6.5

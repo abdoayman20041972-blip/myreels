@@ -29,14 +29,12 @@ export function PlaybackGroup(): React.JSX.Element {
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
   const autoScrollEnabled = useSettingsStore((s) => s.autoScrollEnabled);
-  const pipEnabled = useSettingsStore((s) => s.pipEnabled);
 
   const setMuted = useSettingsStore((s) => s.setMuted);
   const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
   const setHideWatched = useSettingsStore((s) => s.setHideWatched);
   const setDefaultSpeed = useSettingsStore((s) => s.setDefaultSpeed);
   const setAutoScrollEnabled = useSettingsStore((s) => s.setAutoScrollEnabled);
-  const setPipEnabled = useSettingsStore((s) => s.setPipEnabled);
 
   return (
     <SettingsSection title={strings.playbackSection}>
@@ -75,18 +73,8 @@ export function PlaybackGroup(): React.JSX.Element {
         value={autoScrollEnabled}
         onValueChange={(next) => void setAutoScrollEnabled(next)}
       />
-      {/* v6.1 — picture-in-picture: the video shrinks into a floating window
-          when the app goes to the background. v6.2 — works on Android 8+
-          (the app enters PiP itself on 8–11; 12+ uses the native
-          auto-enter). */}
-      <SettingRow
-        icon="expand-outline"
-        tint={tints.violet}
-        label={strings.pipSetting}
-        variant="switch"
-        value={pipEnabled}
-        onValueChange={(next) => void setPipEnabled(next)}
-      />
+      {/* v7.0.8 — the picture-in-picture switch is gone: a floating window
+          keeps SOUND alive outside the app, which is exactly the bug. */}
       <SettingRow
         icon="speedometer"
         tint={tints.amber}
