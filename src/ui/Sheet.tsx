@@ -101,8 +101,8 @@ export function Sheet({
         {/* Deep-audit P1-2 — Android renders this Modal in its own system
             Dialog window ABOVE the app window: toasts fired while the sheet
             is open (comment length cap, add-to-folder failures, renames…)
-            used to paint BEHIND the dialog, invisible to the user. ToastHost
-            layers itself — this (newest) mount paints, the root one yields. */}
+            used to paint BEHIND the dialog, invisible. ToastHost layers
+            itself — this (newest) mount paints, the root one yields. */}
         <ToastHost />
       </Root>
     </Modal>

@@ -235,7 +235,13 @@ export function PatternSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} gestures>
+    // v7.0.7 — no `gestures` root anymore: PatternGrid draws through the
+    // CLASSIC responder system (since v7.0.1), which needs no
+    // GestureHandlerRootView inside the sheet's Dialog window. The extra
+    // root was introduced for the old RNGH Pan grid and only added a
+    // coordinate wild card inside the dialog (RNGH-in-Dialog was the prime
+    // suspect of the v6.9 offset reports).
+    <Sheet visible={visible} onClose={onClose}>
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
