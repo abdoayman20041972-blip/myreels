@@ -1,10 +1,11 @@
-import { useEffect, type PropsWithChildren } from 'react';
+import { useEffect, useRef, type ComponentRef, type PropsWithChildren } from 'react';
 import { BackHandler, Modal, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useKeyboardHeight } from './useKeyboardHeight';
+import { useKeyboardLift } from './useKeyboardLift';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
@@ -31,6 +32,14 @@ type SheetProps = PropsWithChildren<{
    *  (the extra root was the prime suspect for the comment field never
    *  raising the keyboard). */
   gestures?: boolean;
+  /** v7.0.8 — render INSIDE the app window instead of an Android Modal (a
+   *  separate Dialog window). For text-input sheets: the keyboard belongs to
+   *  the window of the focused field, and the Dialog window is what made the
+   *  comments keyboard appear and vanish. In the main window the keyboard
+   *  behaves like every other screen (the folders search works there). The
+   *  parent must be a full-area container (the feed screen root). The panel
+   *  rises by the MEASURED overlap with the keyboard (useKeyboardLift). */
+  inline?: boolean;
 }>;
 
 /**
@@ -42,13 +51,18 @@ export function Sheet({
   height,
   keyboardLift = false,
   gestures = false,
+  inline = false,
   children,
 }: SheetProps): React.JSX.Element | null {
   // v7.0.6 — keyboard extent (0 when hidden). Listeners live for the whole
   // component lifetime (a hide event fired while the sheet is closed must
   // not be missed), and the LIFT applies only while the sheet is visible.
   const keyboard = useKeyboardHeight(keyboardLift);
-  const lift = visible && keyboardLift ? keyboard : 0;
+  const lift = visible && keyboardLift && !inline ? keyboard : 0;
+  // v7.0.8 — inline mode: measure the UNtransformed full-area wrapper (its
+  // bottom edge is where the panel rests) against the keyboard's top edge.
+  const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  const inlineLift = useKeyboardLift(wrapRef, inline && keyboardLift && visible, 0);
   useEffect(() => {
     if (!visible) {
       return;
@@ -62,6 +76,28 @@ export function Sheet({
 
   if (!visible) {
     return null;
+  }
+
+  if (inline) {
+    return (
+      <View ref={wrapRef} style={styles.inlineRoot} collapsable={false}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={onClose}
+          accessibilityLabel={strings.close}
+        />
+        <View
+          testID="sheet-panel"
+          style={[
+            styles.sheet,
+            height != null && { height },
+            inlineLift > 0 && { transform: [{ translateY: -inlineLift }] },
+          ]}
+        >
+          {children}
+        </View>
+      </View>
+    );
   }
 
   const Root = gestures ? GestureHandlerRootView : View;
@@ -122,6 +158,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'transparent',
+  },
+  inlineRoot: {
+    ...absoluteFill,
+    justifyContent: 'flex-end',
+    zIndex: 100,
+    elevation: 100,
   },
   backdrop: {
     ...absoluteFill,

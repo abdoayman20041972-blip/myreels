@@ -112,3 +112,15 @@ describe('Sheet keyboard lift (v7.0.6)', () => {
     expect(translateYOf(screen)).toBeUndefined();
   });
 });
+
+describe('Sheet inline (v7.0.8) — no Modal window for the comments keyboard', () => {
+  it('renders without a Modal and still shows its children and panel', async () => {
+    const r = await render(
+      <Sheet visible inline keyboardLift onClose={() => undefined}>
+        <Text>inside</Text>
+      </Sheet>,
+    );
+    expect(r.getByText('inside')).toBeTruthy();
+    expect(r.getByTestId('sheet-panel')).toBeTruthy();
+  });
+});

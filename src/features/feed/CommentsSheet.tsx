@@ -167,7 +167,7 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift>
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline>
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
