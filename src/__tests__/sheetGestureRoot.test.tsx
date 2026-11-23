@@ -7,6 +7,11 @@ import { Sheet } from '../ui/Sheet';
  * extra gesture-handler root wrapped around EVERY sheet's dialog window.
  * Only the pattern sheet needs one (PatternGrid's Pan), so the root is now
  * opt-in via `gestures`.
+ *
+ * v7.0.7 — the pattern sheet no longer asks for one either (PatternGrid
+ * draws through the CLASSIC responder system; an RNGH root inside the
+ * Dialog window is a coordinate wild card). The opt-in API itself stays
+ * for future sheets that genuinely contain RNGH gestures.
  */
 jest.mock('react-native-gesture-handler', () => {
   const { View } = jest.requireActual('react-native');
@@ -28,7 +33,7 @@ describe('Sheet gesture root (v7.0.0)', () => {
     expect(screen.queryByTestId('gesture-root')).toBeNull();
   });
 
-  it('adds one only when asked (pattern sheet)', async () => {
+  it('adds one only when asked (opt-in API; unused since v7.0.7 — no sheet passes it)', async () => {
     const screen = await render(
       <Sheet visible onClose={() => undefined} gestures>
         <Text>body</Text>

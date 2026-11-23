@@ -22,10 +22,14 @@ type SheetProps = PropsWithChildren<{
    *  out as 0 inside the dialog (see useKeyboardHeight for why). Style-only:
    *  nothing remounts, so the keyboard never dismisses itself mid-typing. */
   keyboardLift?: boolean;
-  /** v7.0.0 — wrap the dialog in its OWN gesture root. Only the pattern
-   *  sheet needs it (PatternGrid's Pan). Every other sheet is plain touch +
-   *  text input, and the extra root wrapped around ALL sheets since v6.10.2
-   *  is the prime suspect for the comment field never raising the keyboard. */
+  /** v7.0.0 — wrap the dialog in its OWN gesture root, for sheets that
+   *  contain react-native-gesture-handler gestures. UNUSED since v7.0.7
+   *  (the pattern sheet dropped it — its grid draws through the classic
+   *  responder system, and an RNGH root inside the Dialog window is a
+   *  coordinate wild card); the opt-in stays for future sheets that really
+   *  need RNGH inside a modal. Text-input sheets must never grow one
+   *  (the extra root was the prime suspect for the comment field never
+   *  raising the keyboard). */
   gestures?: boolean;
 }>;
 
@@ -97,8 +101,8 @@ export function Sheet({
         {/* Deep-audit P1-2 — Android renders this Modal in its own system
             Dialog window ABOVE the app window: toasts fired while the sheet
             is open (comment length cap, add-to-folder failures, renames…)
-            used to paint BEHIND the dialog, invisible. ToastHost layers
-            itself — this (newest) mount paints, the root one yields. */}
+            used to paint BEHIND the dialog, invisible to the user. ToastHost
+            layers itself — this (newest) mount paints, the root one yields. */}
         <ToastHost />
       </Root>
     </Modal>

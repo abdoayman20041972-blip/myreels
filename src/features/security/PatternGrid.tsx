@@ -11,55 +11,69 @@ import { useAccent } from '@/ui/useAccent';
 import { colors } from '@/ui/theme';
 
 /**
- * v7.0.5 — the 3×3 PATTERN grid (the shared drawing surface for the lock
+ * v7.0.7 — the 3×3 PATTERN grid (the shared drawing surface for the lock
  * screen and the setup sheet).
  *
- * ROOT-CAUSE FIX for «the line draws on another dot / dots in my path are
- * missed». The v7.0.1 grid subtracted TWO DIFFERENT measurement pipelines:
+ * ── THE REAL ROOT CAUSE (found by reading RN 0.88's native touch path) ──
  *
- *   finger  = e.nativeEvent.pageX/pageY      (native MotionEvent, relative
- *                                             to the ROOT VIEW of whatever
- *                                             window hosts the touch — the
- *                                             main window OR the sheet's
- *                                             Modal Dialog window)
- *   origin  = measureInWindow(cb)            (a walk of the FABRIC SHADOW
- *                                             TREE + RootViewUtil's
- *                                             viewport offset, returned
- *                                             ASYNCHRONOUSLY)
+ * The field reports — «أضغط على نقطة فلا تُختار» (a pressed dot is not
+ * selected), «يمرّ الخط على نقاط في الطريق فلا تُسجَّل» (mid-path dots are
+ * missed), «يرسم الخط في ناحية أخرى» (the line draws somewhere else) —
+ * survived three coordinate fixes (v7.0.1, v7.0.3, v7.0.5) because the
+ * dominant bug was NEVER in the coordinates. It was in the gesture
+ * lifecycle: a gesture that ended with FEWER than 4 dots was simply not
+ * reported (correct), but its selection was ALSO never cleared — so every
+ * aborted attempt, exploratory tap or accidental brush left its dots in
+ * `selectedRef`. The next gesture then:
  *
- * The two disagree (Dialog window geometry, inset modes, transform
- * handling), and every disagreement becomes a constant offset applied to
- * every touch sample: touches map to shifted positions → wrong dots
- * selected → corridors miss dots near the path's edge. That is why the
- * two earlier fixes (v7.0.1 pageX+measureInWindow, v7.0.3 nearest-dot +
- * interpolation) never fully worked on the device — both kept mixing the
- * pipelines. measureInWindow's async callback ALSO raced the first move
- * events of every gesture (the grid remounts `key={attempt}` per attempt,
- * so originRef restarted at {0,0} and absolute screen coordinates were fed
- * into the 264 dp grid).
+ *   - could not re-select those dots (hitTest skips already-selected dots)
+ *     → «أضغط على نقطة فلا تُختار»;
+ *   - drew its first connector FROM a stale dot the user was not touching
+ *     → «يرسم الخط في ناحية أخرى»;
+ *   - submitted a pattern polluted with stale dots (≥4 total) → wrong
+ *     pattern → failed unlock, and after five tries the 30 s lockout.
  *
- * v7.0.5 calibrates from the EVENT ITSELF — one pipeline, synchronous:
+ * The fix is one rule with Android-lock semantics: A NEW GESTURE STARTS A
+ * NEW PATTERN — `onResponderGrant` clears the previous selection before
+ * selecting the dot under the finger. The `key={attempt}` remount (error
+ * retries) and the ↺ button stay as they were.
  *
- * - the grid's visual children (dots, connectors) are pointerEvents="none",
- *   so the native touch TARGET of any touch that starts on the grid is the
- *   grid view itself;
- * - onResponderGrant therefore receives locationX/locationY that are
- *   GRID-LOCAL by construction (TouchesHelper derives them from the very
- *   hit-test that found the target), so
- *       origin = { pageX - locationX, pageY - locationY }
- *   is the grid's true position in pageX-space, whatever window/insets/
- *   transforms are in play — measured from ONE event through ONE pipeline;
- * - every later sample maps through that offset with pageX/pageY (which,
- *   unlike locationX, NEVER changes space mid-gesture: JSTouchDispatcher
- *   re-resolves the hit target on every MOVE, but pageX stays root-view
- *   relative). No measureInWindow, no async callback, no race.
+ * ── DEFENCE IN DEPTH: triangulated, self-healing touch mapping ──
+ *
+ * v7.0.5's mapping (origin = grant's pageX − locationX, then pageX only)
+ * is correct per the RN 0.88 sources (TouchesHelper.kt / JSTouchDispatcher.kt:
+ * pageX is root-view space, constant for the whole gesture). But since the
+ * field reports could not be reproduced locally, v7.0.7 additionally uses
+ * BOTH pipelines per event, so either one failing alone can no longer break
+ * selection:
+ *
+ *   L = locationX/locationY — grid-local BY CONSTRUCTION whenever the
+ *       finger is on the grid: RN re-runs the hit test on every MOVE, the
+ *       grid's children are pointerEvents="none", so an on-grid finger
+ *       always resolves to the grid itself (verified in TouchTargetHelper).
+ *   P = pageX/pageY − origin — stable root-view space (v7.0.5), used when L
+ *       is absent or implausible (finger off the grid, where L belongs to an
+ *       ancestor's space and no dot is hittable anyway).
+ *
+ * While the finger is on the grid, L wins; when L and P disagree by more
+ * than HEAL_TOLERANCE the origin is re-anchored onto that event, so P
+ * self-heals and off-grid extrapolation stays coherent. A device with a
+ * broken pageX (stale/constant — the one failure v7.0.5 could not survive)
+ * therefore still selects dots correctly through L.
  *
  * Everything else is unchanged from v7.0.3: minimum 4 linked dots
  * (PATTERN_MIN_DOTS) — a shorter drag is simply not reported; connectors
  * are thin rotated Views from the PURE patternSegment helper; the PARENT
- * remounts the grid (`key={attempt}`) to clear the drawing between
+ * remounts the grid (`key={attempt}`) to clear the drawing between failed
  * attempts.
  */
+
+/** How far outside the grid (dp) a locationX is still trusted as grid-local. */
+const NEAR_GRID_TOLERANCE = 32;
+
+/** L-vs-P disagreement (dp) beyond which the origin is re-anchored onto L. */
+const HEAL_TOLERANCE = 24;
+
 export function PatternGrid({
   onPatternComplete,
   error = false,
@@ -106,22 +120,63 @@ export function PatternGrid({
     [side],
   );
 
-  // v7.0.5 — the grid origin in pageX/pageY space, calibrated on EVERY
-  // grant from the event itself (see the header comment). null until the
-  // first grant of this mount: uncalibrated samples are DROPPED, never
-  // guessed — a late or missing calibration must not select wrong dots.
+  // The grid origin in pageX/pageY space: calibrated at every grant from
+  // the event itself (pageX − locationX; see the header), re-anchored on
+  // any later event whose two pipelines disagree (self-healing).
   const originRef = useRef<{ x: number; y: number } | null>(null);
 
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const feed = useCallback(
-    (pageX: number, pageY: number, restart = false) => {
+    (
+      pageX: number,
+      pageY: number,
+      locationX: number | undefined,
+      locationY: number | undefined,
+      restart = false,
+    ): void => {
+      const hasPage = Number.isFinite(pageX) && Number.isFinite(pageY);
       const o = originRef.current;
-      if (!o) {
+      // P — the pageX-derived point (stable space; null before calibration).
+      const pX = o != null && hasPage ? pageX - o.x : null;
+      const pY = o != null && hasPage ? pageY - o.y : null;
+      // L — the hit-test point. Trustworthy only when it is plausibly
+      // grid-local: finite and near the grid (a MOVE whose finger is off
+      // the grid re-targets an ancestor, putting locationX in a foreign
+      // space that can even be numerically near the grid — but off-grid
+      // points select nothing, so misreading them is harmless).
+      const lNear =
+        locationX != null &&
+        locationY != null &&
+        Number.isFinite(locationX) &&
+        Number.isFinite(locationY) &&
+        locationX >= -NEAR_GRID_TOLERANCE &&
+        locationX <= side + NEAR_GRID_TOLERANCE &&
+        locationY >= -NEAR_GRID_TOLERANCE &&
+        locationY <= side + NEAR_GRID_TOLERANCE;
+
+      if (restart && lNear) {
+        // GRANT: the touch target IS this grid, so L is grid-local by
+        // construction — calibrate the origin from this single event.
+        originRef.current = { x: pageX - (locationX as number), y: pageY - (locationY as number) };
+      } else if (
+        !restart &&
+        lNear &&
+        pX != null &&
+        pY != null &&
+        Math.hypot(pX - (locationX as number), pY - (locationY as number)) > HEAL_TOLERANCE
+      ) {
+        // MOVE with both pipelines alive but apart: trust the hit test (L)
+        // and re-anchor the origin so P stays coherent for off-grid samples.
+        originRef.current = { x: pageX - (locationX as number), y: pageY - (locationY as number) };
+      }
+
+      const x = lNear ? (locationX as number) : pX;
+      const y = lNear ? (locationY as number) : pY;
+      if (x == null || y == null) {
+        // Nothing trustworthy in this sample — drop it rather than guess.
         return;
       }
-      const x = pageX - o.x;
-      const y = pageY - o.y;
       const from = restart ? null : lastPointRef.current;
       lastPointRef.current = { x, y };
       // Walk the straight line from the previous touch sample to this one in
@@ -141,7 +196,7 @@ export function PatternGrid({
         setSelected(next);
       }
     },
-    [hitTest],
+    [hitTest, side],
   );
 
   const onStart = useCallback(
@@ -149,30 +204,25 @@ export function PatternGrid({
       if (disabled) {
         return;
       }
+      // v7.0.7 — THE fix: a new gesture starts a new pattern. Any selection
+      // left over from an aborted (< 4 dots) attempt is dropped HERE, at
+      // the touch that begins the next one, so no dot can ever be "already
+      // selected" for the gesture that is starting now. (While disabled the
+      // drawing is kept visible on purpose — the verify result decides it.)
+      selectedRef.current = [];
+      setSelected([]);
       const { pageX, pageY, locationX, locationY } = e.nativeEvent;
-      // Same-event calibration (the touch target IS this grid — its children
-      // are pointerEvents="none"): locationX/locationY are grid-local, so
-      // the difference is the grid's origin in pageX-space. Guarded: if the
-      // platform ever omits them, keep the previous calibration and DROP the
-      // sample rather than feeding absolute coordinates.
-      if (
-        typeof locationX === 'number' &&
-        Number.isFinite(locationX) &&
-        typeof locationY === 'number' &&
-        Number.isFinite(locationY)
-      ) {
-        originRef.current = { x: pageX - locationX, y: pageY - locationY };
-      }
-      feed(pageX, pageY, true);
+      feed(pageX, pageY, locationX, locationY, true);
     },
     [disabled, feed],
   );
 
   const onMove = useCallback(
     (e: GestureResponderEvent) => {
-      if (!disabled) {
-        feed(e.nativeEvent.pageX, e.nativeEvent.pageY);
+      if (disabled) {
+        return;
       }
+      feed(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.locationX, e.nativeEvent.locationY);
     },
     [disabled, feed],
   );
@@ -182,10 +232,12 @@ export function PatternGrid({
       if (disabled) {
         return;
       }
-      feed(e.nativeEvent.pageX, e.nativeEvent.pageY);
+      feed(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.locationX, e.nativeEvent.locationY);
       if (selectedRef.current.length >= PATTERN_MIN_DOTS) {
         onPatternComplete(selectedRef.current);
       }
+      // With < 4 dots nothing is reported; the partial drawing stays
+      // visible until the NEXT touch (onStart clears it) or the ↺ button.
     },
     [disabled, feed, onPatternComplete],
   );
