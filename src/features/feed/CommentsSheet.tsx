@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   Alert,
+  AppState,
+  Dimensions,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +23,13 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CommentRow } from '@/data/types';
 
 const MAX_COMMENT_LENGTH = 2000;
+/** v7.0.11 — a blur within this window of the focus, with no user action, is
+ *  not the user closing the keyboard: it is the field being knocked out. */
+const KNOCKOUT_MS = 900;
+/** v7.0.11 — the line of timestamped events shown inside the sheet in THIS
+ *  build only, so one screenshot says what really happens on the phone
+ *  (focus / keyboard show / blur / hide / app state / window size). */
+const KEYBOARD_DEBUG = true;
 /** v6.8.2 — the counter appears only NEAR the cap, not for every keystroke. */
 const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
 
@@ -75,7 +85,42 @@ export function CommentsSheet({
   // v7.0.6 — still tracks focus for the compact list only (the list shrinks
   // while typing so the panel fits above the keyboard); the panel's lift
   // itself is driven by the keyboard events inside Sheet (keyboardLift).
-  const [typing, setTyping] = useState(false);
+  const focusAtRef = useRef(0);
+  const refocusedRef = useRef(false);
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
+  const t0Ref = useRef(0);
+  const [debugLog, setDebugLog] = useState<string[]>([]);
+  const note = useCallback((text: string) => {
+    if (!KEYBOARD_DEBUG) {
+      return;
+    }
+    const ms = Date.now() - t0Ref.current;
+    setDebugLog((prev) => [...prev.slice(-7), `${ms}ms ${text}`]);
+  }, []);
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    t0Ref.current = Date.now();
+    const show = Keyboard.addListener('keyboardDidShow', (e) =>
+      note(`KB show h=${Math.round(e.endCoordinates.height)} y=${Math.round(e.endCoordinates.screenY)}`),
+    );
+    const hide = Keyboard.addListener('keyboardDidHide', () => note('KB hide'));
+    const app = AppState.addEventListener('change', (st) => note(`app ${st}`));
+    const dim = Dimensions.addEventListener('change', ({ window }: { window: { width: number; height: number } }) =>
+      note(`win ${Math.round(window.width)}x${Math.round(window.height)}`),
+    );
+    note(`open win ${Math.round(Dimensions.get('window').height)}`);
+    return () => {
+      show.remove();
+      hide.remove();
+      app.remove();
+      dim.remove();
+    };
+  }, [visible, note]);
   const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
 
@@ -171,9 +216,12 @@ export function CommentsSheet({
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
+        {KEYBOARD_DEBUG && debugLog.length > 0 ? (
+          <Text style={styles.debug}>{debugLog.join('\n')}</Text>
+        ) : null}
         <ScrollView
           ref={listRef}
-          style={[styles.list, typing && styles.listCompact]}
+          style={styles.list}
           keyboardShouldPersistTaps="handled"
         >
           {comments.length === 0 ? (
@@ -199,8 +247,31 @@ export function CommentsSheet({
           <TextInput
             ref={inputRef}
             style={styles.input}
-            onFocus={() => setTyping(true)}
-            onBlur={() => setTyping(false)}
+            onFocus={() => {
+              focusAtRef.current = Date.now();
+              refocusedRef.current = false;
+              note('input focus');
+            }}
+            onBlur={() => {
+              const age = Date.now() - focusAtRef.current;
+              note(`input blur +${age}ms`);
+              // v7.0.11 — knocked out right after focusing (the reported
+              // «الكيبورد يظهر ثم يختفي»): take the focus back, once.
+              if (
+                visibleRef.current &&
+                age < KNOCKOUT_MS &&
+                !refocusedRef.current
+              ) {
+                refocusedRef.current = true;
+                setTimeout(() => {
+                  if (visibleRef.current) {
+                    note('refocus');
+                    inputRef.current?.focus();
+                  }
+                }, 60);
+              }
+            }}
+            blurOnSubmit={false}
             value={draft}
             onChangeText={setDraft}
             placeholder={editingId != null ? strings.editComment : strings.commentHint}
@@ -265,13 +336,19 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   list: {
-    maxHeight: 380,
+    // v7.0.11 — one fixed size: the list used to shrink the instant the field
+    // was focused (380 → 180), a layout change in the very frame the keyboard
+    // was opening. Nothing resizes on focus any more.
+    maxHeight: 240,
     paddingHorizontal: spacing.lg,
     flexGrow: 0,
   },
-  listCompact: {
-    // While the keyboard is up, keep the title + list visible above the input.
-    maxHeight: 180,
+  debug: {
+    color: colors.textSecondary,
+    fontSize: 10,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+    paddingHorizontal: spacing.lg,
   },
   empty: {
     color: colors.textSecondary,
