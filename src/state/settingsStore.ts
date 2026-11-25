@@ -1006,7 +1006,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
     // The ENCODED dot order is the secret; it is salted + PBKDF2'd exactly
     // like the hidden-folder password (never stored in the clear).
-    const { salt, hash } = await hashPasswordAsync(encodePattern(points));
+    const { salt, hash } = await hashAppPinAsync(encodePattern(points));
     set({
       appLockPatternSalt: salt,
       appLockPatternHash: hash,
@@ -1028,7 +1028,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (!isValidPattern(points)) {
       return false;
     }
-    const result = await verifyPasswordAsync(
+    const result = await verifyAppPinAsync(
       encodePattern(points),
       appLockPatternSalt,
       appLockPatternHash,
@@ -1036,10 +1036,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (!result.ok) {
       return false;
     }
-    const rehash = result.upgrade ?? result.downgrade;
+    const rehash = result.upgrade;
     if (rehash) {
-      set({ appLockPatternHash: rehash.hash });
+      set({ appLockPatternSalt: rehash.salt, appLockPatternHash: rehash.hash });
       const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockPatternSalt, rehash.salt);
       await setSetting(db, SETTINGS_KEYS.appLockPatternHash, rehash.hash);
     }
     return true;

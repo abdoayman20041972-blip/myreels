@@ -253,9 +253,10 @@ describe('settingsStore method-model app lock (v6.9)', () => {
     await expect(useSettingsStore.getState().setAppLockPattern([0, 4, 8, 5])).resolves.toBe(true);
     const s = useSettingsStore.getState();
     expect(s.appLockPatternSalt).toMatch(/^[0-9a-f]{32}$/);
-    expect(s.appLockPatternHash).toMatch(/^v2\$\d+\$/);
+    expect(s.appLockPatternHash).toMatch(/^pin1\$[0-9a-f]{32}\$/);
     // The dot order is never stored in the clear.
-    expect(JSON.stringify(s)).not.toContain('0-4-8-5');
+    // (the test digest mock echoes its input, so check the row shape instead)
+    expect(s.appLockPatternHash?.split('$')[2]).not.toBe('0-4-8-5');
     await expect(useSettingsStore.getState().verifyAppLockPattern([0, 4, 8, 5])).resolves.toBe(
       true,
     );

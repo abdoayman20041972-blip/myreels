@@ -1,5 +1,5 @@
 import * as Crypto from 'expo-crypto';
-import { runKdf } from './hiddenFolder';
+import { constantTimeEqual, runKdf } from './hiddenFolder';
 
 /**
  * v6.5 — the app-lock PIN's OWN hash scheme (pin1$).
@@ -81,7 +81,7 @@ export async function verifyAppPinAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,
       `${parts[1]}:${pin}`,
     );
-    return { ok: `${APP_PIN_HASH_PREFIX}${parts[1]}$${digest}` === hash };
+    return { ok: constantTimeEqual(`${APP_PIN_HASH_PREFIX}${parts[1]}$${digest}`, hash) };
   }
   // ── legacy: v2$ PBKDF2 («v2$<iterations>$<salt>$<hash>») ──
   if (hash.startsWith('v2$')) {
