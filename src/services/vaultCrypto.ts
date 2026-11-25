@@ -581,6 +581,12 @@ export function sweepVaultTempFiles(maxAgeMs: number = 5 * 60_000): void {
   };
   sweepDir(new Directory(Paths.cache, vaultTmpDirName), null);
   sweepDir(new Directory(Paths.cache), 'myreels-tmp-');
+  // A-22 — a process death between a seal's temp.write and temp.move leaves
+  // `<name>.mrlc.tmp` INSIDE the vault directory forever (the graceful
+  // catch deletes it, but a kill cannot run a catch). Sweep those too, with
+  // the same age gate so an in-flight seal is never yanked.
+  sweepStaleVaultTemps(new Directory(Paths.document, vaultDirName('images')), maxAgeMs);
+  sweepStaleVaultTemps(new Directory(Paths.document, 'myreels-vault-files'), maxAgeMs);
 }
 
 /** The sibling encrypted-thumbnail uri of a vault entry uri (pure path math). */
@@ -648,14 +654,14 @@ export async function migrateVaultToEncrypted(
  *  directory (best effort, silent). In-flight writes are younger than the
  *  window and stay untouched. */
 const STALE_TMP_GRACE_MS = 60_000;
-function sweepStaleVaultTemps(dir: Directory): void {
+function sweepStaleVaultTemps(dir: Directory, maxAgeMs: number = STALE_TMP_GRACE_MS): void {
   try {
     const now = Date.now();
     for (const item of dir.list()) {
       if (item instanceof File && item.name.endsWith('.tmp')) {
         try {
           const mtime = item.modificationTime ?? item.creationTime ?? 0;
-          if (now - mtime > STALE_TMP_GRACE_MS) {
+          if (now - mtime > maxAgeMs) {
             item.delete();
           }
         } catch {

@@ -11,9 +11,8 @@
  *    and leaves no temp;
  *  - listVaultEntries never surfaces .tmp / thumb mockFiles as entries (a
  *    process-death leftover must not become a phantom row — see A-26);
- *  - sweepVaultTempFiles' CURRENT scope: cache-dir temps are swept, vault-dir
- *    .tmp leftovers are NOT (documents finding A-26; update this test when
- *    the sweep is extended).
+ *  - sweepVaultTempFiles sweeps cache-dir temps AND vault-dir .tmp
+ *    leftovers (A-22 fixed: a killed mid-seal run no longer leaks them).
  *
  * The crypto layer runs FOR REAL (@noble AES-256-GCM through the global
  * expo-secure-store / expo-crypto stubs) — only the file system is faked.
@@ -266,7 +265,7 @@ describe('process-death leftovers vs the vault listing (A-26 guard)', () => {
     expect(entries[0].encrypted).toBe(true);
   });
 
-  it('sweepVaultTempFiles CURRENT scope: cache temps swept, vault-dir .tmp leftovers are NOT (A-26)', () => {
+  it('sweepVaultTempFiles: cache temps AND vault-dir .tmp leftovers are swept (A-22 fixed)', () => {
     const cacheTmp = 'file:///cache/myreels-vault-tmp/myreels-tmp-123.jpg';
     const vaultTmp = `${IMAGES_DIR}/interrupted.jpg.mrlc.tmp`;
     put(cacheTmp, { size: 10, modificationTime: Date.now() - DAY_MS });
@@ -276,11 +275,10 @@ describe('process-death leftovers vs the vault listing (A-26 guard)', () => {
 
     // The boot-time cache sweep removes decrypted-share leftovers...
     expect(new File(cacheTmp).exists).toBe(false);
-    // ...but the seal-path temp inside the vault directory survives today.
-    // When A-26 is fixed (sweeping vault-dir .tmp mockFiles too), flip this to
-    // .toBe(false) — this assertion is the documented gap, not a desired
-    // behavior.
-    expect(new File(vaultTmp).exists).toBe(true);
+    // ...and the seal-path temp inside the vault directory is swept too
+    // (A-22: a process death between temp.write and temp.move used to leave
+    // it there forever).
+    expect(new File(vaultTmp).exists).toBe(false);
     void new Directory(Paths.document, 'myreels-vault-images');
   });
 });

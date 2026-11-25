@@ -1,5 +1,5 @@
 import type { VideoRow, VideoScanInput } from '../data/types';
-import { matchNewAssetToMissing } from './relink';
+import { fingerprintOf, fingerprintOfRow } from './relink';
 
 /**
  * Pure scan-diff planning (plan 5.2) — no React/Expo imports, unit-testable.
@@ -60,20 +60,46 @@ export function planSync(
   const relinks: SyncPlan['relinks'] = [];
   const consumedNewIds = new Set<string>();
   const consumedOldIds = new Set<string>();
+  // A-19 — index the absent rows by fingerprint ONCE. The old pass re-ran
+  // `absentRows.filter(...)` per new asset and re-hashed every row each
+  // time: O(assets x rows), a multi-second UI freeze when many MediaStore
+  // ids changed at once (SD-card move, gallery restore). The Map makes the
+  // pass O(assets + rows) with the exact same matching rule: a fingerprint
+  // bucket with more than one unconsumed row is ambiguous and never
+  // relinks, and each row is still consumed at most once.
+  const absentByFingerprint = new Map<string, VideoRow[]>();
+  for (const row of absentRows) {
+    const fp = fingerprintOfRow(row);
+    const bucket = absentByFingerprint.get(fp);
+    if (bucket) {
+      bucket.push(row);
+    } else {
+      absentByFingerprint.set(fp, [row]);
+    }
+  }
   for (const [assetId, entry] of collected) {
     if (existingById.has(assetId)) {
       continue;
     }
-    const match = matchNewAssetToMissing(
-      {
-        filename: entry.scan.filename,
-        durationMs: entry.scan.duration_ms,
-        width: entry.scan.width,
-        height: entry.scan.height,
-      },
-      absentRows.filter((row) => !consumedOldIds.has(row.id)),
-    );
-    if (match) {
+    const fp = fingerprintOf({
+      filename: entry.scan.filename,
+      durationMs: entry.scan.duration_ms,
+      width: entry.scan.width,
+      height: entry.scan.height,
+    });
+    const candidates = absentByFingerprint.get(fp);
+    if (!candidates) {
+      continue;
+    }
+    let match: VideoRow | null = null;
+    let candidateCount = 0;
+    for (const row of candidates) {
+      if (!consumedOldIds.has(row.id)) {
+        candidateCount += 1;
+        match = row;
+      }
+    }
+    if (candidateCount === 1 && match) {
       relinks.push({ oldId: match.id, scan: entry.scan });
       consumedNewIds.add(assetId);
       consumedOldIds.add(match.id);

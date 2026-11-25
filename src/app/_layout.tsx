@@ -416,7 +416,10 @@ export default function RootLayout() {
         </Stack>
       </>
     );
-  }, [booted, fontsReady, showApp, permission?.limited]);
+    // A-01 — depend on the whole `permission` snapshot: a denial that flips
+    // only `canAskAgain` used to keep a stale render (the "ask again" button
+    // stayed even after Android stopped showing the dialog).
+  }, [booted, fontsReady, showApp, permission]);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
