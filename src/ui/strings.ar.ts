@@ -62,7 +62,11 @@ export const strings = {
   commentTooLong: 'التعليق أطول من 2000 حرف',
 
   // Folders
-  foldersTitle: 'المجلدات',
+  foldersTitle: 'مكتبتي',
+  hiddenEncryptedCaption: 'محمي بكلمة سر',
+  welcomeKicker: 'مرحبًا بك',
+  continueWatching: 'أكمل المشاهدة',
+  a11yOpenVault: 'فتح خزنة الصور',
   videosCount: 'فيديو',
   // v6.5.3 — قواعد العدد والتمييز: counted-noun forms for every live count
   // (folder cards, vault cards, stats, sheets). 1 → «فيديو واحد» · 2 → «فيديوهان»

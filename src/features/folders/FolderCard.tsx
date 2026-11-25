@@ -80,6 +80,7 @@ export function FolderCard({
     <Pressable
       style={({ pressed }) => [
         styles.card,
+        variant === 'hidden' && styles.cardHidden,
         { borderColor: pressed ? colors.borderStrong : colors.border },
         pressed && styles.cardPressed,
       ]}
@@ -92,16 +93,27 @@ export function FolderCard({
       <View style={styles.topRow}>
         {/* v6.8.2 — the shared IconChip: follows «شكل خلفيات الأيقونات» and
             caps its glyph at ~60% of the 42dp side under the large scale. */}
-        <IconChip name={ICONS[variant]} size={22} side={42} tint={tint} iconColor={tint} />
+        <IconChip
+          name={ICONS[variant]}
+          size={22}
+          side={42}
+          tint={variant === 'hidden' ? colors.accent : tint}
+          iconColor={variant === 'hidden' ? colors.onAccent : tint}
+        />
         {showBadge ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{counts.unseen}</Text>
           </View>
         ) : null}
       </View>
-      <Text style={styles.title} numberOfLines={1}>
+      <Text style={[styles.title, variant === 'hidden' && { color: colors.onInk }]} numberOfLines={1}>
         {title}
       </Text>
+      {variant === 'hidden' ? (
+        <Text style={[styles.subtitle, { color: colors.onInk }]} numberOfLines={1}>
+          {strings.hiddenEncryptedCaption}
+        </Text>
+      ) : null}
       {showCount ? (
         <Text style={styles.subtitle} numberOfLines={1}>
           {countLabel}
@@ -124,6 +136,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     overflow: 'hidden',
     ...softShadow,
+  },
+  cardHidden: {
+    backgroundColor: colors.text,
   },
   cardPressed: {
     backgroundColor: colors.elevated,

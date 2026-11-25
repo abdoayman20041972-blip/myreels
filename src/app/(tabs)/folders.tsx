@@ -16,6 +16,8 @@ import { FolderCard } from '@/features/folders/FolderCard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
+import { ContinueCard } from '@/features/library/ContinueCard';
+import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
@@ -42,7 +44,7 @@ import { IconChip } from '@/ui/IconChip';
 import { useAccent } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
-import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
 
 /**
  * Folders screen (plan 6.3): grid of folder cards, first two pseudo-folders
@@ -192,6 +194,7 @@ export default function FoldersTab() {
     return list;
   }, [videos, searchQuery]);
 
+  const continueVideo = useMemo(() => pickContinueVideo(videos.values()), [videos]);
   const isEmpty = videos.size === 0;
   // v3.6 — the header count chip: every visible video, live.
   const totalVisible = useMemo(() => {
@@ -289,7 +292,10 @@ export default function FoldersTab() {
     <View style={[styles.root, { paddingTop: insets.top + spacing.md }]}>
       <View style={styles.headerRow}>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.header}>{strings.foldersTitle}</Text>
+          <View>
+            <Text style={styles.kicker}>{strings.welcomeKicker}</Text>
+            <Text style={styles.header}>{strings.foldersTitle}</Text>
+          </View>
           <View style={styles.headerChip}>
             <Icon name="videocam-outline" size={13} color={colors.textSecondary} />
             <Text style={styles.headerChipText}>
@@ -309,6 +315,14 @@ export default function FoldersTab() {
             </Text>
           </View>
         ) : null}
+        <Pressable
+          style={styles.vaultButton}
+          onPress={() => router.push('/vault/images')}
+          accessibilityRole="button"
+          accessibilityLabel={strings.a11yOpenVault}
+        >
+          <Icon name="lock-closed" size={18} color={colors.text} />
+        </Pressable>
         {/* v6.8.1 — the header «+» is GONE: creating a folder lives in ONE
             place now — the «مجلد جديد +» card at the START of «مجلداتي»
             (a one-tap thumb reach), so the header carries only the title
@@ -507,6 +521,14 @@ export default function FoldersTab() {
               v6.8.1 — COMPACT HORIZONTAL ROWS: each card is one ~56dp line
               (icon → name → count) in the SAME 2-column grid; they read as
               a quick-launch strip above the tall automatic FolderCards. */}
+          {continueVideo ? (
+            <ContinueCard
+              video={continueVideo}
+              onPress={() =>
+                router.push(`/feed/${continueVideo.folder_id ?? 'unsorted'}?startVideoId=${continueVideo.id}`)
+              }
+            />
+          ) : null}
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
@@ -609,6 +631,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+  },
+  kicker: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    includeFontPadding: false,
+  },
+  vaultButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...softShadow,
   },
   header: {
     color: colors.text,
@@ -783,7 +820,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surface,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
