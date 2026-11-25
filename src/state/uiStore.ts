@@ -9,6 +9,9 @@ type SheetName = 'comments' | 'speed' | 'more' | null;
 type Toast = { id: number; message: string };
 
 type UiState = {
+  /** Design phase 2: the floating nav capsule is hidden by the player's 3s timer. */
+  navHidden: boolean;
+  setNavHidden: (hidden: boolean) => void;
   cleanMode: boolean;
   activeSheet: SheetName;
   sheetVideoId: string | null;
@@ -81,6 +84,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   pipConfirmed: false,
   pipSetAt: 0,
 
+  navHidden: false,
+  setNavHidden: (hidden) => set({ navHidden: hidden }),
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
 

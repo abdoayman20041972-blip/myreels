@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/ui/Icon';
+import { speedLabel } from '@/domain/playerChrome';
 import { strings } from '@/ui/strings.ar';
-import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
-import { playerColors as colors, fonts, feedLayout, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, feedLayout, overlay, spacing } from '@/ui/theme';
 import { hapticLight } from '@/ui/haptics';
 
 /**
@@ -52,6 +52,9 @@ type SideActionsProps = {
   onShare: () => void;
   onCleanMode: () => void;
   onMore: () => void;
+  /** Effective playback rate and the tap-to-cycle handler (design phase 2). */
+  speed: number;
+  onSpeed: () => void;
   /** Enter native fullscreen. Null/omitted hides the action — portrait
    * videos already fill the screen, so only landscape items pass it. */
   onFullscreen?: (() => void) | null;
@@ -100,9 +103,12 @@ export function SideActions({
   onShare,
   onCleanMode,
   onMore,
+  speed,
+  onSpeed,
   onFullscreen,
 }: SideActionsProps): React.JSX.Element {
-  const showLabels = useSettingsStore((s) => s.showActionLabels);
+  // Phase 2: icon-only column — the labels setting no longer shows text here.
+  const showLabels = false;
   const accent = useAccent();
   const scale = useRef(new Animated.Value(1)).current;
   // v6.8 — the 6-button variant (fullscreen mounted for landscape videos)
@@ -205,6 +211,22 @@ export function SideActions({
         compact={compact}
       />
 
+      <Pressable
+        onPress={() => {
+          hapticLight();
+          onSpeed();
+        }}
+        style={styles.action}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.a11ySpeedChip} ${speedLabel(speed)}`}
+      >
+        <View style={[styles.circle, compact && styles.circleCompact]}>
+          <Text allowFontScaling={false} style={styles.speedText}>
+            {speedLabel(speed)}
+          </Text>
+        </View>
+      </Pressable>
+
       <ActionButton
         icon="ellipsis-vertical"
         label={showLabels ? strings.actionMore : null}
@@ -239,11 +261,11 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     // v6.7 — 0.35 → 0.45: the rail's upper buttons sit above the bottom
     // scrim on bright footage; a deeper chip keeps the glyph readable there.
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: overlay.glass,
     // v6.8 — a light frame (same treatment as the TopBar chips): the glyph
     // reads as a tappable button, not a watermark floating on the video.
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.20)',
+    borderColor: overlay.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -254,6 +276,13 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
+  },
+  speedText: {
+    direction: 'ltr',
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    includeFontPadding: false,
   },
   label: {
     color: colors.text,

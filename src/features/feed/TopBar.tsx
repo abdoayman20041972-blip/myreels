@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { playerColors as colors, overlay, spacing } from '@/ui/theme';
 
 /**
  * Top bar (v2.1 redesign): ONLY the speed chip (when ≠ 1x) and the mute
@@ -17,16 +17,12 @@ import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/
  * physical right edge even under the RTL locale.
  */
 type TopBarProps = {
-  playbackRate: number;
   muted: boolean;
-  onSpeedPress: () => void;
   onMutePress: () => void;
 };
 
 export function TopBar({
-  playbackRate,
   muted,
-  onSpeedPress,
   onMutePress,
 }: TopBarProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
@@ -36,17 +32,6 @@ export function TopBar({
       pointerEvents="box-none"
     >
       <View style={styles.actions} pointerEvents="box-none">
-        {playbackRate !== 1 ? (
-          <Pressable
-            style={styles.chip}
-            onPress={onSpeedPress}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={strings.a11ySpeedChip}
-          >
-            <Text style={styles.chipText}>{playbackRate}x</Text>
-          </Pressable>
-        ) : null}
         <Pressable
           onPress={onMutePress}
           style={styles.iconButton}
@@ -79,28 +64,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  chip: {
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  chipText: {
-    direction: 'ltr',
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.sm,
-  },
   iconButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: overlay.glass,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,

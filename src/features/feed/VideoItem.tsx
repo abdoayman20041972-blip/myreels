@@ -23,6 +23,7 @@ import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
+import { NAV_AUTO_HIDE_MS, nextSpeed } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
@@ -483,6 +484,32 @@ export const VideoItem = memo(function VideoItem({
     return undefined;
   }, [isActive, isPlaying]);
 
+  // Design phase 2 — the floating nav capsule hides NAV_AUTO_HIDE_MS after
+  // playback starts and returns on any touch (the touch re-arms the timer).
+  const [navTouch, setNavTouch] = useState(0);
+  useEffect(() => {
+    if (!(isActive && isPlaying)) {
+      return undefined;
+    }
+    const timer = setTimeout(() => useUiStore.getState().setNavHidden(true), NAV_AUTO_HIDE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [isActive, isPlaying, navTouch]);
+  useEffect(() => {
+    if (isActive && !isPlaying) {
+      useUiStore.getState().setNavHidden(false);
+    }
+  }, [isActive, isPlaying]);
+  useEffect(
+    () => () => {
+      if (isActive) {
+        useUiStore.getState().setNavHidden(false);
+      }
+    },
+    [isActive],
+  );
+
   // v2.3.2 — background pause/resume moved UP to FeedScreen: the screen focus
   // decides whether playback may resume on return (never behind another tab),
   // and the root layout re-mutes the session there.
@@ -669,7 +696,15 @@ export const VideoItem = memo(function VideoItem({
   }
 
   return (
-    <View style={[styles.item, { height: itemHeight }]}>
+    <View
+      style={[styles.item, { height: itemHeight }]}
+      onTouchStart={() => {
+        if (isActive) {
+          useUiStore.getState().setNavHidden(false);
+          setNavTouch((n) => n + 1);
+        }
+      }}
+    >
       {hasError ? (
         <ErrorCard
           onSkip={onSkip}
@@ -769,9 +804,7 @@ export const VideoItem = memo(function VideoItem({
               info block. */}
           <TopScrim />
           <TopBar
-            playbackRate={effectiveRate}
             muted={muted}
-            onSpeedPress={() => useUiStore.getState().openSheet('speed', videoId)}
             onMutePress={() => void useSettingsStore.getState().setMuted(!muted)}
           />
           {isActive ? (
@@ -784,6 +817,8 @@ export const VideoItem = memo(function VideoItem({
                 onComments={() => useUiStore.getState().openSheet('comments', videoId)}
                 onShare={handleShare}
                 onCleanMode={() => useUiStore.getState().toggleCleanMode()}
+                speed={effectiveRate}
+                onSpeed={() => void useLibraryStore.getState().setPlaybackRate(videoId, nextSpeed(effectiveRate))}
                 onMore={() => useUiStore.getState().openSheet('more', videoId)}
                 onFullscreen={
                   isLandscapeVideo ? () => void viewRef.current?.enterFullscreen() : null

@@ -5,7 +5,18 @@ import type { VideoPlayer } from 'expo-video';
 import { PROGRESS_RTL, fractionFromX, formatClock } from '@/domain/seekGestures';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
-import { playerColors as colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
+import {
+  colors as lightColors,
+  playerColors as colors,
+  feedLayout,
+  fonts,
+  fontSizes,
+  overlay,
+  radius,
+  softShadow,
+} from '@/ui/theme';
+
+const SCRUB_CARD_W = 64;
 
 /**
  * Thin draggable progress bar (v2.1 redesign):
@@ -31,6 +42,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   const [touching, setTouching] = useState(false);
   const [dragFraction, setDragFraction] = useState(0);
   const widthRef = useRef(0);
+  const [barWidth, setBarWidth] = useState(0);
   const thickness = useSettingsStore((s) => s.progressThickness);
   const accent = useAccent();
   const height = useRef(new Animated.Value(feedLayout.progressBarHeight)).current;
@@ -89,16 +101,34 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
 
   return (
     <View style={styles.wrapper}>
-      {touching ? (
-        <Text style={styles.timeLabel}>
-          {formatClock(shownFraction * durationMs)} / {formatClock(durationMs)}
-        </Text>
+      {/* Phase 2 — the time line is always on (equal-width digits, LTR). */}
+      <View style={styles.timeRow} pointerEvents="none">
+        <Text style={styles.timeText}>{formatClock(shownFraction * durationMs)}</Text>
+        <Text style={styles.timeText}>{formatClock(durationMs)}</Text>
+      </View>
+      {/* While dragging, a white card floats above the finger with the time. */}
+      {touching && barWidth > 0 ? (
+        <View
+          style={[
+            styles.scrubCard,
+            {
+              left: Math.min(
+                Math.max((PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth - SCRUB_CARD_W / 2, 0),
+                barWidth - SCRUB_CARD_W,
+              ),
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <Text style={styles.scrubText}>{formatClock(shownFraction * durationMs)}</Text>
+        </View>
       ) : null}
       <GestureDetector gesture={pan}>
         <Animated.View
           style={styles.hitArea}
           onLayout={(e) => {
             widthRef.current = e.nativeEvent.layout.width;
+            setBarWidth(e.nativeEvent.layout.width);
           }}
         >
           <Animated.View style={[styles.track, { height }]}>
@@ -119,16 +149,39 @@ const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'stretch',
   },
-  timeLabel: {
+  timeRow: {
     direction: 'ltr', // clock digits must not reflow under the RTL locale
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  timeText: {
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
-    textAlign: 'center',
-    marginBottom: 6,
-    textShadowColor: 'rgba(0,0,0,0.8)',
+    fontSize: fontSizes.xs,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+    textShadowColor: overlay.shadowText,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
+  },
+  scrubCard: {
+    position: 'absolute',
+    bottom: 40,
+    width: SCRUB_CARD_W,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: lightColors.surface,
+    alignItems: 'center',
+    ...softShadow,
+  },
+  scrubText: {
+    direction: 'ltr',
+    color: lightColors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.sm,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
   hitArea: {
     minHeight: 28, // v2.1: generous touch area above the thin bar
@@ -139,8 +192,8 @@ const styles = StyleSheet.create({
     // the fill (first child) starts at the RIGHT edge and grows leftward.
     direction: 'rtl',
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    borderRadius: 2,
+    backgroundColor: overlay.ringSoft,
+    borderRadius: 999,
     overflow: 'hidden',
   },
   fill: {

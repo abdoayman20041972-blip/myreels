@@ -71,6 +71,9 @@ export const overlay = {
   ring: 'rgba(255,255,255,0.85)',
   ringSoft: 'rgba(255,255,255,0.25)',
   white: '#FFFFFF',
+  /** White glass round buttons over the dark player. */
+  glass: 'rgba(255,255,255,0.18)',
+  glassBorder: 'rgba(255,255,255,0.28)',
   shadowText: 'rgba(0,0,0,0.9)',
 } as const;
 

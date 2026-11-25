@@ -1,0 +1,24 @@
+import { NAV_AUTO_HIDE_MS, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
+
+describe('playerChrome', () => {
+  it('cycles 1 → 1.25 → 1.5 → 2 → 1', () => {
+    expect(nextSpeed(1)).toBe(1.25);
+    expect(nextSpeed(1.25)).toBe(1.5);
+    expect(nextSpeed(1.5)).toBe(2);
+    expect(nextSpeed(2)).toBe(1);
+  });
+  it('steps slow rates up into the loop', () => {
+    expect(nextSpeed(0.5)).toBe(1);
+    expect(nextSpeed(0.75)).toBe(1);
+  });
+  it('labels speeds', () => {
+    expect(speedLabel(1)).toBe('1x');
+    expect(speedLabel(1.25)).toBe('1.25x');
+  });
+  it('auto-hides only in the player', () => {
+    expect(NAV_AUTO_HIDE_MS).toBe(3000);
+    expect(isNavVisible(true, true)).toBe(false);
+    expect(isNavVisible(true, false)).toBe(true);
+    expect(isNavVisible(false, true)).toBe(true);
+  });
+});

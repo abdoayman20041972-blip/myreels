@@ -6,7 +6,8 @@ import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { isNavVisible } from '@/domain/playerChrome';
+import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
  * does not re-export its BottomTabBarProps publicly). It carries state /
@@ -28,16 +29,30 @@ type CustomTabBarProps = Parameters<TabBarFn>[0];
  * and the FIXED content height keeps every tab identical.
  */
 
-const BAR_CONTENT_HEIGHT = 60;
 
 function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBarProps) {
   const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
   const badge = unseenBadgeLabel(videos);
+  const navHidden = useUiStore((s) => s.navHidden);
+  const onPlayer = state.routes[state.index]?.name === 'index';
+  // Design phase 2: a floating capsule. Over the player it hides 3s after
+  // playback starts (a touch brings it back); elsewhere it is always shown
+  // and sits in the page flow so it never covers content.
+  if (!isNavVisible(onPlayer, navHidden)) {
+    return null;
+  }
 
   return (
-    <View style={[styles.bar, { height: BAR_CONTENT_HEIGHT + insets.bottom }]}>
-      <View style={[styles.row, { paddingBottom: insets.bottom + 8 }]}>
+    <View
+      style={[
+        styles.bar,
+        onPlayer && styles.barOverlay,
+        { paddingBottom: insets.bottom + 10 },
+      ]}
+      pointerEvents="box-none"
+    >
+      <View style={styles.row}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
           const focused = state.index === index;
@@ -63,7 +78,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
               }}
               style={({ pressed }) => [
                 styles.tab,
-                focused && { backgroundColor: withAlpha(accent, 0.2), borderColor: withAlpha(accent, 0.45) },
+                focused && { backgroundColor: accent },
                 pressed && styles.tabPressed,
               ]}
               accessibilityRole="tab"
@@ -78,7 +93,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
                 <Icon
                   name={iconName}
                   size={21}
-                  color={focused ? accent : colors.textSecondary}
+                  color={focused ? colors.onAccent : colors.textSecondary}
                 />
                 {showBadge ? (
                   <View style={[styles.badge, { backgroundColor: accent }]}>
@@ -86,12 +101,11 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
                   </View>
                 ) : null}
               </View>
-              <Text
-                style={[styles.label, { color: focused ? accent : colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {label}
-              </Text>
+              {focused ? (
+                <Text style={[styles.label, { color: colors.onAccent }]} numberOfLines={1}>
+                  {label}
+                </Text>
+              ) : null}
             </Pressable>
           );
         })}
@@ -106,26 +120,36 @@ const styles = StyleSheet.create({
    *  with a hairline top edge instead of the old floating pill's margins —
    *  nothing renders "under" it anymore. */
   bar: {
-    backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    alignItems: 'center',
+    paddingTop: 6,
+    backgroundColor: colors.background,
+  },
+  /** Over the player the capsule floats on the video, no page strip. */
+  barOverlay: {
+    position: 'absolute',
+    start: 0,
+    end: 0,
+    bottom: 0,
+    backgroundColor: 'transparent',
   },
   row: {
     flexDirection: 'row',
-    alignItems: 'stretch',
-    paddingTop: 8,
-    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    alignSelf: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    padding: 6,
+    gap: 4,
+    ...softShadow,
   },
   tab: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     borderRadius: radius.pill,
-    marginHorizontal: 4,
+    paddingHorizontal: 14,
     minHeight: 44,
-    paddingHorizontal: 4,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },
