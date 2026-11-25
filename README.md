@@ -1,10 +1,12 @@
 # My Reels
 
 A personal, offline, read-only Android app that plays your phone gallery videos in a
-TikTok-style vertical feed. Arabic UI, dark theme, portrait only.
+TikTok-style vertical feed. Arabic UI, light theme (the player stays dark), portrait only.
 
 **Hard rules baked into the design:** the app never moves, renames or deletes
-gallery media (hiding copies the file into the app sandbox first). No analytics.
+gallery media on its own (hiding copies the file into the app sandbox first).
+Explicit user actions CAN delete gallery files after a verified copy: delete
+from device, vault import, and the in-app trash. No analytics.
 All data stays on the device. The app works 100% offline — it performs no
 network requests at all (the download feature was removed in v6.0).
 
@@ -25,11 +27,11 @@ network requests at all (the download feature was removed in v6.0).
   (add / edit / delete, Arabic dates, 2000-char limit).
 - **Share** — shares the actual video file through the Android share sheet
   (cache-copy fallback, the original is never touched).
-- **Per-video playback speed** (0.5–2x, persisted per video), **global mute** (persisted).
+- **Per-video playback speed** (0.5–2x, persisted per video), **global mute** (session-only by design).
 - **Gestures**: single tap = play/pause, double tap = zoom toggle (2.5x at tap point),
   pinch 1x–4x, pan while zoomed with edge clamping, vertical swipe = next/previous.
 - **Clean screen mode**, **fullscreen for landscape videos**, loop playback,
-  keep-awake while playing, immersive navigation bar in the feed.
+  keep-awake while playing.
 - Capacity target: 1000 videos. Single user, no accounts, 100% local.
 
 ### v6.2 additions
@@ -82,7 +84,7 @@ network requests at all (the download feature was removed in v6.0).
 - expo-video (NOT the deprecated expo-av), expo-media-library (legacy stable API,
   video-granular permission), expo-sqlite (WAL + FK, migrations by user_version),
   expo-sharing, expo-file-system, expo-video-thumbnails, expo-haptics, expo-keep-awake,
-  expo-navigation-bar, zustand, @expo-google-fonts/cairo.
+  zustand, @expo-google-fonts/cairo.
 - Development build required (`npx expo run:android`) — **Expo Go is NOT supported**
   (media library access is limited there).
 
@@ -106,7 +108,7 @@ You need Android Studio / SDK + a connected device or emulator.
 |---|---|---|
 | typecheck | `npm run typecheck` | `tsc --noEmit` (strict, zero errors) |
 | lint | `npm run lint` | `expo lint` (zero errors) |
-| test | `npm test` | jest-expo unit tests (73 cases) |
+| test | `npm test` | jest-expo unit tests (1000+ cases) |
 | android | `npm run android` | development build |
 
 ## Release APK
@@ -134,7 +136,7 @@ src/
   domain/         PURE business rules (no React/Expo imports, unit-tested)
     seenRules / feedOrder / folderMapping / aspectFit / relink
   data/           SQLite: db, migrations, videos/folders/comments/settings repos
-  services/       permissions / mediaSync / share / thumbnails / logger
+  services/       permissions / mediaSync / share / thumbnails (the error log is ui/errorLog)
   state/          zustand stores (write-through to DB)
     libraryStore / feedStore / uiStore / settingsStore
   features/       feed / folders / onboarding / ui components
@@ -147,6 +149,6 @@ array of video ids; new sync arrivals are inserted at activeIndex+3.
 
 ## Privacy
 
-Read-only video access (`READ_MEDIA_VIDEO`, blocked: write/images/audio/location).
+Read-only video access (`READ_MEDIA_VIDEO`; the vault import also requests photo access. Blocked: write/audio/location).
 Nothing ever leaves the device — no analytics, no telemetry, no network requests
 at all.
