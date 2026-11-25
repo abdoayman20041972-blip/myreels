@@ -13,7 +13,7 @@ import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 import { deletePrivateFile } from './privateStore';
 import { getThumbnail } from './thumbnails';
-import { encryptVideoFile } from './videoCrypto';
+import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
 
 /**
  * Prompt 6 — auto-encryption of app-only videos at or under the user's limit.
@@ -92,6 +92,60 @@ export async function encryptVideoRow(
       useLibraryStore.setState({ videos });
     }
     deletePrivateFile(oldUri); // LAST: only after the row points at the encrypted file
+    return 'ok';
+  } catch (error) {
+    const err = toError(error);
+    appendErrorLog({
+      message: `[videoEncryption] ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    return 'error';
+  }
+}
+
+/** Manual reverse (prompt 7): encrypted file -> plain file, row switched back.
+ *  Same guarantees: every GCM tag verified, row switched only if it still
+ *  points at the encrypted file, the encrypted file deleted LAST. */
+export async function decryptVideoRow(
+  id: string,
+  options?: { onProgress?: (done: number, total: number) => void; shouldCancel?: () => boolean },
+): Promise<EncryptOutcome> {
+  try {
+    const db = await openDatabase();
+    const row = await videosRepo.getVideoById(db, id);
+    if (!row || row.storage !== 'private' || row.is_encrypted !== 1 || row.is_missing === 1) {
+      return 'skipped';
+    }
+    const oldUri = row.uri;
+    const base = oldUri.replace(/\.[^./]+$/, '');
+    const ext = /\.[A-Za-z0-9]{2,4}$/.exec(row.filename)?.[0] ?? '.mp4';
+    let dst = `${base}${ext}`;
+    if (new File(dst).exists) {
+      dst = `${base}-${Date.now()}${ext}`;
+    }
+    const result = await decryptVideoFile(oldUri, dst, options);
+    if (!result.ok) {
+      return result.reason;
+    }
+    let switched = false;
+    try {
+      switched = await videosRepo.markDecrypted(db, id, { oldUri, newUri: dst });
+    } catch (error) {
+      deletePrivateFile(dst);
+      throw error;
+    }
+    if (!switched) {
+      deletePrivateFile(dst);
+      return 'changed';
+    }
+    const videos = new Map(useLibraryStore.getState().videos);
+    const current = videos.get(id);
+    if (current) {
+      videos.set(id, { ...current, uri: dst, is_encrypted: 0 });
+      useLibraryStore.setState({ videos });
+    }
+    deletePrivateFile(oldUri);
     return 'ok';
   } catch (error) {
     const err = toError(error);

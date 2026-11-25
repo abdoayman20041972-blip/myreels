@@ -22,6 +22,7 @@ jest.mock('../services/privateStore', () => ({
   deletePrivateFile: (u: string) => mockDeleted.push(u),
 }));
 jest.mock('../services/videoCrypto', () => ({
+  decryptVideoFile: async () => mockResult,
   encryptVideoFile: async () => {
     await mockBeforeResult?.();
     return mockResult;
@@ -31,7 +32,7 @@ jest.mock('../state/libraryStore', () => ({
   useLibraryStore: { getState: () => ({ videos: new Map() }), setState: jest.fn() },
 }));
 
-import { encryptVideoRow } from '../services/videoEncryption';
+import { decryptVideoRow, encryptVideoRow } from '../services/videoEncryption';
 import { getVideoById } from '../data/videosRepo';
 
 async function seed(): Promise<void> {
@@ -85,5 +86,19 @@ describe('encryptVideoRow no-loss scenarios', () => {
   it('skips gallery rows and already encrypted rows', async () => {
     await mockDb.runAsync(`UPDATE videos SET storage = 'gallery' WHERE id = 'v'`);
     expect(await encryptVideoRow('v')).toBe('skipped');
+  });
+
+  it('manual decrypt: row back to plain, encrypted file deleted last; failure keeps both', async () => {
+    await encryptVideoRow('v');
+    mockDeleted.length = 0;
+    mockResult = { ok: false, reason: 'no-space' };
+    expect(await decryptVideoRow('v')).toBe('no-space');
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(1);
+    expect(mockDeleted).toEqual([]);
+    mockResult = { ok: true };
+    expect(await decryptVideoRow('v')).toBe('ok');
+    const r = await getVideoById(mockDb, 'v');
+    expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
+    expect(mockDeleted).toEqual(['file:///p/a.mrlv']);
   });
 });

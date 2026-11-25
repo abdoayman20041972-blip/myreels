@@ -9,6 +9,11 @@ import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } fro
 import { formatClock } from '@/domain/seekGestures';
 import { videoDisplayDate } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
+import { appAlert } from '@/ui/appDialog';
+import { useUiStore } from '@/state/uiStore';
+import { formatBytes } from '@/domain/spaceAnalyzer';
+import { encryptedSizeFor } from '@/domain/videoCrypto';
+import { decryptVideoRow, encryptVideoRow } from '@/services/videoEncryption';
 
 /**
  * More sheet: Mark as unseen, Speed shortcut, Video info, (v2.1) move
@@ -57,6 +62,54 @@ export function MoreSheet({
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [job, setJob] = useState<{ progress: number } | null>(null);
+  const cancelRef = useRef(false);
+
+  // Prompt 7 — manual encrypt / decrypt with a confirm dialog (size + temp
+  // space + the open-delay warning), a progress bar and a safe cancel.
+  const runManual = (encrypt: boolean): void => {
+    if (!video || job) {
+      return;
+    }
+    const size = video.size_bytes ?? 0;
+    const sizeLabel = size > 0 ? formatBytes(size) : '—';
+    const tempLabel = size > 0 ? formatBytes(encrypt ? encryptedSizeFor(size) : size) : '—';
+    const id = video.id;
+    appAlert(
+      encrypt ? strings.manualEncryptTitle : strings.manualDecryptTitle,
+      (encrypt ? strings.manualConfirmBody : strings.manualDecryptBody)
+        .replace('%1', sizeLabel)
+        .replace('%2', tempLabel),
+      [
+        { text: strings.cancel, style: 'cancel' },
+        {
+          text: encrypt ? strings.manualEncrypt : strings.manualDecrypt,
+          onPress: () => {
+            cancelRef.current = false;
+            setJob({ progress: 0 });
+            const run = encrypt ? encryptVideoRow : decryptVideoRow;
+            void run(id, {
+              shouldCancel: () => cancelRef.current,
+              onProgress: (d, t) => setJob({ progress: t > 0 ? d / t : 0 }),
+            })
+              .then((outcome) => {
+                const toast = useUiStore.getState().showToast;
+                toast(
+                  outcome === 'ok'
+                    ? strings.manualDoneToast
+                    : outcome === 'cancelled'
+                      ? strings.manualCancelledToast
+                      : outcome === 'no-space'
+                        ? strings.encryptionNoSpaceToast
+                        : strings.manualFailedToast,
+                );
+              })
+              .finally(() => setJob(null));
+          },
+        },
+      ],
+    );
+  };
 
   // v6.1 — the rename row: seeded with the CURRENT display name, focused
   // automatically, submitted with the keyboard's done / the check button.
@@ -83,8 +136,7 @@ export function MoreSheet({
   };
 
   const isHidden = video?.is_hidden === 1;
-  const isAppOnly =
-    video?.storage === 'private' && video.is_hidden === 0 && video.is_private === 1;
+  const isAppOnly = video?.storage === 'private' && video.is_hidden === 0 && video.is_private === 1;
   const isPrivateDownload = video?.storage === 'private' && video.is_hidden === 0;
   // Only a real gallery asset can become app-only — downloads and app-only
   // videos already live inside the sandbox.
@@ -193,6 +245,44 @@ export function MoreSheet({
           <Text style={styles.optionText}>{strings.makeAppOnly}</Text>
         </Pressable>
       ) : null}
+      {job ? (
+        <View style={styles.option}>
+          <View style={{ flex: 1, gap: spacing.xs }}>
+            <Text style={styles.optionText}>
+              {strings.manualProgress} {Math.round(job.progress * 100)}%
+            </Text>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.surface }}>
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: 3,
+                  width: `${Math.round(job.progress * 100)}%`,
+                  backgroundColor: colors.encrypted,
+                }}
+              />
+            </View>
+          </View>
+          <Pressable
+            onPress={() => {
+              cancelRef.current = true;
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.optionText}>{strings.manualCancel}</Text>
+          </Pressable>
+        </View>
+      ) : isAppOnly ? (
+        <Pressable
+          style={styles.option}
+          onPress={() => runManual(video?.is_encrypted !== 1)}
+          accessibilityRole="button"
+        >
+          <Icon name="lock-closed-outline" size={22} />
+          <Text style={styles.optionText}>
+            {video?.is_encrypted === 1 ? strings.manualDecrypt : strings.manualEncrypt}
+          </Text>
+        </Pressable>
+      ) : null}
       {isPrivateDownload ? (
         <Pressable
           style={styles.option}
@@ -227,9 +317,7 @@ export function MoreSheet({
         accessibilityLabel={strings.a11yDeleteButton}
       >
         <Icon name="trash-outline" size={22} color={colors.danger} />
-        <Text style={[styles.optionText, styles.optionTextDanger]}>
-          {strings.deleteFromDevice}
-        </Text>
+        <Text style={[styles.optionText, styles.optionTextDanger]}>{strings.deleteFromDevice}</Text>
       </Pressable>
       <Pressable
         style={styles.option}
