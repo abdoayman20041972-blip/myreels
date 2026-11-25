@@ -1,4 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FolderCover } from '@/features/folders/FolderCover';
+import type { VideoRow } from '@/data/types';
 import { IconChip } from '@/ui/IconChip';
 import type { IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
@@ -55,6 +57,8 @@ type FolderCardProps = {
   variant?: FolderCardVariant;
   /** Counted-noun forms for the subtitle (defaults to فيديو forms). */
   countForms?: CountForms;
+  /** Up to 3 newest videos: shown as the cover (real folders only). */
+  previews?: VideoRow[];
   onPress: () => void;
 };
 
@@ -63,6 +67,7 @@ export function FolderCard({
   counts,
   variant = 'folder',
   countForms,
+  previews,
   onPress,
 }: FolderCardProps): React.JSX.Element {
   const tint = TINTS[variant];
@@ -90,6 +95,7 @@ export function FolderCard({
         counts.unseen > 0 ? ` · ${unseenLabel}` : ''
       }`}
     >
+      {variant === 'folder' && previews ? <FolderCover previews={previews} /> : null}
       <View style={styles.topRow}>
         {/* v6.8.2 — the shared IconChip: follows «شكل خلفيات الأيقونات» and
             caps its glyph at ~60% of the 42dp side under the large scale. */}

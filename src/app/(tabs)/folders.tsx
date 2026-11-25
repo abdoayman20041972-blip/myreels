@@ -17,6 +17,7 @@ import { VideoGrid } from '@/features/folders/VideoGrid';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { ContinueCard } from '@/features/library/ContinueCard';
+import { computeFolderPreviews } from '@/domain/folderPreviews';
 import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
@@ -95,6 +96,7 @@ export default function FoldersTab() {
   const searchHistory = useSettingsStore((s) => s.searchHistory);
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
+  const previewsByFolder = useMemo(() => computeFolderPreviews(videos.values()), [videos]);
   const pseudo = useMemo(() => computePseudoCounts(videos), [videos]);
 
   const visibleFolders = useMemo(() => {
@@ -582,6 +584,7 @@ export default function FoldersTab() {
                   counts={entry.counts}
                   variant={entry.variant}
                   countForms={entry.countForms}
+                  previews={entry.variant === 'folder' ? previewsByFolder[entry.id] ?? [] : undefined}
                   onPress={() => {
                     if (entry.id === PSEUDO_ALL) {
                       // Pseudo folder for the general feed = home tab.
