@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
  * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 8;
+export const CURRENT_DB_VERSION = 9;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -159,6 +159,22 @@ const MIGRATION_V8_STATEMENTS: readonly string[] = [
   `ALTER TABLE videos ADD COLUMN size_bytes INTEGER`,
 ];
 
+/** v9 (prompt 3): the in-app trash. One row per trashed video; the file sits
+ * in the app sandbox (myreels-trash) for 7 days. The library row itself is
+ * untouched (stays is_missing = 1), so likes/notes/watch state survive. */
+const MIGRATION_V9_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS trash_items (
+    video_id TEXT PRIMARY KEY,
+    trash_uri TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    original_storage TEXT NOT NULL,
+    original_uri TEXT NOT NULL,
+    size_bytes INTEGER,
+    deleted_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_trash_deleted_at ON trash_items(deleted_at)`,
+];
+
 /** All versions, index = version - 1 (kept next to the runner for review). */
 const MIGRATIONS_BY_VERSION: readonly (readonly string[])[] = [
   MIGRATION_V1_STATEMENTS,
@@ -169,6 +185,7 @@ const MIGRATIONS_BY_VERSION: readonly (readonly string[])[] = [
   MIGRATION_V6_STATEMENTS,
   MIGRATION_V7_STATEMENTS,
   MIGRATION_V8_STATEMENTS,
+  MIGRATION_V9_STATEMENTS,
 ];
 
 /** True only for SQLite's `duplicate column name` on an ALTER TABLE — i.e.
@@ -230,4 +247,4 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   }
 }
 
-export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS, MIGRATION_V7_STATEMENTS, MIGRATION_V8_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS, MIGRATION_V7_STATEMENTS, MIGRATION_V8_STATEMENTS, MIGRATION_V9_STATEMENTS };

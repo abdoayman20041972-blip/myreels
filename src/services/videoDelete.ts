@@ -4,8 +4,10 @@ import * as videosRepo from '../data/videosRepo';
 import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
 import { libraryStore } from '../state/libraryStore';
 import { hasVideoPermission } from './permissions';
-import { deleteFromGallery, deletePrivateFile } from './privateStore';
+import { deleteFromGallery } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
+import type { TrashItem } from '../domain/trash';
+import { trashGalleryVideo, trashPrivateVideo, undoTrashItem } from './trash';
 
 /**
  * v2.2 — deleting video FILES from the device.
@@ -90,9 +92,39 @@ export async function deleteVideosFromDevice(
   // row bug) — that row must go missing with everything else.
   const leakedRowIds = leakedAssetIds.filter((assetId) => videos.has(assetId));
 
+  // Prompt 3 — nothing is destroyed before a safe copy sits in the trash.
+  // A gallery video whose copy fails is NOT deleted (never lose a video).
+  const now = Date.now();
+  const trashedGallery: TrashItem[] = [];
+  const keptGallery: string[] = [];
+  let trashFailed = false;
+  for (const id of galleryIds) {
+    const v = videos.get(id);
+    if (!v) {
+      continue;
+    }
+    try {
+      trashedGallery.push(await trashGalleryVideo(v, now));
+      keptGallery.push(id);
+    } catch (error) {
+      trashFailed = true;
+      const err = toError(error);
+      appendErrorLog({
+        message: `[videoDelete] trash copy failed for ${id}, not deleting: ${err.message}`,
+        stack: err.stack,
+        at: now,
+      });
+    }
+  }
+  galleryIds.length = 0;
+  galleryIds.push(...keptGallery);
+
   const galleryTargets = Array.from(new Set([...galleryIds, ...leakedAssetIds]));
   if (galleryTargets.length > 0) {
     if (!(await hasVideoPermission())) {
+      for (const item of trashedGallery) {
+        await undoTrashItem(item);
+      }
       return 'denied';
     }
     try {
@@ -108,11 +140,37 @@ export async function deleteVideosFromDevice(
         at: Date.now(),
       });
       // The system dialog was cancelled/denied — nothing was deleted.
+      for (const item of trashedGallery) {
+        await undoTrashItem(item);
+      }
       return 'denied';
     }
   }
 
-  const missingIds = [...privateIds, ...galleryIds, ...leakedRowIds];
+  // Private files MOVE into the trash (no second copy); one that cannot be
+  // moved stays where it is and is not deleted.
+  const trashedPrivate: TrashItem[] = [];
+  const movedPrivateIds: string[] = [];
+  for (const id of privateIds) {
+    const v = videos.get(id);
+    if (!v) {
+      continue;
+    }
+    try {
+      trashedPrivate.push(await trashPrivateVideo(v, now));
+      movedPrivateIds.push(id);
+    } catch (error) {
+      trashFailed = true;
+      const err = toError(error);
+      appendErrorLog({
+        message: `[videoDelete] trash move failed for ${id}, not deleting: ${err.message}`,
+        stack: err.stack,
+        at: now,
+      });
+    }
+  }
+
+  const missingIds = [...movedPrivateIds, ...galleryIds, ...leakedRowIds];
   const total = missingIds.length;
   let done = 0;
   // v6.10.x (V-06) — DB FIRST: the missing flags are the only reversible
@@ -133,25 +191,19 @@ export async function deleteVideosFromDevice(
       stack: err.stack,
       at: Date.now(),
     });
+    // The files are safe in the trash (rows exist); put private ones back.
+    for (const item of trashedPrivate) {
+      await undoTrashItem(item);
+    }
     return 'error';
   }
-  // ...THEN the irreversible half, one row at a time: only sandbox files of
-  // rows whose flags actually committed. deletePrivateFile swallows its own
-  // errors (logged there) — the row is already missing, so a stray file is
-  // orphaned disk space, never a lie about a live video.
-  for (const id of missingIds) {
-    const v = videos.get(id);
-    if (v && v.storage === 'private') {
-      deletePrivateFile(v.uri);
-    }
-  }
+  // The files already sit in the trash (7 days); nothing is unlinked here.
   libraryStore.getState().markVideosMissing(missingIds);
   if (leakedAssetIds.length > 0 || privateIds.length > 0) {
     await removeGalleryLeaks(db, {
       assetIds: leakedAssetIds,
-      videoIds: privateIds,
+      videoIds: movedPrivateIds,
     });
   }
-  return 'ok';
+  return trashFailed ? 'error' : 'ok';
 }
-

@@ -73,6 +73,15 @@ jest.mock('../services/privateStore', () => ({
   deletePrivateFile: jest.fn(),
 }));
 
+const mockTrashGallery = jest.fn();
+const mockTrashPrivate = jest.fn();
+const mockUndoTrash = jest.fn();
+jest.mock('../services/trash', () => ({
+  trashGalleryVideo: (...a: unknown[]) => mockTrashGallery(...a),
+  trashPrivateVideo: (...a: unknown[]) => mockTrashPrivate(...a),
+  undoTrashItem: (...a: unknown[]) => mockUndoTrash(...a),
+}));
+
 jest.mock('../ui/errorLog', () => ({
   appendErrorLog: jest.fn(),
 }));
@@ -105,6 +114,9 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     (deleteFromGallery as unknown as jest.Mock).mockReset();
     (deletePrivateFile as unknown as jest.Mock).mockReset();
     mockLibraryVideos = new Map<string, unknown>();
+    mockTrashGallery.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
+    mockTrashPrivate.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
+    mockUndoTrash.mockReset().mockResolvedValue(undefined);
   });
 
   it('returns error and deletes NO file when the mark-missing transaction fails', async () => {
@@ -129,9 +141,34 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     expect(markMissing).toHaveBeenCalledWith(expect.anything(), 'p1');
     expect(deletePrivateFile).not.toHaveBeenCalled();
     expect(mockMarkVideosMissing).not.toHaveBeenCalled();
+    // The private file moved into the trash is put back.
+    expect(mockUndoTrash).toHaveBeenCalledTimes(1);
   });
 
-  it('unlinks private files only AFTER the transaction committed', async () => {
+  it('does NOT delete a gallery video whose trash copy failed', async () => {
+    mockLibraryVideos.set('g1', makeVideo({ id: 'g1', storage: 'gallery' }));
+    mockTrashGallery.mockRejectedValue(new Error('no space'));
+    (openDatabase as unknown as jest.Mock).mockResolvedValue({
+      __fake: true,
+      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
+        await body();
+      }),
+    });
+    const outcome = await deleteVideosFromDevice(['g1']);
+    expect(outcome).toBe('error');
+    expect(deleteFromGallery).not.toHaveBeenCalled();
+    expect(markMissing).not.toHaveBeenCalled();
+  });
+
+  it('undoes the trash copy when the system dialog is denied', async () => {
+    mockLibraryVideos.set('g1', makeVideo({ id: 'g1', storage: 'gallery' }));
+    (deleteFromGallery as unknown as jest.Mock).mockRejectedValue(new Error('denied'));
+    const outcome = await deleteVideosFromDevice(['g1']);
+    expect(outcome).toBe('denied');
+    expect(mockUndoTrash).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves private files into the trash before the transaction and never unlinks them', async () => {
     mockLibraryVideos.set(
       'p1',
       makeVideo({ id: 'p1', uri: 'file:///sandbox/p1.mp4', storage: 'private' }),
@@ -140,8 +177,9 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     markMissing.mockImplementation(async () => {
       order.push('markMissing');
     });
-    (deletePrivateFile as unknown as jest.Mock).mockImplementation(() => {
-      order.push('deletePrivateFile');
+    mockTrashPrivate.mockImplementation(async (v: { id: string }) => {
+      order.push('trashMove');
+      return { video_id: v.id };
     });
     (openDatabase as unknown as jest.Mock).mockResolvedValue({
       __fake: true,
@@ -155,7 +193,7 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     const outcome = await deleteVideosFromDevice(['p1']);
 
     expect(outcome).toBe('ok');
-    expect(order).toEqual(['tx-begin', 'markMissing', 'tx-commit', 'deletePrivateFile']);
+    expect(order).toEqual(['trashMove', 'tx-begin', 'markMissing', 'tx-commit']);
     expect(mockMarkVideosMissing).toHaveBeenCalledWith(['p1']);
   });
 

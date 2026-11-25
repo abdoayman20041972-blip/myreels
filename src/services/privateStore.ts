@@ -23,7 +23,7 @@ import { withSystemDialogGuard } from '../state/uiStore';
  * orchestration lives in libraryStore / vaultMigration.
  */
 
-export type PrivateArea = 'downloads' | 'vault' | 'private';
+export type PrivateArea = 'downloads' | 'vault' | 'private' | 'trash';
 
 const MIN_VIDEO_BYTES = 1024;
 
@@ -33,6 +33,9 @@ function areaDirName(area: PrivateArea): string {
   }
   if (area === 'private') {
     return 'myreels-private';
+  }
+  if (area === 'trash') {
+    return 'myreels-trash';
   }
   return 'myreels-downloads';
 }
@@ -182,7 +185,7 @@ async function verifyCopyIntegrity(
 export async function copyGalleryFileToPrivate(
   assetId: string,
   filename: string,
-  area: 'vault' | 'private',
+  area: 'vault' | 'private' | 'trash',
   fallbackUri?: string | null,
 ): Promise<{ uri: string; filename: string }> {
   let source: string;
@@ -332,7 +335,9 @@ export async function deleteFromGalleryWithSurvivors(
 export async function deleteFromGallery(assetIds: string[]): Promise<void> {
   const { survivors } = await deleteFromGalleryWithSurvivors(assetIds);
   if (survivors.length > 0) {
-    throw new Error(`gallery delete incomplete (${survivors.length} of ${assetIds.length} survived)`);
+    throw new Error(
+      `gallery delete incomplete (${survivors.length} of ${assetIds.length} survived)`,
+    );
   }
 }
 
@@ -358,10 +363,7 @@ export async function deleteFromGallery(assetIds: string[]): Promise<void> {
  *    anti-rollback rule (a flaky probe must never roll back a REAL delete
  *    and destroy the user's only copy; the sync leak-guard owns that
  *    follow-up). */
-async function survivingAssetIds(
-  assetIds: string[],
-  deleteCallFailed: boolean,
-): Promise<string[]> {
+async function survivingAssetIds(assetIds: string[], deleteCallFailed: boolean): Promise<string[]> {
   if (assetIds.length === 0) {
     return [];
   }

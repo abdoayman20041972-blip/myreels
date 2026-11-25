@@ -28,6 +28,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
+import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
 import { enforceAudioPolicy, pauseAllPlayers } from '@/services/playerRegistry';
@@ -182,6 +183,9 @@ export default function RootLayout() {
         // whose gallery originals may still be alive (the process died while
         // the system confirm dialog was up). One guarded dialog at most; a
         // denial retries on the next boot.
+        scheduleBootTask(3000, () => {
+          void purgeExpiredTrash();
+        });
         scheduleBootTask(6000, () => {
           void recoverPendingGalleryDeletes().then((cleaned) => {
             if (cleaned > 0) {
