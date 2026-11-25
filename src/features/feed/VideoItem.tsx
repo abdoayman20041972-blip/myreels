@@ -23,7 +23,8 @@ import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
-import { NAV_AUTO_HIDE_MS, nextSpeed } from '@/domain/playerChrome';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NAV_AUTO_HIDE_MS, nextSpeed, playerBottomLift } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
@@ -618,12 +619,15 @@ export const VideoItem = memo(function VideoItem({
   // raised so the last label (المزيد) shares the chip's text baseline; with
   // filename only, it meets the filename row; with no info block it keeps
   // the old clearance.
+  // The floating nav capsule overlays the bottom: everything rises above it.
+  const insetsBottom = useSafeAreaInsets().bottom;
+  const navLift = playerBottomLift(insetsBottom) - 14;
   const actionsBottom = useMemo(() => {
     // v2.3.2 — the info block sits right above the progress bar now, so the
     // rail's baseline tracks the block's own bottom edge (infoBottomInset).
     // v6.10.x (V-10) — the app-only badge counts as info-block content too:
     // it renders even with both name toggles off.
-    const base = feedLayout.infoBottomInset;
+    const base = feedLayout.infoBottomInset + navLift;
     const infoVisible = showFolderChip || showFilename || video?.is_private === 1;
     if (cleanMode || hasError || !infoVisible) {
       return base;
@@ -632,7 +636,7 @@ export const VideoItem = memo(function VideoItem({
       return base + infoBlockH - infoChipH + feedLayout.chipBaselineFudge;
     }
     return base;
-  }, [cleanMode, hasError, showFolderChip, showFilename, video, sourceLabel, infoChipH, infoBlockH]);
+  }, [cleanMode, hasError, showFolderChip, showFilename, video, sourceLabel, infoChipH, infoBlockH, navLift]);
 
   const handleShare = useCallback(() => {
     if (!video) {
@@ -763,6 +767,7 @@ export const VideoItem = memo(function VideoItem({
             appOnly={video.is_private === 1}
             onBlockHeight={setInfoBlockH}
             onChipHeight={setInfoChipH}
+            bottomLift={navLift}
           />
         </>
       ) : null}
@@ -824,7 +829,7 @@ export const VideoItem = memo(function VideoItem({
                   isLandscapeVideo ? () => void viewRef.current?.enterFullscreen() : null
                 }
               />
-              <View style={styles.progressWrap} pointerEvents="box-none">
+              <View style={[styles.progressWrap, { bottom: navLift }]} pointerEvents="box-none">
                 <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
               </View>
             </>

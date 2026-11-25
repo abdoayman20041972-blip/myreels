@@ -30,3 +30,17 @@ export const NAV_AUTO_HIDE_MS = 3000;
 export function isNavVisible(onPlayerTab: boolean, hiddenByTimer: boolean): boolean {
   return !onPlayerTab || !hiddenByTimer;
 }
+
+/** Floating nav capsule metrics (dp). The capsule is ~20% larger than the
+ *  first design (56 -> 68 tall) and sits NAV_BOTTOM_GAP above the system
+ *  inset, a little lower than before. */
+export const NAV_CAPSULE_HEIGHT = 68;
+export const NAV_BOTTOM_GAP = 6;
+/** Clear space kept between the progress bar and the capsule's top edge. */
+export const NAV_PROGRESS_GAP = 10;
+
+/** How far the player's bottom content (progress bar, caption, tools) must
+ *  rise so it ends above the capsule: inset + gap + capsule + clearance. */
+export function playerBottomLift(bottomInset: number): number {
+  return bottomInset + NAV_BOTTOM_GAP + NAV_CAPSULE_HEIGHT + NAV_PROGRESS_GAP;
+}

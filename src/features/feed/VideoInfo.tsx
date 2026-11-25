@@ -42,6 +42,8 @@ type VideoInfoProps = {
   onBlockHeight?: (height: number) => void;
   /** Height (dp) of the folder chip, or null when it is not rendered. */
   onChipHeight?: (height: number | null) => void;
+  /** Extra bottom offset so the block clears the floating nav capsule. */
+  bottomLift?: number;
 };
 
 export function VideoInfo({
@@ -52,6 +54,7 @@ export function VideoInfo({
   appOnly = false,
   onBlockHeight,
   onChipHeight,
+  bottomLift = 0,
 }: VideoInfoProps): React.JSX.Element | null {
   // v6.10.x (V-10) — the app-only badge keeps the block alive when both
   // name toggles are off: the privacy chip must stay visible no matter
@@ -62,7 +65,7 @@ export function VideoInfo({
   const showChip = showFolderChip && folderName != null;
   return (
     <View
-      style={styles.wrap}
+      style={[styles.wrap, { bottom: feedLayout.infoBottomInset + bottomLift }]}
       pointerEvents="none"
       onLayout={onBlockHeight ? (e) => onBlockHeight(e.nativeEvent.layout.height) : undefined}
     >

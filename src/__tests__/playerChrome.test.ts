@@ -1,4 +1,4 @@
-import { NAV_AUTO_HIDE_MS, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
+import { NAV_AUTO_HIDE_MS, playerBottomLift, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
 
 describe('playerChrome', () => {
   it('cycles 1 → 1.25 → 1.5 → 2 → 1', () => {
@@ -20,5 +20,9 @@ describe('playerChrome', () => {
     expect(isNavVisible(true, true)).toBe(false);
     expect(isNavVisible(true, false)).toBe(true);
     expect(isNavVisible(false, true)).toBe(true);
+  });
+  it('lifts player content above the capsule', () => {
+    expect(playerBottomLift(0)).toBe(84);
+    expect(playerBottomLift(20)).toBe(104);
   });
 });

@@ -6,7 +6,7 @@ import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { isNavVisible } from '@/domain/playerChrome';
+import { NAV_BOTTOM_GAP, isNavVisible } from '@/domain/playerChrome';
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
@@ -48,7 +48,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
       style={[
         styles.bar,
         onPlayer && styles.barOverlay,
-        { paddingBottom: insets.bottom + 10 },
+        { paddingBottom: insets.bottom + NAV_BOTTOM_GAP },
       ]}
       pointerEvents="box-none"
     >
@@ -92,7 +92,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
               <View style={styles.iconBox}>
                 <Icon
                   name={iconName}
-                  size={21}
+                  size={25}
                   color={focused ? colors.onAccent : colors.textSecondary}
                 />
                 {showBadge ? (
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
    *  nothing renders "under" it anymore. */
   bar: {
     alignItems: 'center',
-    paddingTop: 6,
+    paddingTop: 0,
     backgroundColor: colors.background,
   },
   /** Over the player the capsule floats on the video, no page strip. */
@@ -138,8 +138,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    padding: 6,
-    gap: 4,
+    padding: 7,
+    gap: 5,
     ...softShadow,
   },
   tab: {
@@ -148,8 +148,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    minHeight: 44,
+    paddingHorizontal: 17,
+    minHeight: 53,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
+    fontSize: fontSizes.sm,
     // v6.8.2 — no font padding: the label centers on the icon's axis under
     // every family (Cairo's tall line box used to push it visibly low).
     includeFontPadding: false,
@@ -166,8 +166,8 @@ const styles = StyleSheet.create({
   /** v6.6 — the icon's padded box: room for a corner badge that neither
    *  covers the glyph nor squeezes between the icon and its label. */
   iconBox: {
-    width: 30,
-    height: 26,
+    width: 34,
+    height: 31,
     alignItems: 'center',
     justifyContent: 'center',
   },
