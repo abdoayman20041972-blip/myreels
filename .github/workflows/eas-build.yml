@@ -79,10 +79,11 @@ jobs:
       # v5.7 — quality gate: the test suite and the strict typecheck used to
       # run ONLY on a dev machine. A red test or a type error could ship
       # straight to the APK. ~25s on the runner.
-      - name: Quality gate (typecheck + tests)
+      - name: Quality gate (typecheck + lint + tests)
         if: steps.dedup.outputs.skip != 'true'
         run: |
           npm run typecheck
+          npm run lint
           npx jest --ci --silent
 
       - name: Setup EAS
