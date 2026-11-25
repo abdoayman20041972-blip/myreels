@@ -22,7 +22,7 @@ describe('playerChrome', () => {
     expect(isNavVisible(false, true)).toBe(true);
   });
   it('lifts player content above the capsule', () => {
-    expect(playerBottomLift(0)).toBe(84);
-    expect(playerBottomLift(20)).toBe(104);
+    expect(playerBottomLift(0)).toBe(72);
+    expect(playerBottomLift(20)).toBe(92);
   });
 });

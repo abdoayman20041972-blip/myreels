@@ -92,7 +92,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
               <View style={styles.iconBox}>
                 <Icon
                   name={iconName}
-                  size={25}
+                  size={21}
                   color={focused ? colors.onAccent : colors.textSecondary}
                 />
                 {showBadge ? (
@@ -138,8 +138,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
-    padding: 7,
-    gap: 5,
+    padding: 6,
+    gap: 4,
     ...softShadow,
   },
   tab: {
@@ -148,8 +148,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     borderRadius: radius.pill,
-    paddingHorizontal: 17,
-    minHeight: 53,
+    paddingHorizontal: 20, // +20% length only (width), height is the original 44
+    minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.xs,
     // v6.8.2 — no font padding: the label centers on the icon's axis under
     // every family (Cairo's tall line box used to push it visibly low).
     includeFontPadding: false,
@@ -166,8 +166,8 @@ const styles = StyleSheet.create({
   /** v6.6 — the icon's padded box: room for a corner badge that neither
    *  covers the glyph nor squeezes between the icon and its label. */
   iconBox: {
-    width: 34,
-    height: 31,
+    width: 30,
+    height: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
