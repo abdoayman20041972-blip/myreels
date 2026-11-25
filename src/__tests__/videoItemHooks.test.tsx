@@ -94,6 +94,9 @@ jest.mock('../features/feed/ZoomableVideo', () => ({
     return null;
   },
 }));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock('../features/feed/TopBar', () => ({ TopBar: () => null }));
 jest.mock('../features/feed/SideActions', () => ({ SideActions: () => null }));
 jest.mock('../features/feed/VideoInfo', () => ({ VideoInfo: () => null }));
