@@ -17,6 +17,7 @@ import { VideoGrid } from '@/features/folders/VideoGrid';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { ContinueCard } from '@/features/library/ContinueCard';
+import { filterFolderEntries, likedFolderIdsOf, type LibraryFilter } from '@/domain/libraryFilter';
 import { computeFolderPreviews } from '@/domain/folderPreviews';
 import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
@@ -82,6 +83,7 @@ export default function FoldersTab() {
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
+  const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
   const [searchFocused, setSearchFocused] = useState(false);
   const [createSheetVisible, setCreateSheetVisible] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
@@ -196,6 +198,11 @@ export default function FoldersTab() {
     return list;
   }, [videos, searchQuery]);
 
+  const likedFolderIds = useMemo(() => likedFolderIdsOf(videos.values()), [videos]);
+  const shownFolders = useMemo(
+    () => filterFolderEntries(visibleFolders, libFilter, likedFolderIds),
+    [visibleFolders, libFilter, likedFolderIds],
+  );
   const continueVideo = useMemo(() => pickContinueVideo(videos.values()), [videos]);
   const isEmpty = videos.size === 0;
   // v3.6 — the header count chip: every visible video, live.
@@ -471,7 +478,7 @@ export default function FoldersTab() {
         // the grid gains exactly the keyboard's overlap as extra bottom
         // content while the search field holds focus.
         <View ref={resultsRef} style={styles.resultsFlex}>
-          <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]}>
+          <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]} accessibilityRole="header">
             {strings.searchResults} · {pluralizeCount(searchResults.length, strings.videosCountForms)}
           </Text>
           {searchResults.length === 0 ? (
@@ -531,6 +538,26 @@ export default function FoldersTab() {
               }
             />
           ) : null}
+          <View style={styles.filterRow}>
+            {(
+              [
+                ['all', strings.filterAll],
+                ['unseen', strings.filterUnseen],
+                ['liked', strings.filterLiked],
+              ] as const
+            ).map(([key, label]) => (
+              <Pressable
+                key={key}
+                style={[styles.filterPill, libFilter === key && { backgroundColor: accent, borderColor: accent }]}
+                onPress={() => setLibFilter(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: libFilter === key }}
+                accessibilityLabel={label}
+              >
+                <Text style={[styles.filterPillText, libFilter === key && { color: colors.onAccent }]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
@@ -577,7 +604,7 @@ export default function FoldersTab() {
           ) : null}
 
           <View style={styles.grid}>
-            {visibleFolders.map((entry) => (
+            {shownFolders.map((entry) => (
               <View key={entry.id} style={styles.cell}>
                 <FolderCard
                   title={entry.title}
@@ -634,6 +661,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+  },
+  filterPill: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  filterPillText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   kicker: {
     color: colors.textSecondary,
@@ -844,6 +891,12 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
   },
   resultsTitle: {
+    alignSelf: 'flex-start',
+    marginStart: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    paddingVertical: 4,
+    overflow: 'hidden',
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,

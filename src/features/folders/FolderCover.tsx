@@ -27,9 +27,15 @@ function Tile({ video }: { video: VideoRow }): React.JSX.Element {
 }
 
 /** Folder cover: three real previews side by side; calm tints when empty. */
-export function FolderCover({ previews }: { previews: VideoRow[] }): React.JSX.Element {
+export function FolderCover({
+  previews,
+  height = 64,
+}: {
+  previews: VideoRow[];
+  height?: number;
+}): React.JSX.Element {
   return (
-    <View style={styles.row} pointerEvents="none">
+    <View style={[styles.row, { height }]} pointerEvents="none">
       {[0, 1, 2].map((i) =>
         previews[i] ? (
           <Tile key={previews[i].id} video={previews[i]} />
