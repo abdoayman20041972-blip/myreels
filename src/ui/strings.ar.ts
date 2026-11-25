@@ -337,6 +337,8 @@ export const strings = {
   lockMethodPattern: 'نقش',
   lockMethodBiometric: 'بصمة',
   lockAddBiometric: 'إضافة البصمة',
+  // A-27 — enable-time honesty: a forgotten secret with no biometric companion is unrecoverable (allowBackup=false).
+  lockNoRecoveryWarning: 'تنبيه مهم: لو نسيت طريقة القفل ولم تكن البصمة مفعّلة، لا توجد أي طريقة لاستعادة الدخول — سيتطلب الأمر حذف التطبيق وكل بياناته معه.',
   lockChangeSecret: 'تغيير السر',
   lockDisable: 'إيقاف القفل',
   lockEnabledToast: 'تم تفعيل قفل التطبيق',

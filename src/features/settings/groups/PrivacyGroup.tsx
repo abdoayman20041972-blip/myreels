@@ -421,6 +421,24 @@ export function PrivacyGroup(): React.JSX.Element {
           onSelect={(m) => chooseMethod(m as LockMethodId)}
         />
 
+        {/* A-27 — the forgotten-secret warning: while a secret method is
+            being set up, and afterwards whenever the lock relies on a
+            secret with NO biometric companion, say plainly that a forgotten
+            secret is unrecoverable (allowBackup=false — reinstall loses
+            everything). */}
+        {setupMethod != null ||
+        (appLockEnabled &&
+          appLockMethod != null &&
+          appLockMethod !== 'biometric' &&
+          !appLockBiometricAlso) ? (
+          <SettingRow
+            icon="warning-outline"
+            tint={tints.amber}
+            label={strings.lockNoRecoveryWarning}
+            variant="info"
+          />
+        ) : null}
+
         {/* The biometric companion: only for the legal combos (a secret
             method on a device with an enrolled biometric). */}
         {showCompanionToggle ? (
