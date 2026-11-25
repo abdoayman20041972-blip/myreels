@@ -3,6 +3,7 @@ import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } fr
 import { useLibraryStore } from '@/state/libraryStore';
 import { useAccent } from '@/ui/useAccent';
 import { colors } from '@/ui/theme';
+import { isReduceMotion } from '@/ui/reduceMotion';
 
 /**
  * Slim indeterminate sync bar (Phase 3), shown wherever a scan runs.
@@ -33,6 +34,11 @@ export function SyncProgressBar({ style }: SyncProgressBarProps): React.JSX.Elem
       return undefined;
     }
     progress.setValue(0);
+    if (isReduceMotion()) {
+      // Reduced motion: a static segment instead of a sweeping loop.
+      progress.setValue(0.5);
+      return undefined;
+    }
     const loop = Animated.loop(
       Animated.timing(progress, {
         toValue: 1,

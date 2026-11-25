@@ -39,6 +39,7 @@ import {
   isPipLive,
   shouldSweepSilent,
 } from '@/domain/audioGate';
+import { startReduceMotionWatcher } from '@/ui/reduceMotion';
 import { clearShareCache } from '@/services/share';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
@@ -48,6 +49,8 @@ import {
 } from '@/services/vaultCrypto';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+startReduceMotionWatcher();
 
 export default function RootLayout() {
   // v6.4 — FONT CUSTOMIZATION: fonts load from the SELECTED family (settings

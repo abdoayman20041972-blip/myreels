@@ -42,6 +42,7 @@ import { BottomScrim, TopScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { playerColors as colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
+import { motionMs, motionSpring } from '@/ui/reduceMotion';
 
 /**
  * One feed item. Player policy (plan 6.2): only the active item plays; the next
@@ -550,7 +551,7 @@ export const VideoItem = memo(function VideoItem({
   useEffect(() => {
     Animated.timing(centerOpacity, {
       toValue: isActive && !isPlaying && !hasError && !isSeeking ? 1 : 0,
-      duration: 150,
+      duration: motionMs(150),
       useNativeDriver: true,
     }).start();
   }, [isActive, isPlaying, hasError, isSeeking, centerOpacity]);
@@ -672,12 +673,12 @@ export const VideoItem = memo(function VideoItem({
       heartOpacity.setValue(0);
       Animated.sequence([
         Animated.parallel([
-          Animated.spring(heartScale, { toValue: 1.15, friction: 5, useNativeDriver: true }),
-          Animated.timing(heartOpacity, { toValue: 1, duration: 90, useNativeDriver: true }),
+          motionSpring(heartScale, 1.15, 5),
+          Animated.timing(heartOpacity, { toValue: 1, duration: motionMs(90), useNativeDriver: true }),
         ]),
-        Animated.timing(heartScale, { toValue: 1, duration: 90, useNativeDriver: true }),
+        Animated.timing(heartScale, { toValue: 1, duration: motionMs(90), useNativeDriver: true }),
         Animated.delay(340),
-        Animated.timing(heartOpacity, { toValue: 0, duration: 240, useNativeDriver: true }),
+        Animated.timing(heartOpacity, { toValue: 0, duration: motionMs(240), useNativeDriver: true }),
       ]).start();
     },
     [heartX, heartY, heartScale, heartOpacity],

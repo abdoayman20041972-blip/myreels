@@ -10,6 +10,7 @@ import {
   type ZoomPan,
 } from '@/domain/imageZoom';
 import { feedLayout } from '@/ui/theme';
+import { motionMs } from '@/ui/reduceMotion';
 
 /**
  * Zoomable photo surface for the vault viewer (v5.7 — «تكبير الصور»).
@@ -77,9 +78,9 @@ export const ZoomableImage = memo(function ZoomableImage({
     const nowZoomed = isZoomed(next);
     setZoomed((prev) => (prev === nowZoomed ? prev : nowZoomed));
     Animated.parallel([
-      Animated.timing(scale, { toValue: next.zoom, duration: RESET_SPEED_MS, useNativeDriver: true }),
-      Animated.timing(translateX, { toValue: next.x, duration: RESET_SPEED_MS, useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: next.y, duration: RESET_SPEED_MS, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: next.zoom, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
+      Animated.timing(translateX, { toValue: next.x, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: next.y, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
     ]).start(() => {
       applyValues(next);
     });

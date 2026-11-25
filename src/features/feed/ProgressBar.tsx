@@ -15,6 +15,7 @@ import {
   radius,
   softShadow,
 } from '@/ui/theme';
+import { motionMs } from '@/ui/reduceMotion';
 
 const SCRUB_CARD_W = 64;
 
@@ -63,7 +64,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   useEffect(() => {
     Animated.timing(height, {
       toValue: touching ? feedLayout.progressBarHeightActive : thickness,
-      duration: 120,
+      duration: motionMs(120),
       useNativeDriver: false,
     }).start();
   }, [touching, thickness, height]);

@@ -6,6 +6,7 @@ import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { playerColors as colors, fonts, feedLayout, overlay, spacing } from '@/ui/theme';
 import { hapticLight } from '@/ui/haptics';
+import { motionMs, motionSpring } from '@/ui/reduceMotion';
 
 /**
  * Side action column (v2.1 redesign): every action is a 44dp translucent
@@ -121,8 +122,8 @@ export function SideActions({
 
   useEffect(() => {
     Animated.sequence([
-      Animated.timing(scale, { toValue: 1.35, duration: 90, useNativeDriver: true }),
-      Animated.spring(scale, { toValue: 1, friction: 4, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1.35, duration: motionMs(90), useNativeDriver: true }),
+      motionSpring(scale, 1, 4),
     ]).start();
   }, [liked, scale]);
 

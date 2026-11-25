@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
 import { useUiStore } from '@/state/uiStore';
 import { colors, fonts, fontSizes, radius, spacing } from './theme';
+import { motionMs } from '@/ui/reduceMotion';
 
 /**
  * Lightweight toast for non-blocking messages (plan 6.6).
@@ -66,7 +67,7 @@ export function ToastHost(): React.JSX.Element | null {
     opacity.setValue(0);
     Animated.timing(opacity, {
       toValue: 1,
-      duration: 180,
+      duration: motionMs(180),
       useNativeDriver: true,
     }).start();
     if (timer.current) {
@@ -75,7 +76,7 @@ export function ToastHost(): React.JSX.Element | null {
     timer.current = setTimeout(() => {
       Animated.timing(opacity, {
         toValue: 0,
-        duration: 220,
+        duration: motionMs(220),
         useNativeDriver: true,
       }).start(() => hideToast());
     }, 2000);

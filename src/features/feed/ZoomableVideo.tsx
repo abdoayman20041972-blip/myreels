@@ -6,6 +6,7 @@ import { clampTranslation, clampZoom } from '@/domain/aspectFit';
 import { useFeedStore } from '@/state/feedStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { feedLayout } from '@/ui/theme';
+import { motionMs } from '@/ui/reduceMotion';
 
 /**
  * Zoomable video surface (plan 5.11 / 6.2):
@@ -111,9 +112,9 @@ export const ZoomableVideo = memo(function ZoomableVideo({
   const resetZoom = (disableScrollAgain = true) => {
     baseRef.current = { zoom: 1, x: 0, y: 0 };
     Animated.parallel([
-      Animated.timing(scale, { toValue: 1, duration: ANIM_SPEED, useNativeDriver: true }),
-      Animated.timing(translateX, { toValue: 0, duration: ANIM_SPEED, useNativeDriver: true }),
-      Animated.timing(translateY, { toValue: 0, duration: ANIM_SPEED, useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
+      Animated.timing(translateX, { toValue: 0, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 0, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
     ]).start(() => {
       applyValues(1, 0, 0);
     });
