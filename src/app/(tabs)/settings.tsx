@@ -171,6 +171,12 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/stats')}
         />
         <Tile
+          icon="copy-outline"
+          tint={tints.violet}
+          label={strings.dupTitle}
+          onPress={() => router.push('/settings/duplicates')}
+        />
+        <Tile
           icon="trash-bin-outline"
           tint={tints.pink}
           label={strings.trashTitle}
