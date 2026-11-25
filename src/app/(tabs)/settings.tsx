@@ -171,6 +171,12 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/stats')}
         />
         <Tile
+          icon="pie-chart-outline"
+          tint={tints.cyan}
+          label={strings.spaceAnalyzerTitle}
+          onPress={() => router.push('/settings/storage')}
+        />
+        <Tile
           icon="server-outline"
           tint={tints.red}
           label={strings.dataSection}

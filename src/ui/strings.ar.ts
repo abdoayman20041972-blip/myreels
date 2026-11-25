@@ -477,6 +477,12 @@ export const strings = {
 
   // Delete from device (v2.2)
   deleteFromDevice: 'حذف من الجهاز',
+  deleteFromDeviceTitle: 'حذف من الجهاز',
+  spaceAnalyzerTitle: 'محلل المساحة',
+  spaceTotal: 'إجمالي ما يستهلكه التطبيق',
+  spaceOthers: 'مجلدات أخرى',
+  spaceTop10: 'أكبر 10 فيديوهات',
+  spaceMeasuring: 'جارٍ قياس الأحجام',
   deleteVideoConfirmTitle: 'حذف من الجهاز',
   deleteVideoConfirmBody: 'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
   deleteDoneToast: 'تم حذف الفيديو من الجهاز',
