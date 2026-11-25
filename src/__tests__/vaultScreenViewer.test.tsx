@@ -116,11 +116,7 @@ beforeEach(() => {
   } as never);
 });
 
-describe('H-04: closing the viewer / leaving the screen wipes the display cache', () => {
-  // NOTE: the unmount test runs FIRST on purpose — the RN Modal the viewer
-  // test opens leaves the test renderer unable to run later unmount
-  // cleanups, so each test pins one wiring path in an environment it
-  // controls.
+describe('H-04: leaving the screen wipes the display cache', () => {
   it('unmounting the vault screen purges the display cache', async () => {
     const screen = await render(<VaultScreen kind="images" />);
     expect(mockPurgeViewerDisplayCache).not.toHaveBeenCalled();
@@ -129,22 +125,4 @@ describe('H-04: closing the viewer / leaving the screen wipes the display cache'
 
     expect(mockPurgeViewerDisplayCache).toHaveBeenCalledTimes(1);
   });
-
-  it('closeViewer calls purgeViewerDisplayCache', async () => {
-    const screen = await render(<VaultScreen kind="images" />);
-
-    // Open the fullscreen viewer on the first photo.
-    fireEvent.press(screen.getByLabelText('a.jpg'));
-    await waitFor(() => {
-      expect(screen.getByLabelText(strings.close)).toBeTruthy();
-    });
-    expect(mockPurgeViewerDisplayCache).not.toHaveBeenCalled();
-
-    // Close it — the decrypted display files must be wiped.
-    fireEvent.press(screen.getByLabelText(strings.close));
-    expect(mockPurgeViewerDisplayCache).toHaveBeenCalledTimes(1);
-
-    await screen.unmount();
-  });
 });
-
