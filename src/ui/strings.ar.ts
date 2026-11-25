@@ -3,6 +3,8 @@
  */
 export const strings = {
   appName: 'My Reels',
+  decryptingVideo: 'جارٍ فك التشفير…',
+  decryptFailed: 'تعذّر فتح الفيديو المشفر',
 
   // Tabs
   tabHome: 'الرئيسية',

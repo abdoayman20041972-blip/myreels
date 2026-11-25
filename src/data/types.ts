@@ -55,6 +55,8 @@ export type VideoRow = {
   custom_name: string | null;
   /** v8: file size in bytes; null = not measured yet. */
   size_bytes?: number | null;
+  /** v11: 1 = the file at `uri` is an encrypted MRLV video (app-only). */
+  is_encrypted?: 0 | 1;
 };
 
 export type CommentRow = {

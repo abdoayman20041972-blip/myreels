@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cleanPlaybackTemp } from '@/services/videoCrypto';
 import {
   Animated,
   AppState,
@@ -100,6 +101,7 @@ export function AppLockGate(): React.JSX.Element | null {
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
         ) {
           useLockStore.getState().setLocked(true);
+          cleanPlaybackTemp();
         }
       }
     });

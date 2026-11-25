@@ -41,6 +41,7 @@ import {
 } from '@/domain/audioGate';
 import { startReduceMotionWatcher } from '@/ui/reduceMotion';
 import { clearShareCache } from '@/services/share';
+import { cleanPlaybackTemp } from '@/services/videoCrypto';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
   clearDecryptedUriCache,
@@ -167,6 +168,7 @@ export default function RootLayout() {
           // library: their membership rows reference video ids only.
           await useUserFoldersStore.getState().hydrate();
           await clearShareCache();
+          cleanPlaybackTemp();
           startSyncListeners();
           // v3.5 — vault listing for the folders-tab cards (photos/files).
           // Pure sandbox directory reads: no scanner, no auto-import — the

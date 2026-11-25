@@ -17,6 +17,7 @@ import {
   mapAlbumTitleToDisplayName,
 } from '../domain/folderMapping';
 import * as privateStore from '../services/privateStore';
+import { materializePlain } from '../services/videoCrypto';
 import { journalPendingDeletes, removePendingDeletes } from '../services/deleteRecovery';
 import { hasVideoPermission } from '../services/permissions';
 import { appendErrorLog } from '../ui/errorLog';
@@ -160,12 +161,19 @@ async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
     return 'no-permission';
   }
   let asset: MediaLibrary.Asset & { albumId?: string };
+  const plain = await materializePlain(row);
+  if (!plain.ok) {
+    logMoveFailure('export-to-gallery(decrypt)', new Error(plain.reason));
+    return 'error';
+  }
   try {
-    asset = await privateStore.exportPrivateToGallery(row.uri);
+    asset = await privateStore.exportPrivateToGallery(plain.uri);
   } catch (error) {
+    plain.release();
     logMoveFailure('export-to-gallery', error);
     return 'error';
   }
+  plain.release();
 
   let folderId = UNSORTED_FOLDER_ID;
   const folderInputs: foldersRepo.FolderInput[] = [
@@ -234,6 +242,7 @@ async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
     is_hidden: 0,
     is_private: 0,
     is_missing: 0,
+    is_encrypted: 0,
   };
   const videos = cloneMap(getState().videos);
   videos.delete(row.id);

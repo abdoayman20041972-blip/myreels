@@ -33,6 +33,7 @@ function mapVideoRow(row: unknown): VideoRow {
     category: r.category == null ? null : String(r.category),
     custom_name: r.custom_name == null ? null : String(r.custom_name),
     size_bytes: r.size_bytes == null ? null : Number(r.size_bytes),
+    is_encrypted: Number(r.is_encrypted) === 1 ? 1 : 0,
   };
 }
 
@@ -240,7 +241,7 @@ export async function revertToGallery(
   v: { uri: string; filename: string; isHidden?: boolean; folderId?: string },
 ): Promise<void> {
   await db.runAsync(
-    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = ?, is_private = 0, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
+    `UPDATE videos SET storage = 'gallery', uri = ?, filename = ?, is_hidden = ?, is_private = 0, is_encrypted = 0, folder_id = COALESCE(?, folder_id) WHERE id = ?`,
     [v.uri, v.filename, v.isHidden ? 1 : 0, v.folderId ?? null, id],
   );
 }
@@ -450,4 +451,32 @@ export async function getWatchTotals(db: SQLiteDatabase): Promise<Map<string, nu
     out.set(String(r.video_id), Number(r.total_ms));
   }
   return out;
+}
+
+/** Prompt 6: points the row at its encrypted file. Guarded by the OLD uri so
+ *  a row that was moved/deleted while the file was being encrypted is never
+ *  touched. Returns true when the row was updated. */
+export async function markEncrypted(
+  db: SQLiteDatabase,
+  id: string,
+  v: { oldUri: string; newUri: string },
+): Promise<boolean> {
+  const res = await db.runAsync(
+    `UPDATE videos SET uri = ?, is_encrypted = 1 WHERE id = ? AND uri = ? AND is_encrypted = 0 AND storage = 'private'`,
+    [v.newUri, id, v.oldUri],
+  );
+  return res.changes > 0;
+}
+
+/** Prompt 6/7: the reverse — the row points at a plain file again. */
+export async function markDecrypted(
+  db: SQLiteDatabase,
+  id: string,
+  v: { oldUri: string; newUri: string },
+): Promise<boolean> {
+  const res = await db.runAsync(
+    `UPDATE videos SET uri = ?, is_encrypted = 0 WHERE id = ? AND uri = ? AND is_encrypted = 1 AND storage = 'private'`,
+    [v.newUri, id, v.oldUri],
+  );
+  return res.changes > 0;
 }

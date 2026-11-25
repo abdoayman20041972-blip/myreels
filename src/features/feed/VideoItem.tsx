@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Text,
   Animated,
   AppState,
   Platform,
@@ -20,6 +21,7 @@ import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { useWatchTracker } from './useWatchTracker';
+import { usePlayableUri } from './usePlayableUri';
 import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
@@ -150,8 +152,9 @@ export const VideoItem = memo(function VideoItem({
   const heartScale = useRef(new Animated.Value(0.3)).current;
   const heartOpacity = useRef(new Animated.Value(0)).current;
 
+  const playable = usePlayableUri(video ?? null, isActive, locked);
   const player = useVideoPlayer(
-    video ? { uri: video.uri } : null,
+    video && playable.uri ? { uri: playable.uri } : null,
     (p) => {
       // v6.0 — loop only when auto-scroll is OFF: with it ON the player
       // parks at the end and the timeUpdate listener advances the feed.
@@ -715,7 +718,7 @@ export const VideoItem = memo(function VideoItem({
         }
       }}
     >
-      {hasError ? (
+      {hasError || playable.phase === 'error' ? (
         <ErrorCard
           onSkip={onSkip}
           onRetry={() => {
@@ -739,6 +742,15 @@ export const VideoItem = memo(function VideoItem({
           onPictureInPictureStop={handlePipStop}
         />
       )}
+
+      {playable.phase === 'decrypting' ? (
+        <View style={styles.skeleton} pointerEvents="none">
+          <ActivityIndicator color={colors.text} />
+          <Text style={{ color: colors.text, marginTop: 8 }}>
+            {strings.decryptingVideo} {Math.round(playable.progress * 100)}%
+          </Text>
+        </View>
+      ) : null}
 
       {showSkeleton && !ready && !hasError ? (
         <View style={styles.skeleton} pointerEvents="none">

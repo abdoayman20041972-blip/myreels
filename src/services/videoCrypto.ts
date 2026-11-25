@@ -275,3 +275,42 @@ export function cleanPlaybackTemp(keepUri?: string | null): number {
   }
   return removed;
 }
+
+/** Deletes ONE decrypted playback temp file (only inside the playback dir). */
+export function deletePlaybackFile(uri: string | null | undefined): void {
+  if (!uri) {
+    return;
+  }
+  try {
+    const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
+    if (uri.startsWith(dir.uri)) {
+      removeQuietly(new File(uri));
+    }
+  } catch {
+    // best effort: the boot cleaner removes anything left
+  }
+}
+
+/**
+ * A plain, readable file for an encrypted row (share, save to gallery,
+ * duplicates...). `release()` deletes the temp copy. For a plain row it
+ * returns the row's own uri and release() does nothing.
+ */
+export async function materializePlain(row: {
+  id: string;
+  uri: string;
+  is_encrypted?: 0 | 1;
+}): Promise<
+  | { ok: true; uri: string; release: () => void }
+  | Exclude<VideoCryptoResult, { ok: true }>
+> {
+  if (row.is_encrypted !== 1) {
+    return { ok: true, uri: row.uri, release: () => undefined };
+  }
+  const result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  if (!result.ok) {
+    cleanPlaybackTemp();
+    return result;
+  }
+  return { ok: true, uri: result.uri, release: () => deletePlaybackFile(result.uri) };
+}
