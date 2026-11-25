@@ -42,7 +42,13 @@ export default function StorageAnalyzer() {
         style: 'destructive',
         onPress: () => {
           void deleteVideosFromDevice([id]).then((outcome) => {
-            showToast(outcome === 'ok' ? strings.deleteDoneToast : strings.deleteDeniedToast);
+            showToast(
+              outcome === 'ok'
+                ? strings.deleteDoneToast
+                : outcome === 'denied'
+                  ? strings.deleteDeniedToast
+                  : strings.deleteFailedToast,
+            );
           });
         },
       },

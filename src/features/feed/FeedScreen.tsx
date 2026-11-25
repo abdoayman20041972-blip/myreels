@@ -572,8 +572,11 @@ function FeedScreenInner({
         onClose={() => useUiStore.getState().closeSheet()}
         onMarkUnseen={() => {
           if (sheetVideoId) {
-            void useLibraryStore.getState().markUnseen(sheetVideoId);
-            useUiStore.getState().showToast(strings.markedUnseenToast);
+            void useLibraryStore
+              .getState()
+              .markUnseen(sheetVideoId)
+              .then(() => useUiStore.getState().showToast(strings.markedUnseenToast))
+              .catch(() => useUiStore.getState().showToast(strings.bulkFailedToast));
           }
         }}
         onSpeed={() => useUiStore.getState().openSheet('speed', sheetVideoId)}
@@ -584,10 +587,15 @@ function FeedScreenInner({
         }}
         onRename={(name) => {
           if (sheetVideoId) {
-            void useLibraryStore.getState().setCustomName(sheetVideoId, name);
-            useUiStore
+            void useLibraryStore
               .getState()
-              .showToast(name == null ? strings.renameClearedToast : strings.renameDoneToast);
+              .setCustomName(sheetVideoId, name)
+              .then(() =>
+                useUiStore
+                  .getState()
+                  .showToast(name == null ? strings.renameClearedToast : strings.renameDoneToast),
+              )
+              .catch(() => useUiStore.getState().showToast(strings.bulkFailedToast));
           }
         }}
         onDelete={() => {

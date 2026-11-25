@@ -56,7 +56,13 @@ export default function DuplicatesScreen() {
         style: 'destructive',
         onPress: () => {
           void deleteVideosFromDevice(ids).then((outcome) => {
-            showToast(outcome === 'ok' ? strings.deleteDoneToast : strings.deleteDeniedToast);
+            showToast(
+              outcome === 'ok'
+                ? strings.deleteDoneToast
+                : outcome === 'denied'
+                  ? strings.deleteDeniedToast
+                  : strings.deleteFailedToast,
+            );
             if (outcome === 'ok') {
               const gone = new Set(ids);
               setGroups(
