@@ -1,11 +1,6 @@
 import { create } from 'zustand';
 import { openDatabase } from '../data/db';
-import {
-  SETTINGS_KEYS,
-  deleteSetting,
-  getSetting,
-  setSetting,
-} from '../data/settingsRepo';
+import { SETTINGS_KEYS, deleteSetting, getSetting, setSetting } from '../data/settingsRepo';
 import {
   DEFAULT_SPEED_OPTIONS,
   isDefaultSpeedOption,
@@ -181,6 +176,8 @@ type SettingsState = {
    *  cooldown). L-08: now PERSISTED — swiping the app away from recents
    *  must not reset the cooldown (hydrate restores a live deadline). */
   appLockFails: number;
+  /** Escalation step of the app-lock lockout (persisted). */
+  appLockLevel: number;
   appLockLockUntil: number;
 
   // v2.2 — daily deletion
@@ -210,6 +207,7 @@ type SettingsState = {
   /** v4.2 — session-only hidden-password lockout (super security): wrong
    * attempts + the cooldown deadline. Never persisted. */
   hiddenPwFails: number;
+  hiddenPwLevel: number;
   hiddenPwLockUntil: number;
 
   hydrate: () => Promise<void>;
@@ -313,12 +311,13 @@ function parseSpeed(raw: string | null): DefaultSpeed {
 /** L-08 — persists the shared wrong-attempt counter (fire-and-forget: the
  *  lockout UI never awaits a DB write; a lost write only softens ONE
  *  cooldown on the next boot, it can never lock anyone out). */
-function persistAppLockFailures(fails: number, lockUntil: number): void {
+function persistAppLockFailures(fails: number, lockUntil: number, level = 0): void {
   void (async () => {
     try {
       const db = await openDatabase();
       await setSetting(db, SETTINGS_KEYS.appLockFails, String(fails));
       await setSetting(db, SETTINGS_KEYS.appLockLockUntil, String(lockUntil));
+      await setSetting(db, SETTINGS_KEYS.appLockLevel, String(level));
     } catch {
       // Diagnostics must never break the lockout flow.
     }
@@ -358,8 +357,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   appLockPatternSalt: null,
   appLockPatternHash: null,
   appLockFails: 0,
+  appLockLevel: 0,
   appLockLockUntil: 0,
-
 
   edgeGesturesEnabled: true,
 
@@ -375,6 +374,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   searchHashtagsEnabled: true, // v6.5 — the idle hashtag row ON by default
   searchHistory: [], // v6.5 — persisted, capped at 8
   hiddenPwFails: 0,
+  hiddenPwLevel: 0,
   hiddenPwLockUntil: 0,
 
   hydrate: async () => {
@@ -510,7 +510,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockEnabled &&
       ((appLockMethod === 'pin' && (!(appPinSaltRaw ?? '') || !(appPinHashRaw ?? ''))) ||
         (appLockMethod === 'password' && (!(appPwSaltRaw ?? '') || !(appPwHashRaw ?? ''))) ||
-        (appLockMethod === 'pattern' && (!(appPatternSaltRaw ?? '') || !(appPatternHashRaw ?? ''))));
+        (appLockMethod === 'pattern' &&
+          (!(appPatternSaltRaw ?? '') || !(appPatternHashRaw ?? ''))));
     if (secretRowMissing) {
       appendErrorLog({
         message: `[appLock] hydrate: ${appLockMethod} secret row missing on an enabled lock — failing open (lock disabled)`,
@@ -528,6 +529,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const appLockLockUntil =
       Number.isFinite(storedLockUntil) && storedLockUntil > Date.now() ? storedLockUntil : 0;
     const appLockFails = appLockLockUntil > 0 ? Math.max(0, Number(appLockFailsRaw) || 0) : 0;
+    // The escalation step survives a restart (a success is the only reset).
+    const appLockLevel = Math.max(
+      0,
+      Math.floor(Number(await getSetting(db, SETTINGS_KEYS.appLockLevel)) || 0),
+    );
 
     set({
       hydrated: true,
@@ -554,6 +560,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockPatternSalt: appPatternSaltRaw || null,
       appLockPatternHash: appPatternHashRaw || null,
       appLockFails,
+      appLockLevel,
       appLockLockUntil,
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
@@ -691,10 +698,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (!clean) {
       return;
     }
-    const next = [clean, ...get().searchHistory.filter((q) => normalizeSearchText(q) !== normalizeSearchText(clean))].slice(
-      0,
-      SEARCH_HISTORY_LIMIT,
-    );
+    const next = [
+      clean,
+      ...get().searchHistory.filter((q) => normalizeSearchText(q) !== normalizeSearchText(clean)),
+    ].slice(0, SEARCH_HISTORY_LIMIT);
     set({ searchHistory: next });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.searchHistory, JSON.stringify(next));
@@ -800,14 +807,19 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const current: PwLockoutState = {
       fails: get().hiddenPwFails,
       lockedUntil: get().hiddenPwLockUntil,
+      level: get().hiddenPwLevel,
     };
     const next = nextPwLockoutState(current, Date.now(), false);
-    set({ hiddenPwFails: next.fails, hiddenPwLockUntil: next.lockedUntil });
+    set({
+      hiddenPwFails: next.fails,
+      hiddenPwLockUntil: next.lockedUntil,
+      hiddenPwLevel: next.level ?? 0,
+    });
     return next;
   },
 
   resetHiddenPwFailures: () => {
-    set({ hiddenPwFails: 0, hiddenPwLockUntil: 0 });
+    set({ hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
   },
 
   // v6.0 — app-lock PIN lifecycle (4 digits, salted hash, separate from the
@@ -824,7 +836,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       return false; // the app-lock PIN is EXACTLY 4 digits
     }
     const { salt, hash } = await hashAppPinAsync(trimmed);
-    set({ appLockPinSalt: salt, appLockPinHash: hash, appLockFails: 0, appLockLockUntil: 0 });
+    set({
+      appLockPinSalt: salt,
+      appLockPinHash: hash,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+      appLockLevel: 0,
+    });
     persistAppLockFailures(0, 0); // L-08 — the reset rides the write too
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.appLockPinSalt, salt);
@@ -833,7 +851,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
 
   clearAppLockPin: async () => {
-    set({ appLockPinSalt: null, appLockPinHash: null, appLockFails: 0, appLockLockUntil: 0 });
+    set({
+      appLockPinSalt: null,
+      appLockPinHash: null,
+      appLockFails: 0,
+      appLockLockUntil: 0,
+      appLockLevel: 0,
+    });
     const db = await openDatabase();
     await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
     await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
@@ -862,13 +886,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   enableAppLock: async (method, biometricAlso) => {
     // The companion is only ever recorded when the combo is legal
     // (domain/lockMethods owns the rule; a stale enrollment fails closed).
-    const allowed =
-      biometricAlso && method !== 'biometric' ? await isBiometricAvailable() : false;
+    const allowed = biometricAlso && method !== 'biometric' ? await isBiometricAvailable() : false;
     set({
       appLockEnabled: true,
       appLockMethod: method,
       appLockBiometricAlso: allowed,
       appLockFails: 0,
+      appLockLevel: 0,
       appLockLockUntil: 0,
     });
     const db = await openDatabase();
@@ -894,6 +918,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockPatternSalt: null,
       appLockPatternHash: null,
       appLockFails: 0,
+      appLockLevel: 0,
       appLockLockUntil: 0,
     });
     const db = await openDatabase();
@@ -971,6 +996,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockPasswordSalt: salt,
       appLockPasswordHash: hash,
       appLockFails: 0,
+      appLockLevel: 0,
       appLockLockUntil: 0,
     });
     persistAppLockFailures(0, 0); // L-08 — the reset rides the write too
@@ -1011,6 +1037,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockPatternSalt: salt,
       appLockPatternHash: hash,
       appLockFails: 0,
+      appLockLevel: 0,
       appLockLockUntil: 0,
     });
     persistAppLockFailures(0, 0); // L-08 — the reset rides the write too
@@ -1065,16 +1092,21 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const current: PwLockoutState = {
       fails: get().appLockFails,
       lockedUntil: get().appLockLockUntil,
+      level: get().appLockLevel,
     };
     const next = nextPwLockoutState(current, Date.now(), false);
-    set({ appLockFails: next.fails, appLockLockUntil: next.lockedUntil });
+    set({
+      appLockFails: next.fails,
+      appLockLockUntil: next.lockedUntil,
+      appLockLevel: next.level ?? 0,
+    });
     // L-08 — a force-close must NOT bypass the cooldown.
-    persistAppLockFailures(next.fails, next.lockedUntil);
+    persistAppLockFailures(next.fails, next.lockedUntil, next.level ?? 0);
     return next;
   },
 
   resetAppLockFailures: () => {
-    set({ appLockFails: 0, appLockLockUntil: 0 });
+    set({ appLockFails: 0, appLockLockUntil: 0, appLockLevel: 0 });
     // L-08 — keep the persisted rows in sync (a success clears them).
     persistAppLockFailures(0, 0);
   },

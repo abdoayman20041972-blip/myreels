@@ -139,7 +139,7 @@ describe('password lockout (super security)', () => {
     let s: PwLockoutState = { fails: 0, lockedUntil: 0 };
     for (let i = 1; i < PW_MAX_ATTEMPTS; i += 1) {
       s = nextPwLockoutState(s, t0, false);
-      expect(s).toEqual({ fails: i, lockedUntil: 0 });
+      expect(s).toEqual({ fails: i, lockedUntil: 0, level: 0 });
     }
     s = nextPwLockoutState(s, t0, false); // the 5th miss
     expect(s.fails).toBe(0); // counter armed for the NEXT run
@@ -148,7 +148,7 @@ describe('password lockout (super security)', () => {
 
   it('a success clears everything', () => {
     const s = nextPwLockoutState({ fails: 4, lockedUntil: 0 }, t0, true);
-    expect(s).toEqual({ fails: 0, lockedUntil: 0 });
+    expect(s).toEqual({ fails: 0, lockedUntil: 0, level: 0 });
   });
 
   it('remaining helper reports the lock across time', () => {
@@ -185,5 +185,36 @@ describe('encryptBytes / decryptBytes (real @noble/ciphers)', () => {
   it('rejects non-vault payloads', async () => {
     await expect(decryptBytes(new Uint8Array(64).fill(1))).rejects.toThrow();
     await expect(decryptBytes(new Uint8Array(0))).rejects.toThrow();
+  });
+});
+
+describe('escalating lockout', () => {
+  it('escalates 30s, 2m, 10m, 30m, 1h and caps', () => {
+    let st: PwLockoutState = { fails: 0, lockedUntil: 0, level: 0 };
+    const seen: number[] = [];
+    let t = 1_000_000;
+    for (let run = 0; run < 7; run += 1) {
+      for (let i = 0; i < PW_MAX_ATTEMPTS; i += 1) {
+        st = nextPwLockoutState(st, t, false);
+      }
+      seen.push(st.lockedUntil - t);
+      t = st.lockedUntil + 1;
+    }
+    expect(seen).toEqual([30_000, 120_000, 600_000, 1_800_000, 3_600_000, 3_600_000, 3_600_000]);
+  });
+
+  it('a success resets the ladder', () => {
+    let st: PwLockoutState = { fails: 0, lockedUntil: 0, level: 3 };
+    st = nextPwLockoutState(st, 5, true);
+    expect(st).toEqual({ fails: 0, lockedUntil: 0, level: 0 });
+  });
+
+  it('a forward wall-clock jump cannot skip the cooldown in-process', () => {
+    let st: PwLockoutState = { fails: 0, lockedUntil: 0, level: 0 };
+    const now = Date.now();
+    for (let i = 0; i < PW_MAX_ATTEMPTS; i += 1) {
+      st = nextPwLockoutState(st, now, false);
+    }
+    expect(pwLockRemainingMs(st.lockedUntil, now + 3_600_000)).toBeGreaterThan(25_000);
   });
 });

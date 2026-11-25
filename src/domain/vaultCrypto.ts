@@ -106,8 +106,7 @@ export function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
-const B64_ALPHABET =
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /** Chunked base64 (RFC 4648, padded) — fast enough for multi-MB payloads. */
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -156,36 +155,74 @@ export function shouldEncryptAtRest(sizeBytes: number): boolean {
 
 /** Consecutive wrong attempts before the cooldown engages. */
 export const PW_MAX_ATTEMPTS = 5;
-/** Cooldown length once the limit is hit. */
+/** Cooldown length of the FIRST lockout. */
 export const PW_LOCKOUT_MS = 30_000;
+/** Escalating cooldown ladder: each further run of wrong tries (after a
+ *  lockout, without a success in between) locks for the next, longer step.
+ *  The last step repeats. A correct answer resets the ladder. */
+export const PW_LOCKOUT_LADDER_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
+
+/** Cooldown for a given escalation level (0 = first lockout). */
+export function lockoutDurationMs(level: number): number {
+  const i = Math.min(Math.max(0, Math.floor(level) || 0), PW_LOCKOUT_LADDER_MS.length - 1);
+  return PW_LOCKOUT_LADDER_MS[i];
+}
 
 export type PwLockoutState = {
   /** Wrong attempts in the current run (0..PW_MAX_ATTEMPTS). */
   fails: number;
   /** Epoch-ms until which submits are refused (0 = not locked). */
   lockedUntil: number;
+  /** How many lockouts happened since the last success (escalation step). */
+  level?: number;
 };
 
+// Monotonic guard: the wall clock can be moved by the user to skip a
+// cooldown. Within one process we also remember a monotonic deadline
+// (performance.now never follows the wall clock) keyed by the lockedUntil it
+// belongs to. Across a reboot only the wall deadline survives (no native
+// monotonic source is reachable from JS).
+const monoDeadlines = new Map<number, { until: number; duration: number }>();
+
+function monoNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
 /** The next state after an attempt: wrong bumps the counter (locking at the
- * cap and resetting the counter for the next run); right clears everything. */
+ * cap, resetting the counter and escalating the level); right clears all. */
 export function nextPwLockoutState(
   state: PwLockoutState,
   now: number,
   correct: boolean,
 ): PwLockoutState {
   if (correct) {
-    return { fails: 0, lockedUntil: 0 };
+    monoDeadlines.clear();
+    return { fails: 0, lockedUntil: 0, level: 0 };
   }
+  const level = state.level ?? 0;
   const fails = state.fails + 1;
   if (fails >= PW_MAX_ATTEMPTS) {
-    return { fails: 0, lockedUntil: now + PW_LOCKOUT_MS };
+    const duration = lockoutDurationMs(level);
+    const lockedUntil = now + duration;
+    monoDeadlines.set(lockedUntil, { until: monoNow() + duration, duration });
+    return { fails: 0, lockedUntil, level: level + 1 };
   }
-  return { fails, lockedUntil: 0 };
+  return { fails, lockedUntil: 0, level };
 }
 
 /** Milliseconds still to wait (0 = free to try again). */
 export function pwLockRemainingMs(lockedUntil: number, now: number): number {
-  return Math.max(0, lockedUntil - now);
+  const wall = Math.max(0, lockedUntil - now);
+  const mono = monoDeadlines.get(lockedUntil);
+  if (!mono) {
+    return wall;
+  }
+  // A forward clock change cannot shorten the wait; a backward one cannot
+  // stretch it beyond the cooldown itself.
+  const monoRemaining = Math.max(0, mono.until - monoNow());
+  return Math.min(mono.duration, Math.max(wall, monoRemaining));
 }
 
 /** v6.0 — remaining lockout ms measured from NOW. A thin convenience for UI
@@ -194,4 +231,3 @@ export function pwLockRemainingMs(lockedUntil: number, now: number): number {
 export function pwLockRemainingFromNow(lockedUntil: number): number {
   return pwLockRemainingMs(lockedUntil, Date.now());
 }
-

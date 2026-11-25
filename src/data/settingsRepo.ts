@@ -48,6 +48,7 @@ export const SETTINGS_KEYS = {
   // L-08 — the SHARED wrong-attempt counter is persisted: force-closing the
   // app from recents must not reset the 5-tries → 30s cooldown.
   appLockFails: 'app_lock_fails',
+  appLockLevel: 'app_lock_level',
   appLockLockUntil: 'app_lock_lock_until',
   // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
   // and app-wide font family (cairo/tajawal/almarai/readex).
