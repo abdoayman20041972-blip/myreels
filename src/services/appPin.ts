@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
 import { constantTimeEqual, runKdf } from './hiddenFolder';
 
 /**
@@ -27,11 +28,60 @@ import { constantTimeEqual, runKdf } from './hiddenFolder';
  */
 
 const APP_PIN_HASH_PREFIX = 'pin1$';
+/**
+ * pin2$ — the same salted SHA-256, additionally bound to a random 256-bit
+ * PEPPER that lives in expo-secure-store (Android Keystore-backed), never in
+ * the SQLite DB. A stolen DB/backup alone can no longer be brute-forced
+ * offline (10k PINs fall in seconds without the pepper). pin1$ rows verify
+ * as before and migrate to pin2$ on the next successful unlock. If the
+ * Keystore is unreachable the hash silently falls back to pin1$ so the lock
+ * can never become unusable because of it.
+ *
+ * Format: `pin2$<saltHex>$<sha256Hex>`, sha256 = SHA-256("<pepper>:<salt>:<pin>").
+ */
+const APP_PIN2_HASH_PREFIX = 'pin2$';
+const PEPPER_ALIAS = 'myreels_applock_pepper_v1';
+
+let pepperPromise: Promise<string | null> | null = null;
+
+async function loadOrCreatePepper(): Promise<string | null> {
+  try {
+    const stored = await SecureStore.getItemAsync(PEPPER_ALIAS);
+    if (stored && /^[0-9a-f]{64}$/.test(stored)) {
+      return stored;
+    }
+    const fresh = toHex(await Crypto.getRandomBytesAsync(32));
+    await SecureStore.setItemAsync(PEPPER_ALIAS, fresh);
+    // Trust it only if it really persisted (read-back), else fall back.
+    const check = await SecureStore.getItemAsync(PEPPER_ALIAS);
+    return check === fresh ? fresh : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Keystore-held pepper (cached once found), or null when unavailable. */
+function getPepper(): Promise<string | null> {
+  if (!pepperPromise) {
+    pepperPromise = loadOrCreatePepper().then((p) => {
+      if (p === null) {
+        pepperPromise = null; // retry next time; never cache a failure
+      }
+      return p;
+    });
+  }
+  return pepperPromise;
+}
+
+/** Test hook: forget the cached pepper. */
+export function resetPepperCacheForTests(): void {
+  pepperPromise = null;
+}
 
 /** Random 16-byte hex salt (same generator as the password flows). */
 async function newPinSalt(): Promise<string> {
   const bytes = await Crypto.getRandomBytesAsync(16);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return toHex(bytes);
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -43,11 +93,23 @@ export function isPin1Row(hash: string): boolean {
   return hash.startsWith(APP_PIN_HASH_PREFIX);
 }
 
-/** Hashes a 4-digit PIN into a pin1$ row. */
-export async function hashAppPinAsync(
-  pin: string,
-): Promise<{ salt: string; hash: string }> {
+/** Is this row a Keystore-pepper-bound pin2$ row? */
+export function isPin2Row(hash: string): boolean {
+  return hash.startsWith(APP_PIN2_HASH_PREFIX);
+}
+
+/** Hashes a 4-digit PIN: pin2$ (pepper-bound) when the Keystore answers,
+ *  else the pin1$ fallback. */
+export async function hashAppPinAsync(pin: string): Promise<{ salt: string; hash: string }> {
   const salt = await newPinSalt();
+  const pepper = await getPepper();
+  if (pepper) {
+    const digest = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      `${pepper}:${salt}:${pin}`,
+    );
+    return { salt, hash: `${APP_PIN2_HASH_PREFIX}${salt}$${digest}` };
+  }
   const digest = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
     `${salt}:${pin}`,
@@ -72,6 +134,18 @@ export async function verifyAppPinAsync(
   salt: string,
   hash: string,
 ): Promise<VerifyAppPinResult> {
+  if (isPin2Row(hash)) {
+    const parts = hash.split('$');
+    const pepper = parts.length === 3 ? await getPepper() : null;
+    if (!pepper) {
+      return { ok: false };
+    }
+    const digest = await Crypto.digestStringAsync(
+      Crypto.CryptoDigestAlgorithm.SHA256,
+      `${pepper}:${parts[1]}:${pin}`,
+    );
+    return { ok: constantTimeEqual(`${APP_PIN2_HASH_PREFIX}${parts[1]}$${digest}`, hash) };
+  }
   if (isPin1Row(hash)) {
     const parts = hash.split('$');
     if (parts.length !== 3) {
@@ -81,7 +155,12 @@ export async function verifyAppPinAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,
       `${parts[1]}:${pin}`,
     );
-    return { ok: constantTimeEqual(`${APP_PIN_HASH_PREFIX}${parts[1]}$${digest}`, hash) };
+    if (!constantTimeEqual(`${APP_PIN_HASH_PREFIX}${parts[1]}$${digest}`, hash)) {
+      return { ok: false };
+    }
+    // Migrate to the Keystore-bound pin2$ row when the Keystore is there.
+    const upgraded = await hashAppPinAsync(pin);
+    return isPin2Row(upgraded.hash) ? { ok: true, upgrade: upgraded } : { ok: true };
   }
   // ── legacy: v2$ PBKDF2 («v2$<iterations>$<salt>$<hash>») ──
   if (hash.startsWith('v2$')) {

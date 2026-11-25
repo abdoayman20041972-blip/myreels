@@ -65,3 +65,52 @@ describe('legacy plain-SHA rows upgrade to pin1$ (v6.5)', () => {
     expect(bad).toEqual({ ok: false });
   });
 });
+
+describe('pin2$ Keystore-pepper rows', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const SecureStore = require('expo-secure-store');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { isPin2Row, resetPepperCacheForTests } = require('../services/appPin');
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    resetPepperCacheForTests();
+    SecureStore.getItemAsync.mockImplementation(async (k: string) => store.get(k) ?? null);
+    SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
+      store.set(k, v);
+    });
+  });
+
+  afterEach(() => {
+    SecureStore.getItemAsync.mockImplementation(async () => null);
+    SecureStore.setItemAsync.mockImplementation(async () => undefined);
+    resetPepperCacheForTests();
+  });
+
+  it('hashes into pin2$ bound to the pepper, which is not in the row', async () => {
+    const { salt, hash } = await hashAppPinAsync('1234');
+    expect(isPin2Row(hash)).toBe(true);
+    const pepper = [...store.values()][0];
+    expect(pepper).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).toBe(`pin2$${salt}$sha(${pepper}:${salt}:1234)`);
+    expect(await verifyAppPinAsync('1234', salt, hash)).toEqual({ ok: true });
+    expect(await verifyAppPinAsync('1235', salt, hash)).toEqual({ ok: false });
+  });
+
+  it('a pin1$ row verifies and migrates to pin2$', async () => {
+    const row = 'pin1$aa$sha(aa:4321)';
+    const r = await verifyAppPinAsync('4321', 'aa', row);
+    expect(r.ok).toBe(true);
+    expect(isPin2Row(r.upgrade!.hash)).toBe(true);
+    expect((await verifyAppPinAsync('0000', 'aa', row)).ok).toBe(false);
+  });
+
+  it('without the pepper a pin2$ row cannot verify (a stolen DB is useless)', async () => {
+    const { salt, hash } = await hashAppPinAsync('1234');
+    store.clear();
+    resetPepperCacheForTests();
+    SecureStore.getItemAsync.mockImplementation(async () => null);
+    expect((await verifyAppPinAsync('1234', salt, hash)).ok).toBe(false);
+  });
+});
