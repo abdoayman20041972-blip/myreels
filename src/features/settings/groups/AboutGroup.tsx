@@ -14,10 +14,10 @@ import { brandGradient, colors, fonts, fontSizes, radius, softShadow, spacing, t
  * error-log row are gone (the log is sent from the settings tab alone).
  */
 export function AboutGroup(): React.JSX.Element {
-  // The pinned fallbacks mirror the shipped app.json (7.0.0 / versionCode 31)
-  // for the pathological case where Constants is unavailable.
-  const version = Constants.expoConfig?.version ?? '7.0.0';
-  const build = Constants.expoConfig?.android?.versionCode ?? 31;
+  // The pinned fallbacks mirror the shipped app.json for the pathological
+  // case where Constants is unavailable.
+  const version = Constants.expoConfig?.version ?? '7.1.9';
+  const build = Constants.expoConfig?.android?.versionCode ?? 61;
 
   return (
     <>

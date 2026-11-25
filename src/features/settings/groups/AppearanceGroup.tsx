@@ -69,7 +69,6 @@ const ICON_PREVIEW_NAMES = ['play-circle', 'heart', 'search', 'lock-closed'] as 
 
 export function AppearanceGroup(): React.JSX.Element {
   const accentColor = useSettingsStore((s) => s.accentColor);
-  const showActionLabels = useSettingsStore((s) => s.showActionLabels);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const progressThickness = useSettingsStore((s) => s.progressThickness);
@@ -79,7 +78,6 @@ export function AppearanceGroup(): React.JSX.Element {
   const fontFamily = useSettingsStore((s) => s.fontFamily);
 
   const setAccentColor = useSettingsStore((s) => s.setAccentColor);
-  const setShowActionLabels = useSettingsStore((s) => s.setShowActionLabels);
   const setShowFolderChip = useSettingsStore((s) => s.setShowFolderChip);
   const setShowFilename = useSettingsStore((s) => s.setShowFilename);
   const setProgressThickness = useSettingsStore((s) => s.setProgressThickness);
@@ -203,14 +201,6 @@ export function AppearanceGroup(): React.JSX.Element {
 
       {/* ── عناصر الواجهة ───────────────────────────────────────────────── */}
       <SubHeader label={strings.appearanceFeedSection} />
-      <SettingRow
-        icon="text"
-        tint={tints.violet}
-        label={strings.showActionLabels}
-        variant="switch"
-        value={showActionLabels}
-        onValueChange={(next) => void setShowActionLabels(next)}
-      />
       <SettingRow
         icon="folder-outline"
         tint={tints.blue}

@@ -26,10 +26,11 @@ const MAX_COMMENT_LENGTH = 2000;
 /** v7.0.11 — a blur within this window of the focus, with no user action, is
  *  not the user closing the keyboard: it is the field being knocked out. */
 const KNOCKOUT_MS = 900;
-/** v7.0.11 — the line of timestamped events shown inside the sheet in THIS
- *  build only, so one screenshot says what really happens on the phone
- *  (focus / keyboard show / blur / hide / app state / window size). */
-const KEYBOARD_DEBUG = true;
+/** v7.0.11 — the line of timestamped events shown inside the sheet for
+ *  keyboard debugging (focus / keyboard show / blur / hide / app state /
+ *  window size). Off in release builds; flip to true only while chasing a
+ *  keyboard bug on a real phone. */
+const KEYBOARD_DEBUG = false;
 /** v6.8.2 — the counter appears only NEAR the cap, not for every keystroke. */
 const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
 
