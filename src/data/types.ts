@@ -53,6 +53,8 @@ export type VideoRow = {
   /** v6.1: the user's in-app display-name override (rename). NULL = show the
    *  file's filename. The file itself is never touched. DB v6. */
   custom_name: string | null;
+  /** v8: file size in bytes; null = not measured yet. */
+  size_bytes?: number | null;
 };
 
 export type CommentRow = {

@@ -3,17 +3,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
+import { sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
+import { openDatabase } from '@/data/db';
+import { getWatchTotals } from '@/data/videosRepo';
+import { ensureVideoSizes } from '@/services/videoSizes';
 import { FolderCover } from '@/features/folders/FolderCover';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import {
-  nextSortMode,
   partitionAppOnly,
   prioritizeSelectionIds,
-  sortVideos,
-  type SortMode,
 } from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
@@ -57,12 +60,6 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  */
 type Filter = 'all' | 'unseen' | 'liked';
 
-const SORT_LABELS: Record<SortMode, string> = {
-  newest: strings.sortNewest,
-  oldest: strings.sortOldest,
-  name: strings.sortName,
-  duration: strings.sortDuration,
-};
 
 export default function FolderDetailScreen() {
   const router = useRouter();
@@ -75,7 +72,33 @@ export default function FolderDetailScreen() {
   const folders = useLibraryStore((s) => s.folders);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const [filter, setFilter] = useState<Filter>('all');
-  const [sort, setSort] = useState<SortMode>('newest');
+  const [sort, setSort] = useState<FolderSortMode>('newest');
+  const [sortSheet, setSortSheet] = useState(false);
+  const [watchTotals, setWatchTotals] = useState<ReadonlyMap<string, number>>(new Map());
+  // A fresh seed on every open: «عشوائي» reshuffles each time the folder opens.
+  const [shuffleSeed] = useState(() => Math.floor(Math.random() * 2 ** 31));
+  useEffect(() => {
+    let alive = true;
+    void loadFolderSort(folderId).then((m) => {
+      if (alive) {
+        setSort(m);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [folderId]);
+  useEffect(() => {
+    if (sort === 'largest' || sort === 'smallest') {
+      void ensureVideoSizes();
+    }
+    if (sort === 'mostPlayed') {
+      void openDatabase()
+        .then((db) => getWatchTotals(db))
+        .then((m) => setWatchTotals(m))
+        .catch(() => {});
+    }
+  }, [sort]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   // v6.5 — «مجلد جديد» from the current selection (straight to name+icon).
@@ -107,8 +130,11 @@ export default function FolderDetailScreen() {
     } else if (filter === 'liked') {
       filtered = list.filter((v) => v.liked === 1);
     }
-    return { folderVideos: sortVideos(filtered, sort), counts: { total, unseen } };
-  }, [videos, folderId, filter, sort]);
+    return {
+      folderVideos: sortFolderVideos(filtered, sort, { watchTotals, seed: shuffleSeed }),
+      counts: { total, unseen },
+    };
+  }, [videos, folderId, filter, sort, watchTotals, shuffleSeed]);
 
   const title = folder?.display_name ?? strings.unsorted;
 
@@ -484,7 +510,7 @@ export default function FolderDetailScreen() {
           {/* Phase 5 — sort chip: one tap cycles to the next mode. */}
           <Pressable
             style={[styles.filterChip, styles.sortChip]}
-            onPress={() => setSort((mode) => nextSortMode(mode))}
+            onPress={() => setSortSheet(true)}
             accessibilityRole="button"
             accessibilityLabel={strings.a11ySortButton}
           >
@@ -516,6 +542,17 @@ export default function FolderDetailScreen() {
           separateAppOnly
         />
       )}
+
+      <SortSheet
+        visible={sortSheet}
+        current={sort}
+        onSelect={(mode) => {
+          setSort(mode);
+          setSortSheet(false);
+          void saveFolderSort(folderId, mode);
+        }}
+        onClose={() => setSortSheet(false)}
+      />
 
       {/* v2.5 — bottom bulk-action bar (only while selecting). */}
       {selection.active && selection.count > 0 && !bulkBusy ? (

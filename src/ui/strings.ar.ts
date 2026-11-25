@@ -145,7 +145,13 @@ export const strings = {
   sortNewest: 'الأحدث',
   sortOldest: 'الأقدم',
   sortName: 'الاسم',
-  sortDuration: 'الأطول',
+  sortDuration: 'الأطول مدة',
+  sortShortest: 'الأقصر مدة',
+  sortLargest: 'الأكبر حجمًا',
+  sortSmallest: 'الأصغر حجمًا',
+  sortMostPlayed: 'الأكثر تشغيلًا',
+  sortRandom: 'عشوائي',
+  sortSheetTitle: 'ترتيب الفيديوهات',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
   // Playback gestures (Phase 6)

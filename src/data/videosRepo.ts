@@ -32,6 +32,7 @@ function mapVideoRow(row: unknown): VideoRow {
     playback_rate_custom: Number(r.playback_rate_custom) === 1 ? 1 : 0,
     category: r.category == null ? null : String(r.category),
     custom_name: r.custom_name == null ? null : String(r.custom_name),
+    size_bytes: r.size_bytes == null ? null : Number(r.size_bytes),
   };
 }
 
@@ -429,4 +430,24 @@ export async function pruneOrphanWatchEvents(db: SQLiteDatabase): Promise<void> 
   await db.runAsync(
     `DELETE FROM watch_events WHERE video_id NOT IN (SELECT id FROM videos)`,
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* v8 — file sizes + watch totals (advanced sort, space analyzer) */
+/* ------------------------------------------------------------------ */
+
+export async function setVideoSize(db: SQLiteDatabase, id: string, sizeBytes: number): Promise<void> {
+  await db.runAsync(`UPDATE videos SET size_bytes = ? WHERE id = ?`, [sizeBytes, id]);
+}
+
+/** Total recorded watch time per video (ms), from the append-only events. */
+export async function getWatchTotals(db: SQLiteDatabase): Promise<Map<string, number>> {
+  const rows = await db.getAllAsync<{ video_id: string; total_ms: number }>(
+    `SELECT video_id, SUM(watched_ms) AS total_ms FROM watch_events GROUP BY video_id`,
+  );
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    out.set(String(r.video_id), Number(r.total_ms));
+  }
+  return out;
 }

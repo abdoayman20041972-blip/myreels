@@ -125,6 +125,8 @@ type LibraryState = {
   /** v2.2: files were deleted from the DEVICE — soft-miss the rows so the
    *  feeds/folders stop showing them while likes/comments survive. */
   markVideosMissing: (videoIds: string[]) => void;
+  /** v8: record measured file sizes (bytes) for the size sort / analyzer. */
+  applyVideoSizes: (sizes: ReadonlyMap<string, number>) => void;
 
   bumpCommentCount: (videoId: string, delta: number) => void;
 };
@@ -878,6 +880,20 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     await videosRepo.backfillDuration(db, videoId, durationMs);
     const next = cloneMap(get().videos);
     next.set(videoId, { ...current, duration_ms: durationMs });
+    set({ videos: next });
+  },
+
+  applyVideoSizes: (sizes) => {
+    if (sizes.size === 0) {
+      return;
+    }
+    const next = cloneMap(get().videos);
+    for (const [id, bytes] of sizes) {
+      const v = next.get(id);
+      if (v) {
+        next.set(id, { ...v, size_bytes: bytes });
+      }
+    }
     set({ videos: next });
   },
 
