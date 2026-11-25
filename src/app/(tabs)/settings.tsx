@@ -8,10 +8,12 @@ import { SettingsSection } from '@/features/settings/SettingsSection';
 import { ColorSwatches } from '@/features/settings/ColorSwatches';
 import { useSettingsStore } from '@/state/settingsStore';
 import { SettingRow } from '@/features/settings/SettingRow';
+import { Paths } from 'expo-file-system';
+import { usedFraction } from '@/domain/storageUsage';
 import { useUiStore } from '@/state/uiStore';
 import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
-import type { IconName } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import {
   brandGradient,
@@ -48,6 +50,13 @@ export default function SettingsTab() {
   // effect flashed «1.0.0» for one frame before Constants resolved.
   const accentColor = useSettingsStore((s) => s.accentColor);
   const setAccentColor = useSettingsStore((s) => s.setAccentColor);
+  const [storageUsed] = useState(() => {
+    try {
+      return usedFraction(Paths.totalDiskSpace, Paths.availableDiskSpace);
+    } catch {
+      return null;
+    }
+  });
   const [aboutVersion] = useState(() => Constants.expoConfig?.version ?? '1.0.0');
 
   return (
@@ -87,6 +96,16 @@ export default function SettingsTab() {
         <View style={styles.protectedChip}>
           <Text style={styles.protectedChipText}>{strings.vaultProtectedTitle}</Text>
         </View>
+        {storageUsed != null ? (
+          <View style={styles.storageWrap}>
+            <Text style={styles.versionChipText}>
+              {strings.storageUsedLabel} {Math.round(storageUsed * 100)}%
+            </Text>
+            <View style={styles.storageTrack}>
+              <View style={[styles.storageFill, { width: `${Math.round(storageUsed * 100)}%`, backgroundColor: colors.accent }]} />
+            </View>
+          </View>
+        ) : null}
         <View style={styles.versionChip} testID="hero-version-chip">
           <Text style={styles.versionChipText}>
             {strings.versionLabel} {aboutVersion}
@@ -227,10 +246,11 @@ function Tile({
     >
       {/* v6.5 — the shared IconChip follows the «شكل خلفيات الأيقونات»
           appearance setting. */}
-      <IconChip name={icon} size={23} side={44} tint={tint} />
+      <IconChip name={icon} size={20} side={40} tint={tint} />
       <Text style={styles.tileLabel} numberOfLines={1}>
         {label}
       </Text>
+      <Icon name="chevron-back" size={18} color={colors.textSecondary} />
     </Pressable>
   );
 }
@@ -279,6 +299,19 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     textAlign: 'center',
   },
+  storageWrap: {
+    marginHorizontal: spacing.xl,
+    marginBottom: 10,
+    gap: 6,
+    direction: 'ltr',
+  },
+  storageTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: overlay.ringSoft,
+    overflow: 'hidden',
+  },
+  storageFill: { height: '100%', borderRadius: 999 },
   protectedChip: {
     alignSelf: 'center',
     backgroundColor: colors.accent,
@@ -332,28 +365,29 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     marginBottom: spacing.sm,
   },
+  /** Design phase 4 — one white rounded group; rows = icon square + title + arrow. */
   grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
+    marginHorizontal: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    overflow: 'hidden',
+    ...softShadow,
   },
   tile: {
-    width: '47%',
-    flexGrow: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radius.tile,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    gap: spacing.sm,
-    ...softShadow,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 60,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   tilePressed: {
     backgroundColor: colors.elevated,
-    transform: [{ scale: 0.98 }],
   },
   tileLabel: {
+    flex: 1,
     color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,

@@ -464,7 +464,7 @@ export function PrivacyGroup(): React.JSX.Element {
             icon="close-circle-outline"
             tint={tints.red}
             label={strings.lockDisable}
-            variant="danger"
+            variant="action"
             onPress={requestDisable}
             last
           />
