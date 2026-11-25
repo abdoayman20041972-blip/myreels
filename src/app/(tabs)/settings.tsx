@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
+import { ColorSwatches } from '@/features/settings/ColorSwatches';
+import { useSettingsStore } from '@/state/settingsStore';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { useUiStore } from '@/state/uiStore';
 import { shareErrorLog } from '@/ui/errorLog';
@@ -44,6 +46,8 @@ export default function SettingsTab() {
   const showToast = useUiStore((s) => s.showToast);
   // v5.6 — read the version eagerly in the state initializer: the old
   // effect flashed «1.0.0» for one frame before Constants resolved.
+  const accentColor = useSettingsStore((s) => s.accentColor);
+  const setAccentColor = useSettingsStore((s) => s.setAccentColor);
   const [aboutVersion] = useState(() => Constants.expoConfig?.version ?? '1.0.0');
 
   return (
@@ -80,11 +84,20 @@ export default function SettingsTab() {
           />
           <Text style={styles.heroTitle}>{strings.appName}</Text>
         </View>
+        <View style={styles.protectedChip}>
+          <Text style={styles.protectedChipText}>{strings.vaultProtectedTitle}</Text>
+        </View>
         <View style={styles.versionChip} testID="hero-version-chip">
           <Text style={styles.versionChipText}>
             {strings.versionLabel} {aboutVersion}
           </Text>
         </View>
+      </View>
+
+      {/* Design phase 4 — the signature color card (three circles). */}
+      <View style={styles.accentCard}>
+        <Text style={styles.accentTitle}>{strings.accentColor}</Text>
+        <ColorSwatches selected={accentColor} onSelect={(hex) => void setAccentColor(hex)} />
       </View>
 
       {/* ── groups index: a two-column tile grid, one tap deep ──
@@ -265,6 +278,34 @@ const styles = StyleSheet.create({
     fontSize: 27,
     letterSpacing: 0.2,
     textAlign: 'center',
+  },
+  protectedChip: {
+    alignSelf: 'center',
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginBottom: 8,
+  },
+  protectedChipText: {
+    color: colors.onAccent,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
+    includeFontPadding: false,
+  },
+  accentCard: {
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: spacing.md,
+    ...softShadow,
+  },
+  accentTitle: {
+    color: colors.text,
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.md,
+    includeFontPadding: false,
   },
   versionChip: {
     // v6.10.2 (S-05) — OUT of the mark+name row: its own line under it,

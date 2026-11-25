@@ -228,6 +228,7 @@ export const strings = {
   // Appearance & customization (v2.1)
   settingsAppearance: 'المظهر والتخصيص',
   accentColor: 'لون التمييز',
+  vaultProtectedTitle: 'خزنتك محمية',
   showActionLabels: 'عرض أسماء الأزرار',
   showFolderChip: 'عرض اسم المجلد',
   showFilename: 'عرض اسم الفيديو',

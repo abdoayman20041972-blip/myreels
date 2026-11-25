@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.sheetBackdrop,
   },
   sheet: {
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surface,
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
     maxHeight: '82%',
