@@ -433,7 +433,7 @@ export default function FolderDetailScreen() {
             </Text>
           </View>
           <Pressable
-            style={[styles.playButton, { backgroundColor: accent }]}
+            style={styles.playButton}
             onPress={() => {
               // v6.3 — the play button follows the GRID order too (filter +
               // sort as displayed), starting from the first cell.
@@ -443,7 +443,7 @@ export default function FolderDetailScreen() {
             accessibilityRole="button"
             accessibilityLabel={strings.play}
           >
-            <Icon name="play" size={18} color={colors.text} />
+            <Icon name="play" size={18} color={accent} />
             <Text style={styles.playText}>{strings.play}</Text>
           </Pressable>
         </View>
@@ -460,7 +460,7 @@ export default function FolderDetailScreen() {
           ).map(([key, label]) => (
             <Pressable
               key={key}
-              style={[styles.filterChip, filter === key && styles.filterChipActive, filter === key && { borderColor: accent }]}
+              style={[styles.filterChip, filter === key && styles.filterChipActive, filter === key && { backgroundColor: accent, borderColor: accent }]}
               onPress={() => setFilter(key)}
               accessibilityRole="button"
               accessibilityState={{ selected: filter === key }}
@@ -576,13 +576,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    borderRadius: radius.card,
+    borderRadius: radius.pill,
+    backgroundColor: colors.text,
     paddingHorizontal: spacing.xl,
     minHeight: 48,
     justifyContent: 'center',
   },
   playText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },
@@ -630,7 +631,7 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
   },
   filterTextActive: {
-    color: colors.text,
+    color: colors.onAccent,
   },
   gridWrap: {
     padding: spacing.sm,

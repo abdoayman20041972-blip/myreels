@@ -316,7 +316,7 @@ export default function UserFolderScreen() {
       {!selection.active && folderVideos.length > 0 ? (
         <View style={styles.actionsRow}>
           <Pressable
-            style={[styles.playButton, { backgroundColor: accent }]}
+            style={styles.playButton}
             onPress={() => {
               stagePendingFeedQueue(folderVideos.map((v) => v.id));
               const first = folderVideos[0];
@@ -325,7 +325,7 @@ export default function UserFolderScreen() {
             accessibilityRole="button"
             accessibilityLabel={strings.play}
           >
-            <Icon name="play" size={18} color={colors.text} />
+            <Icon name="play" size={18} color={accent} />
             <Text style={styles.playText}>{strings.play}</Text>
           </Pressable>
           <Pressable
@@ -482,13 +482,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    borderRadius: radius.card,
+    borderRadius: radius.pill,
+    backgroundColor: colors.text,
     paddingHorizontal: spacing.xl,
     minHeight: 48,
     justifyContent: 'center',
   },
   playText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },
