@@ -44,3 +44,6 @@ export const NAV_PROGRESS_GAP = 10;
 export function playerBottomLift(bottomInset: number): number {
   return bottomInset + NAV_BOTTOM_GAP + NAV_CAPSULE_HEIGHT + NAV_PROGRESS_GAP;
 }
+
+/** Touch lock: how long the unlock button must be held (ms). */
+export const TOUCH_UNLOCK_HOLD_MS = 2000;

@@ -151,6 +151,9 @@ export const strings = {
   sortSmallest: 'الأصغر حجمًا',
   sortMostPlayed: 'الأكثر تشغيلًا',
   sortRandom: 'عشوائي',
+  a11yTouchLock: 'قفل اللمس',
+  a11yTouchUnlock: 'اضغط مطولًا ثانيتين لفتح القفل',
+  touchLockedHint: 'اضغط مطولًا للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 

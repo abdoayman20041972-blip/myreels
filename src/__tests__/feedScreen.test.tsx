@@ -49,6 +49,7 @@ function mockFeedListComponent(): React.JSX.Element {
 }
 
 jest.mock('../features/feed/FeedList', () => ({ FeedList: mockFeedListComponent }));
+jest.mock('../features/feed/TouchLock', () => ({ TouchLock: () => null }));
 jest.mock('../features/feed/SpeedSheet', () => ({ SpeedSheet: () => null }));
 jest.mock('../features/feed/CommentsSheet', () => ({ CommentsSheet: () => null }));
 jest.mock('../features/feed/MoreSheet', () => ({ MoreSheet: () => null }));

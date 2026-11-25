@@ -34,7 +34,10 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
   const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
   const badge = unseenBadgeLabel(videos);
-  const navHidden = useUiStore((s) => s.navHidden);
+  const navHiddenByTimer = useUiStore((s) => s.navHidden);
+  const touchLocked = useUiStore((s) => s.touchLocked);
+  // The touch lock also hides the capsule: nothing may be tappable while locked.
+  const navHidden = navHiddenByTimer || touchLocked;
   const onPlayer = state.routes[state.index]?.name === 'index';
   // Design phase 2: a floating capsule. Over the player it hides 3s after
   // playback starts (a touch brings it back); elsewhere it is always shown

@@ -35,6 +35,7 @@ import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
 import { removePlayerIfCurrent } from '@/domain/playerRegistry';
 import { strings } from '@/ui/strings.ar';
+import { TouchLock } from './TouchLock';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, playerColors as colors } from '@/ui/theme';
 
@@ -528,6 +529,8 @@ function FeedScreenInner({
           <Icon name="eye" size={24} />
         </Pressable>
       ) : null}
+
+      <TouchLock hidden={cleanMode} />
 
       {/* Loading overlay during share cache-copy (plan 5.10) */}
       {shareBusy ? (
