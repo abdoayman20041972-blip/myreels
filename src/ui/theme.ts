@@ -19,7 +19,7 @@ export const colors = {
   /** Primary text, icons and primary buttons: the navy ink. */
   text: INK,
   textSecondary: '#5B6784',
-  textTertiary: '#9AA4BA',
+  textTertiary: '#5C687F', // WCAG AA on every light surface (4.6-5.6:1; the old #9AA4BA was 2.1-2.5)
   /** Default signature color (lime). The live choice comes from useAccent(). */
   accent: '#CDF56A',
   /** Text/icons that sit ON the signature color: always the ink. */

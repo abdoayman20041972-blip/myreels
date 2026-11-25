@@ -22,7 +22,7 @@ describe('light identity tokens (design phase 1)', () => {
     expect(colors.surface).toBe('#FFFFFF');
     expect(colors.text).toBe('#0B1B3A');
     expect(colors.textSecondary).toBe('#5B6784');
-    expect(colors.textTertiary).toBe('#9AA4BA');
+    expect(colors.textTertiary).toBe('#5C687F');
     expect(colors.danger).toBe('#E5484D');
     expect(colors.encryptedBg).toBe('#E3F6EE');
     expect(colors.encrypted).toBe('#0F8A5F');

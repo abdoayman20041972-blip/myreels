@@ -92,7 +92,7 @@ describe('SettingRow switch visibility + accessibility (S-04)', () => {
     );
     const sw = findSwitches(screen)[0];
     expect(sw.props.accessibilityState).toEqual({ checked: false });
-    expect(sw.props.thumbTintColor).toBe('#9AA4BA');
+    expect(sw.props.thumbTintColor).toBe('#5C687F');
     expect(sw.props.trackColorForFalse ?? sw.props.tintColor).toBe('#E4E9F1');
   });
 
