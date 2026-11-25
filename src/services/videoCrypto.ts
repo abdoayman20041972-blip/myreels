@@ -1,0 +1,277 @@
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import * as Crypto from 'expo-crypto';
+import { AESEncryptionKey, AESSealedData, aesDecryptAsync, aesEncryptAsync } from 'expo-crypto';
+import { toError } from '../domain/toError';
+import {
+  EngineAborted,
+  GCM_TAG_BYTES,
+  decryptStream,
+  encryptStream,
+  encryptedSizeFor,
+  hasEnoughSpace,
+  verifyAgainstSource,
+  type ChunkCipher,
+  type EngineOptions,
+  type ReadableBytes,
+  type WritableBytes,
+} from '../domain/videoCrypto';
+import { getVaultMasterKey } from './vaultCrypto';
+import { appendErrorLog } from '../ui/errorLog';
+
+/**
+ * Prompt 6 — device plumbing for the chunked video engine (domain/videoCrypto).
+ *
+ * Native AES-256-GCM (expo-crypto) per 1 MiB chunk, random-access file
+ * handles (expo-file-system): memory stays ~2 MiB for any file size, and the
+ * work runs at native speed. Same Keystore master key as the encrypted photos.
+ *
+ * Safety rules:
+ *  - everything is written to `<name>.part` first and renamed only after the
+ *    result is VERIFIED (encrypt: byte-for-byte against the original; decrypt:
+ *    every GCM tag), so a crash/cancel/full disk can never damage the source;
+ *  - free space is checked before any work;
+ *  - on ANY failure the `.part` file is deleted.
+ */
+
+export type VideoCryptoResult =
+  { ok: true } | { ok: false; reason: 'no-space' | 'cancelled' | 'error'; message?: string };
+
+let keyPromise: Promise<AESEncryptionKey> | null = null;
+function getKey(): Promise<AESEncryptionKey> {
+  keyPromise ??= getVaultMasterKey()
+    .then((bytes) => AESEncryptionKey.import(bytes))
+    .catch((error) => {
+      keyPromise = null;
+      throw error;
+    });
+  return keyPromise;
+}
+
+const nativeCipher: ChunkCipher = {
+  async seal(nonce, aad, plain) {
+    const sealed = await aesEncryptAsync(plain, await getKey(), {
+      nonce: { bytes: nonce },
+      additionalData: aad,
+      tagLength: GCM_TAG_BYTES,
+    });
+    return sealed.ciphertext({ includeTag: true, encoding: 'bytes' });
+  },
+  async open(nonce, aad, sealed) {
+    const data = AESSealedData.fromParts(nonce, sealed, GCM_TAG_BYTES);
+    return aesDecryptAsync(data, await getKey(), { additionalData: aad });
+  },
+};
+
+function readerFor(file: File): { r: ReadableBytes; close: () => void } {
+  const handle = file.open(FileMode.ReadOnly);
+  const size = handle.size ?? file.size ?? 0;
+  return {
+    r: {
+      size,
+      async read(offset, length) {
+        handle.offset = offset;
+        return handle.readBytes(length);
+      },
+    },
+    close: () => handle.close(),
+  };
+}
+
+function writerFor(file: File): { w: WritableBytes; close: () => void } {
+  if (!file.exists) {
+    file.create();
+  }
+  const handle = file.open(FileMode.Truncate);
+  return {
+    w: {
+      async append(bytes) {
+        await handle.writeBytes(bytes);
+      },
+    },
+    close: () => handle.close(),
+  };
+}
+
+function removeQuietly(file: File): void {
+  try {
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // best effort: the boot cleaner retries
+  }
+}
+
+function freeBytes(): number {
+  try {
+    return Paths.availableDiskSpace;
+  } catch {
+    return Number.NaN; // unknown free space = refuse (never risk a full disk)
+  }
+}
+
+function fail(error: unknown, where: string): VideoCryptoResult {
+  if (error instanceof EngineAborted) {
+    return { ok: false, reason: 'cancelled' };
+  }
+  const err = toError(error);
+  appendErrorLog({
+    message: `[videoCrypto] ${where}: ${err.message}`,
+    stack: err.stack,
+    at: Date.now(),
+  });
+  return { ok: false, reason: 'error', message: err.message };
+}
+
+/**
+ * Plain video -> encrypted file at `dstUri` (verified against the original
+ * before the rename). The caller deletes the original ONLY after an ok result
+ * and after its DB row points at the encrypted file.
+ */
+export async function encryptVideoFile(
+  srcUri: string,
+  dstUri: string,
+  options?: EngineOptions,
+): Promise<VideoCryptoResult> {
+  const src = new File(srcUri);
+  const dst = new File(dstUri);
+  const part = new File(`${dstUri}.part`);
+  let reader: ReturnType<typeof readerFor> | null = null;
+  let writer: ReturnType<typeof writerFor> | null = null;
+  try {
+    const size = src.size ?? 0;
+    if (!(size > 0)) {
+      return { ok: false, reason: 'error', message: 'source is empty or unreadable' };
+    }
+    if (!hasEnoughSpace(freeBytes(), encryptedSizeFor(size))) {
+      return { ok: false, reason: 'no-space' };
+    }
+    removeQuietly(part);
+    reader = readerFor(src);
+    writer = writerFor(part);
+    await encryptStream(
+      reader.r,
+      writer.w,
+      nativeCipher,
+      await Crypto.getRandomBytesAsync(8),
+      options,
+    );
+    writer.close();
+    writer = null;
+    // Prove it opens AND equals the original before anything else happens.
+    const check = readerFor(part);
+    try {
+      await verifyAgainstSource(check.r, reader.r, nativeCipher, options);
+    } finally {
+      check.close();
+    }
+    reader.close();
+    reader = null;
+    removeQuietly(dst);
+    part.move(dst);
+    return { ok: true };
+  } catch (error) {
+    return fail(error, 'encrypt');
+  } finally {
+    try {
+      reader?.close();
+      writer?.close();
+    } catch {
+      // ignore
+    }
+    removeQuietly(part);
+  }
+}
+
+/** Encrypted file -> plain file at `dstUri` (every GCM tag verified). */
+export async function decryptVideoFile(
+  encUri: string,
+  dstUri: string,
+  options?: EngineOptions,
+): Promise<VideoCryptoResult> {
+  const enc = new File(encUri);
+  const dst = new File(dstUri);
+  const part = new File(`${dstUri}.part`);
+  let reader: ReturnType<typeof readerFor> | null = null;
+  let writer: ReturnType<typeof writerFor> | null = null;
+  try {
+    const encSize = enc.size ?? 0;
+    if (!hasEnoughSpace(freeBytes(), encSize)) {
+      return { ok: false, reason: 'no-space' };
+    }
+    removeQuietly(part);
+    reader = readerFor(enc);
+    writer = writerFor(part);
+    const w = writer.w;
+    await decryptStream(reader.r, nativeCipher, (plain) => w.append(plain), options);
+    writer.close();
+    writer = null;
+    reader.close();
+    reader = null;
+    removeQuietly(dst);
+    part.move(dst);
+    return { ok: true };
+  } catch (error) {
+    return fail(error, 'decrypt');
+  } finally {
+    try {
+      reader?.close();
+      writer?.close();
+    } catch {
+      // ignore
+    }
+    removeQuietly(part);
+  }
+}
+
+// ── the ONE playback temp place ─────────────────────────────────────────────
+
+const PLAY_DIR_NAME = 'myreels-play';
+
+function playDir(): Directory {
+  const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
+  if (!dir.exists) {
+    dir.create({ idempotent: true });
+  }
+  return dir;
+}
+
+/** Decrypts into the single known playback directory and returns the temp uri. */
+export async function decryptVideoForPlayback(
+  encUri: string,
+  videoId: string,
+  options?: EngineOptions,
+): Promise<{ ok: true; uri: string } | Exclude<VideoCryptoResult, { ok: true }>> {
+  const safeId = videoId.replace(/[^A-Za-z0-9_-]/g, '_');
+  const target = new File(playDir(), `${safeId}.mp4`);
+  const result = await decryptVideoFile(encUri, target.uri, options);
+  return result.ok ? { ok: true, uri: target.uri } : result;
+}
+
+/**
+ * The cleaner: deletes every decrypted temp file (and leftover `.part`),
+ * except `keepUri` (the video currently playing). Never throws. Returns how
+ * many files it removed. Called on video change, leaving the player, app lock,
+ * every launch, and after any failed operation.
+ */
+export function cleanPlaybackTemp(keepUri?: string | null): number {
+  let removed = 0;
+  try {
+    const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
+    if (!dir.exists) {
+      return 0;
+    }
+    for (const item of dir.list()) {
+      if (item instanceof File && item.uri !== keepUri) {
+        removeQuietly(item);
+        removed += 1;
+      }
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[videoCrypto] cleaner failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+  }
+  return removed;
+}

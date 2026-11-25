@@ -673,3 +673,8 @@ function sweepStaleVaultTemps(dir: Directory, maxAgeMs: number = STALE_TMP_GRACE
     /* best effort */
   }
 }
+
+/** Prompt 6 — the same Keystore-held master key, for the video engine. */
+export function getVaultMasterKey(): Promise<Uint8Array> {
+  return getMasterKey();
+}
