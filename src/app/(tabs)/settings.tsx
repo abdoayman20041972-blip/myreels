@@ -177,6 +177,12 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/duplicates')}
         />
         <Tile
+          icon="lock-closed-outline"
+          tint={tints.green}
+          label={strings.encryptionTitle}
+          onPress={() => router.push('/settings/encryption')}
+        />
+        <Tile
           icon="trash-bin-outline"
           tint={tints.pink}
           label={strings.trashTitle}

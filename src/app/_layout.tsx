@@ -28,6 +28,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
+import { autoEncryptSweep } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
@@ -188,6 +189,9 @@ export default function RootLayout() {
         // whose gallery originals may still be alive (the process died while
         // the system confirm dialog was up). One guarded dialog at most; a
         // denial retries on the next boot.
+        scheduleBootTask(20000, () => {
+          void autoEncryptSweep();
+        });
         scheduleBootTask(3000, () => {
           void purgeExpiredTrash();
         });

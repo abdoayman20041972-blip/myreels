@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { displayVideoName } from '@/domain/displayName';
-import { playerColors as colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing, feedLayout, tints } from '@/ui/theme';
 
 /**
  * v2.1 — bottom info block: folder chip ABOVE the video name, at the
@@ -38,6 +38,8 @@ type VideoInfoProps = {
   showFilename: boolean;
   /** v2.6: is_private badge — rendered whenever the info block renders. */
   appOnly?: boolean;
+  /** prompt 6: the file is stored encrypted. */
+  encrypted?: boolean;
   /** Height (dp) of the whole info block. */
   onBlockHeight?: (height: number) => void;
   /** Height (dp) of the folder chip, or null when it is not rendered. */
@@ -52,6 +54,7 @@ export function VideoInfo({
   showFolderChip,
   showFilename,
   appOnly = false,
+  encrypted = false,
   onBlockHeight,
   onChipHeight,
   bottomLift = 0,
@@ -89,6 +92,14 @@ export function VideoInfo({
                 {/* Deep-audit P2-5 — the caption lives in strings.ar.ts with
                     the rest of the copy (it drifted out of sync by design). */}
                 {strings.makeAppOnly}
+              </Text>
+            </View>
+          ) : null}
+          {encrypted ? (
+            <View style={[styles.appOnlyChip, { backgroundColor: tints.green }]}>
+              <Icon name="lock-closed" size={13} color={colors.text} />
+              <Text numberOfLines={1} style={styles.appOnlyText}>
+                {strings.encryptedBadge}
               </Text>
             </View>
           ) : null}

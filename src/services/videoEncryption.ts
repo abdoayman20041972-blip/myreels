@@ -1,0 +1,153 @@
+import { File } from 'expo-file-system';
+import { openDatabase } from '../data/db';
+import * as videosRepo from '../data/videosRepo';
+import { getSetting, setSetting } from '../data/settingsRepo';
+import {
+  DEFAULT_ENCRYPT_LIMIT_BYTES,
+  ENCRYPTED_VIDEO_SUFFIX,
+  ENCRYPT_LIMIT_CHOICES_BYTES,
+  shouldAutoEncrypt,
+} from '../domain/videoCrypto';
+import { toError } from '../domain/toError';
+import { appendErrorLog } from '../ui/errorLog';
+import { useLibraryStore } from '../state/libraryStore';
+import { deletePrivateFile } from './privateStore';
+import { getThumbnail } from './thumbnails';
+import { encryptVideoFile } from './videoCrypto';
+
+/**
+ * Prompt 6 — auto-encryption of app-only videos at or under the user's limit.
+ *
+ * Order (no-loss guarantee): thumbnail kept -> encrypt to .part -> verify
+ * byte-for-byte against the original -> rename -> the DB row is switched ONLY
+ * if it still points at the original file -> the original is deleted LAST.
+ * Any failure leaves the original and the row untouched.
+ */
+
+export const ENCRYPT_LIMIT_KEY = 'video_encrypt_limit_bytes';
+
+export async function getEncryptLimit(): Promise<number> {
+  const db = await openDatabase();
+  const raw = Number(await getSetting(db, ENCRYPT_LIMIT_KEY));
+  return (ENCRYPT_LIMIT_CHOICES_BYTES as readonly number[]).includes(raw)
+    ? raw
+    : DEFAULT_ENCRYPT_LIMIT_BYTES;
+}
+
+export async function setEncryptLimit(bytes: number): Promise<void> {
+  if (!(ENCRYPT_LIMIT_CHOICES_BYTES as readonly number[]).includes(bytes)) {
+    return;
+  }
+  const db = await openDatabase();
+  await setSetting(db, ENCRYPT_LIMIT_KEY, String(bytes));
+}
+
+export type EncryptOutcome = 'ok' | 'skipped' | 'changed' | 'no-space' | 'cancelled' | 'error';
+
+function encryptedTarget(uri: string): string {
+  const base = uri.replace(/\.[^./]+$/, '');
+  return `${base}${ENCRYPTED_VIDEO_SUFFIX}`;
+}
+
+/** Encrypts one row's file. `force` ignores the size limit (manual mode). */
+export async function encryptVideoRow(
+  id: string,
+  options?: { onProgress?: (done: number, total: number) => void; shouldCancel?: () => boolean },
+): Promise<EncryptOutcome> {
+  try {
+    const db = await openDatabase();
+    const row = await videosRepo.getVideoById(db, id);
+    if (!row || row.storage !== 'private' || row.is_encrypted === 1 || row.is_missing === 1) {
+      return 'skipped';
+    }
+    const oldUri = row.uri;
+    try {
+      await getThumbnail(row.id, oldUri); // keep the grid thumbnail
+    } catch {
+      /* no thumbnail is not a reason to skip */
+    }
+    let dst = encryptedTarget(oldUri);
+    if (new File(dst).exists) {
+      dst = `${dst.slice(0, -ENCRYPTED_VIDEO_SUFFIX.length)}-${Date.now()}${ENCRYPTED_VIDEO_SUFFIX}`;
+    }
+    const result = await encryptVideoFile(oldUri, dst, options);
+    if (!result.ok) {
+      return result.reason;
+    }
+    let switched = false;
+    try {
+      switched = await videosRepo.markEncrypted(db, id, { oldUri, newUri: dst });
+    } catch (error) {
+      deletePrivateFile(dst);
+      throw error;
+    }
+    if (!switched) {
+      deletePrivateFile(dst); // the row moved/was deleted meanwhile: original stays
+      return 'changed';
+    }
+    const videos = new Map(useLibraryStore.getState().videos);
+    const current = videos.get(id);
+    if (current) {
+      videos.set(id, { ...current, uri: dst, is_encrypted: 1 });
+      useLibraryStore.setState({ videos });
+    }
+    deletePrivateFile(oldUri); // LAST: only after the row points at the encrypted file
+    return 'ok';
+  } catch (error) {
+    const err = toError(error);
+    appendErrorLog({
+      message: `[videoEncryption] ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    return 'error';
+  }
+}
+
+let sweeping = false;
+
+/** Encrypts every app-only video under the limit. Sequential, re-entrancy safe. */
+export async function autoEncryptSweep(): Promise<{ encrypted: number; failed: number }> {
+  const out = { encrypted: 0, failed: 0 };
+  if (sweeping) {
+    return out;
+  }
+  sweeping = true;
+  try {
+    const limit = await getEncryptLimit();
+    const db = await openDatabase();
+    const rows = await videosRepo.getAllVideos(db);
+    for (const row of rows) {
+      if (
+        row.storage !== 'private' ||
+        row.is_private !== 1 ||
+        row.is_hidden === 1 ||
+        row.is_encrypted === 1 ||
+        row.is_missing === 1
+      ) {
+        continue;
+      }
+      let size: number | null = null;
+      try {
+        size = new File(row.uri).size ?? null;
+      } catch {
+        size = null;
+      }
+      if (!shouldAutoEncrypt(size, limit)) {
+        continue;
+      }
+      const outcome = await encryptVideoRow(row.id);
+      if (outcome === 'ok') {
+        out.encrypted += 1;
+      } else if (outcome === 'no-space' || outcome === 'error') {
+        out.failed += 1;
+        if (outcome === 'no-space') {
+          break; // no point trying the rest
+        }
+      }
+    }
+  } finally {
+    sweeping = false;
+  }
+  return out;
+}

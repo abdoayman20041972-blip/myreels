@@ -1,0 +1,89 @@
+import { openTestDb } from './helpers/sqliteDriver';
+import { runMigrations } from '../data/migrations';
+
+const mockDeleted: string[] = [];
+let mockDb: Awaited<ReturnType<typeof openTestDb>>;
+let mockResult: { ok: true } | { ok: false; reason: string } = { ok: true };
+let mockBeforeResult: (() => Promise<void>) | null = null;
+
+jest.mock('expo-file-system', () => ({
+  File: class {
+    uri: string;
+    exists = false;
+    size = 1000;
+    constructor(u: string) {
+      this.uri = u;
+    }
+  },
+}));
+jest.mock('../data/db', () => ({ openDatabase: async () => mockDb }));
+jest.mock('../services/thumbnails', () => ({ getThumbnail: jest.fn(async () => 't') }));
+jest.mock('../services/privateStore', () => ({
+  deletePrivateFile: (u: string) => mockDeleted.push(u),
+}));
+jest.mock('../services/videoCrypto', () => ({
+  encryptVideoFile: async () => {
+    await mockBeforeResult?.();
+    return mockResult;
+  },
+}));
+jest.mock('../state/libraryStore', () => ({
+  useLibraryStore: { getState: () => ({ videos: new Map() }), setState: jest.fn() },
+}));
+
+import { encryptVideoRow } from '../services/videoEncryption';
+import { getVideoById } from '../data/videosRepo';
+
+async function seed(): Promise<void> {
+  await db().runAsync(
+    `INSERT INTO folders (id, album_title, display_name, created_at) VALUES ('f','a','a',1)`,
+  );
+  await db().runAsync(
+    `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private)
+     VALUES ('v','file:///p/a.mp4','a.mp4','f',1000,1,1,'private',1)`,
+  );
+}
+const db = () => mockDb;
+
+describe('encryptVideoRow no-loss scenarios', () => {
+  beforeEach(async () => {
+    mockDeleted.length = 0;
+    mockResult = { ok: true };
+    mockBeforeResult = null;
+    mockDb = await openTestDb();
+    await runMigrations(mockDb);
+    await seed();
+  });
+
+  it('success: row switched, original deleted last', async () => {
+    expect(await encryptVideoRow('v')).toBe('ok');
+    const r = await getVideoById(mockDb, 'v');
+    expect([r?.is_encrypted, r?.uri]).toEqual([1, 'file:///p/a.mrlv']);
+    expect(mockDeleted).toEqual(['file:///p/a.mp4']);
+  });
+
+  it.each(['no-space', 'cancelled', 'error'] as const)(
+    '%s keeps original and row',
+    async (reason) => {
+      mockResult = { ok: false, reason };
+      expect(await encryptVideoRow('v')).toBe(reason);
+      const r = await getVideoById(mockDb, 'v');
+      expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
+      expect(mockDeleted).toEqual([]);
+    },
+  );
+
+  it('row moved while encrypting: encrypted copy dropped, original kept', async () => {
+    mockBeforeResult = async () => {
+      await mockDb.runAsync(`UPDATE videos SET uri = 'file:///v/a.mp4' WHERE id = 'v'`);
+    };
+    expect(await encryptVideoRow('v')).toBe('changed');
+    expect(mockDeleted).toEqual(['file:///p/a.mrlv']);
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(0);
+  });
+
+  it('skips gallery rows and already encrypted rows', async () => {
+    await mockDb.runAsync(`UPDATE videos SET storage = 'gallery' WHERE id = 'v'`);
+    expect(await encryptVideoRow('v')).toBe('skipped');
+  });
+});

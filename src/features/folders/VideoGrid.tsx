@@ -165,6 +165,11 @@ function ThumbCell({
           <Icon name="shield-checkmark" size={12} color={accent} />
         </View>
       ) : null}
+      {video.is_encrypted === 1 && !selectable ? (
+        <View style={styles.encryptedPill} pointerEvents="none">
+          <Icon name="lock-closed" size={11} color={colors.encrypted} />
+        </View>
+      ) : null}
       <Text style={styles.duration}>{durationLabel}</Text>
       {video.liked === 1 ? (
         <View style={styles.heartBadge}>
@@ -420,6 +425,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: overlay.dim,
+  },
+  encryptedPill: {
+    position: 'absolute',
+    top: spacing.xs,
+    right: spacing.xs + 12 + 22 + 4,
+    width: 22,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.encryptedBg,
   },
   appOnlyPill: {
     // v6.6 — moved OFF the top-center (it sat on faces in portrait 9:14

@@ -783,6 +783,7 @@ export const VideoItem = memo(function VideoItem({
             showFolderChip={showFolderChip}
             showFilename={showFilename}
             appOnly={video.is_private === 1}
+            encrypted={video.is_encrypted === 1}
             onBlockHeight={setInfoBlockH}
             onChipHeight={setInfoChipH}
             bottomLift={navLift}

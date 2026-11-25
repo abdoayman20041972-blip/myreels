@@ -3,6 +3,15 @@
  */
 export const strings = {
   appName: 'My Reels',
+  encryptedBadge: 'مشفّر',
+  encryptionTitle: 'التشفير',
+  encryptionLimitTitle: 'حد التشفير التلقائي',
+  encryptionLimitNote: 'الفيديوهات الأكبر من الحد معزولة داخل التطبيق لكنها غير مشفرة.',
+  encryptionOpenNote: 'الفيديو المشفر يتأخر فتحه عدة ثوانٍ، ويزيد الوقت مع الحجم.',
+  encryptionRunNow: 'شفّر الآن',
+  encryptionDoneToast: 'تم تشفير %1 فيديو',
+  encryptionNothingToast: 'لا يوجد ما يُشفَّر',
+  encryptionNoSpaceToast: 'المساحة غير كافية للتشفير',
   decryptingVideo: 'جارٍ فك التشفير…',
   decryptFailed: 'تعذّر فتح الفيديو المشفر',
 
