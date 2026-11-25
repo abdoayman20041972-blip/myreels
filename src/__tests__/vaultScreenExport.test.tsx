@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor, act } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { appAlert } from '@/ui/appDialog';
 import { VaultScreen } from '../features/vault/VaultScreen';
 import { useVaultStore } from '../state/vaultStore';
 import { strings } from '../ui/strings.ar';
@@ -124,9 +124,11 @@ beforeEach(() => {
   } as never);
 });
 
+jest.mock('@/ui/appDialog', () => ({ appAlert: jest.fn() }));
+
 describe('H-15: export asks MOVE vs COPY (one viewer session)', () => {
   it('failed export never deletes; COPY keeps; MOVE deletes only after a confirmed export', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const alertSpy = (appAlert as jest.Mock).mockImplementation(() => {});
     const screen = await render(<VaultScreen kind="images" />);
 
     // Open the fullscreen viewer on the first photo.
@@ -178,7 +180,7 @@ describe('H-15: export asks MOVE vs COPY (one viewer session)', () => {
     );
     expect(mockMediaVault.deleteVaultEntry).toHaveBeenCalledWith('file:///docs/v/a.jpg.mrlc');
 
-    alertSpy.mockRestore();
+    alertSpy.mockReset();
     await screen.unmount();
   });
 });

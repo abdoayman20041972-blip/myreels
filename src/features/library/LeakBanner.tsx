@@ -1,5 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useEffect } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLeakStore } from '@/state/leakStore';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
@@ -31,7 +32,7 @@ export function LeakBanner(): React.JSX.Element | null {
   }
 
   const runFix = (): void => {
-    Alert.alert(
+    appAlert(
       strings.leakFixTitle,
       strings.leakFixBody.replace('%1', String(leaks.length)),
       [

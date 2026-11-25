@@ -1,5 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -110,7 +111,7 @@ export default function HiddenFolderScreen() {
 
   const bulkUnhide = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.unhide, pluralizeCount(n, strings.videosCountForms), [
+    appAlert(strings.unhide, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.ok,
@@ -139,7 +140,7 @@ export default function HiddenFolderScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
+    appAlert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,

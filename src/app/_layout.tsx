@@ -10,6 +10,7 @@ import * as ScreenCapture from 'expo-screen-capture';
 import { loadAppFonts } from '@/services/appFonts';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { appendErrorLog } from '@/ui/errorLog';
+import { AppDialogHost } from '@/ui/AppDialogHost';
 import { ToastHost } from '@/ui/Toast';
 import { colors } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
@@ -438,6 +439,7 @@ export default function RootLayout() {
           </ErrorBoundary>
           <AppLockGate />
           <ToastHost />
+          <AppDialogHost />
         </View>
       </SafeAreaProvider>
     </GestureHandlerRootView>

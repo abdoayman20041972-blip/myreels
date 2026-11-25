@@ -1,7 +1,7 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   BackHandler,
   Pressable,
   StyleSheet,
@@ -171,7 +171,7 @@ export default function UserFolderScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
+    appAlert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,
@@ -214,7 +214,7 @@ export default function UserFolderScreen() {
   );
 
   const confirmDeleteFolder = useCallback(() => {
-    Alert.alert(
+    appAlert(
       strings.deleteFolderConfirmTitle,
       strings.deleteFolderConfirmBody.replace('%1', folder?.name ?? ''),
       [

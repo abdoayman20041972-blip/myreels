@@ -1,7 +1,7 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Modal,
@@ -230,7 +230,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
   const confirmDelete = useCallback(
     (entry: VaultEntry) => {
-      Alert.alert(strings.vaultDeleteConfirmTitle, entry.filename, [
+      appAlert(strings.vaultDeleteConfirmTitle, entry.filename, [
         { text: strings.cancel, style: 'cancel' },
         {
           text: strings.delete,
@@ -306,7 +306,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
   const exportEntry = useCallback(
     (entry: VaultEntry) => {
-      Alert.alert(strings.vaultExportAskTitle, entry.filename, [
+      appAlert(strings.vaultExportAskTitle, entry.filename, [
         { text: strings.cancel, style: 'cancel' },
         { text: strings.vaultExportCopyBtn, onPress: () => runExport(entry, false) },
         { text: strings.vaultExportMoveBtn, onPress: () => runExport(entry, true) },

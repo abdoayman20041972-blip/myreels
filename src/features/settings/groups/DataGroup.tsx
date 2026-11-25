@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { appAlert } from '@/ui/appDialog';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
@@ -13,7 +13,7 @@ export function DataGroup(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
 
   const confirmReset = () => {
-    Alert.alert(strings.resetWatchConfirmTitle, strings.resetWatchConfirmBody, [
+    appAlert(strings.resetWatchConfirmTitle, strings.resetWatchConfirmBody, [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.ok,

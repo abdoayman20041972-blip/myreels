@@ -1,5 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
@@ -591,7 +592,7 @@ function FeedScreenInner({
           if (!v) {
             return;
           }
-          Alert.alert(
+          appAlert(
             strings.deleteVideoConfirmTitle,
             `${strings.deleteVideoConfirmBody}\n${v.custom_name ?? v.filename}`,
             [

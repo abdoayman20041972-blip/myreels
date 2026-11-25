@@ -1,5 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -144,7 +145,7 @@ export default function FolderDetailScreen() {
         noPermission: boolean;
       }) => void,
     ) => {
-      Alert.alert(titleKey, `${body}\n\n${strings.bulkSystemDialogNote}`, [
+      appAlert(titleKey, `${body}\n\n${strings.bulkSystemDialogNote}`, [
         { text: strings.cancel, style: 'cancel' },
         {
           text: strings.ok,
@@ -212,7 +213,7 @@ export default function FolderDetailScreen() {
 
   const bulkRestore = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkRestoreTitle, pluralizeCount(n, strings.videosCountForms), [
+    appAlert(strings.bulkRestoreTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.ok,
@@ -241,7 +242,7 @@ export default function FolderDetailScreen() {
 
   const bulkDelete = useCallback(() => {
     const n = selectedIds.length;
-    Alert.alert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
+    appAlert(strings.bulkDeleteTitle, pluralizeCount(n, strings.videosCountForms), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,

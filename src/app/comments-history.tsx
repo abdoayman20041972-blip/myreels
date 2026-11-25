@@ -1,5 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openDatabase } from '@/data/db';
@@ -58,7 +59,7 @@ export default function CommentsHistoryScreen() {
   };
 
   const confirmDelete = (comment: CommentWithVideo) => {
-    Alert.alert(strings.deleteCommentTitle, strings.deleteCommentBody, [
+    appAlert(strings.deleteCommentTitle, strings.deleteCommentBody, [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,

@@ -1,6 +1,6 @@
+import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  Alert,
   AppState,
   Dimensions,
   Keyboard,
@@ -153,7 +153,7 @@ export function CommentsSheet({
       return;
     }
     if (body.length > MAX_COMMENT_LENGTH) {
-      Alert.alert(strings.commentTooLong);
+      appAlert(strings.commentTooLong);
       return;
     }
     setSubmitting(true);
@@ -179,7 +179,7 @@ export function CommentsSheet({
   };
 
   const confirmDelete = (comment: CommentRow) => {
-    Alert.alert(strings.deleteCommentTitle, strings.deleteCommentBody, [
+    appAlert(strings.deleteCommentTitle, strings.deleteCommentBody, [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.delete,
@@ -204,7 +204,7 @@ export function CommentsSheet({
   };
 
   const longPress = (comment: CommentRow) => {
-    Alert.alert(strings.comment, comment.body.slice(0, 80), [
+    appAlert(strings.comment, comment.body.slice(0, 80), [
       { text: strings.cancel, style: 'cancel' },
       { text: strings.edit, onPress: () => startEdit(comment) },
       { text: strings.delete, style: 'destructive', onPress: () => confirmDelete(comment) },
