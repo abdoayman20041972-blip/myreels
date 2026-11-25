@@ -13,12 +13,13 @@ function mapCommentRow(row: unknown): CommentRow {
     body: String(r.body),
     created_at: Number(r.created_at),
     updated_at: Number(r.updated_at),
+    position_ms: r.position_ms == null ? null : Number(r.position_ms),
   };
 }
 
 export async function listForVideo(db: SQLiteDatabase, videoId: string): Promise<CommentRow[]> {
   const rows = await db.getAllAsync<unknown>(
-    'SELECT * FROM comments WHERE video_id = ? ORDER BY created_at ASC, id ASC',
+    'SELECT * FROM comments WHERE video_id = ? ORDER BY (position_ms IS NULL) ASC, position_ms ASC, created_at ASC, id ASC',
     [videoId],
   );
   return rows.map(mapCommentRow);
@@ -28,11 +29,13 @@ export async function addComment(
   db: SQLiteDatabase,
   videoId: string,
   body: string,
+  positionMs: number | null = null,
 ): Promise<CommentRow> {
   const now = Date.now();
+  const pos = positionMs != null && Number.isFinite(positionMs) && positionMs >= 0 ? Math.round(positionMs) : null;
   const res = await db.runAsync(
-    'INSERT INTO comments (video_id, body, created_at, updated_at) VALUES (?, ?, ?, ?)',
-    [videoId, body, now, now],
+    'INSERT INTO comments (video_id, body, created_at, updated_at, position_ms) VALUES (?, ?, ?, ?, ?)',
+    [videoId, body, now, now, pos],
   );
   return {
     id: Number(res.lastInsertRowId),
@@ -40,6 +43,7 @@ export async function addComment(
     body,
     created_at: now,
     updated_at: now,
+    position_ms: pos,
   };
 }
 
@@ -82,7 +86,7 @@ export type CommentWithVideo = CommentRow & {
 /** ALL comments, newest first, with the video they were written on. */
 export async function listAllWithVideo(db: SQLiteDatabase): Promise<CommentWithVideo[]> {
   const rows = await db.getAllAsync<unknown>(
-    `SELECT c.id, c.video_id, c.body, c.created_at, c.updated_at,
+    `SELECT c.id, c.video_id, c.body, c.created_at, c.updated_at, c.position_ms,
             v.filename AS video_filename, v.folder_id AS folder_id,
             v.is_hidden AS is_hidden, v.is_missing AS is_missing
      FROM comments c JOIN videos v ON v.id = c.video_id
@@ -96,6 +100,7 @@ export async function listAllWithVideo(db: SQLiteDatabase): Promise<CommentWithV
       body: String(r.body),
       created_at: Number(r.created_at),
       updated_at: Number(r.updated_at),
+      position_ms: r.position_ms == null ? null : Number(r.position_ms),
       video_filename: String(r.video_filename),
       folder_id: String(r.folder_id),
       is_hidden: Number(r.is_hidden) === 1 ? 1 : 0,

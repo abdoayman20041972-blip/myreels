@@ -12,6 +12,8 @@ import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import { formatDateTimeArabic } from '@/domain/timestamp';
+import { formatNoteTime } from '@/domain/timedNotes';
+import { setPendingSeek } from '@/services/seekBridge';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -50,6 +52,9 @@ export default function CommentsHistoryScreen() {
     if (comment.is_hidden === 1 && !useUiStore.getState().hiddenUnlocked) {
       showToast(strings.hiddenLockedToast);
       return;
+    }
+    if (comment.position_ms != null) {
+      setPendingSeek(comment.video_id, comment.position_ms);
     }
     if (comment.is_hidden === 1) {
       router.push(`/feed/hidden?startVideoId=${comment.video_id}`);
@@ -119,6 +124,9 @@ export default function CommentsHistoryScreen() {
                 delayLongPress={350}
                 accessibilityLabel={`${strings.comment}: ${comment.body.slice(0, 40)}`}
               >
+                {comment.position_ms != null ? (
+                  <Text style={styles.timeChip}>{formatNoteTime(comment.position_ms)}</Text>
+                ) : null}
                 <Text style={styles.body}>{comment.body}</Text>
                 <View style={styles.metaRow}>
                   <Icon name="folder-outline" size={13} color={colors.textSecondary} />
@@ -189,6 +197,21 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     opacity: 0.7,
+  },
+  timeChip: {
+    alignSelf: 'flex-start',
+    direction: 'ltr',
+    color: colors.text,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    marginBottom: spacing.xs,
+    overflow: 'hidden',
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
   body: {
     color: colors.text,

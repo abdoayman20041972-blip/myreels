@@ -11,6 +11,7 @@ import {
 import { useVideoPlayer, VideoView, isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
 import { mayPlayAudio, isPipLive } from '@/domain/audioGate';
 import { trackPlayer } from '@/services/playerRegistry';
+import { takePendingSeek } from '@/services/seekBridge';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
 import { TopBar } from './TopBar';
@@ -309,7 +310,11 @@ export const VideoItem = memo(function VideoItem({
         if (!resumedRef.current) {
           resumedRef.current = true;
           const v = videoRef.current;
-          if (v) {
+          // Prompt 4 — "open at 0:14" from the notes screen wins over resume.
+          const noteSeekMs = v ? takePendingSeek(v.id) : null;
+          if (noteSeekMs != null) {
+            player.currentTime = noteSeekMs / 1000;
+          } else if (v) {
             const actualDurationMs =
               (Number.isFinite(player.duration) && player.duration > 0
                 ? player.duration * 1000

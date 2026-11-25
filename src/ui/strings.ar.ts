@@ -30,9 +30,12 @@ export const strings = {
   playError: 'تعذر تشغيل هذا الفيديو',
   skip: 'تخطي',
   retry: 'إعادة المحاولة',
-  comment: 'تعليق',
-  comments: 'التعليقات',
+  comment: 'ملاحظة',
+  comments: 'الملاحظات',
   commentHint: 'اكتب ملاحظتك على هذا الفيديو',
+  noteAtTime: 'عند %1',
+  noteGeneral: 'ملاحظة عامة بلا وقت',
+  noteTapToTime: 'اضغط للربط بالوقت الحالي',
   share: 'مشاركة',
   speed: 'السرعة',
   more: 'المزيد',
@@ -56,10 +59,10 @@ export const strings = {
     'شاهدت كل الفيديوهات. عطّل «إخفاء المشاهدة» من الإعدادات أو أعد تعيين سجل المشاهدة.',
 
   // Comments
-  deleteCommentTitle: 'حذف التعليق',
-  deleteCommentBody: 'هل تريد حذف هذا التعليق؟',
-  editComment: 'تعديل التعليق',
-  commentTooLong: 'التعليق أطول من 2000 حرف',
+  deleteCommentTitle: 'حذف الملاحظة',
+  deleteCommentBody: 'هل تريد حذف هذه الملاحظة؟',
+  editComment: 'تعديل الملاحظة',
+  commentTooLong: 'الملاحظة أطول من 2000 حرف',
 
   // Folders
   foldersTitle: 'مكتبتي',
@@ -74,7 +77,7 @@ export const strings = {
   videosCountForms: { one: 'فيديو واحد', two: 'فيديوهان', few: 'فيديوهات', many: 'فيديو' },
   imagesCountForms: { one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة' },
   playsCountForms: { one: 'مرة تشغيل واحدة', two: 'مرتا تشغيل', few: 'مرات تشغيل', many: 'مرة تشغيل' },
-  commentsCountForms: { one: 'تعليق واحد', two: 'تعليقان', few: 'تعليقات', many: 'تعليق' },
+  commentsCountForms: { one: 'ملاحظة واحدة', two: 'ملاحظتان', few: 'ملاحظات', many: 'ملاحظة' },
   unseenCount: 'غير مشاهد',
   // v6.6 — labels the folder card's unseen badge («447 جديد») so it can't
   // be read as a second, conflicting count next to the total below it.
@@ -228,7 +231,7 @@ export const strings = {
   // Reels side actions (v2.1)
   actionLike: 'إعجاب',
   actionLiked: 'أعجبني',
-  actionComments: 'تعليقات',
+  actionComments: 'ملاحظات',
   actionShare: 'مشاركة',
   actionFullscreen: 'ملء الشاشة',
   actionCleanMode: 'إخفاء الواجهة',
@@ -467,13 +470,13 @@ export const strings = {
   hiddenBiometric: 'فتح المجلد الخفي بالبصمة',
 
   // My comments history (v2.2)
-  myCommentsSection: 'تعليقاتي',
-  myCommentsRow: 'كل تعليقاتي',
-  commentsHistoryTitle: 'تعليقاتي',
-  commentsHistoryEmpty: 'لا توجد تعليقات بعد. اكتب ملاحظاتك من زر التعليقات في أي فيديو.',
+  myCommentsSection: 'ملاحظاتي',
+  myCommentsRow: 'كل ملاحظاتي',
+  commentsHistoryTitle: 'ملاحظاتي',
+  commentsHistoryEmpty: 'لا توجد ملاحظات بعد. اكتب ملاحظاتك من زر الملاحظات في أي فيديو.',
   videoGoneToast: 'ملف هذا الفيديو لم يعد على الجهاز',
   hiddenLockedToast: 'افتح المجلد الخفي أولًا لتشغيل هذا الفيديو',
-  commentDeletedToast: 'تم حذف التعليق',
+  commentDeletedToast: 'تم حذف الملاحظة',
 
   // Delete from device (v2.2)
   deleteFromDevice: 'حذف من الجهاز',
@@ -589,7 +592,7 @@ export const strings = {
   // Accessibility labels
   a11yLikeButton: 'إعجاب بهذا الفيديو',
   a11yUnlikeButton: 'إلغاء الإعجاب بهذا الفيديو',
-  a11yCommentsButton: 'عرض التعليقات',
+  a11yCommentsButton: 'عرض الملاحظات',
   a11yShareButton: 'مشاركة هذا الفيديو',
   a11yCleanModeButton: 'تشغيل الشاشة الخالية',
   a11yExitCleanModeButton: 'إظهار الواجهة',

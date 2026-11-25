@@ -63,6 +63,8 @@ export type CommentRow = {
   body: string;
   created_at: number;
   updated_at: number;
+  /** Prompt 4: second of the video the note is tied to (ms); null = general note. */
+  position_ms?: number | null;
 };
 
 /** v6.5 — a USER-CREATED folder («مجلداتي»): a named, icon-decorated

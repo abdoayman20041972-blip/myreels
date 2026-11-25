@@ -21,6 +21,7 @@ import { openDatabase } from '@/data/db';
 import * as commentsRepo from '@/data/commentsRepo';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CommentRow } from '@/data/types';
+import { formatNoteTime } from '@/domain/timedNotes';
 
 const MAX_COMMENT_LENGTH = 2000;
 /** v7.0.11 — a blur within this window of the focus, with no user action, is
@@ -60,12 +61,18 @@ type CommentsSheetProps = {
   visible: boolean;
   videoId: string | null;
   onClose: () => void;
+  /** Current playback position (ms) of the video; null/undefined = unknown. */
+  getPositionMs?: () => number | null;
+  /** Jump the video to a note's moment (ms). */
+  onSeek?: (ms: number) => void;
 };
 
 export function CommentsSheet({
   visible,
   videoId,
   onClose,
+  getPositionMs,
+  onSeek,
 }: CommentsSheetProps): React.JSX.Element {
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [draft, setDraft] = useState('');
@@ -73,6 +80,10 @@ export function CommentsSheet({
   // v5.6 — one submit at a time: a fast double-tap on the send button used
   // to add the same comment twice (the button was only disabled on emptiness).
   const [submitting, setSubmitting] = useState(false);
+  // Prompt 4 — a new note is tied to the video's current second by default;
+  // the chip lets the user make it a general note instead.
+  const [timed, setTimed] = useState(true);
+  const [nowMs, setNowMs] = useState<number | null>(null);
   // v5.6 — auto-scroll to the newest comment after a reload (the list is
   // oldest-first, so a fresh comment landed BELOW the fold invisibly).
   const listRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -141,8 +152,12 @@ export function CommentsSheet({
     if (visible) {
       setEditingId(null);
       setDraft('');
+      setTimed(true);
+      setNowMs(getPositionMs?.() ?? null);
       void load();
     }
+    // getPositionMs is read once per opening (the video is paused meanwhile).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, load]);
 
   const submit = async () => {
@@ -163,7 +178,7 @@ export function CommentsSheet({
       if (editingId != null) {
         await commentsRepo.updateComment(db, editingId, body);
       } else {
-        await commentsRepo.addComment(db, videoId, body);
+        await commentsRepo.addComment(db, videoId, body, timed ? nowMs : null);
         bumpCommentCount(videoId, 1);
       }
       setDraft('');
@@ -232,10 +247,18 @@ export function CommentsSheet({
               <Pressable
                 key={comment.id}
                 style={styles.commentRow}
+                onPress={() => {
+                  if (comment.position_ms != null && onSeek) {
+                    onSeek(comment.position_ms);
+                  }
+                }}
                 onLongPress={() => longPress(comment)}
                 delayLongPress={350}
                 accessibilityLabel={`${strings.comment}: ${comment.body.slice(0, 40)}`}
               >
+                {comment.position_ms != null ? (
+                  <Text style={styles.timeChip}>{formatNoteTime(comment.position_ms)}</Text>
+                ) : null}
                 <Text style={styles.commentBody}>{comment.body}</Text>
                 <Text style={styles.commentDate}>
                   {formatDateTimeArabic(comment.created_at)}
@@ -244,6 +267,18 @@ export function CommentsSheet({
             ))
           )}
         </ScrollView>
+        {editingId == null && nowMs != null ? (
+          <Pressable
+            onPress={() => setTimed((t) => !t)}
+            style={styles.timedToggle}
+            accessibilityRole="button"
+            accessibilityLabel={timed ? strings.noteGeneral : strings.noteTapToTime}
+          >
+            <Text style={styles.timedToggleText}>
+              {timed ? strings.noteAtTime.replace('%1', formatNoteTime(nowMs)) : strings.noteGeneral}
+            </Text>
+          </Pressable>
+        ) : null}
         <View style={styles.inputRow}>
           <TextInput
             ref={inputRef}
@@ -363,6 +398,32 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     padding: spacing.md,
     marginBottom: spacing.sm,
+  },
+  timeChip: {
+    alignSelf: 'flex-start',
+    direction: 'ltr',
+    color: colors.text,
+    backgroundColor: colors.elevated,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    marginBottom: spacing.xs,
+    overflow: 'hidden',
+    fontFamily: fonts.bold,
+    fontSize: fontSizes.xs,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+  },
+  timedToggle: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+  timedToggleText: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    includeFontPadding: false,
   },
   commentBody: {
     color: colors.text,

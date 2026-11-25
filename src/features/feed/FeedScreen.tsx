@@ -7,6 +7,7 @@ import { isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
 import { CommentsSheet } from './CommentsSheet';
+import { notePositionFromSeconds } from '@/domain/timedNotes';
 import { MoreSheet } from './MoreSheet';
 import { AddToFolderSheet } from '@/features/folders/AddToFolderSheet';
 import {
@@ -563,6 +564,18 @@ function FeedScreenInner({
         visible={screenFocused && activeSheet === 'comments'}
         videoId={sheetVideoId}
         onClose={() => useUiStore.getState().closeSheet()}
+        getPositionMs={() => {
+          const p = playersRef.current.get(store.getState().activeIndex);
+          return p ? notePositionFromSeconds(p.currentTime) : null;
+        }}
+        onSeek={(ms) => {
+          const p = playersRef.current.get(store.getState().activeIndex);
+          if (p) {
+            p.currentTime = ms / 1000;
+            wasPlayingBeforeSheetRef.current = true; // resume from the note
+          }
+          useUiStore.getState().closeSheet();
+        }}
       />
 
       <MoreSheet

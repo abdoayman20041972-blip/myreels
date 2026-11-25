@@ -164,7 +164,7 @@ function seedStore(videos: VideoRow[]): void {
 describe('DB v5 migration (legacy v2.5 private-folder rows)', () => {
   it('v5 seeds unsorted FIRST, adds the is_private column and turns old private-folder rows app-only', () => {
     // v6.5 — DB v7 adds the user-folder tables.
-    expect(CURRENT_DB_VERSION).toBe(9);
+    expect(CURRENT_DB_VERSION).toBe(10);
     // Membership asserts (audit F-03 added a leading seed — positions no
     // longer pin the meaning). Legacy rows: folder 'private' -> is_private=1
     // + back to a real folder id.

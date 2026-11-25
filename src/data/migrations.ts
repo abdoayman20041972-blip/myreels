@@ -4,7 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
  * Migrations keyed by PRAGMA user_version (plan 4). v1 = initial schema.
  * Fresh DB reaches the latest version; re-running is idempotent.
  */
-export const CURRENT_DB_VERSION = 9;
+export const CURRENT_DB_VERSION = 10;
 
 const MIGRATION_V1_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS folders (
@@ -175,6 +175,13 @@ const MIGRATION_V9_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_trash_deleted_at ON trash_items(deleted_at)`,
 ];
 
+/** v10 (prompt 4): timed notes. A nullable position (ms into the video).
+ * Every existing comment keeps its row untouched with position_ms = NULL,
+ * i.e. a general note with no time, still visible. Nothing is moved. */
+const MIGRATION_V10_STATEMENTS: readonly string[] = [
+  `ALTER TABLE comments ADD COLUMN position_ms INTEGER`,
+];
+
 /** All versions, index = version - 1 (kept next to the runner for review). */
 const MIGRATIONS_BY_VERSION: readonly (readonly string[])[] = [
   MIGRATION_V1_STATEMENTS,
@@ -186,6 +193,7 @@ const MIGRATIONS_BY_VERSION: readonly (readonly string[])[] = [
   MIGRATION_V7_STATEMENTS,
   MIGRATION_V8_STATEMENTS,
   MIGRATION_V9_STATEMENTS,
+  MIGRATION_V10_STATEMENTS,
 ];
 
 /** True only for SQLite's `duplicate column name` on an ALTER TABLE — i.e.
@@ -247,4 +255,4 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
   }
 }
 
-export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS, MIGRATION_V7_STATEMENTS, MIGRATION_V8_STATEMENTS, MIGRATION_V9_STATEMENTS };
+export { MIGRATION_V1_STATEMENTS, MIGRATION_V2_STATEMENTS, MIGRATION_V3_STATEMENTS, MIGRATION_V4_STATEMENTS, MIGRATION_V5_STATEMENTS, MIGRATION_V6_STATEMENTS, MIGRATION_V7_STATEMENTS, MIGRATION_V8_STATEMENTS, MIGRATION_V9_STATEMENTS, MIGRATION_V10_STATEMENTS };

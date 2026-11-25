@@ -59,9 +59,9 @@ describe('pluralizeCount (Arabic counted-noun rules)', () => {
 
   describe('تعليقات — comments counts', () => {
     it('follows the same rules', () => {
-      expect(pluralizeCount(1, strings.commentsCountForms)).toBe('تعليق واحد');
-      expect(pluralizeCount(3, strings.commentsCountForms)).toBe('3 تعليقات');
-      expect(pluralizeCount(15, strings.commentsCountForms)).toBe('15 تعليق');
+      expect(pluralizeCount(1, strings.commentsCountForms)).toBe('ملاحظة واحدة');
+      expect(pluralizeCount(3, strings.commentsCountForms)).toBe('3 ملاحظات');
+      expect(pluralizeCount(15, strings.commentsCountForms)).toBe('15 ملاحظة');
     });
   });
 });
