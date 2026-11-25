@@ -5,7 +5,6 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { Image } from 'react-native';
 import { sanitizeFilename } from '../domain/filename';
 import {
-  mediaIdFromContentUri,
   sortVaultEntries,
   vaultDirName,
   type VaultKind,

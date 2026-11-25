@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { useLeakStore } from '@/state/leakStore';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, tints } from '@/ui/theme';
 
 /**
  * v3.2 — gallery-leak warning banner (Folders tab).
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.elevated,
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#F59E0B',
+    borderColor: tints.amber,
     padding: spacing.md,
     marginBottom: spacing.md,
     marginHorizontal: spacing.lg,
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   icon: {
-    color: '#F59E0B',
+    color: tints.amber,
     fontSize: fontSizes.lg,
   },
   text: {

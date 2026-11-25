@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { formatClock, formatSeekDelta } from '@/domain/seekGestures';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
 /**
  * v3.3 — the seek bubble as an ISOLATED leaf. It subscribes to the tiny

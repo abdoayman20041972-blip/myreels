@@ -5,7 +5,7 @@ import type { VideoPlayer } from 'expo-video';
 import { PROGRESS_RTL, fractionFromX, formatClock } from '@/domain/seekGestures';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
-import { colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
+import { playerColors as colors, feedLayout, fonts, fontSizes } from '@/ui/theme';
 
 /**
  * Thin draggable progress bar (v2.1 redesign):

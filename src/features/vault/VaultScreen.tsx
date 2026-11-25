@@ -47,7 +47,7 @@ import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, hitTarget, overlay, playerColors, radius, spacing, withAlpha } from '@/ui/theme';
 import { ImagePickerModal } from './ImagePickerModal';
 import { ZoomableImage } from './ZoomableImage';
 
@@ -443,7 +443,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
             accessibilityRole="button"
             accessibilityLabel={strings.close}
           >
-            <Icon name="close" size={26} color={colors.text} />
+            <Icon name="close" size={26} color={playerColors.text} />
           </Pressable>
           {viewer && !viewerZoomed ? (
             <View style={[styles.viewerActions, { bottom: insets.bottom + spacing.lg }]}>
@@ -452,7 +452,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
                 onPress={() => exportEntry(viewer)}
                 accessibilityRole="button"
               >
-                <Icon name="share-social" size={20} color={colors.text} />
+                <Icon name="share-social" size={20} color={playerColors.text} />
                 <Text style={styles.viewerButtonText}>{strings.vaultExportAction}</Text>
               </Pressable>
               <Pressable
@@ -460,7 +460,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
                 onPress={() => confirmDelete(viewer)}
                 accessibilityRole="button"
               >
-                <Icon name="trash-outline" size={20} color={colors.text} />
+                <Icon name="trash-outline" size={20} color={playerColors.text} />
                 <Text style={styles.viewerButtonText}>{strings.delete}</Text>
               </Pressable>
             </View>
@@ -601,11 +601,11 @@ function VaultViewerCell({
       <View style={styles.viewerLoadingRow} pointerEvents="none">
         {failed ? (
           <>
-            <Icon name="alert-circle-outline" size={18} color={colors.textSecondary} />
+            <Icon name="alert-circle-outline" size={18} color={playerColors.textSecondary} />
             <Text style={styles.viewerErrorText}>{strings.vaultDecryptFailed}</Text>
           </>
         ) : uri ? null : (
-          <ActivityIndicator size="small" color={colors.textSecondary} />
+          <ActivityIndicator size="small" color={playerColors.textSecondary} />
         )}
       </View>
     </View>
@@ -897,36 +897,6 @@ const styles = StyleSheet.create({
   thumbLoading: {
     backgroundColor: colors.elevated,
   },
-  fileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-  },
-  fileRowPressed: {
-    backgroundColor: colors.elevated,
-  },
-  fileInfo: {
-    flex: 1,
-  },
-  fileName: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.md,
-    includeFontPadding: false,
-  },
-  fileMeta: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.sm,
-    marginTop: 2,
-    direction: 'ltr', // sizes/dates must not reflow under the RTL locale
-  },
   emptyWrap: {
     flexGrow: 1,
     alignItems: 'center',
@@ -966,7 +936,7 @@ const styles = StyleSheet.create({
   },
   viewerRoot: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.97)',
+    backgroundColor: overlay.viewer,
   },
   /** v6.1 — the deterministic swipe pager's outer viewport. */
   viewerPager: {
@@ -1001,9 +971,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
     borderRadius: radius.card,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    backgroundColor: overlay.dim,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.10)',
+    borderColor: overlay.ringSoft,
   },
   viewerFrameEmpty: {
     flex: 1,
@@ -1019,7 +989,7 @@ const styles = StyleSheet.create({
   },
   /** Deep-audit P0-4 — the decrypt-failure caption under a dead frame. */
   viewerErrorText: {
-    color: colors.textSecondary,
+    color: playerColors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,
     marginStart: spacing.sm,
@@ -1028,15 +998,15 @@ const styles = StyleSheet.create({
   viewerCounter: {
     position: 'absolute',
     alignSelf: 'center',
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: overlay.dimStrong,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: 4,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: overlay.ringSoft,
   },
   viewerCounterText: {
-    color: colors.text,
+    color: playerColors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     direction: 'ltr',
@@ -1050,7 +1020,7 @@ const styles = StyleSheet.create({
     width: hitTarget,
     height: hitTarget,
     borderRadius: 24,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: overlay.dimStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1066,19 +1036,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: 'rgba(28,28,31,0.92)',
+    backgroundColor: overlay.dimStrong,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.xl,
     minHeight: 48,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderColor: playerColors.border,
   },
   viewerButtonDestructive: {
-    backgroundColor: 'rgba(255,59,92,0.25)',
-    borderColor: 'rgba(255,59,92,0.5)',
+    backgroundColor: withAlpha(playerColors.danger, 0.25),
+    borderColor: withAlpha(playerColors.danger, 0.5),
   },
   viewerButtonText: {
-    color: colors.text,
+    color: playerColors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
   },

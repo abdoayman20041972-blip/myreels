@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   bar: {
     backgroundColor: colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    borderTopColor: colors.border,
   },
   row: {
     flexDirection: 'row',

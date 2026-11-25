@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -173,7 +173,7 @@ function ThumbCell({
       ) : null}
       {(counts[video.id] ?? 0) > 0 ? (
         <View style={styles.noteBadge}>
-          <Icon name="document-text" size={13} color={colors.text} />
+          <Icon name="document-text" size={13} color={overlay.white} />
         </View>
       ) : null}
       {progress != null ? (
@@ -388,10 +388,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.xs,
     bottom: spacing.xs,
-    color: colors.text,
+    color: overlay.white,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
-    textShadowColor: 'rgba(0,0,0,0.9)',
+    textShadowColor: overlay.shadowText,
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
@@ -416,10 +416,10 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: overlay.ring,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.25)',
+    backgroundColor: overlay.dim,
   },
   appOnlyPill: {
     // v6.6 — moved OFF the top-center (it sat on faces in portrait 9:14
@@ -433,9 +433,9 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: overlay.dimStrong,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: overlay.ringSoft,
   },
   noteBadge: {
     position: 'absolute',
@@ -448,7 +448,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 3,
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: overlay.ringSoft,
   },
   progressFill: {
     height: '100%',

@@ -334,9 +334,9 @@ const styles = StyleSheet.create({
     // the hit-test maths (physical x) and every saved pattern are unchanged.
     direction: 'ltr',
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: colors.wash,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: colors.border,
     overflow: 'hidden',
   },
   gridDisabled: {

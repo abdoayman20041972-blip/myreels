@@ -19,7 +19,7 @@ import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { hapticSelect } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 import { useAccent } from '@/ui/useAccent';
 import { SeekBubble } from './SeekBubble';
 import type { PlayerRegistry } from './FeedList';

@@ -152,8 +152,8 @@ export function SettingRow({
           // the row's icon tint (the per-row rainbow read as inconsistent).
           // v6.10.2 (S-04) — darker OFF track + gray OFF thumb: the old
           // white thumb on #55555B had almost no contrast against the page.
-          trackColor={{ false: '#2C2C38', true: brandViolet }}
-          thumbColor={value ? '#FFFFFF' : '#AEAEB8'}
+          trackColor={{ false: colors.raised, true: brandViolet }}
+          thumbColor={value ? colors.onInk : colors.textTertiary}
         />
       ) : null}
       {/* v6.6 — RTL: the row's entry chevron points LEFT (‹) — the direction

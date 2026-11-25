@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * End-of-feed card: message, Start over (new seed), Back (plan 5.5).
@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primaryText: {
-    color: colors.text,
+    color: colors.onAccent,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },

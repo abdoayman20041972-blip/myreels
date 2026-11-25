@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   submitButtonText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },

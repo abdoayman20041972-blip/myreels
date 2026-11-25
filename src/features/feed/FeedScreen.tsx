@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
 import { FeedList, type PlayerRegistry } from './FeedList';
 import { SpeedSheet } from './SpeedSheet';
@@ -34,7 +35,7 @@ import { isLibraryVisible } from '@/domain/visibility';
 import { removePlayerIfCurrent } from '@/domain/playerRegistry';
 import { strings } from '@/ui/strings.ar';
 import { Icon } from '@/ui/Icon';
-import { absoluteFill, colors } from '@/ui/theme';
+import { absoluteFill, playerColors as colors } from '@/ui/theme';
 
 /**
  * Shared feed screen used by the home tab and the scoped /feed/[scope] route.
@@ -60,6 +61,20 @@ type FeedScreenProps = {
   startVideoId?: string | null;
   canGoBack?: boolean;
 };
+
+/** The player stays dark, so while the feed is the focused screen the status
+ * bar icons are light; every other screen (light identity) keeps dark icons
+ * from the root. */
+function FocusedLightStatusBar(): React.JSX.Element | null {
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  return focused ? <StatusBar style="light" /> : null;
+}
 
 export function FeedScreen(props: FeedScreenProps): React.JSX.Element {
   // Per-screen feed store (queue frozen for THIS screen's session). Rendering
@@ -487,6 +502,7 @@ function FeedScreenInner({
 
   return (
     <View style={styles.root}>
+      <FocusedLightStatusBar />
       <FeedList
         emptyMessage={emptyMessage}
         onBack={canGoBack ? () => router.back() : null}

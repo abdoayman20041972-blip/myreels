@@ -1,13 +1,48 @@
 /**
- * Design tokens — dark theme only (plan 6.1).
+ * Design tokens — the LIGHT identity (design plan, phase 1).
  *
- * v6.2 — the RADICAL redesign pass. v6.1 softened colors and called it a
- * redesign; the user was right to push back. This time the STRUCTURE moved:
- * a layered surface ladder (bg → surface → raised → overlay), 20-24dp card
- * radii, tinted icon chips, the brand gradient, and floating/elevated
- * components (tab bar, tiles, hero) replace the flat single-card look.
+ * Navy ink for text and primary buttons, ONE signature color (the accent,
+ * user-selectable) that lights the active element. Every screen reads its
+ * colors from this file: no hex or rgba literals inside screens (the few
+ * overlay tints that sit on top of VIDEO live in `overlay` / `playerColors`
+ * below because the player stays dark by design).
  */
+export const INK = '#0B1B3A';
+
 export const colors = {
+  background: '#F3F5F8',
+  surface: '#FFFFFF',
+  elevated: '#EEF1F6',
+  raised: '#E4E9F1',
+  border: 'rgba(11,27,58,0.08)',
+  borderStrong: 'rgba(11,27,58,0.16)',
+  /** Primary text, icons and primary buttons: the navy ink. */
+  text: INK,
+  textSecondary: '#5B6784',
+  textTertiary: '#9AA4BA',
+  /** Default signature color (lime). The live choice comes from useAccent(). */
+  accent: '#CDF56A',
+  /** Text/icons that sit ON the signature color: always the ink. */
+  onAccent: INK,
+  /** Text/icons that sit on an ink-filled button or card. */
+  onInk: '#FFFFFF',
+  /** Encryption: green is reserved for it. */
+  encryptedBg: '#E3F6EE',
+  encrypted: '#0F8A5F',
+  success: '#0F8A5F',
+  /** Permanent deletion / destructive rows: red is reserved for it. */
+  danger: '#E5484D',
+  /** Soft ink washes for pressed / quiet fills. */
+  wash: 'rgba(11,27,58,0.04)',
+  washPressed: 'rgba(11,27,58,0.10)',
+  scrim: 'rgba(11,27,58,0.45)',
+  sheetBackdrop: 'rgba(11,27,58,0.40)',
+  disabled: '#C5CCDA',
+} as const;
+
+/** The dark palette of the PLAYER (the video needs a dark stage). Feed
+ * overlays read these instead of `colors`. */
+export const playerColors = {
   background: '#07070C',
   surface: '#101017',
   elevated: '#181822',
@@ -15,46 +50,47 @@ export const colors = {
   border: '#262633',
   borderStrong: '#333341',
   text: '#FFFFFF',
-  textSecondary: '#9B9BA6',
-  textTertiary: '#6B6B77',
-  accent: '#FF3B5C',
+  textSecondary: '#C9CCD8',
+  textTertiary: '#8F93A3',
+  accent: '#CDF56A',
+  onAccent: INK,
+  onInk: '#FFFFFF',
   success: '#34D399',
-  /** Deep-audit P2-6 — the ONE semantic warning-red for destructive rows,
-   *  error text/borders and failed states. Five different reds used to be
-   *  scattered across the components (#FF5C5C, #FF6B7F, #FF3B5C-error,
-   *  #F87171, tints.red); they are all THIS token now. Deliberately NOT
-   *  colors.accent: the accent is the user's CUSTOMIZATION axis and must
-   *  stay independent of danger semantics. */
   danger: '#FF6B7F',
   scrim: 'rgba(0,0,0,0.60)',
   sheetBackdrop: 'rgba(0,0,0,0.55)',
   disabled: '#55555B',
 } as const;
 
-/** v6.2 — the BRAND gradient (violet → pink → amber) used on the hero band,
- * tiles, the lock mark and primary CTAs. `as const` keeps it tuple-typed
- * for LinearGradient. */
-export const brandGradient = ['#8B5CF6', '#EC4899', '#F59E0B'] as const;
+/** Tints that sit over photos/videos (thumbnails, selection rings, badges).
+ * They stay dark/white-on-media whatever the page color is. */
+export const overlay = {
+  dim: 'rgba(0,0,0,0.25)',
+  dimStrong: 'rgba(0,0,0,0.55)',
+  viewer: 'rgba(0,0,0,0.97)',
+  ring: 'rgba(255,255,255,0.85)',
+  ringSoft: 'rgba(255,255,255,0.25)',
+  white: '#FFFFFF',
+  shadowText: 'rgba(0,0,0,0.9)',
+} as const;
 
-/** v6.7 — the PRIMARY brand violet (the brand gradient's head): the ONE
- * color every ACTIVE/SELECTED state wears — switch tracks, confirm keys and
- * the primary CTAs (التالي / إنشاء / تأكيد). Before this token each row
- * tinted its own switch and every CTA defaulted to the red accent, so "on"
- * never read as one color. The user's ACCENT choice (hearts, focus rings)
- * is a separate axis and keeps using useAccent(). */
-export const brandViolet = '#8B5CF6';
+/** Brand: a flat ink. (The old violet/pink/amber gradient is gone; the
+ * constant stays so the few gradient call sites keep one source.) */
+export const brandGradient = [INK, '#15305E'] as const;
 
-/** v6.2 — per-section tints (iOS-settings style): settings groups, stat
- * cards and the stats screen each own a hue so the app stops being a wall
- * of one accent color. Values are hex so withAlpha() can tint with them. */
+/** The color every ACTIVE/SELECTED control wears when it is not the
+ * signature color: switch tracks, confirm keys, primary CTAs. */
+export const brandViolet = INK;
+
+/** Quiet per-section tints for icon chips. Deep enough to read on white. */
 export const tints = {
-  cyan: '#22D3EE',
-  violet: '#A78BFA',
-  green: '#34D399',
-  amber: '#FBBF24',
-  blue: '#60A5FA',
-  pink: '#F472B6',
-  red: '#F87171',
+  cyan: '#0E8FA8',
+  violet: '#5B44C4',
+  green: '#0F8A5F',
+  amber: '#A8680F',
+  blue: '#2F6FD6',
+  pink: '#C23C86',
+  red: '#E5484D',
 } as const;
 
 /** 4pt grid. */
@@ -69,8 +105,8 @@ export const spacing = {
 
 /** v6.2 — the radius ladder grew a step: cards 20, sheets 24, tiles 16. */
 export const radius = {
-  card: 20,
-  sheet: 24,
+  card: 22,
+  sheet: 26,
   tile: 16,
   pill: 999,
 } as const;
@@ -97,11 +133,11 @@ export const hitTarget = 48;
 /** v6.2 — the signature soft shadow for floating surfaces (tab bar, tiles,
  * hero cards). ShadowColor needs the #rrggbb form on Android. */
 export const softShadow = {
-  shadowColor: '#000000',
-  shadowOffset: { width: 0, height: 8 },
-  shadowOpacity: 0.35,
-  shadowRadius: 16,
-  elevation: 12,
+  shadowColor: INK,
+  shadowOffset: { width: 0, height: 10 },
+  shadowOpacity: 0.07,
+  shadowRadius: 28,
+  elevation: 4,
 } as const;
 
 /** Overlay fill helper (RN 0.88 types dropped absoluteFillObject). */
@@ -143,14 +179,11 @@ export const feedLayout = {
   chipBaselineFudge: 4,
 } as const;
 
-/** v2.1 accent presets — the ONLY values accentColor may take. */
+/** Signature color presets — the ONLY values accentColor may take. */
 export const ACCENT_PRESETS = [
-  '#FF3B5C', // red (default)
-  '#A855F7', // purple
-  '#3B82F6', // blue
-  '#10B981', // green
-  '#F59E0B', // amber
-  '#EC4899', // pink
+  '#CDF56A', // lime (default)
+  '#8FE6F5', // cyan
+  '#FFC9A3', // peach
 ] as const;
 
 /** hex (#RRGGBB) -> rgba(r, g, b, a). Falls back to the input on a bad hex. */

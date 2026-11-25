@@ -10,7 +10,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { isLockSuppressed, shouldLockOnResume } from '@/domain/lockLogic';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
@@ -27,7 +26,6 @@ import { useAccent } from '@/ui/useAccent';
 import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import {
   absoluteFill,
-  brandGradient,
   brandViolet,
   colors,
   fonts,
@@ -252,25 +250,21 @@ function BiometricButton({ onPress }: { onPress: () => void }): React.JSX.Elemen
   );
 }
 
-/** The shared premium header: gradient glow + brand lock chip + titles. */
+/** The brand mark: a navy square with an R and a lime lock shackle. */
+function LockLogo(): React.JSX.Element {
+  return (
+    <View style={styles.logo} accessibilityRole="image">
+      <View style={styles.logoShackle} />
+      <Text style={styles.logoLetter}>R</Text>
+    </View>
+  );
+}
+
+/** The shared header: logo + titles. */
 function LockHeader({ message }: { message: string }): React.JSX.Element {
   return (
     <>
-      <LinearGradient
-        colors={['rgba(139,92,246,0.28)', 'rgba(236,72,153,0.16)', 'rgba(7,7,12,0)']}
-        style={styles.lockGlow}
-      />
-      <View style={styles.lockChip}>
-        <LinearGradient
-          colors={[...brandGradient]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.lockChipInner}>
-          <Icon name="lock-closed" size={30} color="#FFFFFF" />
-        </View>
-      </View>
+      <LockLogo />
       <Text style={styles.title}>{strings.appName}</Text>
       <Text style={styles.message}>{message}</Text>
     </>
@@ -442,7 +436,7 @@ function AppLockPinScreen({
           <Icon
             name="checkmark"
             size={26}
-            color={canConfirm ? '#FFFFFF' : colors.textSecondary}
+            color={canConfirm ? colors.onInk : colors.textSecondary}
           />
         </Pressable>
         <Pressable
@@ -717,7 +711,7 @@ function AppLockBiometricScreen({
 const styles = StyleSheet.create({
   overlay: {
     ...absoluteFill,
-    backgroundColor: '#07070C',
+    backgroundColor: colors.background,
     zIndex: 1000,
     elevation: 1000,
     alignItems: 'center',
@@ -730,7 +724,7 @@ const styles = StyleSheet.create({
    *  never clip the input / unlock button out of reach. */
   overlayScroll: {
     ...absoluteFill,
-    backgroundColor: '#07070C',
+    backgroundColor: colors.background,
     zIndex: 1000,
     elevation: 1000,
   },
@@ -742,27 +736,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xl,
   },
-  /** v6.2 — the gradient glow behind the lock chip (top area). */
-  lockGlow: {
-    position: 'absolute',
-    top: -60,
-    left: -80,
-    right: -80,
-    height: 320,
-  },
-  /** v6.2 — gradient-bordered lock chip. */
-  lockChip: {
-    width: 74,
-    height: 74,
-    borderRadius: 24,
-    padding: 2.5,
-  },
-  lockChipInner: {
-    flex: 1,
+  logo: {
+    width: 76,
+    height: 76,
     borderRadius: 22,
-    backgroundColor: '#0C0C13',
+    backgroundColor: colors.text,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: spacing.xl,
+  },
+  logoShackle: {
+    position: 'absolute',
+    top: -14,
+    width: 30,
+    height: 26,
+    borderWidth: 5,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 15,
+    borderTopRightRadius: 15,
+    borderColor: colors.accent,
+    zIndex: -1,
+  },
+  logoLetter: {
+    color: colors.onInk,
+    fontFamily: fonts.bold,
+    fontSize: 40,
+    includeFontPadding: false,
   },
   title: {
     color: colors.text,
@@ -836,14 +835,13 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.055)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.10)',
+    // Light identity: plain numerals, no circles around the keys.
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   keyPressed: {
-    backgroundColor: withAlpha('#FFFFFF', 0.16),
+    backgroundColor: colors.washPressed,
     transform: [{ scale: 0.94 }],
   },
   keyConfirm: {
@@ -851,8 +849,7 @@ const styles = StyleSheet.create({
     borderColor: brandViolet,
   },
   keyGhost: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'transparent',
   },
   keyText: {
     color: colors.text,
@@ -890,7 +887,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   submitText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
     includeFontPadding: false,

@@ -439,7 +439,7 @@ export default function FoldersTab() {
               RTL horizontal scroller) signals that the row keeps going;
               fully transparent when idle chips are absent. */}
           <LinearGradient
-            colors={['#07070C', 'rgba(7,7,12,0)']}
+            colors={[colors.background, withAlpha(colors.background, 0)]}
             start={{ x: 0, y: 0.5 }}
             end={{ x: 1, y: 0.5 }}
             style={styles.chipsFade}
@@ -705,7 +705,7 @@ const styles = StyleSheet.create({
     maxWidth: 200,
   },
   chipSuggestion: {
-    borderColor: withAlpha('#FF3B5C', 0), // recolored inline by the accent
+    borderColor: withAlpha(colors.accent, 0), // recolored inline by the accent
   },
   chipText: {
     color: colors.text,

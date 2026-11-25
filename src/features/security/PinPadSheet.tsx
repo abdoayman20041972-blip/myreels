@@ -398,7 +398,7 @@ export function PinPadSheet({
                 <Icon
                   name="checkmark"
                   size={26}
-                  color={canConfirm ? '#FFFFFF' : colors.textSecondary}
+                  color={canConfirm ? colors.onInk : colors.textSecondary}
                 />
               </Pressable>
               <Pressable
@@ -490,14 +490,13 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: radius.pill,
     // v6.2 — GLASS keys, matching the lock screen keypad exactly.
-    backgroundColor: 'rgba(255,255,255,0.055)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.10)',
+    // Light identity: plain numerals, no circles around the keys.
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   keyPressed: {
-    backgroundColor: withAlpha('#FFFFFF', 0.14),
+    backgroundColor: colors.washPressed,
     transform: [{ scale: 0.94 }],
   },
   keyConfirm: {
@@ -507,8 +506,7 @@ const styles = StyleSheet.create({
     borderColor: brandViolet,
   },
   keyGhost: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'transparent',
   },
   keyText: {
     color: colors.text,

@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /**
  * Top bar (v2.1 redesign): ONLY the speed chip (when ≠ 1x) and the mute

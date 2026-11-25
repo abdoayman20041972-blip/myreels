@@ -38,7 +38,7 @@ import { Icon } from '@/ui/Icon';
 import { BottomScrim, TopScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
+import { playerColors as colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
 
 /**
  * One feed item. Player policy (plan 6.2): only the active item plays; the next

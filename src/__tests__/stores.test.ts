@@ -398,7 +398,7 @@ describe('settingsStore v2.1 fields', () => {
     // v3.1 — the session mute is never a hydrated default; it stays as
     // seeded (see the order-independent policy above).
     expect(s.muted).toBe(true);
-    expect(s.accentColor).toBe('#FF3B5C');
+    expect(s.accentColor).toBe('#CDF56A');
     expect(s.showActionLabels).toBe(true);
     expect(s.showFolderChip).toBe(true);
     expect(s.showFilename).toBe(true);
@@ -506,11 +506,17 @@ describe('settingsStore v2.1 fields', () => {
   it('accentColor is validated against the presets', async () => {
     mockSettings({ accent_color: '#123456' }); // not a preset -> default
     await useSettingsStore.getState().hydrate();
-    expect(useSettingsStore.getState().accentColor).toBe('#FF3B5C');
+    expect(useSettingsStore.getState().accentColor).toBe('#CDF56A');
 
+    // An accent saved by an older build (the old red/purple presets) is no
+    // longer a preset: it falls back to the lime default.
     mockSettings({ accent_color: '#A855F7' });
     await useSettingsStore.getState().hydrate();
-    expect(useSettingsStore.getState().accentColor).toBe('#A855F7');
+    expect(useSettingsStore.getState().accentColor).toBe('#CDF56A');
+
+    mockSettings({ accent_color: '#8FE6F5' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().accentColor).toBe('#8FE6F5');
   });
 
   it('bad thickness/timeout values fall back to 3dp / immediate', async () => {
@@ -527,11 +533,11 @@ describe('settingsStore v2.1 fields', () => {
   });
 
   it('v2.1 setters persist their values', async () => {
-    await useSettingsStore.getState().setAccentColor('#10B981');
+    await useSettingsStore.getState().setAccentColor('#FFC9A3');
     expect(settingsRepo.setSetting).toHaveBeenLastCalledWith(
       expect.anything(),
       'accent_color',
-      '#10B981',
+      '#FFC9A3',
     );
 
     await useSettingsStore.getState().setProgressThickness(4);
@@ -559,7 +565,7 @@ describe('settingsStore v2.1 fields', () => {
 
     // A non-preset accent is rejected outright.
     await useSettingsStore.getState().setAccentColor('#000000');
-    expect(useSettingsStore.getState().accentColor).toBe('#10B981');
+    expect(useSettingsStore.getState().accentColor).toBe('#FFC9A3');
   });
 
   it('hidden password: set -> verify -> clear, with a minimum length', async () => {

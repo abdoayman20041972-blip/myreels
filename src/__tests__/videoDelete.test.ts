@@ -17,7 +17,6 @@ let mockLibraryVideos: Map<string, unknown>;
 
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
-import { getSetting, setSetting } from '../data/settingsRepo';
 import { deleteFromGallery, deletePrivateFile } from '../services/privateStore';
 
 jest.mock('../data/db', () => ({

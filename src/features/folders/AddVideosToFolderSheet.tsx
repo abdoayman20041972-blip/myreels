@@ -173,7 +173,7 @@ export function AddVideosToFolderSheet({
           accessibilityLabel={strings.confirm}
         >
           <Text style={styles.nextButtonText}>{strings.confirm}</Text>
-          <Icon name="checkmark" size={18} color={colors.text} />
+          <Icon name="checkmark" size={18} color={colors.onInk} />
         </Pressable>
       </View>
     </Sheet>
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   nextButtonText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },

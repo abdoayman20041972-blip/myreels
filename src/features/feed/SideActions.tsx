@@ -4,7 +4,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, feedLayout, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, feedLayout, spacing } from '@/ui/theme';
 import { hapticLight } from '@/ui/haptics';
 
 /**
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   countText: {
-    color: colors.text,
+    color: colors.onAccent,
     fontFamily: fonts.bold,
     fontSize: 11,
     // v6.8.2 — a RELATIVE line box (1.8× = 19.8dp) that fits the fixed

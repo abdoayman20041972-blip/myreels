@@ -54,7 +54,7 @@ describe('SettingRow label wrapping (S-03)', () => {
 });
 
 describe('SettingRow switch visibility + accessibility (S-04)', () => {
-  it('ON: the Switch owns its label, reports checked, white thumb on violet', async () => {
+  it('ON: the Switch owns its label, reports checked, white thumb on the ink track', async () => {
     const onValueChange = jest.fn();
     const screen = await render(
       <SettingRow
@@ -73,8 +73,8 @@ describe('SettingRow switch visibility + accessibility (S-04)', () => {
     // (trackColorForFalse/True on Android, tintColor/onTintColor on iOS —
     // the test renderer runs the iOS branch). Whichever branch renders, the
     // colors must be OURS.
-    expect(sw.props.trackColorForTrue ?? sw.props.onTintColor).toBe('#8B5CF6');
-    expect(sw.props.trackColorForFalse ?? sw.props.tintColor).toBe('#2C2C38');
+    expect(sw.props.trackColorForTrue ?? sw.props.onTintColor).toBe('#0B1B3A');
+    expect(sw.props.trackColorForFalse ?? sw.props.tintColor).toBe('#E4E9F1');
     expect(sw.props.thumbTintColor).toBe('#FFFFFF');
 
     fireEvent(sw, 'valueChange', false);
@@ -92,8 +92,8 @@ describe('SettingRow switch visibility + accessibility (S-04)', () => {
     );
     const sw = findSwitches(screen)[0];
     expect(sw.props.accessibilityState).toEqual({ checked: false });
-    expect(sw.props.thumbTintColor).toBe('#AEAEB8');
-    expect(sw.props.trackColorForFalse ?? sw.props.tintColor).toBe('#2C2C38');
+    expect(sw.props.thumbTintColor).toBe('#9AA4BA');
+    expect(sw.props.trackColorForFalse ?? sw.props.tintColor).toBe('#E4E9F1');
   });
 
   it('does NOT group a switch row into one accessible node (TalkBack can operate the Switch)', async () => {

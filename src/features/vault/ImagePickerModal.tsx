@@ -15,7 +15,7 @@ import { openSystemSettings } from '@/services/permissions';
 import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { strings } from '@/ui/strings.ar';
-import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing, overlay } from '@/ui/theme';
 import type { PhotoPickAsset } from '@/services/mediaVault';
 
 /**
@@ -214,7 +214,7 @@ export function ImagePickerModal({ visible, onClose, onConfirm }: ImagePickerMod
                 <Icon
                   name="download"
                   size={18}
-                  color={selected.size > 0 ? colors.text : colors.textSecondary}
+                  color={selected.size > 0 ? colors.onInk : colors.textSecondary}
                 />
                 <Text
                   style={[styles.confirmText, selected.size === 0 && { color: colors.textSecondary }]}
@@ -328,8 +328,8 @@ const styles = StyleSheet.create({
     height: 26,
     borderRadius: 13,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderColor: overlay.ring,
+    backgroundColor: overlay.dim,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.elevated,
   },
   confirmText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },

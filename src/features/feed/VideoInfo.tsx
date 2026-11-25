@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { displayVideoName } from '@/domain/displayName';
-import { colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing, feedLayout } from '@/ui/theme';
 
 /**
  * v2.1 — bottom info block: folder chip ABOVE the video name, at the

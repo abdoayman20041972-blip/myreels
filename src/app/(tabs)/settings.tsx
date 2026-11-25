@@ -13,6 +13,7 @@ import type { IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import {
   brandGradient,
+  overlay,
   colors,
   fonts,
   fontSizes,
@@ -64,11 +65,6 @@ export default function SettingsTab() {
           colors={[...brandGradient]}
           start={{ x: 0.05, y: 0 }}
           end={{ x: 0.95, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* Depth: a dark veil so the white type always reads. */}
-        <LinearGradient
-          colors={['rgba(7,7,12,0.42)', 'rgba(7,7,12,0.16)', 'rgba(7,7,12,0.72)']}
           style={StyleSheet.absoluteFill}
         />
         {/* v6.7 — BALANCED HERO. v6.10.2 (S-05) — the [mark + name] group
@@ -264,7 +260,7 @@ const styles = StyleSheet.create({
     opacity: 0.92,
   },
   heroTitle: {
-    color: '#FFFFFF',
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: 27,
     letterSpacing: 0.2,
@@ -274,15 +270,15 @@ const styles = StyleSheet.create({
     // v6.10.2 (S-05) — OUT of the mark+name row: its own line under it,
     // centered on the hero's axis (alignSelf, not alignItems on the wrap).
     alignSelf: 'center',
-    backgroundColor: 'rgba(7,7,12,0.45)',
+    backgroundColor: overlay.dim,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.25)',
+    borderColor: overlay.ringSoft,
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
   versionChipText: {
-    color: 'rgba(255,255,255,0.92)',
+    color: colors.onInk,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },

@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
+import { playerColors as colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
 /**
  * Dark error card when a video fails to load: skip (next) + retry (plan 6.2).
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
   },
   primaryText: {
-    color: colors.text,
+    color: colors.onAccent,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
   },

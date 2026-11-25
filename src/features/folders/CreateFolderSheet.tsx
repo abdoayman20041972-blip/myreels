@@ -240,7 +240,7 @@ export function CreateFolderSheet({
           {/* v6.6 — RTL: «التالي» advances LEFTWARD (the flow runs right→left),
               so the glyph is arrow-back (←); arrow-forward rendered → and read
               as "back to the picker". */}
-          <Icon name="arrow-back" size={18} color={colors.text} />
+          <Icon name="arrow-back" size={18} color={colors.onInk} />
         </Pressable>
       </View>
     </Sheet>
@@ -335,7 +335,7 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   nextButtonText: {
-    color: colors.text,
+    color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
     includeFontPadding: false,

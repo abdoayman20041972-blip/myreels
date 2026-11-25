@@ -65,7 +65,7 @@ export function FontSwatches({
               /* v6.8.2 — the check rides the chip's top-start corner in its
                  own translucent badge: it can never overlap the name. */
               <View style={styles.checkBadge} pointerEvents="none">
-                <Icon name="checkmark" size={13} color="#FFFFFF" />
+                <Icon name="checkmark" size={13} color={colors.onAccent} />
               </View>
             ) : null}
           </Pressable>
@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   labelSelected: {
-    color: '#FFFFFF',
+    color: colors.onAccent,
   },
   /** v6.8.2 — corner badge for the selected chip's checkmark. */
   checkBadge: {
@@ -116,6 +116,6 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    backgroundColor: colors.washPressed,
   },
 });

@@ -1,10 +1,10 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
-import { ACCENT_PRESETS } from '@/ui/theme';
+import { ACCENT_PRESETS, colors } from '@/ui/theme';
 
 /**
- * v2.1 — accent color picker: a row of the 6 preset swatches. The selected
- * one gets a white ring + a check glyph.
+ * v2.1 — accent color picker: a row of the 3 preset swatches. The selected
+ * one gets an ink ring + a check glyph.
  */
 export function ColorSwatches({
   selected,
@@ -26,7 +26,7 @@ export function ColorSwatches({
             accessibilityState={{ selected: isSelected }}
             accessibilityLabel={hex}
           >
-            {isSelected ? <Icon name="checkmark" size={16} color="#FFFFFF" /> : null}
+            {isSelected ? <Icon name="checkmark" size={16} color={colors.onAccent} /> : null}
           </Pressable>
         );
       })}
@@ -52,6 +52,6 @@ const styles = StyleSheet.create({
   },
   swatchSelected: {
     borderWidth: 2.5,
-    borderColor: '#FFFFFF',
+    borderColor: colors.text,
   },
 });

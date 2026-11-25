@@ -433,7 +433,7 @@ export default function RootLayout() {
           style={{ flex: 1, backgroundColor: colors.background }}
         >
           <ErrorBoundary>
-            <StatusBar style="light" />
+            <StatusBar style="dark" />
             {renderContent()}
           </ErrorBoundary>
           <AppLockGate />

@@ -2,8 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { IconChip } from '@/ui/IconChip';
 import type { IconName } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 import type { FolderCounts } from '@/state/libraryStore';
 import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
 
@@ -33,12 +32,13 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images';
 
+/** Folder icons wear the ink only: one color for every card. */
 const TINTS: Record<FolderCardVariant, string> = {
-  all: '#22D3EE',
-  liked: '#F472B6',
-  hidden: '#FBBF24',
-  images: '#A78BFA',
-  folder: '#FF3B5C', // replaced by the live accent at render time
+  all: colors.text,
+  liked: colors.text,
+  hidden: colors.text,
+  images: colors.text,
+  folder: colors.text,
 };
 
 const ICONS: Record<FolderCardVariant, IconName> = {
@@ -65,8 +65,7 @@ export function FolderCard({
   countForms,
   onPress,
 }: FolderCardProps): React.JSX.Element {
-  const accent = useAccent();
-  const tint = variant === 'folder' ? accent : TINTS[variant];
+  const tint = TINTS[variant];
   const forms = countForms ?? strings.videosCountForms;
   // v6.8.1 — the hidden variant is count-free (see header note).
   const showCount = variant !== 'hidden';
@@ -74,12 +73,14 @@ export function FolderCard({
   // v6.6 — the badge now SAYS what it counts («447 جديد»): two naked numbers
   // (badge 447 vs «454 فيديو» below) read like a counting error, not as
   // unseen-vs-total. The label disambiguates in one glance.
+  // Calm badge: a small plain number, never inside «المعجب بها».
+  const showBadge = counts.unseen > 0 && variant !== 'liked';
   const unseenLabel = `${counts.unseen} ${strings.folderBadgeNew}`;
   return (
     <Pressable
       style={({ pressed }) => [
         styles.card,
-        { borderColor: withAlpha(tint, pressed ? 0.55 : 0.18) },
+        { borderColor: pressed ? colors.borderStrong : colors.border },
         pressed && styles.cardPressed,
       ]}
       onPress={onPress}
@@ -88,15 +89,13 @@ export function FolderCard({
         counts.unseen > 0 ? ` · ${unseenLabel}` : ''
       }`}
     >
-      {/* v6.2 — the tinted glow band behind the icon. */}
-      <View style={[styles.glowBand, { backgroundColor: withAlpha(tint, 0.10) }]} />
       <View style={styles.topRow}>
         {/* v6.8.2 — the shared IconChip: follows «شكل خلفيات الأيقونات» and
             caps its glyph at ~60% of the 42dp side under the large scale. */}
         <IconChip name={ICONS[variant]} size={22} side={42} tint={tint} iconColor={tint} />
-        {counts.unseen > 0 ? (
-          <View style={[styles.badge, { backgroundColor: tint }]}>
-            <Text style={styles.badgeText}>{unseenLabel}</Text>
+        {showBadge ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{counts.unseen}</Text>
           </View>
         ) : null}
       </View>
@@ -104,7 +103,7 @@ export function FolderCard({
         {title}
       </Text>
       {showCount ? (
-        <Text style={[styles.subtitle, { color: withAlpha(tint, 0.9) }]} numberOfLines={1}>
+        <Text style={styles.subtitle} numberOfLines={1}>
           {countLabel}
         </Text>
       ) : null}
@@ -126,14 +125,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...softShadow,
   },
-  /** v6.2 — the tinted wash at the top of the card. */
-  glowBand: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 58,
-  },
   cardPressed: {
     backgroundColor: colors.elevated,
     transform: [{ scale: 0.985 }],
@@ -144,6 +135,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   badge: {
+    backgroundColor: colors.raised,
     borderRadius: radius.pill,
     minWidth: 24,
     paddingHorizontal: 7,
@@ -152,7 +144,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: {
-    color: '#0B0B0F',
+    color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
     includeFontPadding: false,
@@ -164,6 +156,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   subtitle: {
+    color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     includeFontPadding: false,

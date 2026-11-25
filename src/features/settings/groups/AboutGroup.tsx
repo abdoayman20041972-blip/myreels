@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: 20,
     // The brand ramp glows faintly behind the card's border for identity.
-    shadowColor: withAlpha(brandGradient[0], 0.9),
+    shadowColor: withAlpha(colors.text, 0.9),
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.35,
     shadowRadius: 14,
