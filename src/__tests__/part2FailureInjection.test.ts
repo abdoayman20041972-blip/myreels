@@ -229,15 +229,7 @@ describe('seal-path failure injection (encryptVaultFileAt)', () => {
     expect(new File(sourceUri).exists).toBe(false);
   });
 
-  it('files over the encryption cap are skipped (null), never half-sealed; images are uncapped', async () => {
-    // FILES over the cap: skipped entirely, nothing written, nothing temp'd.
-    const bigFile = 'file:///docs/myreels-vault-files/huge.zip';
-    put(bigFile, { bytes: PLAINTEXT, size: MAX_ENCRYPT_BYTES + 1, modificationTime: Date.now() });
-
-    await expect(encryptVaultFileAt(bigFile)).resolves.toBeNull();
-    expect(new File('file:///docs/myreels-vault-files/huge.zip.mrlc').exists).toBe(false);
-    expect(new File('file:///docs/myreels-vault-files/huge.zip.mrlc.tmp').exists).toBe(false);
-
+  it('images are encrypted whatever their size (no cap)', async () => {
     // IMAGES are encrypted UNCONDITIONALLY (camera photos are bounded) —
     // the documented policy in shouldEncryptAtRest.
     const bigImage = `${IMAGES_DIR}/huge.jpg`;

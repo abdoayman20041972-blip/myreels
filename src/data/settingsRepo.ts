@@ -22,8 +22,6 @@ export const SETTINGS_KEYS = {
   progressThickness: 'progress_thickness',
   // v2.2
   hiddenBiometricUnlock: 'hidden_biometric_unlock',
-  dailyDeleteEnabled: 'daily_delete_enabled',
-  lastDailyDeleteAt: 'last_daily_delete_at',
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesEnabled: 'edge_gestures_enabled',
   // v4.2 — super security: FLAG_SECURE screenshot blocking (default ON)

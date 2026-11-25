@@ -28,12 +28,6 @@ jest.mock('@/services/vaultCrypto', () => ({
 jest.mock('@/services/mediaVault', () => ({
   deleteVaultEntry: jest.fn(() => true),
   exportVaultEntryToGallery: jest.fn(async () => true),
-  importDocumentsToVault: jest.fn(async () => ({
-    imported: 0,
-    failed: 0,
-    denied: false,
-    originalsKept: 0,
-  })),
   importPhotosToVault: jest.fn(async () => ({
     imported: 0,
     failed: 0,
@@ -114,9 +108,7 @@ function entry(uri: string, filename: string): VaultEntry {
 function setImages(entries: VaultEntry[]): void {
   useVaultStore.setState({
     images: entries,
-    files: [],
     imagesLoaded: true,
-    filesLoaded: true,
   } as never);
 }
 
@@ -158,35 +150,4 @@ describe('VaultScreen (images) — populated subtitle counted-noun forms', () =>
       ).toBeTruthy();
     });
   }
-});
-
-describe('VaultScreen (files) — rows under adversarial names', () => {
-  it('a very long mixed-script filename renders without crashing', async () => {
-    const longName = `${'مباراة_الأهلي_vs_الزمالك_'.repeat(12)}final.mp4`;
-    useVaultStore.setState({
-      images: [],
-      files: [entry('file:///docs/f/long.mrlc', longName)],
-      imagesLoaded: true,
-      filesLoaded: true,
-    } as never);
-
-    const screen = await render(<VaultScreen kind="files" />);
-    // numberOfLines={2} clips VISUALLY; the node itself still carries the name.
-    expect(screen.getByText(longName)).toBeTruthy();
-    // Populated header add is icon-only — reach it through its label.
-    expect(screen.getByLabelText(strings.vaultAddFiles)).toBeTruthy();
-  });
-
-  it('an empty files vault shows its own empty copy (not the images copy)', async () => {
-    useVaultStore.setState({
-      images: [],
-      files: [],
-      imagesLoaded: true,
-      filesLoaded: true,
-    } as never);
-
-    const screen = await render(<VaultScreen kind="files" />);
-    expect(screen.getByText(strings.vaultFilesEmptyTitle)).toBeTruthy();
-    expect(screen.getByText(strings.vaultFilesEmptyBody)).toBeTruthy();
-  });
 });

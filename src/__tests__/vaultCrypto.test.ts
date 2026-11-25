@@ -7,7 +7,6 @@ import {
   ENCRYPTED_SUFFIX,
   GCM_NONCE_BYTES,
   MASTER_KEY_BYTES,
-  MAX_ENCRYPT_BYTES,
   PW_LOCKOUT_MS,
   PW_MAX_ATTEMPTS,
   VAULT_MAGIC,
@@ -108,19 +107,14 @@ describe('base64 codec (RFC 4648)', () => {
 
 describe('shouldEncryptAtRest', () => {
   it('encrypts images of any size', () => {
-    expect(shouldEncryptAtRest(1, 'images')).toBe(true);
-    expect(shouldEncryptAtRest(20 * 1024 * 1024, 'images')).toBe(true);
-  });
-
-  it('caps generic files at 50MB', () => {
-    expect(shouldEncryptAtRest(MAX_ENCRYPT_BYTES, 'files')).toBe(true);
-    expect(shouldEncryptAtRest(MAX_ENCRYPT_BYTES + 1, 'files')).toBe(false);
+    expect(shouldEncryptAtRest(1)).toBe(true);
+    expect(shouldEncryptAtRest(20 * 1024 * 1024)).toBe(true);
   });
 
   it('never encrypts empty/invalid sizes', () => {
-    expect(shouldEncryptAtRest(0, 'images')).toBe(false);
-    expect(shouldEncryptAtRest(Number.NaN, 'files')).toBe(false);
-    expect(shouldEncryptAtRest(-5, 'images')).toBe(false);
+    expect(shouldEncryptAtRest(0)).toBe(false);
+    expect(shouldEncryptAtRest(Number.NaN)).toBe(false);
+    expect(shouldEncryptAtRest(-5)).toBe(false);
   });
 });
 

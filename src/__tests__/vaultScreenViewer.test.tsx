@@ -25,12 +25,6 @@ jest.mock('@/services/vaultCrypto', () => ({
 jest.mock('@/services/mediaVault', () => ({
   deleteVaultEntry: jest.fn(() => true),
   exportVaultEntryToGallery: jest.fn(async () => true),
-  importDocumentsToVault: jest.fn(async () => ({
-    imported: 0,
-    failed: 0,
-    denied: false,
-    originalsKept: 0,
-  })),
   importPhotosToVault: jest.fn(async () => ({
     imported: 0,
     failed: 0,
@@ -118,9 +112,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   useVaultStore.setState({
     images: [entry('file:///docs/v/a.jpg.mrlc', 'a.jpg'), entry('file:///docs/v/b.jpg.mrlc', 'b.jpg')],
-    files: [],
     imagesLoaded: true,
-    filesLoaded: true,
   } as never);
 });
 

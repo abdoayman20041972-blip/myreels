@@ -1,7 +1,6 @@
 import {
   fetchGalleryPhotos,
   imageContentUri,
-  importDocumentsToVault,
   importPhotosToVault,
   type PhotoPickAsset,
 } from '../services/mediaVault';
@@ -344,46 +343,3 @@ describe('importPhotosToVault (H-05 — unverifiable source size)', () => {
   });
 });
 
-describe('importDocumentsToVault (H-17 — honest originalsKept)', () => {
-  it('a FAILED non-media copy is not counted as a kept original', async () => {
-    // SAF-only provider (no MediaStore id) + a copy that fails.
-    mockCopyFailures.add('content://com.android.providers.downloads/1/report.pdf');
-    mockFsFiles.set('content://com.android.providers.downloads/1/report.pdf', { size: 50 });
-
-    const outcome = await importDocumentsToVault([
-      { uri: 'content://com.android.providers.downloads/1/report.pdf', name: 'report.pdf', size: 50 },
-    ]);
-
-    expect(outcome.imported).toBe(0);
-    expect(outcome.failed).toBe(1);
-    expect(outcome.originalsKept).toBe(0);
-  });
-
-  it('two non-media picks where one fails: originalsKept counts only the landed copy', async () => {
-    mockCopyFailures.add('content://com.android.providers.downloads/2/broken.txt');
-    mockFsFiles.set('content://com.android.providers.downloads/2/broken.txt', { size: 10 });
-    mockFsFiles.set('content://com.android.providers.downloads/3/ok.txt', { size: 30 });
-
-    const outcome = await importDocumentsToVault([
-      { uri: 'content://com.android.providers.downloads/2/broken.txt', name: 'broken.txt', size: 10 },
-      { uri: 'content://com.android.providers.downloads/3/ok.txt', name: 'ok.txt', size: 30 },
-    ]);
-
-    expect(outcome.imported).toBe(1);
-    expect(outcome.failed).toBe(1);
-    expect(outcome.originalsKept).toBe(1);
-  });
-
-  it('successful non-media imports count their kept originals normally', async () => {
-    mockFsFiles.set('content://com.android.providers.downloads/4/a.txt', { size: 10 });
-    mockFsFiles.set('content://com.android.providers.downloads/5/b.txt', { size: 20 });
-
-    const outcome = await importDocumentsToVault([
-      { uri: 'content://com.android.providers.downloads/4/a.txt', name: 'a.txt', size: 10 },
-      { uri: 'content://com.android.providers.downloads/5/b.txt', name: 'b.txt', size: 20 },
-    ]);
-
-    expect(outcome.imported).toBe(2);
-    expect(outcome.originalsKept).toBe(2);
-  });
-});

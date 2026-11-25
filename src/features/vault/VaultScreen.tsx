@@ -20,15 +20,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as DocumentPicker from 'expo-document-picker';
 import { ToastHost } from '@/ui/Toast';
 import {
   deleteVaultEntry,
   exportVaultEntryToGallery,
-  importDocumentsToVault,
   importPhotosToVault,
-  shareVaultEntry,
-  type DocumentPickAsset,
   type PhotoPickAsset,
   type VaultEntry,
 } from '@/services/mediaVault';
@@ -43,15 +39,11 @@ import {
 } from '@/services/vaultCrypto';
 import { THUMB_WIDTH_PX } from '@/domain/vaultCrypto';
 import {
-  formatVaultBytes,
-  vaultFileCategory,
-  type VaultFileCategory,
   type VaultKind,
 } from '@/domain/mediaVault';
 import { clampIndex, prefetchIndices, restingOffset } from '@/domain/photoPager';
 import { pluralizeCount } from '@/domain/arabicPlural';
-import { Icon, type IconName } from '@/ui/Icon';
-import { IconChip } from '@/ui/IconChip';
+import { Icon } from '@/ui/Icon';
 import { useAccent } from '@/ui/useAccent';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
@@ -60,9 +52,9 @@ import { ImagePickerModal } from './ImagePickerModal';
 import { ZoomableImage } from './ZoomableImage';
 
 /**
- * v3.5 — the app-private vault screens (images / files).
+ * v3.5 — the app-private vault screen (private images).
  *
- * Contract with the user (both kinds):
+ * Contract with the user:
  * - nothing here EVER shows up in the reels (the feed reads MediaStore video
  *   rows only; the vault lives in the sandbox),
  * - nothing is imported automatically — ONLY the in-screen add button fills
@@ -72,35 +64,12 @@ import { ZoomableImage } from './ZoomableImage';
  *   SAF-only providers — the kept original is reported honestly.
  */
 
-const CATEGORY_ICONS: Record<VaultFileCategory, IconName> = {
-  image: 'image',
-  video: 'videocam',
-  audio: 'musical-notes',
-  pdf: 'document-text',
-  archive: 'archive',
-  code: 'code-slash',
-  doc: 'document',
-  file: 'document-attach',
-};
-
-function formatDate(ms: number): string {
-  if (!ms) {
-    return '';
-  }
-  const d = new Date(ms);
-  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
-}
-
-function isMediaCategory(category: VaultFileCategory): boolean {
-  return category === 'image' || category === 'video' || category === 'audio';
-}
-
 export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const accent = useAccent();
   const showToast = useUiStore((s) => s.showToast);
-  const entries = useVaultStore((s) => (kind === 'images' ? s.images : s.files));
+  const entries = useVaultStore((s) => s.images);
   const refresh = useVaultStore((s) => s.refresh);
 
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -183,8 +152,8 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     }, [refresh, kind, showToast]),
   );
 
-  const title = kind === 'images' ? strings.vaultImagesTitle : strings.vaultFilesTitle;
-  const countForms = kind === 'images' ? strings.imagesCountForms : strings.filesCountForms;
+  const title = strings.vaultImagesTitle;
+  const countForms = strings.imagesCountForms;
 
   const viewerOpen = viewerIndex != null && viewerIndex >= 0 && viewerIndex < entries.length;
   const viewer = viewerOpen ? entries[viewerIndex] : null;
@@ -253,51 +222,9 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     [finishImport, showToast],
   );
 
-  // ---- files flow ----
-
-  const runFilesImport = useCallback(async () => {
-    const result = await DocumentPicker.getDocumentAsync({
-      multiple: true,
-      copyToCacheDirectory: false,
-    });
-    if (result.canceled || result.assets.length === 0) {
-      return;
-    }
-    const docs: DocumentPickAsset[] = result.assets.map((a) => ({
-      uri: a.uri,
-      name: a.name ?? null,
-      size: a.size ?? null,
-    }));
-    setBusy(true);
-    setBusyProgress(null);
-    const outcome = await importDocumentsToVault(docs, (done, total) =>
-      setBusyProgress({ done, total }),
-    );
-    finishImport();
-    if (outcome.imported === 0) {
-      showToast(strings.vaultFilesImportFailedToast);
-      return;
-    }
-    hapticSuccess();
-    if (outcome.originalsKept > 0) {
-      showToast(
-        strings.vaultFilesOriginalsKeptToast.replace('%1', String(outcome.imported)).replace(
-          '%2',
-          String(outcome.originalsKept),
-        ),
-      );
-    } else {
-      showToast(strings.vaultFilesImportDoneToast.replace('%1', String(outcome.imported)));
-    }
-  }, [finishImport, showToast]);
-
   const onAdd = useCallback(() => {
-    if (kind === 'images') {
-      setPickerVisible(true);
-    } else {
-      void runFilesImport();
-    }
-  }, [kind, runFilesImport]);
+    setPickerVisible(true);
+  }, []);
 
   // ---- shared entry actions ----
 
@@ -388,41 +315,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
     [runExport],
   );
 
-  const openFileActions = useCallback(
-    (entry: VaultEntry) => {
-      const category = vaultFileCategory(entry.filename);
-      type AlertButton = {
-        text: string;
-        style?: 'cancel' | 'destructive';
-        onPress: () => void;
-      };
-      const buttons: AlertButton[] = [
-        {
-          text: strings.vaultOpenAction,
-          onPress: () => {
-            void shareVaultEntry(entry.uri).then((ok) => {
-              if (!ok) {
-                showToast(strings.shareFailedToast);
-              }
-            });
-          },
-        },
-      ];
-      if (isMediaCategory(category)) {
-        buttons.push({
-          text: strings.vaultExportAction,
-          onPress: () => exportEntry(entry),
-        });
-      }
-      buttons.push(
-        { text: strings.delete, style: 'destructive', onPress: () => confirmDelete(entry) },
-        { text: strings.cancel, style: 'cancel', onPress: () => {} },
-      );
-      Alert.alert(entry.filename, `${formatVaultBytes(entry.sizeBytes)} · ${formatDate(entry.addedAtMs)}`, buttons);
-    },
-    [confirmDelete, exportEntry, showToast],
-  );
-
   // ---- grids ----
 
   const renderImageCell = useCallback(
@@ -438,36 +330,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       </Pressable>
     ),
     [confirmDelete, openViewer],
-  );
-
-  const renderFileRow = useCallback(
-    ({ item }: { item: VaultEntry }) => {
-      const category = vaultFileCategory(item.filename);
-      const iconName = CATEGORY_ICONS[category];
-      return (
-        <Pressable
-          style={({ pressed }) => [styles.fileRow, pressed && styles.fileRowPressed]}
-          onPress={() => openFileActions(item)}
-        >
-          {/* v6.8.2 — the shared IconChip (was a hand-drawn circle); the
-              chip's shape now follows «شكل خلفيات الأيقونات». */}
-          <IconChip name={iconName} size={22} side={44} tint={accent} />
-          <View style={styles.fileInfo}>
-            <Text style={styles.fileName} numberOfLines={2}>
-              {item.filename}
-            </Text>
-            <Text style={styles.fileMeta}>
-              {formatVaultBytes(item.sizeBytes)}
-              {item.addedAtMs ? ` · ${formatDate(item.addedAtMs)}` : ''}
-            </Text>
-          </View>
-          {/* v6.6 — RTL: the file row's entry chevron points LEFT (‹) — the
-              direction a tap deepens into — mirroring SettingRow. */}
-          <Icon name="chevron-back" size={18} color={colors.textSecondary} />
-        </Pressable>
-      );
-    },
-    [openFileActions, accent],
   );
 
   return (
@@ -496,7 +358,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           onPress={onAdd}
           style={styles.addButton}
           hitSlop={10}
-          accessibilityLabel={kind === 'images' ? strings.vaultAddImages : strings.vaultAddFiles}
+          accessibilityLabel={strings.vaultAddImages}
         >
           <Icon name="add" size={30} color={accent} />
         </Pressable>
@@ -505,24 +367,24 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       {entries.length === 0 ? (
         <View style={styles.emptyWrap}>
           <Icon
-            name={kind === 'images' ? 'images-outline' : 'folder-open-outline'}
+            name="images-outline"
             size={48}
             color={colors.textSecondary}
           />
           <Text style={styles.emptyTitle}>
-            {kind === 'images' ? strings.vaultImagesEmptyTitle : strings.vaultFilesEmptyTitle}
+            {strings.vaultImagesEmptyTitle}
           </Text>
           <Text style={styles.emptyBody}>
-            {kind === 'images' ? strings.vaultImagesEmptyBody : strings.vaultFilesEmptyBody}
+            {strings.vaultImagesEmptyBody}
           </Text>
           <Pressable style={styles.emptyButton} onPress={onAdd}>
             <Icon name="add" size={18} color={colors.text} />
             <Text style={styles.emptyButtonText}>
-              {kind === 'images' ? strings.vaultAddImages : strings.vaultAddFiles}
+              {strings.vaultAddImages}
             </Text>
           </Pressable>
         </View>
-      ) : kind === 'images' ? (
+      ) : (
         <FlatList
           style={styles.grid}
           data={entries}
@@ -536,14 +398,6 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           initialNumToRender={9}
           maxToRenderPerBatch={6}
           windowSize={5}
-        />
-      ) : (
-        <FlatList
-          style={styles.grid}
-          data={entries}
-          keyExtractor={(item) => item.uri}
-          renderItem={renderFileRow}
-          contentContainerStyle={styles.listContent}
         />
       )}
 
@@ -621,13 +475,11 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       </Modal>
 
       {/* The in-app gallery picker (images only). */}
-      {kind === 'images' ? (
-        <ImagePickerModal
+      <ImagePickerModal
           visible={pickerVisible}
           onClose={() => setPickerVisible(false)}
           onConfirm={runImagesImport}
         />
-      ) : null}
 
       {/* Import busy bar. */}
       {busy ? (

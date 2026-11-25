@@ -76,7 +76,6 @@ export default function FoldersTab() {
   const syncProgress = useLibraryStore((s) => s.syncProgress);
   const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
   const vaultImages = useVaultStore((s) => s.images);
-  const vaultFiles = useVaultStore((s) => s.files);
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
@@ -101,7 +100,7 @@ export default function FoldersTab() {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
+      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images';
       countForms?: CountForms;
     };
     const list: FolderCardEntry[] = [
@@ -125,13 +124,6 @@ export default function FoldersTab() {
         counts: { total: vaultImages.length, unseen: 0 },
         variant: 'images',
         countForms: strings.imagesCountForms,
-      },
-      {
-        id: 'vault-files',
-        title: strings.vaultFilesTitle,
-        counts: { total: vaultFiles.length, unseen: 0 },
-        variant: 'files',
-        countForms: strings.filesCountForms,
       },
     ];
     if (hiddenFolderVisible) {
@@ -161,7 +153,7 @@ export default function FoldersTab() {
       return a.title.localeCompare(b.title, 'ar');
     });
     return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, vaultImages, vaultFiles]);
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, vaultImages]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);
@@ -576,9 +568,7 @@ export default function FoldersTab() {
                       router.push('/feed/liked');
                     } else if (entry.id === 'vault-images') {
                       router.push('/vault/images');
-                    } else if (entry.id === 'vault-files') {
-                      router.push('/vault/files');
-                    } else if (entry.id === 'hidden') {
+                } else if (entry.id === 'hidden') {
                       openHidden();
                     } else {
                       router.push(`/folder/${entry.id}`);

@@ -69,7 +69,6 @@ export const strings = {
   // · 3-10 → «3 فيديوهات» · 11+ → «11 فيديو». Consumed via pluralizeCount().
   videosCountForms: { one: 'فيديو واحد', two: 'فيديوهان', few: 'فيديوهات', many: 'فيديو' },
   imagesCountForms: { one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة' },
-  filesCountForms: { one: 'ملف واحد', two: 'ملفان', few: 'ملفات', many: 'ملف' },
   playsCountForms: { one: 'مرة تشغيل واحدة', two: 'مرتا تشغيل', few: 'مرات تشغيل', many: 'مرة تشغيل' },
   commentsCountForms: { one: 'تعليق واحد', two: 'تعليقان', few: 'تعليقات', many: 'تعليق' },
   unseenCount: 'غير مشاهد',
@@ -386,15 +385,15 @@ export const strings = {
   superSecuritySection: 'الحماية الفائقة',
   blockScreenshots: 'منع لقطات الشاشة',
   // H-03 (تقرير المرحلة 6) — the row's scope is now stated HONESTLY: the
-  // AES-256 at-rest encryption covers the private PHOTOS and FILES vaults
-  // (up to the 50 MB cap); hidden-folder videos live in the app sandbox
+  // AES-256 at-rest encryption covers the private PHOTOS vault;
+  // hidden-folder videos live in the app sandbox
   // (invisible to every other app, backups blocked) but are NOT encrypted
   // — the old text claimed «كل ملفات المجلد الخفي مشفّرة» which was false.
-  vaultEncryption: 'تشفير الصور والملفات الخاصة',
+  vaultEncryption: 'تشفير الصور الخاصة',
   // The LRI/PDI pair (U+2066/U+2069) isolates «AES-256» as one LTR run so it
   // never renders reversed («256-AES») inside the RTL line.
   vaultEncryptionAllDone:
-    'الصور والملفات الخاصة مشفّرة (\u2066AES-256\u2069) حتى 50 ميجابايت · الفيديوهات محمية بعزل مجلد التطبيق',
+    'الصور الخاصة مشفّرة (\u2066AES-256\u2069) · الفيديوهات محمية بعزل مجلد التطبيق',
   vaultEncryptionStatus: 'مشفّر %1 من %2 · غير مشفّر %3',
   vaultEncryptionMigrating: 'جارٍ التشفير… %1 / %2',
   vaultEncryptionDoneToast: 'تم تشفير %1 ملفًا بنجاح',
@@ -468,13 +467,6 @@ export const strings = {
   deleteDoneToast: 'تم حذف الفيديو من الجهاز',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',
-  deleteVideosSection: 'حذف الفيديوهات',
-  dailyDeleteSetting: 'حذف المشاهد تلقائيًا يوميًا',
-  dailyDeleteConfirmTitle: 'تشغيل الحذف اليومي',
-  dailyDeleteConfirmBody: 'كل يوم، أول ما تفتح التطبيق، ستُحذف من معرض الهاتف كل الفيديوهات المكتملة مشاهدتها. الحذف نهائي ولا يمكن التراجع. هل تريد التفعيل؟',
-  dailyDeleteOnToast: 'سيبدأ الحذف اليومي من الفتح القادم',
-  lastDailyDelete: 'آخر حذف يومي',
-  dailyDeleteDoneToast: 'فيديو مشاهد — الحذف اليومي',
 
   // Permission screen
   allowVideos: 'السماح بالوصول للفيديوهات',
@@ -511,18 +503,13 @@ export const strings = {
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
 
-  // v3.5 — app-private vaults (الصور/الملفات الخاصة)
+  // v3.5 — app-private vaults (الصور الخاصة)
   vaultImagesTitle: 'الصور الخاصة',
-  vaultFilesTitle: 'الملفات الخاصة',
   vaultSubtitlePrivate: 'داخل التطبيق فقط',
   vaultAddImages: 'إضافة صور',
-  vaultAddFiles: 'إضافة ملفات',
   vaultImagesEmptyTitle: 'لا توجد صور هنا بعد',
   vaultImagesEmptyBody:
     'اضغط «إضافة صور» واختر صورًا من المعرض — ستُنقل إلى داخل التطبيق وتُحذف نهائيًا من معرض الهاتف وأي تطبيق آخر. لا تظهر صور هذا المجلد في الريلز أبدًا ولا يُستورد شيء تلقائيًا',
-  vaultFilesEmptyTitle: 'لا توجد ملفات هنا بعد',
-  vaultFilesEmptyBody:
-    'اضغط «إضافة ملفات» واختر ما تريد — تُحفظ الملفات داخل التطبيق فقط. ملفات الوسائط تُحذف من مكانها الأصلي تلقائيًا، وما تعذّر حذفه (مثل بعض ملفات التنزيلات) يُخبَر به بصدق',
   vaultPickImagesTitle: 'اختيار صور',
   vaultPickImagesHint: 'اختر صورًا لنقلها إلى داخل التطبيق (٢٠ في المرة)',
   vaultImportButton: 'نقل إلى التطبيق',
@@ -534,10 +521,6 @@ export const strings = {
   vaultImportPartialToast: 'نُقلت %1 وأخفقت %2 — الصور التي أخفقت بقيت في المعرض',
   vaultImportDeniedToast: 'تم إلغاء النقل — بقيت الصور في المعرض كما هي ولم يتغير شيء',
   vaultImportFailedToast: 'تعذّر نقل الصور المختارة',
-  vaultFilesImportDoneToast: 'تم حفظ %1 ملف داخل التطبيق وحذف أصله من مكانه',
-  vaultFilesOriginalsKeptToast:
-    'حُفظت %1 ملف داخل التطبيق — تعذر حذف %2 من الأصل تلقائيًا (احذفه يدويًا إن أردت)',
-  vaultFilesImportFailedToast: 'تعذّر نسخ الملفات المختارة',
   vaultDeleteConfirmTitle: 'حذف نهائي',
   vaultDeleteDoneToast: 'تم الحذف نهائيًا',
   vaultDeleteFailedToast: 'تعذّر الحذف',

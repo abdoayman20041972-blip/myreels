@@ -14,7 +14,7 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * a glance), the card grew to the 20dp radius + the signature soft shadow,
  * and the unseen badge floats on the chip's corner.
  *
- * Variants: folder / all / liked / hidden / images / files
+ * Variants: folder / all / liked / hidden / images
  * (v3.5 vaults — the count unit says صورة/ملف instead of فيديو). v2.6
  * removed the separate «الفيديوهات الخاصة» folder — app-only is a
  * per-video badge now. v6.0 removed the downloads folder with the feature.
@@ -31,14 +31,13 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * family (Almarai/Readex) can grow the card instead of clipping the
  * subtitle — the single-line texts also drop Android's font padding.
  */
-type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'files';
+type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images';
 
 const TINTS: Record<FolderCardVariant, string> = {
   all: '#22D3EE',
   liked: '#F472B6',
   hidden: '#FBBF24',
   images: '#A78BFA',
-  files: '#60A5FA',
   folder: '#FF3B5C', // replaced by the live accent at render time
 };
 
@@ -47,7 +46,6 @@ const ICONS: Record<FolderCardVariant, IconName> = {
   all: 'film',
   hidden: 'lock-closed',
   images: 'images',
-  files: 'folder-open',
   folder: 'folder',
 };
 

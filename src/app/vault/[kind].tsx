@@ -4,7 +4,7 @@ import { vaultKindFromParam } from '@/domain/mediaVault';
 
 /**
  * v3.5 — route for the app-private vault screens.
- * /vault/images -> الصور الخاصة · /vault/files -> الملفات الخاصة.
+ * /vault/images -> الصور الخاصة.
  * An unknown kind falls back to images (deep-link safety).
  */
 export default function VaultRoute() {

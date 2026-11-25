@@ -1,4 +1,4 @@
-import { deleteVideosFromDevice, runDailyCleanupIfNeeded } from '../services/videoDelete';
+import { deleteVideosFromDevice } from '../services/videoDelete';
 
 /**
  * v6.10.x (تقرير المرحلة 4، V-06) — deletion safety:
@@ -8,8 +8,6 @@ import { deleteVideosFromDevice, runDailyCleanupIfNeeded } from '../services/vid
  *    already deleted while the rows stayed alive).
  * 2. A failed transaction surfaces 'error' (the outcome existed but was
  *    never produced).
- * 3. The daily silent auto-delete EXCLUDES private rows (vault / app-only /
- *    downloads) and records its day key only after a settled outcome.
  */
 
 let mockSettingsMap: Map<string, string>;
@@ -35,7 +33,6 @@ jest.mock('../data/videosRepo', () => ({
 
 jest.mock('../data/settingsRepo', () => ({
   SETTINGS_KEYS: {
-    lastDailyDeleteAt: 'last_daily_delete_at',
     pendingGalleryDeletes: 'pending_gallery_deletes',
   },
   getSetting: jest.fn(async (_db: unknown, key: string) => mockSettingsMap.get(key) ?? null),
@@ -64,7 +61,6 @@ jest.mock('../state/settingsStore', () => ({
   useSettingsStore: {
     getState: () => ({
       hydrated: true,
-      dailyDeleteEnabled: true,
     }),
   },
 }));
@@ -180,57 +176,3 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
   });
 });
 
-describe('runDailyCleanupIfNeeded (V-06 — private rows excluded, day key after settle)', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockSettingsMap = new Map();
-    markMissing = videosRepo.markMissing as unknown as jest.Mock;
-    mockMarkVideosMissing = jest.fn();
-    (deleteFromGallery as unknown as jest.Mock).mockReset();
-    (deletePrivateFile as unknown as jest.Mock).mockReset();
-    mockLibraryVideos = new Map<string, unknown>();
-    (openDatabase as unknown as jest.Mock).mockReset().mockResolvedValue({
-      __fake: true,
-      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
-        await body();
-      }),
-    });
-  });
-
-  it('targets only GALLERY rows — the vault/app-only/private downloads never go silently', async () => {
-    mockLibraryVideos.set('g1', makeVideo({ id: 'g1', storage: 'gallery', is_seen: 1 }));
-    mockLibraryVideos.set('p1', makeVideo({ id: 'p1', storage: 'private', is_seen: 1 }));
-    mockLibraryVideos.set('p2', makeVideo({ id: 'p2', storage: 'private', is_seen: 1 }));
-
-    const result = await runDailyCleanupIfNeeded();
-
-    expect(deleteFromGallery).toHaveBeenCalledTimes(1);
-    expect(deleteFromGallery).toHaveBeenCalledWith(['g1']);
-    expect(result.deleted).toBe(1);
-  });
-
-  it('records the day key only after a settled ok outcome — a denial retries next open', async () => {
-    mockLibraryVideos.set('g1', makeVideo({ id: 'g1', storage: 'gallery', is_seen: 1 }));
-    (deleteFromGallery as unknown as jest.Mock).mockRejectedValue(new Error('denied'));
-
-    const result = await runDailyCleanupIfNeeded();
-
-    expect(result.outcome).toBe('denied');
-    expect(await getSetting(null as never, 'last_daily_delete_at')).toBeNull();
-
-    // Next open (same day): the cleanup asks again instead of staying
-    // suppressed for the whole day.
-    const again = await runDailyCleanupIfNeeded();
-    expect(again.ran).toBe(true);
-  });
-
-  it('records the day key when nothing needed deleting (settled no-videos)', async () => {
-    mockLibraryVideos.set('p1', makeVideo({ id: 'p1', storage: 'private', is_seen: 1 }));
-
-    const result = await runDailyCleanupIfNeeded();
-
-    expect(result.outcome).toBe('no-videos');
-    expect(await getSetting(null as never, 'last_daily_delete_at')).not.toBeNull();
-    expect(setSetting).toHaveBeenCalled();
-  });
-});

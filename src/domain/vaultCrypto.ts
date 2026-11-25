@@ -147,12 +147,9 @@ export function imageMimeFor(displayName: string): string {
 // ── at-rest policy ──────────────────────────────────────────────────────────
 
 /** Whether a vault file of this byte size should be encrypted at rest. */
-export function shouldEncryptAtRest(sizeBytes: number, kind: 'images' | 'files'): boolean {
-  if (kind === 'images') {
-    // Camera photos are bounded; encrypt unconditionally (integrity + privacy).
-    return Number.isFinite(sizeBytes) && sizeBytes > 0;
-  }
-  return Number.isFinite(sizeBytes) && sizeBytes > 0 && sizeBytes <= MAX_ENCRYPT_BYTES;
+export function shouldEncryptAtRest(sizeBytes: number): boolean {
+  // Camera photos are bounded; encrypt unconditionally (integrity + privacy).
+  return Number.isFinite(sizeBytes) && sizeBytes > 0;
 }
 
 // ── hidden-password lockout (super security) ────────────────────────────────

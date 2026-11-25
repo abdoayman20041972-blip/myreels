@@ -152,7 +152,7 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
   if (!source.exists) {
     throw new Error(`encrypt: source missing (${sourceUri})`);
   }
-  if (!shouldEncryptAtRest(source.size, vaultKindForDir(sourceUri))) {
+  if (!shouldEncryptAtRest(source.size)) {
     return null;
   }
   const dirUri = sourceUri.slice(0, sourceUri.lastIndexOf('/'));
@@ -198,10 +198,6 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
   }
 }
 
-/** 'file:///…/myreels-vault-images/photo.jpg' -> 'images' (cap policy). */
-function vaultKindForDir(uri: string): 'images' | 'files' {
-  return uri.includes(vaultDirName('images')) ? 'images' : 'files';
-}
 /**
  * Renders a small JPEG thumbnail from `sourceUri`, encrypts it and writes it
  * as the `.thumb.mrlc` sibling of the (soon encrypted) photo. Best effort:

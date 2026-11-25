@@ -186,7 +186,6 @@ type SettingsState = {
   // v2.2 — daily deletion
   /** When ON: at the first app open of each day, fully-watched videos are
    *  deleted from the DEVICE gallery (library rows survive as missing). */
-  dailyDeleteEnabled: boolean;
 
   // v3.2 — edge gestures (brightness / volume)
   /** When ON: a vertical drag on the LEFT screen edge adjusts the app-window
@@ -257,7 +256,6 @@ type SettingsState = {
   setLockTimeoutSec: (sec: LockTimeout) => Promise<void>;
   setHiddenFolderVisible: (visible: boolean) => Promise<void>;
   setHiddenBiometricUnlock: (on: boolean) => Promise<void>;
-  setDailyDeleteEnabled: (on: boolean) => Promise<void>;
   setEdgeGesturesEnabled: (on: boolean) => Promise<void>;
   setAutoScrollEnabled: (on: boolean) => Promise<void>;
   setPipEnabled: (on: boolean) => Promise<void>;
@@ -362,7 +360,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   appLockFails: 0,
   appLockLockUntil: 0,
 
-  dailyDeleteEnabled: false,
 
   edgeGesturesEnabled: true,
 
@@ -386,7 +383,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // haptics, speed, hideWatched, appLockEnabled, lockTimeoutSec,
     // hiddenFolderVisible, hiddenPwSalt, hiddenPwHash, accentColor,
     // showActionLabels, showFolderChip, showFilename, progressThickness,
-    // hiddenBiometricUnlock, dailyDeleteEnabled, cobaltServers (+ the
+    // hiddenBiometricUnlock, cobaltServers (+ the
     // legacy single-server keys for migration).
     // (v3.1: `muted` / `mute_on_launch` are deliberately NOT read — the mute
     // state is a session value that always starts silent on a cold start.)
@@ -405,7 +402,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       filenameRaw,
       thicknessRaw,
       hiddenBiometricRaw,
-      dailyDeleteRaw,
       edgeGesturesRaw,
       blockScreenshotsRaw,
       autoScrollRaw,
@@ -441,7 +437,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.showFilename),
       getSetting(db, SETTINGS_KEYS.progressThickness),
       getSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock),
-      getSetting(db, SETTINGS_KEYS.dailyDeleteEnabled),
       getSetting(db, SETTINGS_KEYS.edgeGesturesEnabled),
       getSetting(db, SETTINGS_KEYS.blockScreenshots),
       getSetting(db, SETTINGS_KEYS.autoScrollEnabled),
@@ -560,7 +555,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockPatternHash: appPatternHashRaw || null,
       appLockFails,
       appLockLockUntil,
-      dailyDeleteEnabled: dailyDeleteRaw === '1', // default OFF — destructive
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
@@ -730,12 +724,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ hiddenBiometricUnlock: on });
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenBiometricUnlock, on ? '1' : '0');
-  },
-
-  setDailyDeleteEnabled: async (on) => {
-    set({ dailyDeleteEnabled: on });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.dailyDeleteEnabled, on ? '1' : '0');
   },
 
   setEdgeGesturesEnabled: async (on) => {

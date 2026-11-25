@@ -1,10 +1,8 @@
 import { openDatabase } from '../data/db';
 import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
-import { SETTINGS_KEYS, getSetting, setSetting } from '../data/settingsRepo';
 import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
 import { libraryStore } from '../state/libraryStore';
-import { useSettingsStore } from '../state/settingsStore';
 import { hasVideoPermission } from './permissions';
 import { deleteFromGallery, deletePrivateFile } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
@@ -157,64 +155,3 @@ export async function deleteVideosFromDevice(
   return 'ok';
 }
 
-/** Local-calendar day key, e.g. "2026-1-30" — "daily" means a NEW day key. */
-function dayKey(ts: number = Date.now()): string {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-}
-
-type DailyCleanupResult = {
-  ran: boolean;
-  deleted: number;
-  outcome: DeleteOutcome | 'off' | 'already-done' | 'no-videos';
-};
-
-/**
- * Daily auto-delete: on the FIRST app open of each day, delete every
- * fully-watched (is_seen = 1) file from the device. Off by default and
- * gated by the explicit settings toggle.
- *
- * v6.10.x (تقرير المرحلة 4، V-06) — two hardenings:
- * - PRIVATE rows (the hidden vault, app-only videos, private downloads) are
- *   EXCLUDED from the silent auto-delete: only gallery files go, through
- *   the one system dialog; a vault video is the user's explicit private
- *   property and must never vanish without a per-file confirmation.
- * - the day key is recorded only AFTER a settled 'ok'/'no-videos' outcome.
- *   It used to be written up front, so a denied dialog (or a failed delete)
- *   suppressed the cleanup for a whole day. Re-prompting on the next open
- *   is the safer behavior (the report's accepted side effect).
- */
-export async function runDailyCleanupIfNeeded(): Promise<DailyCleanupResult> {
-  const settings = useSettingsStore.getState();
-  if (!settings.hydrated || !settings.dailyDeleteEnabled) {
-    return { ran: false, deleted: 0, outcome: 'off' };
-  }
-  if (!(await hasVideoPermission())) {
-    return { ran: false, deleted: 0, outcome: 'denied' };
-  }
-  const db = await openDatabase();
-  const today = dayKey();
-  const last = await getSetting(db, SETTINGS_KEYS.lastDailyDeleteAt);
-  if (last === today) {
-    return { ran: false, deleted: 0, outcome: 'already-done' };
-  }
-
-  const seenIds: string[] = [];
-  for (const v of libraryStore.getState().videos.values()) {
-    // v6.10.x (V-06) — gallery rows only: private storage covers the hidden
-    // vault, «خاص بالتطبيق» rows and private downloads; none of those may be
-    // silently deleted without a per-file confirmation.
-    if (v.is_missing === 0 && v.is_seen === 1 && v.storage !== 'private') {
-      seenIds.push(v.id);
-    }
-  }
-  if (seenIds.length === 0) {
-    await setSetting(db, SETTINGS_KEYS.lastDailyDeleteAt, today);
-    return { ran: true, deleted: 0, outcome: 'no-videos' };
-  }
-  const outcome = await deleteVideosFromDevice(seenIds);
-  if (outcome === 'ok') {
-    await setSetting(db, SETTINGS_KEYS.lastDailyDeleteAt, today);
-  }
-  return { ran: true, deleted: outcome === 'ok' ? seenIds.length : 0, outcome };
-}

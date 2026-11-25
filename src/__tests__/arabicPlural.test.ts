@@ -42,14 +42,6 @@ describe('pluralizeCount (Arabic counted-noun rules)', () => {
     });
   });
 
-  describe('ملف — vault files card', () => {
-    it('follows the same rules', () => {
-      expect(pluralizeCount(1, strings.filesCountForms)).toBe('ملف واحد');
-      expect(pluralizeCount(2, strings.filesCountForms)).toBe('ملفان');
-      expect(pluralizeCount(5, strings.filesCountForms)).toBe('5 ملفات');
-    });
-  });
-
   describe('مرات التشغيل — watch stats plays', () => {
     const forms = strings.playsCountForms;
 

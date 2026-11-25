@@ -36,10 +36,6 @@ import { deleteFromGalleryWithSurvivors, exportPrivateToGallery } from './privat
  *   DELETE of the gallery original (one guarded system dialog on 13+), so the
  *   picture exists ONLY here afterwards — invisible to the gallery, Google
  *   Photos, file managers and every other app.
- * - myreels-vault-files: arbitrary documents via the system picker. Media
- *   originals are deleted the same way when the picker exposes a MediaStore
- *   id; SAF-only providers (Downloads, file managers) cannot be deleted by
- *   any app by design — those originals are kept and REPORTED, never faked.
  *
  * Integrity policy follows the v3.2 root fix: an original is only deleted
  * after its copy proved byte-identical (size match). A denied delete dialog
@@ -49,8 +45,8 @@ import { deleteFromGalleryWithSurvivors, exportPrivateToGallery } from './privat
  * (key in the Android Keystore) and renamed with a .mrlc suffix; photos also
  * get an encrypted thumbnail sibling for the grid. Existing plaintext files
  * migrate automatically when the vault screen opens (migrateVaultToEncrypted
- * in services/vaultCrypto). Over-cap files (>50MB, kind 'files') stay
- * sandboxed-but-plaintext and are listed with encrypted:false.
+ * in services/vaultCrypto). Plaintext legacy entries are listed with
+ * encrypted:false until the migration seals them.
  */
 
 export type VaultEntry = {
@@ -70,12 +66,6 @@ export type PhotoPickAsset = {
   /** FALLBACK display/copy uri — the DATA-column file:// path (may be null
    *  or unreadable on scoped-storage devices). */
   fileUri: string | null;
-};
-
-export type DocumentPickAsset = {
-  uri: string;
-  name: string | null;
-  size: number | null;
 };
 
 type ImportOutcome = {
@@ -452,59 +442,6 @@ export async function importPhotosToVault(
       at: Date.now(),
     });
   }
-  return outcome;
-}
-
-/**
- * Imports picked documents into the files vault. The copy ALWAYS lands in the
- * sandbox; the ORIGINAL is deleted when the provider exposed a MediaStore id
- * (content://media/…) — SAF-only providers cannot be deleted by any app, and
- * that is reported honestly in `originalsKept` instead of being faked.
- */
-export async function importDocumentsToVault(
-  docs: DocumentPickAsset[],
-  onProgress?: (done: number, total: number) => void,
-): Promise<ImportOutcome> {
-  const outcome: ImportOutcome = { imported: 0, failed: 0, denied: false, originalsKept: 0 };
-  const successfulUris: string[] = [];
-  const deletableIds: string[] = [];
-  for (let i = 0; i < docs.length; i += 1) {
-    const doc = docs[i];
-    onProgress?.(i, docs.length);
-    try {
-      const preferred = doc.name ?? `file-${Date.now()}`;
-      const copy = await copyIntoVault(doc.uri, preferred, 'files', doc.size);
-      successfulUris.push(copy.uri);
-      outcome.imported += 1;
-      const mediaId = mediaIdFromContentUri(doc.uri);
-      if (mediaId) {
-        deletableIds.push(mediaId);
-      } else {
-        // H-17 (تقرير المرحلة 6) — a SAF-only original is counted KEPT only
-        // when its copy actually LANDED: the old post-loop tally counted
-        // every non-media pick, including files whose copy just failed
-        // (the user was told an original was kept for a file that never
-        // imported).
-        outcome.originalsKept += 1;
-      }
-    } catch (error) {
-      outcome.failed += 1;
-      appendErrorLog({
-        message: `[mediaVault] file copy failed: ${(error as Error).message}`,
-        at: Date.now(),
-      });
-    }
-  }
-  onProgress?.(docs.length, docs.length);
-  // Best-effort original deletion — a denial never undoes the import (the
-  // user's primary intent is having the file inside the app). v5.7: the
-  // survivor-aware variant reports how many originals ACTUALLY stayed
-  // (a midway failure used to count every id as kept).
-  if (deletableIds.length > 0) {
-    const { survivors } = await deleteFromGalleryWithSurvivors(deletableIds);
-    outcome.originalsKept += survivors.length;
-  }
-  void successfulUris; // listing re-reads the directory — kept for clarity
   return outcome;
 }
 

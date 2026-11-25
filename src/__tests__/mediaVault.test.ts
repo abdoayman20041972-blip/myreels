@@ -4,20 +4,18 @@ import {
   mediaIdFromContentUri,
   sortVaultEntries,
   vaultDirName,
-  vaultFileCategory,
   vaultKindFromParam,
 } from '../domain/mediaVault';
 
 describe('v3.5 media vault — pure domain logic', () => {
   describe('vaultDirName / vaultKindFromParam', () => {
-    it('maps each kind to its own sandbox directory', () => {
+    it('maps the images kind to its sandbox directory', () => {
       expect(vaultDirName('images')).toBe('myreels-vault-images');
-      expect(vaultDirName('files')).toBe('myreels-vault-files');
     });
 
-    it('accepts only the two known route kinds', () => {
+    it('accepts only the known route kind', () => {
       expect(vaultKindFromParam('images')).toBe('images');
-      expect(vaultKindFromParam('files')).toBe('files');
+      expect(vaultKindFromParam('files')).toBeNull();
       expect(vaultKindFromParam('videos')).toBeNull();
       expect(vaultKindFromParam(undefined)).toBeNull();
       expect(vaultKindFromParam('')).toBeNull();
@@ -43,20 +41,6 @@ describe('v3.5 media vault — pure domain logic', () => {
       expect(fileExtension('Photo.JPG')).toBe('jpg');
       expect(fileExtension('archive.tar.gz')).toBe('gz');
       expect(fileExtension('noext')).toBe('');
-    });
-  });
-
-  describe('vaultFileCategory', () => {
-    it('buckets filenames into launcher-icon categories', () => {
-      expect(vaultFileCategory('x.pdf')).toBe('pdf');
-      expect(vaultFileCategory('x.zip')).toBe('archive');
-      expect(vaultFileCategory('x.mp3')).toBe('audio');
-      expect(vaultFileCategory('x.tsx')).toBe('code');
-      expect(vaultFileCategory('x.docx')).toBe('doc');
-      expect(vaultFileCategory('x.mp4')).toBe('video');
-      expect(vaultFileCategory('x.jpg')).toBe('image');
-      expect(vaultFileCategory('weird.xyz')).toBe('file');
-      expect(vaultFileCategory('noext')).toBe('file');
     });
   });
 

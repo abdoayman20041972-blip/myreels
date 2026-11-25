@@ -25,7 +25,6 @@ import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
 import { AppLockGate } from '@/features/security/AppLockGate';
 import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
-import { runDailyCleanupIfNeeded } from '@/services/videoDelete';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
@@ -178,18 +177,6 @@ export default function RootLayout() {
             stack: err.stack,
           });
         }
-        // v2.2 — daily auto-delete of fully-watched files (opt-in setting).
-        // A short delay lets the UI settle first; the result toast then has
-        // a mounted ToastHost to appear in.
-        scheduleBootTask(4000, () => {
-          void runDailyCleanupIfNeeded().then((result) => {
-            if (result.ran && result.outcome === 'ok' && result.deleted > 0) {
-              useUiStore
-                .getState()
-                .showToast(`${result.deleted} ${strings.dailyDeleteDoneToast}`);
-            }
-          });
-        });
         // v3.2 — finish any INTERRUPTED batch delete: rows already private
         // whose gallery originals may still be alive (the process died while
         // the system confirm dialog was up). One guarded dialog at most; a

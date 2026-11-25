@@ -85,7 +85,6 @@ export function PrivacyGroup(): React.JSX.Element {
   const setBlockScreenshots = useSettingsStore((s) => s.setBlockScreenshots);
 
   const vaultImages = useVaultStore((s) => s.images);
-  const vaultFiles = useVaultStore((s) => s.files);
   const refreshVault = useVaultStore((s) => s.refresh);
   const [migrating, setMigrating] = useState<{ done: number; total: number } | null>(null);
 
@@ -111,8 +110,8 @@ export function PrivacyGroup(): React.JSX.Element {
   const [afterVerify, setAfterVerify] = useState<AfterVerify>(null);
 
   const plainVaultCount =
-    vaultImages.filter((e) => !e.encrypted).length + vaultFiles.filter((e) => !e.encrypted).length;
-  const totalVaultCount = vaultImages.length + vaultFiles.length;
+    vaultImages.filter((e) => !e.encrypted).length;
+  const totalVaultCount = vaultImages.length;
 
   // ── method picker: the ONLY way the lock is configured ───────────────────
   const openSheetFor = useCallback(
@@ -378,16 +377,13 @@ export function PrivacyGroup(): React.JSX.Element {
     setMigrating({ done: 0, total: plainVaultCount });
     let encrypted = 0;
     let failed = 0;
-    for (const kind of ['images', 'files'] as const) {
-      const r = await migrateVaultToEncrypted(kind, (done, total) =>
-        setMigrating({ done, total }),
-      );
-      encrypted += r.encrypted;
-      failed += r.failed;
-    }
+    const r = await migrateVaultToEncrypted('images', (done, total) =>
+      setMigrating({ done, total }),
+    );
+    encrypted += r.encrypted;
+    failed += r.failed;
     setMigrating(null);
     refreshVault('images');
-    refreshVault('files');
     if (encrypted > 0) {
       showToast(strings.vaultEncryptionDoneToast.replace('%1', String(encrypted)));
     }
