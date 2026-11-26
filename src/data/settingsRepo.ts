@@ -55,6 +55,11 @@ export const SETTINGS_KEYS = {
   appLockFails: 'app_lock_fails',
   appLockLevel: 'app_lock_level',
   appLockLockUntil: 'app_lock_lock_until',
+  // Same rule for the hidden-folder password: its counter/deadline/ladder are
+  // persisted too, or a kill-and-reopen hands out fresh tries there as well.
+  hiddenPwFails: 'hidden_pw_fails',
+  hiddenPwLevel: 'hidden_pw_level',
+  hiddenPwLockUntil: 'hidden_pw_lock_until',
   // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
   // and app-wide font family (cairo/tajawal/almarai/readex).
   iconStyle: 'icon_style',

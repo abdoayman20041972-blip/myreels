@@ -324,6 +324,23 @@ function persistAppLockFailures(fails: number, lockUntil: number, level = 0): vo
   })();
 }
 
+/** The same persistence for the HIDDEN-FOLDER password lockout: until this
+ *  existed the counter lived only in memory, so killing the app after 4
+ *  wrong hidden passwords handed out 4 fresh tries on the next launch (the
+ *  exact bypass L-08 closed for the app lock). */
+function persistHiddenPwFailures(fails: number, lockUntil: number, level = 0): void {
+  void (async () => {
+    try {
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.hiddenPwFails, String(fails));
+      await setSetting(db, SETTINGS_KEYS.hiddenPwLockUntil, String(lockUntil));
+      await setSetting(db, SETTINGS_KEYS.hiddenPwLevel, String(level));
+    } catch {
+      // Diagnostics must never break the lockout flow.
+    }
+  })();
+}
+
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hydrated: false,
   // v3.1 — session mute: every cold start is silent until the user raises
@@ -422,6 +439,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appPatternHashRaw,
       appLockFailsRaw,
       appLockLockUntilRaw,
+      hiddenPwFailsRaw,
+      hiddenPwLockUntilRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -457,6 +476,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.appLockPatternHash),
       getSetting(db, SETTINGS_KEYS.appLockFails),
       getSetting(db, SETTINGS_KEYS.appLockLockUntil),
+      getSetting(db, SETTINGS_KEYS.hiddenPwFails),
+      getSetting(db, SETTINGS_KEYS.hiddenPwLockUntil),
     ]);
 
     // ── v6.9 — the METHOD MODEL hydrate + legacy migration ──────────────────
@@ -540,6 +561,22 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       0,
       Math.floor(Number(await getSetting(db, SETTINGS_KEYS.appLockLevel)) || 0),
     );
+    // The hidden-folder password lockout follows the same restore rules: a
+    // stale deadline reads as 0, the mid-run counter is clamped below the
+    // cap, and the escalation ladder survives a restart.
+    const storedHiddenLockUntil = Number(hiddenPwLockUntilRaw);
+    const hiddenPwLockUntil =
+      Number.isFinite(storedHiddenLockUntil) && storedHiddenLockUntil > Date.now()
+        ? storedHiddenLockUntil
+        : 0;
+    const hiddenPwFails = Math.min(
+      PW_MAX_ATTEMPTS - 1,
+      Math.max(0, Math.floor(Number(hiddenPwFailsRaw) || 0)),
+    );
+    const hiddenPwLevel = Math.max(
+      0,
+      Math.floor(Number(await getSetting(db, SETTINGS_KEYS.hiddenPwLevel)) || 0),
+    );
 
     set({
       hydrated: true,
@@ -568,6 +605,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockFails,
       appLockLevel,
       appLockLockUntil,
+      hiddenPwFails,
+      hiddenPwLevel,
+      hiddenPwLockUntil,
       edgeGesturesEnabled: edgeGesturesRaw !== '0', // default ON
       blockScreenshots: blockScreenshotsRaw !== '0', // v4.2 — default ON
       autoScrollEnabled: autoScrollRaw !== '0', // v6.3 — default ON (an explicit '0' keeps it off)
@@ -768,14 +808,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // v6.2 — chunked KDF: the set/change flow no longer freezes the UI for
     // the whole 100k rounds.
     const { salt, hash } = await hashPasswordAsync(pw);
-    set({ hiddenPwSalt: salt, hiddenPwHash: hash });
+    set({ hiddenPwSalt: salt, hiddenPwHash: hash, hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
+    // A NEW password starts with a clean slate: a persisted cooldown of the
+    // old secret must not block the first verify of the new one.
+    persistHiddenPwFailures(0, 0);
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
     await setSetting(db, SETTINGS_KEYS.hiddenPwHash, hash);
   },
 
   clearHiddenPassword: async () => {
-    set({ hiddenPwSalt: null, hiddenPwHash: null });
+    set({ hiddenPwSalt: null, hiddenPwHash: null, hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
+    persistHiddenPwFailures(0, 0);
     const db = await openDatabase();
     await deleteSetting(db, SETTINGS_KEYS.hiddenPwSalt);
     await deleteSetting(db, SETTINGS_KEYS.hiddenPwHash);
@@ -821,11 +865,15 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       hiddenPwLockUntil: next.lockedUntil,
       hiddenPwLevel: next.level ?? 0,
     });
+    // L-08 — a force-close must NOT bypass the hidden-folder cooldown either.
+    persistHiddenPwFailures(next.fails, next.lockedUntil, next.level ?? 0);
     return next;
   },
 
   resetHiddenPwFailures: () => {
     set({ hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
+    // L-08 — keep the persisted rows in sync (a success clears them).
+    persistHiddenPwFailures(0, 0);
   },
 
   // v6.0 — app-lock PIN lifecycle (4 digits, salted hash, separate from the

@@ -52,6 +52,10 @@ jest.mock('../data/settingsRepo', () => ({
     // L-08 — the persisted shared lockout counter.
     appLockFails: 'app_lock_fails',
     appLockLockUntil: 'app_lock_lock_until',
+    // The hidden-folder password lockout is persisted too.
+    hiddenPwFails: 'hidden_pw_fails',
+    hiddenPwLevel: 'hidden_pw_level',
+    hiddenPwLockUntil: 'hidden_pw_lock_until',
     pipEnabled: 'pip_enabled',
     iconStyle: 'icon_style',
     fontFamily: 'font_family',
@@ -290,6 +294,9 @@ describe('phase-1 hardening: L-05 fail-open, L-06 secret hygiene, L-08 persisted
       appLockPatternHash: null,
       appLockFails: 0,
       appLockLockUntil: 0,
+      hiddenPwFails: 0,
+      hiddenPwLockUntil: 0,
+      hiddenPwLevel: 0,
     } as never);
   });
 
@@ -375,6 +382,91 @@ describe('phase-1 hardening: L-05 fail-open, L-06 secret hygiene, L-08 persisted
     mockSettings({ app_lock_fails: '99', app_lock_lock_until: '0' });
     await useSettingsStore.getState().hydrate();
     expect(useSettingsStore.getState().appLockFails).toBe(4);
+  });
+
+  it('L-08 (hidden folder): the hidden-password lockout PERSISTS and a re-hydrate restores it', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      useSettingsStore.getState().registerHiddenPwFailure();
+    }
+    // Let the fire-and-forget persist land.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const saved: Record<string, string> = {};
+    mockSetSetting.mock.calls.forEach((c) => {
+      saved[c[1]] = c[2];
+    });
+    expect(saved.hidden_pw_lock_until).toBeDefined();
+    expect(Number(saved.hidden_pw_lock_until)).toBeGreaterThan(Date.now());
+    // Simulate the process restart: hydrate reads back what was persisted.
+    mockSettings(saved);
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.hiddenPwLockUntil).toBeGreaterThan(Date.now());
+    expect(s.hiddenPwFails).toBeGreaterThanOrEqual(0);
+  });
+
+  it('L-08 (hidden folder): a persisted mid-run counter survives a restart (kill-and-retry closed)', async () => {
+    // 4 wrong hidden passwords, then the app is killed: the next launch must
+    // NOT hand out 4 fresh tries.
+    mockSettings({ hidden_pw_fails: '4', hidden_pw_lock_until: '0' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().hiddenPwFails).toBe(4);
+    // One more wrong answer now engages the cooldown instead of a 5th try.
+    const next = useSettingsStore.getState().registerHiddenPwFailure();
+    expect(next.lockedUntil).toBeGreaterThan(Date.now());
+    mockSettings({ hidden_pw_fails: '99', hidden_pw_lock_until: '0' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().hiddenPwFails).toBe(4); // clamped below the cap
+  });
+
+  it('L-08 (hidden folder): a stale persisted deadline hydrates as served, and a success clears the rows', async () => {
+    mockSettings({
+      hidden_pw_fails: '3',
+      hidden_pw_lock_until: String(Date.now() - 1_000),
+    });
+    await useSettingsStore.getState().hydrate();
+    const s = useSettingsStore.getState();
+    expect(s.hiddenPwLockUntil).toBe(0);
+    expect(s.hiddenPwFails).toBe(3);
+    useSettingsStore.getState().resetHiddenPwFailures();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const saved: Record<string, string> = {};
+    mockSetSetting.mock.calls.forEach((c) => {
+      saved[c[1]] = c[2];
+    });
+    expect(saved.hidden_pw_fails).toBe('0');
+    expect(saved.hidden_pw_lock_until).toBe('0');
+  });
+
+  it('L-08 (hidden folder): setting or clearing the password wipes the persisted lockout', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      useSettingsStore.getState().registerHiddenPwFailure();
+    }
+    await useSettingsStore.getState().setHiddenPassword('fresh-secret');
+    let s = useSettingsStore.getState();
+    expect(s.hiddenPwFails).toBe(0);
+    expect(s.hiddenPwLockUntil).toBe(0);
+    expect(s.hiddenPwLevel).toBe(0);
+    for (let i = 0; i < 5; i += 1) {
+      useSettingsStore.getState().registerHiddenPwFailure();
+    }
+    await useSettingsStore.getState().clearHiddenPassword();
+    s = useSettingsStore.getState();
+    expect(s.hiddenPwFails).toBe(0);
+    expect(s.hiddenPwLockUntil).toBe(0);
+    expect(s.hiddenPwLevel).toBe(0);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const saved: Record<string, string> = {};
+    mockSetSetting.mock.calls.forEach((c) => {
+      saved[c[1]] = c[2];
+    });
+    expect(saved.hidden_pw_fails).toBe('0');
+    expect(saved.hidden_pw_lock_until).toBe('0');
   });
 
   it('L-06: enableAppLock purges the OTHER methods’ secret rows', async () => {
