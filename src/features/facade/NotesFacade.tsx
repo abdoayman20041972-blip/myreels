@@ -4,13 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isBlankNote, removeNote, upsertNote, type FacadeNote } from '@/domain/facadeNotes';
 import { noteSecretCandidate, type FacadeLockMethod } from '@/domain/facadeSecret';
 import { loadFacadeNotes, saveFacadeNotes } from '@/services/facadeNotesStore';
+import { Icon } from '@/ui/Icon';
 import { absoluteFill } from '@/ui/theme';
 import { strings } from '@/ui/strings.ar';
 
 /**
  * Disguise: a plain notepad. Hidden: saving a new note whose BODY is empty
  * and whose title is the lock secret opens the real app (`onSecret` resolves
- * true then); a long press on the list title calls `onReveal`.
+ * true then); a long press on the notes icon calls `onReveal`.
  */
 type Props = {
   lockMethod: FacadeLockMethod;
@@ -104,9 +105,12 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
-      <Pressable onLongPress={onReveal} delayLongPress={1500}>
+      <View style={styles.headRow}>
+        <Pressable onLongPress={onReveal} delayLongPress={1500} accessibilityRole="image">
+          <Icon name="document-text-outline" size={30} color="#B26A00" />
+        </Pressable>
         <Text style={styles.heading}>{strings.facadeNotesTitle}</Text>
-      </Pressable>
+      </View>
       <FlatList
         data={notes}
         keyExtractor={(n) => n.id}
@@ -144,6 +148,7 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
 
 const styles = StyleSheet.create({
   root: { ...absoluteFill, backgroundColor: '#FFF8E1', paddingHorizontal: 16 },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   heading: { fontSize: 28, fontWeight: '700', color: '#3E2F00', paddingVertical: 12 },
   empty: { color: '#8D7B3A', fontSize: 16, textAlign: 'center', marginTop: 48 },
   card: {

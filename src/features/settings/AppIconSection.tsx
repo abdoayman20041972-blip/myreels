@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { useUiStore } from '@/state/uiStore';
+import { useFacadeStore } from '@/state/facadeStore';
+import { useSettingsStore } from '@/state/settingsStore';
+import { loadFacadeEnabled, saveFacadeEnabled } from '@/services/facadeSettings';
 import { strings } from '@/ui/strings.ar';
 import { tints } from '@/ui/theme';
 import { colors, fonts, fontSizes, spacing } from '@/ui/theme';
@@ -24,6 +27,11 @@ export function AppIconSection(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
   const supported = isAppIconSupported();
   const [current, setCurrent] = useState<AppIconKey>(() => getAppIcon());
+  const facadeOn = useFacadeStore((s) => s.enabled);
+  const lockReady = useSettingsStore((s) => s.appLockEnabled && s.appLockMethod != null);
+  useEffect(() => {
+    void loadFacadeEnabled();
+  }, []);
 
   const choose = (key: AppIconKey): void => {
     if (key === current) {
@@ -51,6 +59,33 @@ export function AppIconSection(): React.JSX.Element {
           matchHintHeight
         />
       ))}
+      <SettingRow
+        icon="shield-checkmark-outline"
+        tint={tints.violet}
+        label={strings.facadeToggle}
+        hint={lockReady ? strings.facadeToggleHint : strings.facadeNeedsLock}
+        variant="switch"
+        value={facadeOn && lockReady}
+        onValueChange={lockReady ? (on) => void saveFacadeEnabled(on) : undefined}
+      />
+      {facadeOn && lockReady
+        ? [strings.facadeHowCalculator, strings.facadeHowNotes, strings.facadeHowWeather].map(
+            (t) => (
+              <Text
+                key={t}
+                style={{
+                  color: colors.textSecondary,
+                  fontFamily: fonts.regular,
+                  fontSize: fontSizes.xs,
+                  paddingHorizontal: spacing.md,
+                  paddingBottom: spacing.xs,
+                }}
+              >
+                {t}
+              </Text>
+            ),
+          )
+        : null}
       <Text
         style={{
           color: colors.textSecondary,

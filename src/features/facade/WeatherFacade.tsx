@@ -167,9 +167,12 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
             </Text>
           </Pressable>
         ))}
-        <Pressable onLongPress={onReveal} delayLongPress={1500}>
+        <View style={styles.cityRow}>
+          <Pressable onLongPress={onReveal} delayLongPress={1500} accessibilityRole="image">
+            <Icon name="partly-sunny" size={30} color="#FFFFFF" />
+          </Pressable>
           <Text style={styles.city}>{city.name}</Text>
-        </Pressable>
+        </View>
         {data && now ? (
           <>
             <View style={styles.now}>
@@ -224,7 +227,14 @@ const styles = StyleSheet.create({
   },
   result: { paddingVertical: 10 },
   resultText: { color: '#FFFFFF', fontSize: 16 },
-  city: { color: '#FFFFFF', fontSize: 30, fontWeight: '600', textAlign: 'center', marginTop: 12 },
+  cityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  city: { color: '#FFFFFF', fontSize: 30, fontWeight: '600', textAlign: 'center' },
   now: { alignItems: 'center', marginVertical: 16 },
   temp: { color: '#FFFFFF', fontSize: 72, fontWeight: '200' },
   label: { color: '#DCE8F5', fontSize: 20 },

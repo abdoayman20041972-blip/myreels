@@ -8,7 +8,7 @@ import { CALC_INITIAL, pinCandidate, pressCalc, type CalcKey } from '@/domain/fa
  * Disguise: a plain working calculator. The ONLY non-calculator behavior is
  * hidden: a four-digit entry followed by "=" is offered to `onPinCandidate`
  * (it resolves true when it opened the real app, in which case nothing else
- * happens); and a long press on the display calls `onSecret`.
+ * happens); and a long press on the × key calls `onSecret` (a tap still multiplies).
  */
 type Props = {
   onPinCandidate?: (pin: string) => Promise<boolean>;
@@ -74,16 +74,11 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
 
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + 8 }]}>
-      <Pressable
-        style={styles.display}
-        onLongPress={onSecret}
-        delayLongPress={1500}
-        accessibilityRole="text"
-      >
+      <View style={styles.display}>
         <Text style={[styles.displayText, shown.length > 9 && { fontSize: 44 }]} numberOfLines={1}>
           {shown}
         </Text>
-      </Pressable>
+      </View>
       <View style={styles.pad}>
         {ROWS.map((row, i) => (
           <View key={i} style={styles.row}>
@@ -91,6 +86,8 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
               <Pressable
                 key={b.key}
                 onPress={() => press(b.key)}
+                onLongPress={b.key === '*' ? onSecret : undefined}
+                delayLongPress={1500}
                 style={({ pressed }) => [
                   styles.btn,
                   b.kind === 'op' && styles.btnOp,

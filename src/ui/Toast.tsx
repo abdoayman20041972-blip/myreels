@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
+import { useFacadeStore } from '@/state/facadeStore';
 import { useUiStore } from '@/state/uiStore';
 import { colors, fonts, fontSizes, radius, spacing } from './theme';
 import { motionMs } from '@/ui/reduceMotion';
@@ -41,6 +42,7 @@ function isTopmostHost(id: number): boolean {
 
 export function ToastHost(): React.JSX.Element | null {
   const toast = useUiStore((s) => s.toast);
+  const facadeCovers = useFacadeStore((s) => s.active && !s.revealLock);
   const hideToast = useUiStore((s) => s.hideToast);
   const opacity = useRef(new Animated.Value(0)).current;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,7 +90,7 @@ export function ToastHost(): React.JSX.Element | null {
     };
   }, [toast, isTop, opacity, hideToast]);
 
-  if (!toast || !isTop) {
+  if (!toast || !isTop || facadeCovers) {
     return null;
   }
   return (

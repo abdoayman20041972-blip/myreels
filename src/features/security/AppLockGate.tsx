@@ -24,6 +24,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { useLockStore } from '@/state/lockStore';
+import { useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { authenticateUser, authBusy, isBiometricAvailable } from '@/services/appLock';
@@ -74,6 +75,9 @@ import { PatternGrid } from './PatternGrid';
  */
 export function AppLockGate(): React.JSX.Element | null {
   const locked = useLockStore((s) => s.locked);
+  // A fake app is covering the real UI: the lock screen stays silent under it
+  // (no biometric prompt, no back swallowing) until the hidden reveal.
+  const facadeCovers = useFacadeStore((s) => s.active && !s.revealLock);
   const appLockEnabled = useSettingsStore((s) => s.appLockEnabled);
   const method = useSettingsStore((s) => s.appLockMethod);
   const biometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
@@ -167,19 +171,19 @@ export function AppLockGate(): React.JSX.Element | null {
   }, [locked, useBiometric]);
 
   useEffect(() => {
-    if (locked && appLockEnabled && useBiometric && biometricAvailable) {
+    if (locked && !facadeCovers && appLockEnabled && useBiometric && biometricAvailable) {
       runPrompt();
     }
-  }, [locked, appLockEnabled, useBiometric, biometricAvailable, runPrompt]);
+  }, [locked, facadeCovers, appLockEnabled, useBiometric, biometricAvailable, runPrompt]);
 
   // Block the hardware back button while locked.
   useEffect(() => {
-    if (!locked) {
+    if (!locked || facadeCovers) {
       return undefined;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
-  }, [locked]);
+  }, [locked, facadeCovers]);
 
   // Prompt 5: build the throwaway rows that keep unlock timing equal.
   useEffect(() => {
@@ -196,7 +200,7 @@ export function AppLockGate(): React.JSX.Element | null {
     }
   }, [locked]);
 
-  if (!locked || !appLockEnabled) {
+  if (!locked || !appLockEnabled || facadeCovers) {
     return null;
   }
 

@@ -24,6 +24,11 @@ import { strings } from '@/ui/strings.ar';
 import { PermissionScreen } from '@/features/onboarding/PermissionScreen';
 import { LimitedAccessBanner } from '@/features/onboarding/LimitedAccessBanner';
 import { AppLockGate } from '@/features/security/AppLockGate';
+import { FacadeGate } from '@/features/security/FacadeGate';
+import { facadeCovering, useFacadeStore } from '@/state/facadeStore';
+import { loadFacadeEnabled } from '@/services/facadeSettings';
+import { shouldEngageFacade } from '@/domain/facadeLaunch';
+import { getAppIcon } from '@/services/appIcon';
 import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
@@ -95,6 +100,16 @@ export default function RootLayout() {
         // brick the boot behind an unanswerable gate).
         const boot = useSettingsStore.getState();
         useLockStore.getState().setLocked(boot.appLockEnabled && boot.appLockMethod != null);
+        // Disguise: decided from the launcher icon BEFORE any content renders.
+        const facadeKind = shouldEngageFacade({
+          enabled: await loadFacadeEnabled(),
+          icon: getAppIcon(),
+          lockEnabled: boot.appLockEnabled,
+          lockMethod: boot.appLockMethod,
+        });
+        if (facadeKind != null) {
+          useFacadeStore.getState().engage(facadeKind);
+        }
         // v6.5.1 — PHASE A FINISH: the permission snapshot (a fast native
         // read that gates `showApp`) is the LAST render-blocking step. The
         // app and the lock are interactive from HERE — the heavy chain below
@@ -144,9 +159,7 @@ export default function RootLayout() {
           useVaultStore.getState().refreshAll();
         } catch (backgroundError) {
           const err =
-            backgroundError instanceof Error
-              ? backgroundError
-              : new Error(String(backgroundError));
+            backgroundError instanceof Error ? backgroundError : new Error(String(backgroundError));
           appendErrorLog({
             message: `[boot:background] ${err.message}`,
             stack: err.stack,
@@ -166,6 +179,9 @@ export default function RootLayout() {
           void purgeExpiredTrash();
         });
         scheduleBootTask(6000, () => {
+          if (facadeCovering()) {
+            return; // no system dialogs from under a fake app
+          }
           void recoverPendingGalleryDeletes().then((cleaned) => {
             if (cleaned > 0) {
               useUiStore
@@ -180,6 +196,9 @@ export default function RootLayout() {
         // system delete-dialog never stacks on top of another; a denial is
         // remembered for 3 days before asking again.
         scheduleBootTask(11000, () => {
+          if (facadeCovering()) {
+            return;
+          }
           void migrateHiddenToVaultIfNeeded().then((result) => {
             if (result.moved > 0) {
               useUiStore.getState().showToast(strings.vaultMigratedToast);
@@ -238,13 +257,17 @@ export default function RootLayout() {
   // the app content renders BLACK in screenshots, screen recording and
   // screen mirroring. Toggling it off lets the user screenshot reels again.
   const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
+  // With the disguise on, real content is always protected; only the fake
+  // app screen may be screenshotted.
+  const facadeEnabled = useFacadeStore((s) => s.enabled);
+  const facadeCovers = useFacadeStore((s) => s.active && !s.revealLock);
   useEffect(() => {
-    if (blockScreenshots) {
+    if (blockScreenshots || (facadeEnabled && !facadeCovers)) {
       ScreenCapture.preventScreenCaptureAsync().catch(() => {});
     } else {
       ScreenCapture.allowScreenCaptureAsync().catch(() => {});
     }
-  }, [blockScreenshots]);
+  }, [blockScreenshots, facadeEnabled, facadeCovers]);
 
   const showApp = booted && permission?.granted === true;
 
@@ -309,7 +332,9 @@ export default function RootLayout() {
         stopStale();
         staleTimer = setTimeout(() => {
           staleTimer = null;
-          if (isPipFlagStale(AppState.currentState ?? 'background', useUiStore.getState().pipActive)) {
+          if (
+            isPipFlagStale(AppState.currentState ?? 'background', useUiStore.getState().pipActive)
+          ) {
             useUiStore.getState().setPipActive(false);
           }
         }, STALE_PIP_AFTER_ACTIVE_MS);
@@ -409,14 +434,13 @@ export default function RootLayout() {
             boundary: a render crash used to unmount them along with the
             crashed content, leaving a locked app with no unlock UI and no
             way to show a toast about the crash. */}
-        <View
-          style={{ flex: 1, backgroundColor: colors.background }}
-        >
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
           <ErrorBoundary>
             <StatusBar style={isDark ? 'light' : 'dark'} />
             {renderContent()}
           </ErrorBoundary>
           <AppLockGate />
+          <FacadeGate />
           <ToastHost />
           <AppDialogHost />
         </View>
