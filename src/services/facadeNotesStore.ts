@@ -1,5 +1,5 @@
 import { File, Paths } from 'expo-file-system';
-import { parseNotes, type FacadeNote } from '../domain/facadeNotes';
+import { parseNotes, seedNotes, type FacadeNote } from '../domain/facadeNotes';
 
 /** The notepad facade's own file: never mixed with the real notes. */
 function notesFile(): File {
@@ -9,7 +9,13 @@ function notesFile(): File {
 export async function loadFacadeNotes(): Promise<FacadeNote[]> {
   try {
     const f = notesFile();
-    return f.exists ? parseNotes(await f.text()) : [];
+    if (f.exists) {
+      return parseNotes(await f.text());
+    }
+    // First run: a few generic notes so the app does not look empty.
+    const seeded = seedNotes(Date.now());
+    saveFacadeNotes(seeded);
+    return seeded;
   } catch {
     return [];
   }
