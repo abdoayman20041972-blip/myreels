@@ -8,7 +8,13 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { ENCRYPT_LIMIT_CHOICES_BYTES } from '@/domain/videoCrypto';
 import { formatBytes } from '@/domain/spaceAnalyzer';
-import { autoEncryptSweep, getEncryptLimit, setEncryptLimit } from '@/services/videoEncryption';
+import {
+  autoEncryptSweep,
+  getAutoEncryptEnabled,
+  getEncryptLimit,
+  setAutoEncryptEnabled,
+  setEncryptLimit,
+} from '@/services/videoEncryption';
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** Prompt 6: pick the auto-encryption size limit and run it now. */
@@ -18,15 +24,23 @@ function EncryptionBody() {
   const showToast = useUiStore((s) => s.showToast);
   const [limit, setLimit] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState(false);
 
   useEffect(() => {
     void getEncryptLimit().then(setLimit);
+    void getAutoEncryptEnabled().then(setAuto);
   }, []);
 
   const pick = useCallback((bytes: number) => {
     setLimit(bytes);
     void setEncryptLimit(bytes);
   }, []);
+
+  const toggleAuto = useCallback(() => {
+    const next = !auto;
+    setAuto(next);
+    void setAutoEncryptEnabled(next);
+  }, [auto]);
 
   const runNow = useCallback(() => {
     if (busy) {
@@ -67,6 +81,24 @@ function EncryptionBody() {
         <Text style={styles.title}>{strings.encryptionTitle}</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.card}>
+          <Pressable
+            onPress={toggleAuto}
+            style={styles.option}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: auto }}
+          >
+            <Icon
+              name={auto ? 'checkbox' : 'square-outline'}
+              size={22}
+              color={auto ? colors.encrypted : colors.textSecondary}
+            />
+            <Text style={styles.optionText}>{strings.encryptionAutoTitle}</Text>
+          </Pressable>
+          <Text style={styles.note}>
+            {auto ? strings.encryptionAutoOn : strings.encryptionAutoOff}
+          </Text>
+        </View>
         <View style={styles.card}>
           <Text style={styles.name}>{strings.encryptionLimitTitle}</Text>
           {ENCRYPT_LIMIT_CHOICES_BYTES.map((bytes) => (

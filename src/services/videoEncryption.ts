@@ -43,6 +43,23 @@ export async function setEncryptLimit(bytes: number): Promise<void> {
   await setSetting(db, ENCRYPT_LIMIT_KEY, String(bytes));
 }
 
+const AUTO_ENCRYPT_KEY = 'auto_encrypt_enabled';
+
+/** Automatic boot-time encryption is OFF unless the user turned it on. */
+export async function getAutoEncryptEnabled(): Promise<boolean> {
+  try {
+    const db = await openDatabase();
+    return (await getSetting(db, AUTO_ENCRYPT_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function setAutoEncryptEnabled(on: boolean): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, AUTO_ENCRYPT_KEY, on ? '1' : '0');
+}
+
 type EncryptOutcome = 'ok' | 'skipped' | 'changed' | 'no-space' | 'cancelled' | 'error';
 
 function encryptedTarget(uri: string): string {

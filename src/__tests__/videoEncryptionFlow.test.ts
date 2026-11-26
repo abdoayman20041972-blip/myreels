@@ -43,7 +43,12 @@ jest.mock('../state/libraryStore', () => ({
   useLibraryStore: { getState: () => ({ videos: new Map() }), setState: jest.fn() },
 }));
 
-import { decryptVideoRow, encryptVideoRow } from '../services/videoEncryption';
+import {
+  decryptVideoRow,
+  encryptVideoRow,
+  getAutoEncryptEnabled,
+  setAutoEncryptEnabled,
+} from '../services/videoEncryption';
 import { getVideoById } from '../data/videosRepo';
 
 async function seed(): Promise<void> {
@@ -115,5 +120,13 @@ describe('encryptVideoRow no-loss scenarios', () => {
     const r = await getVideoById(mockDb, 'v');
     expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
     expect(mockHeld).toEqual(['file:///p/a.mrlv']);
+  });
+
+  it('automatic encryption is OFF by default and only on after the user enables it', async () => {
+    expect(await getAutoEncryptEnabled()).toBe(false);
+    await setAutoEncryptEnabled(true);
+    expect(await getAutoEncryptEnabled()).toBe(true);
+    await setAutoEncryptEnabled(false);
+    expect(await getAutoEncryptEnabled()).toBe(false);
   });
 });

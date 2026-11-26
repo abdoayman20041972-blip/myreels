@@ -29,7 +29,7 @@ import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepHeldOriginals } from '@/services/originalHold';
-import { autoEncryptSweep } from '@/services/videoEncryption';
+import { autoEncryptSweep, getAutoEncryptEnabled } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
@@ -157,7 +157,7 @@ export default function RootLayout() {
         // the system confirm dialog was up). One guarded dialog at most; a
         // denial retries on the next boot.
         scheduleBootTask(20000, () => {
-          void autoEncryptSweep();
+          void getAutoEncryptEnabled().then((on) => (on ? autoEncryptSweep() : undefined));
         });
         scheduleBootTask(8000, () => {
           void sweepHeldOriginals();
