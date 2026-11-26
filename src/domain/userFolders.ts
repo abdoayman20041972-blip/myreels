@@ -11,7 +11,7 @@
  * filters stale ids out of a folder's video list.
  */
 
-import type { IconName } from '@/ui/Icon';
+import type { IconName } from './uiTypes';
 
 /** The icon choices the create/edit folder sheet offers (Ionicons ids). */
 export const USER_FOLDER_ICONS = [

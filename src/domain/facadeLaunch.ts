@@ -1,4 +1,4 @@
-import type { FacadeKind } from '../state/facadeStore';
+import type { FacadeKind } from './uiTypes';
 
 /** Maps the launcher icon to its fake app (null = the real app). */
 export function facadeKindForIcon(icon: string | null | undefined): FacadeKind | null {

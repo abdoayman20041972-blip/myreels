@@ -1,6 +1,7 @@
 import { create } from 'zustand';
+import type { FacadeKind } from '@/domain/uiTypes';
 
-export type FacadeKind = 'calculator' | 'notes' | 'weather';
+export type { FacadeKind };
 
 /** In-memory only: a process restart always lands on the facade decision. */
 type FacadeState = {

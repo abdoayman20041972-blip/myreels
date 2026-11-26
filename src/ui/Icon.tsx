@@ -2,12 +2,13 @@ import { useMemo } from 'react';
 import { I18nManager, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import glyphMap from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/Ionicons.json';
-import type { ComponentProps } from 'react';
 import { colors } from './theme';
 import { mapIconName, scaleIconSize, type IconStyleId } from '@/domain/iconStyle';
 import { useSettingsStore } from '@/state/settingsStore';
 
-export type IconName = ComponentProps<typeof Ionicons>['name'];
+import type { IconName } from '@/domain/uiTypes';
+
+export type { IconName } from '@/domain/uiTypes';
 
 type IconProps = {
   name: IconName;
