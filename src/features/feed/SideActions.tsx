@@ -120,7 +120,14 @@ export function SideActions({
   const columnGap = compact ? 8 : 14;
   const glyphSize = compact ? 23 : 26;
 
+  // The pop belongs to a LIKE TOGGLE only: on mount (every feed item mounts
+  // one as the pager scrolls) prevLiked.current === liked, so nothing plays.
+  const prevLiked = useRef(liked);
   useEffect(() => {
+    if (prevLiked.current === liked) {
+      return;
+    }
+    prevLiked.current = liked;
     Animated.sequence([
       Animated.timing(scale, { toValue: 1.35, duration: motionMs(90), useNativeDriver: true }),
       motionSpring(scale, 1, 4),
