@@ -27,6 +27,7 @@ import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { useWatchTracker } from './useWatchTracker';
+import { appendErrorLog } from '@/ui/errorLog';
 import { usePlayableUri } from './usePlayableUri';
 import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
@@ -306,7 +307,7 @@ export const VideoItem = memo(function VideoItem({
     if (!player) {
       return;
     }
-    const statusSub = player.addListener('statusChange', ({ status }) => {
+    const statusSub = player.addListener('statusChange', ({ status, error }) => {
       if (status === 'readyToPlay') {
         setReady(true);
         readyRef.current = true;
@@ -348,6 +349,10 @@ export const VideoItem = memo(function VideoItem({
           setStalled(true);
         }
       } else if (status === 'error') {
+        appendErrorLog({
+          message: `[player] error: ${error?.message ?? 'unknown'}`,
+          at: Date.now(),
+        });
         setHasError(true);
         setIsPlaying(false);
         setStalled(false);

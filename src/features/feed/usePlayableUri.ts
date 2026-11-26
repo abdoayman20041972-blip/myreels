@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { VideoRow } from '@/data/types';
+import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
 import { decryptVideoForPlayback, deletePlaybackFile } from '@/services/videoCrypto';
 
@@ -58,6 +59,10 @@ export function usePlayableUri(
         }
         setState({ uri: res.uri, phase: 'ready', progress: 1 });
       } else if (!cancelled && res.reason !== 'cancelled') {
+        appendErrorLog({
+          message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(encUri)}`,
+          at: Date.now(),
+        });
         setState({ uri: null, phase: 'error', progress: 0, lost: !privateFileExists(encUri) });
       }
     });

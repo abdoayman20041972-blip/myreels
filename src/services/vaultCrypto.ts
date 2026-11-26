@@ -80,6 +80,13 @@ async function loadOrCreateMasterKey(): Promise<Uint8Array> {
       at: Date.now(),
     });
   }
+  if (!stored) {
+    appendErrorLog({
+      message:
+        '[vaultCrypto] no stored master key: creating a NEW one (anything sealed with an older key cannot be opened)',
+      at: Date.now(),
+    });
+  }
   const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
   await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
   masterKeyCache = fresh;
@@ -211,11 +218,10 @@ export async function writeEncryptedThumb(
   const dirUri = sourceUri.slice(0, sourceUri.lastIndexOf('/'));
   const target = new File(dirUri, thumbNameOf(entryFinalName));
   try {
-    const rendered = await manipulateAsync(
-      sourceUri,
-      [{ resize: { width: THUMB_WIDTH_PX } }],
-      { compress: 0.7, format: SaveFormat.JPEG },
-    );
+    const rendered = await manipulateAsync(sourceUri, [{ resize: { width: THUMB_WIDTH_PX } }], {
+      compress: 0.7,
+      format: SaveFormat.JPEG,
+    });
     try {
       const plain = await new File(rendered.uri).bytes();
       const temp = new File(dirUri, `${target.name}.tmp`);
