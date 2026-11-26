@@ -40,6 +40,7 @@ import { strings } from '@/ui/strings.ar';
 import { TouchLock } from './TouchLock';
 import { Icon } from '@/ui/Icon';
 import { absoluteFill, playerColors as colors } from '@/ui/theme';
+import { useBottomInset } from '@/ui/useBottomInset';
 
 /**
  * Shared feed screen used by the home tab and the scoped /feed/[scope] route.
@@ -112,6 +113,7 @@ function FeedScreenInner({
   const hydrated = useLibraryStore((s) => s.hydrated);
   const shareBusy = useUiStore((s) => s.shareBusy);
   const cleanMode = useUiStore((s) => s.cleanMode);
+  const bottomInset = useBottomInset();
   const activeSheet = useUiStore((s) => s.activeSheet);
   const sheetVideoId = useUiStore((s) => s.sheetVideoId);
   // v6.5 — «إضافة إلى مجلد» overlay state (captures the video id at open
@@ -218,11 +220,7 @@ function FeedScreenInner({
         // v7.0.0 — resume only when the app is really on screen and not
         // locked: a refocus that lands while hidden or behind the lock
         // overlay used to start the sound there.
-        if (
-          player &&
-          AppState.currentState === 'active' &&
-          !useLockStore.getState().locked
-        ) {
+        if (player && AppState.currentState === 'active' && !useLockStore.getState().locked) {
           void player.play();
         }
       }
@@ -289,10 +287,7 @@ function FeedScreenInner({
             // paths: a returned-to-foreground app or a since-confirmed
             // window makes the callback a no-op.
             setTimeout(() => {
-              if (
-                AppState.currentState !== 'active' &&
-                !useUiStore.getState().pipActive
-              ) {
+              if (AppState.currentState !== 'active' && !useUiStore.getState().pipActive) {
                 wasPlayingBeforeBackgroundRef.current = false;
                 pauseAllRegistered();
               }
@@ -548,13 +543,20 @@ function FeedScreenInner({
 
       {/* Clean mode: only a faint 48dp restore button at the bottom-right (plan 6.2) */}
       {cleanMode ? (
-        <Pressable
-          style={styles.cleanRestore}
-          onPress={() => useUiStore.getState().setCleanMode(false)}
-          accessibilityLabel={strings.a11yExitCleanModeButton}
+        <View
+          style={[styles.cleanRestoreRow, { bottom: bottomInset + 96 }]}
+          pointerEvents="box-none"
         >
-          <Icon name="eye" size={24} />
-        </Pressable>
+          <Pressable
+            style={styles.cleanRestore}
+            hitSlop={8}
+            onPress={() => useUiStore.getState().setCleanMode(false)}
+            accessibilityRole="button"
+            accessibilityLabel={strings.a11yExitCleanModeButton}
+          >
+            <Icon name="eye" size={24} />
+          </Pressable>
+        </View>
       ) : null}
 
       <TouchLock hidden={cleanMode || activeSheet !== null} />
@@ -675,33 +677,36 @@ function FeedScreenInner({
           }
           const willHide = v.is_hidden === 0;
           const id = v.id;
-          void useLibraryStore.getState().setVideoHidden(id, willHide).then((outcome) => {
-            if (outcome === 'no-op') {
-              return;
-            }
-            if (outcome === 'ok') {
-              const ui = useUiStore.getState();
-              if (willHide) {
-                // The hidden feed is the only scope that keeps it.
-                if (store.getState().scope !== 'hidden') {
-                  store.getState().removeFromQueue(id);
-                }
-                ui.showToast(strings.movedToHiddenToast);
-              } else {
-                // Un-hide relinks the row to a NEW gallery asset id.
-                store.getState().removeFromQueue(id);
-                ui.showToast(strings.unhiddenToast);
+          void useLibraryStore
+            .getState()
+            .setVideoHidden(id, willHide)
+            .then((outcome) => {
+              if (outcome === 'no-op') {
+                return;
               }
-            } else if (outcome === 'denied') {
-              useUiStore.getState().showToast(strings.hideDeniedToast);
-            } else if (outcome === 'no-permission') {
-              useUiStore.getState().showToast(strings.unhideNoPermissionToast);
-            } else {
-              useUiStore
-                .getState()
-                .showToast(willHide ? strings.hideFailedToast : strings.unhideFailedToast);
-            }
-          });
+              if (outcome === 'ok') {
+                const ui = useUiStore.getState();
+                if (willHide) {
+                  // The hidden feed is the only scope that keeps it.
+                  if (store.getState().scope !== 'hidden') {
+                    store.getState().removeFromQueue(id);
+                  }
+                  ui.showToast(strings.movedToHiddenToast);
+                } else {
+                  // Un-hide relinks the row to a NEW gallery asset id.
+                  store.getState().removeFromQueue(id);
+                  ui.showToast(strings.unhiddenToast);
+                }
+              } else if (outcome === 'denied') {
+                useUiStore.getState().showToast(strings.hideDeniedToast);
+              } else if (outcome === 'no-permission') {
+                useUiStore.getState().showToast(strings.unhideNoPermissionToast);
+              } else {
+                useUiStore
+                  .getState()
+                  .showToast(willHide ? strings.hideFailedToast : strings.unhideFailedToast);
+              }
+            });
         }}
         onMakeAppOnly={() => {
           const v = sheetVideo;
@@ -709,23 +714,26 @@ function FeedScreenInner({
             return;
           }
           const id = v.id;
-          void useLibraryStore.getState().setVideoAppOnly(id).then((outcome) => {
-            if (outcome === 'no-op') {
-              return;
-            }
-            const ui = useUiStore.getState();
-            if (outcome === 'ok') {
-              // The video KEEPS its folder, its id and its queue slot — only
-              // the file moved into the app sandbox (the row's uri follows).
-              ui.showToast(strings.madeAppOnlyToast);
-            } else if (outcome === 'denied') {
-              ui.showToast(strings.appOnlyDeniedToast);
-            } else if (outcome === 'no-permission') {
-              ui.showToast(strings.bulkNoPermissionToast);
-            } else {
-              ui.showToast(strings.appOnlyFailedToast);
-            }
-          });
+          void useLibraryStore
+            .getState()
+            .setVideoAppOnly(id)
+            .then((outcome) => {
+              if (outcome === 'no-op') {
+                return;
+              }
+              const ui = useUiStore.getState();
+              if (outcome === 'ok') {
+                // The video KEEPS its folder, its id and its queue slot — only
+                // the file moved into the app sandbox (the row's uri follows).
+                ui.showToast(strings.madeAppOnlyToast);
+              } else if (outcome === 'denied') {
+                ui.showToast(strings.appOnlyDeniedToast);
+              } else if (outcome === 'no-permission') {
+                ui.showToast(strings.bulkNoPermissionToast);
+              } else {
+                ui.showToast(strings.appOnlyFailedToast);
+              }
+            });
         }}
         onExportToGallery={() => {
           const v = sheetVideo;
@@ -736,21 +744,22 @@ function FeedScreenInner({
           // An app-only video is going HOME (back to the phone gallery); the
           // toast must say so instead of "saved to gallery".
           const wasAppOnly = v.storage === 'private' && v.is_hidden === 0 && v.is_private === 1;
-          void useLibraryStore.getState().movePrivateToGallery(id).then((outcome) => {
-            if (outcome === 'ok') {
-              // The row was relinked to a new gallery id — this id is stale.
-              store.getState().removeFromQueue(id);
-              useUiStore
-                .getState()
-                .showToast(
-                  wasAppOnly ? strings.backToLibraryToast : strings.saveToGalleryToast,
-                );
-            } else if (outcome === 'no-permission') {
-              useUiStore.getState().showToast(strings.saveToGalleryNoPermissionToast);
-            } else if (outcome !== 'no-op') {
-              useUiStore.getState().showToast(strings.saveToGalleryFailedToast);
-            }
-          });
+          void useLibraryStore
+            .getState()
+            .movePrivateToGallery(id)
+            .then((outcome) => {
+              if (outcome === 'ok') {
+                // The row was relinked to a new gallery id — this id is stale.
+                store.getState().removeFromQueue(id);
+                useUiStore
+                  .getState()
+                  .showToast(wasAppOnly ? strings.backToLibraryToast : strings.saveToGalleryToast);
+              } else if (outcome === 'no-permission') {
+                useUiStore.getState().showToast(strings.saveToGalleryNoPermissionToast);
+              } else if (outcome !== 'no-op') {
+                useUiStore.getState().showToast(strings.saveToGalleryFailedToast);
+              }
+            });
         }}
       />
 
@@ -776,18 +785,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.background,
   },
-  cleanRestore: {
+  // Physical right, ABOVE the nav capsule and the progress bar (the old
+  // bottom-12 spot sat under the capsule / gesture bar). An LTR full-width
+  // row is swap-proof under RTL, like TopBar and TouchLock.
+  cleanRestoreRow: {
     position: 'absolute',
-    // v6.8.2 — right → end: the bubble sits on the SAME side as the action
-    // rail (which is anchored at `end`) in both layout directions.
-    end: 8,
-    bottom: 12,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 16,
+    direction: 'ltr',
+    alignItems: 'flex-end',
+    zIndex: 60,
+    elevation: 60,
+  },
+  cleanRestore: {
     width: 48,
     height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    opacity: 0.6,
-    zIndex: 60,
+    // A visible glass circle: the bare 0.6-opacity icon vanished on bright video.
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.35)',
   },
   overlay: {
     ...absoluteFill,
