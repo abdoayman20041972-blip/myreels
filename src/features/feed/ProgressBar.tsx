@@ -102,11 +102,6 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
 
   return (
     <View style={styles.wrapper}>
-      {/* Phase 2 — the time line is always on (equal-width digits, LTR). */}
-      <View style={styles.timeRow} pointerEvents="none">
-        <Text style={styles.timeText}>{formatClock(shownFraction * durationMs)}</Text>
-        <Text style={styles.timeText}>{formatClock(durationMs)}</Text>
-      </View>
       {/* While dragging, a white card floats above the finger with the time. */}
       {touching && barWidth > 0 ? (
         <View
@@ -149,22 +144,6 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
 const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'stretch',
-  },
-  timeRow: {
-    direction: 'ltr', // clock digits must not reflow under the RTL locale
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  timeText: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false,
-    textShadowColor: overlay.shadowText,
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
   },
   scrubCard: {
     position: 'absolute',
