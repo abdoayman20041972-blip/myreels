@@ -4,6 +4,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { unseenBadgeLabel, useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
+import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { NAV_BOTTOM_GAP, isNavVisible } from '@/domain/playerChrome';
@@ -36,13 +37,16 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
   const badge = unseenBadgeLabel(videos);
   const navHiddenByTimer = useUiStore((s) => s.navHidden);
   const touchLocked = useUiStore((s) => s.touchLocked);
+  // With the soft keyboard up (comments, search) the bar would show through
+  // the keyboard: it steps aside until the keyboard closes.
+  const keyboardOpen = useKeyboardHeight() > 0;
   // The touch lock also hides the capsule: nothing may be tappable while locked.
   const navHidden = navHiddenByTimer || touchLocked;
   const onPlayer = state.routes[state.index]?.name === 'index';
   // Design phase 2: a floating capsule. Over the player it hides 3s after
   // playback starts (a touch brings it back); elsewhere it is always shown
   // and sits in the page flow so it never covers content.
-  if (!isNavVisible(onPlayer, navHidden)) {
+  if (keyboardOpen || !isNavVisible(onPlayer, navHidden)) {
     return null;
   }
 
@@ -163,7 +167,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     // v6.8.2 — no font padding: the label centers on the icon's axis under
-    // every family (Cairo's tall line box used to push it visibly low).
+    // any font (a tall line box used to push it visibly low).
     includeFontPadding: false,
   },
   /** v6.6 — the icon's padded box: room for a corner badge that neither

@@ -115,9 +115,9 @@ export const radius = {
 } as const;
 
 export const fonts = {
-  regular: 'Cairo_400Regular',
-  semiBold: 'Cairo_600SemiBold',
-  bold: 'Cairo_700Bold',
+  regular: 'AppFont_Regular',
+  semiBold: 'AppFont_SemiBold',
+  bold: 'AppFont_Bold',
 } as const;
 
 /** v6.2 — the type scale: bigger titles, a clearer hierarchy. */

@@ -68,6 +68,10 @@ import { colors } from '@/ui/theme';
  * attempts.
  */
 
+/** Plain dots and a smooth line: no ring, no panel behind the grid. */
+const DOT_SIZE = 16;
+const LINE_WIDTH = 5;
+
 /** How far outside the grid (dp) a locationX is still trusted as grid-local. */
 const NEAR_GRID_TOLERANCE = 32;
 
@@ -96,6 +100,10 @@ export function PatternGrid({
   // painting.
   const selectedRef = useRef<number[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  // Where the finger is right now (grid-local, clamped to the grid): the line
+  // from the last dot follows it, so the pattern reads as being DRAWN rather
+  // than snapped together dot by dot. Null when no gesture is in progress.
+  const [finger, setFinger] = useState<{ x: number; y: number } | null>(null);
 
   const hitTest = useCallback(
     (x: number, y: number, current: number[]): number[] => {
@@ -195,6 +203,12 @@ export function PatternGrid({
         selectedRef.current = next;
         setSelected(next);
       }
+      if (next.length > 0) {
+        setFinger({
+          x: Math.min(side, Math.max(0, x)),
+          y: Math.min(side, Math.max(0, y)),
+        });
+      }
     },
     [hitTest, side],
   );
@@ -211,6 +225,7 @@ export function PatternGrid({
       // drawing is kept visible on purpose — the verify result decides it.)
       selectedRef.current = [];
       setSelected([]);
+      setFinger(null);
       const { pageX, pageY, locationX, locationY } = e.nativeEvent;
       feed(pageX, pageY, locationX, locationY, true);
     },
@@ -233,6 +248,7 @@ export function PatternGrid({
         return;
       }
       feed(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.locationX, e.nativeEvent.locationY);
+      setFinger(null);
       if (selectedRef.current.length >= PATTERN_MIN_DOTS) {
         onPatternComplete(selectedRef.current);
       }
@@ -267,16 +283,38 @@ export function PatternGrid({
                 style={{
                   position: 'absolute',
                   left: seg.midX - seg.length / 2,
-                  top: seg.midY - 1.5,
+                  top: seg.midY - LINE_WIDTH / 2,
                   width: seg.length,
-                  height: 3,
-                  borderRadius: 1.5,
+                  height: LINE_WIDTH,
+                  borderRadius: LINE_WIDTH / 2,
                   backgroundColor: lineColor,
                   transform: [{ rotate: `${seg.angleRad}rad` }],
                 }}
               />
             );
           })}
+          {finger != null && selected.length > 0 ? (
+            (() => {
+              const last = patternDotCenter(selected[selected.length - 1], side);
+              const seg = patternSegment(last.x, last.y, finger.x, finger.y);
+              return (
+                <View
+                  key="seg-live"
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    left: seg.midX - seg.length / 2,
+                    top: seg.midY - LINE_WIDTH / 2,
+                    width: seg.length,
+                    height: LINE_WIDTH,
+                    borderRadius: LINE_WIDTH / 2,
+                    backgroundColor: lineColor,
+                    transform: [{ rotate: `${seg.angleRad}rad` }],
+                  }}
+                />
+              );
+            })()
+          ) : null}
           {Array.from({ length: PATTERN_DOTS }, (_, i) => {
             const center = patternDotCenter(i, side);
             const fill = selected.includes(i) ? (error ? colors.danger : accent) : undefined;
@@ -287,10 +325,9 @@ export function PatternGrid({
                 style={[
                   styles.dot,
                   {
-                    left: center.x - 14,
-                    top: center.y - 14,
-                    backgroundColor: fill ?? colors.raised,
-                    borderColor: fill ?? colors.borderStrong,
+                    left: center.x - DOT_SIZE / 2,
+                    top: center.y - DOT_SIZE / 2,
+                    backgroundColor: fill ?? colors.textSecondary,
                   },
                 ]}
               />
@@ -303,6 +340,7 @@ export function PatternGrid({
         onPress={() => {
           selectedRef.current = [];
           setSelected([]);
+          setFinger(null);
         }}
         disabled={disabled || selected.length === 0}
         accessibilityRole="button"
@@ -333,21 +371,15 @@ const styles = StyleSheet.create({
     // direction to LTR makes `left` mean left again for the whole subtree;
     // the hit-test maths (physical x) and every saved pattern are unchanged.
     direction: 'ltr',
-    borderRadius: 20,
-    backgroundColor: colors.wash,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    overflow: 'hidden',
   },
   gridDisabled: {
     opacity: 0.45,
   },
   dot: {
     position: 'absolute',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
+    width: DOT_SIZE,
+    height: DOT_SIZE,
+    borderRadius: DOT_SIZE / 2,
   },
   reset: {
     color: colors.textSecondary,

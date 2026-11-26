@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     writingDirection: 'rtl',
     // Deep-audit P2-1 — same vertical metrics as MoreSheet's rename field:
-    // without this the input's line box differs between Cairo and Almarai.
+    // without this the input's line box is not font dependent.
     includeFontPadding: false,
   },
   sendButton: {

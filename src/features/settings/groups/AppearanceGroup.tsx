@@ -5,39 +5,26 @@ import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import { ColorSwatches } from '@/features/settings/ColorSwatches';
-import { FontSwatches } from '@/features/settings/FontSwatches';
-import { switchAppFont } from '@/services/appFonts';
 import {
   type IconChipStyleId,
   type IconSizeScaleId,
   type IconStyleId,
 } from '@/domain/iconStyle';
-import { type FontFamilyId } from '@/domain/fontFamily';
 import { Icon } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { useUiStore } from '@/state/uiStore';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, spacing, tints } from '@/ui/theme';
 
 /**
  * v3.0 — settings sub-page body: المظهر والتخصيص.
  *
- * v6.4 — CUSTOMIZATION PACK (user request): شكل الأيقونات (one shape for the
- * whole app — default keeps the designed mix, outline/filled/sharp impose a
- * single variant) and خط التطبيق (Cairo / Tajawal / Almarai / Readex Pro,
- * previewed in each family's own typeface).
+ * v6.4 — CUSTOMIZATION PACK: شكل الأيقونات (one shape for the whole app).
  *
  * v6.5 — RESTRUCTURED (the «إعادة هيكلة للإعدادات» request): the group now
- * reads as four labelled sub-sections — الألوان / الأيقونات / الخطوط /
+ * reads as three labelled sub-sections — الألوان / الأيقونات /
  * عناصر الواجهة — instead of one undifferentiated pile, and the icon area
  * grew two NEW dimensions: حجم الأيقونات (small/normal/large scale on every
  * glyph) and شكل خلفيات الأيقونات (the tinted chips behind list icons).
- *
- * v6.5 — the FONT flow swaps NATIVELY FIRST (services/appFonts now calls the
- * ExpoFontLoader native module directly — the JS loadAsync is a no-op for a
- * loaded name and Android has no unloadAsync, which is why the v6.4 switch
- * silently did nothing), persists second, and only then bumps the remount
- * tick so the root re-mounts and every Text re-resolves in the new typeface.
  */
 const THICKNESS_OPTIONS: readonly SegmentOption<number>[] = [
   { value: 2, label: strings.thin },
@@ -75,7 +62,6 @@ export function AppearanceGroup(): React.JSX.Element {
   const iconStyle = useSettingsStore((s) => s.iconStyle);
   const iconSizeScale = useSettingsStore((s) => s.iconSizeScale);
   const iconChipStyle = useSettingsStore((s) => s.iconChipStyle);
-  const fontFamily = useSettingsStore((s) => s.fontFamily);
 
   const setAccentColor = useSettingsStore((s) => s.setAccentColor);
   const setShowFolderChip = useSettingsStore((s) => s.setShowFolderChip);
@@ -84,37 +70,6 @@ export function AppearanceGroup(): React.JSX.Element {
   const setIconStyle = useSettingsStore((s) => s.setIconStyle);
   const setIconSizeScale = useSettingsStore((s) => s.setIconSizeScale);
   const setIconChipStyle = useSettingsStore((s) => s.setIconChipStyle);
-  const setFontFamily = useSettingsStore((s) => s.setFontFamily);
-  const bumpFontRemount = useSettingsStore((s) => s.bumpFontRemount);
-  const showToast = useUiStore((s) => s.showToast);
-
-  // v6.5 — the LIVE font swap, fixed: swap the NATIVE registration first,
-  // persist the choice second, and remount the tree ONLY on success (the
-  // remount is what makes already-mounted screens paint the new typeface).
-  // Deep-audit P1-1 — the success toast is NOT fired from here anymore: the
-  // remount unmounts this very component (and the root ToastHost with it).
-  // The ROOT layout watches the tick and toasts once the new tree is up.
-  const [fontBusy, setFontBusy] = useState(false);
-  const pickFont = useCallback(
-    (id: FontFamilyId) => {
-      if (fontBusy || id === fontFamily) {
-        return;
-      }
-      setFontBusy(true);
-      void (async () => {
-        const applied = await switchAppFont(id);
-        await setFontFamily(id);
-        setFontBusy(false);
-        if (applied) {
-          bumpFontRemount();
-          // fontAppliedToast → fired by the root layout after the remount.
-        } else {
-          showToast(strings.fontRestartToast);
-        }
-      })();
-    },
-    [fontBusy, fontFamily, setFontFamily, bumpFontRemount, showToast],
-  );
 
   return (
     <SettingsSection title={strings.settingsAppearance}>
@@ -182,22 +137,6 @@ export function AppearanceGroup(): React.JSX.Element {
         selected={iconChipStyle}
         onSelect={(style) => void setIconChipStyle(style as IconChipStyleId)}
       />
-
-      {/* ── الخطوط ──────────────────────────────────────────────────────── */}
-      <SubHeader label={strings.appearanceFontsSection} />
-      <SettingRow
-        icon="text"
-        tint={tints.cyan}
-        label={strings.fontSetting}
-        variant="info"
-        last
-      />
-      {fontBusy ? (
-        <View style={styles.fontBusyRow}>
-          <ActivityIndicator size="small" />
-        </View>
-      ) : null}
-      <FontSwatches selected={fontFamily} onSelect={pickFont} />
 
       {/* ── عناصر الواجهة ───────────────────────────────────────────────── */}
       <SubHeader label={strings.appearanceFeedSection} />
@@ -272,9 +211,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xs,
-  },
-  fontBusyRow: {
-    paddingVertical: 6,
-    alignItems: 'center',
   },
 });

@@ -13,10 +13,6 @@
     "postinstall": "patch-package && node scripts/verify-patch.js"
   },
   "dependencies": {
-    "@expo-google-fonts/almarai": "^0.4.1",
-    "@expo-google-fonts/cairo": "^0.4.2",
-    "@expo-google-fonts/readex-pro": "^0.4.1",
-    "@expo-google-fonts/tajawal": "^0.4.1",
     "@expo/vector-icons": "^15.1.1",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",

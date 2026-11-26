@@ -99,7 +99,12 @@ export default function FoldersTab() {
   const recordSearchQuery = useSettingsStore((s) => s.recordSearchQuery);
   const searchSuggestionsEnabled = useSettingsStore((s) => s.searchSuggestionsEnabled);
   const searchHashtagsEnabled = useSettingsStore((s) => s.searchHashtagsEnabled);
-  const searchHistory = useSettingsStore((s) => s.searchHistory);
+  const searchHistoryAll = useSettingsStore((s) => s.searchHistory);
+  // A decoy session never shows (or records) the real search history.
+  const searchHistory = useMemo(
+    () => (decoyActive ? [] : searchHistoryAll),
+    [decoyActive, searchHistoryAll],
+  );
 
   const folderCounts = useMemo(() => computeFolderCounts(videos), [videos]);
   const previewsByFolder = useMemo(() => computeFolderPreviews(videos.values()), [videos]);
@@ -126,16 +131,19 @@ export default function FoldersTab() {
         counts: pseudo.liked,
         variant: 'liked',
       },
-      // v3.5 — the app-private vaults: filled ONLY by their in-screen add
-      // button, never scanned into the reels feed.
-      {
+    ];
+    // v3.5 — the app-private vaults: filled ONLY by their in-screen add
+    // button, never scanned into the reels feed. A decoy session has no
+    // private-photos card at all (not even an empty one).
+    if (!decoyActive) {
+      list.push({
         id: 'vault-images',
         title: strings.vaultImagesTitle,
         counts: { total: vaultImages.length, unseen: 0 },
         variant: 'images',
         countForms: strings.imagesCountForms,
-      },
-    ];
+      });
+    }
     if (hiddenFolderVisible && !decoyActive) {
       // v6.8.1 — the hidden card shows NO count anywhere in the app: the
       // FolderCard ignores counts for the `hidden` variant (no subtitle, no
@@ -328,14 +336,16 @@ export default function FoldersTab() {
             </Text>
           </View>
         ) : null}
-        <Pressable
-          style={styles.vaultButton}
-          onPress={() => router.push('/vault/images')}
-          accessibilityRole="button"
-          accessibilityLabel={strings.a11yOpenVault}
-        >
-          <Icon name="lock-closed" size={18} color={colors.text} />
-        </Pressable>
+        {decoyActive ? null : (
+          <Pressable
+            style={styles.vaultButton}
+            onPress={() => router.push('/vault/images')}
+            accessibilityRole="button"
+            accessibilityLabel={strings.a11yOpenVault}
+          >
+            <Icon name="lock-closed" size={18} color={colors.text} />
+          </Pressable>
+        )}
         {/* v6.8.1 — the header «+» is GONE: creating a folder lives in ONE
             place now — the «مجلد جديد +» card at the START of «مجلداتي»
             (a one-tap thumb reach), so the header carries only the title
@@ -802,11 +812,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
-    // v6.8 — true vertical centering inside the capsule: Cairo's tall
+    // v6.8 — true vertical centering inside the capsule: the font's tall
     // default line box (≈1.87em) sat the glyph visibly off the 13dp icon;
     // a line height tied to the font size + no font padding centers both.
-    // v6.8.2 — the pinned 15 became a RELATIVE 1.4× so the other three
-    // families (Tajawal/Almarai/Readex) keep the same centering.
+    // v6.8.2 — the pinned 15 became a RELATIVE 1.4× so the centering
+    // holds at every size.
     lineHeight: fontSizes.xs * 1.4,
     includeFontPadding: false,
   },

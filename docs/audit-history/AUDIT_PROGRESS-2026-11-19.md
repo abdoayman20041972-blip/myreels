@@ -286,7 +286,7 @@ longer matched the code.
 
 | Item | Verdict on this branch | Action |
 | --- | --- | --- |
-| P0-1 Cairo preview pollution | **NOT REPRODUCIBLE** — `FontSwatches` already renders via `previewFontName()` (`Real_*` prefixed copies registered at boot, independent of the swapped canonical names; `PREVIEW_FACES` never existed in git history) | none (documented) |
+| P0-1 the app font preview pollution | **NOT REPRODUCIBLE** — `FontSwatches` already renders via `previewFontName()` (`Real_*` prefixed copies registered at boot, independent of the swapped canonical names; `PREVIEW_FACES` never existed in git history) | none (documented) |
 | P0-2 sheets: frozen lockout timer + stale step on reopen | timer ALREADY fixed (L-04); the stale-step half was REAL (the component outlives its hidden Sheet) | reset-on-open effect in `PasswordSheet` + `PatternSheet` |
 | P0-3 volume/brightness jump to 50% on a fast edge swipe | REAL — `onEdgeFinalized` committed the 0.5 placeholder when `readEdgeBase()` hadn't resolved | commit only when `edgeBaseValueRef.current != null` |
 | P0-4 infinite spinner on viewer decrypt failure | REAL — `VaultViewerCell` catch kept `uri` null | `failed` state + alert icon + new string `vaultDecryptFailed` |

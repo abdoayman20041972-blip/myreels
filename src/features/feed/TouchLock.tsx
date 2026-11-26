@@ -108,7 +108,10 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    start: spacing.lg,
+    // Physical top-LEFT: the mute button owns the physical top-right, and
+    // `start` resolves to the right edge under RTL (the lock covered it).
+    left: spacing.lg,
+    direction: 'ltr',
     alignItems: 'flex-start',
     gap: spacing.sm,
   },

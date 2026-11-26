@@ -74,7 +74,6 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
     iconStyle: 'icon_style',
-    fontFamily: 'font_family',
     iconSizeScale: 'icon_size_scale',
     iconChipStyle: 'icon_chip_style',
     searchSuggestionsEnabled: 'search_suggestions_enabled',

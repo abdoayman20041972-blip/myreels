@@ -161,8 +161,19 @@ export async function decryptVideoRow(
 let sweeping = false;
 
 /** Encrypts every app-only video under the limit. Sequential, re-entrancy safe. */
-export async function autoEncryptSweep(): Promise<{ encrypted: number; failed: number }> {
-  const out = { encrypted: 0, failed: 0 };
+export type SweepResult = {
+  encrypted: number;
+  failed: number;
+  /** The sweep stopped because the device ran out of space. */
+  noSpace: boolean;
+  /** App-only videos above the size limit (left unencrypted on purpose). */
+  skippedLarge: number;
+  /** App-only videos that were already encrypted. */
+  alreadyEncrypted: number;
+};
+
+export async function autoEncryptSweep(): Promise<SweepResult> {
+  const out: SweepResult = { encrypted: 0, failed: 0, noSpace: false, skippedLarge: 0, alreadyEncrypted: 0 };
   if (sweeping) {
     return out;
   }
@@ -176,9 +187,12 @@ export async function autoEncryptSweep(): Promise<{ encrypted: number; failed: n
         row.storage !== 'private' ||
         row.is_private !== 1 ||
         row.is_hidden === 1 ||
-        row.is_encrypted === 1 ||
         row.is_missing === 1
       ) {
+        continue;
+      }
+      if (row.is_encrypted === 1) {
+        out.alreadyEncrypted += 1;
         continue;
       }
       let size: number | null = null;
@@ -188,6 +202,7 @@ export async function autoEncryptSweep(): Promise<{ encrypted: number; failed: n
         size = null;
       }
       if (!shouldAutoEncrypt(size, limit)) {
+        out.skippedLarge += 1;
         continue;
       }
       const outcome = await encryptVideoRow(row.id);
@@ -196,6 +211,7 @@ export async function autoEncryptSweep(): Promise<{ encrypted: number; failed: n
       } else if (outcome === 'no-space' || outcome === 'error') {
         out.failed += 1;
         if (outcome === 'no-space') {
+          out.noSpace = true;
           break; // no point trying the rest
         }
       }

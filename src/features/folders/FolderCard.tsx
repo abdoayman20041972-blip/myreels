@@ -28,8 +28,8 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * nobody's business from the outside).
  * v6.8.2 — the icon square is the shared <IconChip> (follows «شكل خلفيات
  * الأيقونات»), and the card's fixed 122dp height became a MINIMUM: the
- * four switchable font families carry different line boxes, so a tall
- * family (Almarai/Readex) can grow the card instead of clipping the
+ * a font with a tall line box can
+ * grow the card instead of clipping the
  * subtitle — the single-line texts also drop Android's font padding.
  */
 type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images';

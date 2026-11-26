@@ -60,10 +60,9 @@ export const SETTINGS_KEYS = {
   hiddenPwFails: 'hidden_pw_fails',
   hiddenPwLevel: 'hidden_pw_level',
   hiddenPwLockUntil: 'hidden_pw_lock_until',
-  // v6.4 — appearance customization: icon shape (default/outline/filled/sharp)
-  // and app-wide font family (cairo/tajawal/almarai/readex).
+  // v6.4 — appearance customization: icon shape (default/outline/filled/sharp).
+
   iconStyle: 'icon_style',
-  fontFamily: 'font_family',
   // v6.5 — icon customization, round two: a global icon SIZE scale and the
   // shape of the tinted icon chips (settings rows / tiles / group headers).
   iconSizeScale: 'icon_size_scale',

@@ -156,6 +156,18 @@ function FeedScreenInner({
   }, []);
 
   const activeIndex = useFeedStore((s) => s.activeIndex);
+  // «إخفاء الواجهة» hides the controls for the video you are on only: paging
+  // to another video or leaving the feed brings them back (it used to stay
+  // hidden for every video until the faint restore button was found).
+  useEffect(() => {
+    useUiStore.getState().setCleanMode(false);
+  }, [activeIndex]);
+  useEffect(
+    () => () => {
+      useUiStore.getState().setCleanMode(false);
+    },
+    [],
+  );
   // v5.7 — the home-tab feed stays MOUNTED while a scoped feed is pushed on
   // top; both used to render the globally-driven sheets (duplicate DB reads,
   // duplicate BackHandlers) and both gesture layers tracked the same seek.
@@ -217,6 +229,7 @@ function FeedScreenInner({
       return () => {
         focusedRef.current = false;
         store.getState().setScreenFocused(false);
+        useUiStore.getState().setCleanMode(false);
         const player = playersRef.current.get(store2.getState().activeIndex);
         wasPlayingBeforeBlurRef.current = player?.playing ?? false;
         // v7.0.0 — silence EVERY mounted player of this screen, not only the
@@ -773,7 +786,7 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    opacity: 0.25,
+    opacity: 0.6,
     zIndex: 60,
   },
   overlay: {

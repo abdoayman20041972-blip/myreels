@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useDecoyStore } from '@/state/decoyStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
@@ -24,7 +25,9 @@ import { colors, fonts, fontSizes, radius, spacing, tints } from '@/ui/theme';
 export function SearchGroup(): React.JSX.Element {
   const searchSuggestionsEnabled = useSettingsStore((s) => s.searchSuggestionsEnabled);
   const searchHashtagsEnabled = useSettingsStore((s) => s.searchHashtagsEnabled);
-  const searchHistory = useSettingsStore((s) => s.searchHistory);
+  const searchHistoryAll = useSettingsStore((s) => s.searchHistory);
+  const decoyActive = useDecoyStore((s) => s.active);
+  const searchHistory = decoyActive ? [] : searchHistoryAll;
   const setSearchSuggestionsEnabled = useSettingsStore((s) => s.setSearchSuggestionsEnabled);
   const setSearchHashtagsEnabled = useSettingsStore((s) => s.setSearchHashtagsEnabled);
   const clearSearchHistory = useSettingsStore((s) => s.clearSearchHistory);

@@ -55,35 +55,9 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 startReduceMotionWatcher();
 
 export default function RootLayout() {
-  // v6.4 — FONT CUSTOMIZATION: fonts load from the SELECTED family (settings
-  // → المظهر ← خط التطبيق) instead of a hardcoded useFonts(Cairo). The
-  // canonical family names every style references stay the same — the
-  // selected family's files are registered UNDER those names (see
-  // services/appFonts). The splash stays up until both boot + fonts resolve.
   const [fontsReady, setFontsReady] = useState(false);
   const [booted, setBooted] = useState(false);
   const permission = useSettingsStore((s) => s.permission);
-  // v6.5 — the FONT REMOUNT: the root re-mounts (key bump) after a successful
-  // live font swap. Mounted Text views never re-resolve their fontFamily for
-  // an unchanged style — the ONLY way every screen paints the new typeface is
-  // a fresh mount, so the appearance screen bumps the tick once the native
-  // re-registration succeeded. Session-only; 0 = never remount.
-  const fontRemountTick = useSettingsStore((s) => s.fontRemountTick);
-
-  // Deep-audit P1-1 — the «تم تطبيق الخط» toast fires only AFTER the remount
-  // settles. bumpFontRemount tears the whole keyed tree down (the root
-  // ToastHost included), so toasting from the dying AppearanceGroup raced the
-  // remount. The ROOT LAYOUT survives the key change — watching the tick here
-  // guarantees the toast lands in the NEW tree, wherever the reset navigation
-  // leaves the user.
-  const lastFontRemountTickRef = useRef(fontRemountTick);
-  useEffect(() => {
-    if (fontRemountTick !== lastFontRemountTickRef.current) {
-      lastFontRemountTickRef.current = fontRemountTick;
-      useUiStore.getState().showToast(strings.fontAppliedToast);
-    }
-  }, [fontRemountTick]);
-
   useEffect(() => {
     let cancelled = false;
     // Comprehensive-audit finding 4.5 — the four staggered maintenance
@@ -103,22 +77,14 @@ export default function RootLayout() {
       try {
         await openDatabase();
         await useSettingsStore.getState().hydrate();
-        // v6.4 — load the fonts BEFORE anything renders: the selected family
-        // is only known after hydrate, so this slot is the earliest safe load
-        // point (it overlaps the rest of the boot chain below). A failure
-        // must never strand the app on the splash: fall back to Cairo, then
-        // to whatever the system resolves (missing family = system font).
+        // Fonts load before anything renders. A failure must never strand
+        // the app on the splash: the system font is the floor.
         try {
-          await loadAppFonts(useSettingsStore.getState().fontFamily);
+          await loadAppFonts();
         } catch (fontError) {
           appendErrorLog({
-            message: `[boot] font load failed (${(fontError as Error).message}) — falling back to Cairo`,
-            });
-          try {
-            await loadAppFonts('cairo');
-          } catch {
-            /* system fallback — text still renders */
-          }
+            message: `[boot] font load failed (${(fontError as Error).message})`,
+          });
         }
         setFontsReady(true);
         // v2.1 — decide the cold-start lock BEFORE any content renders, so
@@ -234,13 +200,11 @@ export default function RootLayout() {
           message: `[boot] ${err.message}`,
           stack: err.stack,
         });
-        // v6.4 — a failed boot must still get the FONTS up (the flow above
-        // loads them after hydrate, which may be the step that just threw):
-        // the error path renders the permission screen, and text needs a
-        // family. Cairo is the safe default; the system font is the floor.
+        // A failed boot must still get the fonts up: the error path renders
+        // the permission screen, and text needs a family.
         if (!cancelled) {
           try {
-            await loadAppFonts('cairo');
+            await loadAppFonts();
           } catch {
             /* system fallback — text still renders */
           }
@@ -441,12 +405,7 @@ export default function RootLayout() {
             boundary: a render crash used to unmount them along with the
             crashed content, leaving a locked app with no unlock UI and no
             way to show a toast about the crash. */}
-        {/* v6.5 — key={fontRemountTick}: a live font switch re-mounts the
-            whole tree so every Text re-resolves its family natively. The
-            navigation state resets with it — the fair, one-time price of a
-            guaranteed app-wide typeface change. */}
         <View
-          key={`font-${fontRemountTick}`}
           style={{ flex: 1, backgroundColor: colors.background }}
         >
           <ErrorBoundary>

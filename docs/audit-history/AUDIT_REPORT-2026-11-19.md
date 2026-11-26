@@ -151,7 +151,7 @@ Severity: Critical / High / Medium / Low / Info. Confidence: CONFIRMED (failing 
 - **Recommended (S):** optionally un-export the 12 signature-only types. **Status:** PROPOSED (cosmetic).
 
 #### F-15 · Low · CONFIRMED (file reads) · README factual drift
-- **Where:** `README.md` "73 cases" (actual: 658); lists `expo-navigation-bar` (not in `package.json` — verified) and only Cairo (4 font families shipped: cairo/tajawal/almarai/readex); "queues an EAS build automatically" (since v6.2 the workflow builds locally on the runner — `.github/workflows/eas-build.yml`); lists a `logger` service (actual: `ui/errorLog`) and omits vault/lock services. **Recommended (S):** refresh the numbers and stack list. **Status:** PROPOSED.
+- **Where:** `README.md` "73 cases" (actual: 658); lists `expo-navigation-bar` (not in `package.json` — verified) and only the app font (4 font families shipped: cairo/tajawal/almarai/readex); "queues an EAS build automatically" (since v6.2 the workflow builds locally on the runner — `.github/workflows/eas-build.yml`); lists a `logger` service (actual: `ui/errorLog`) and omits vault/lock services. **Recommended (S):** refresh the numbers and stack list. **Status:** PROPOSED.
 
 #### F-16 · Low · CONFIRMED (npm audit, re-run) · 26 production-dependency vulnerabilities, all in the dev/build toolchain
 - **Proof:** `npm audit --omit=dev --json` → `{"moderate":24,"high":2,"total":26}`; full audit (incl. dev) → 33. All inside jest (glob/minimatch) and `@expo/cli`'s zod/node-forge/glob — build-time tooling; nothing network-facing ships in the app bundle (verified: zero `fetch`/`XMLHttpRequest`/`WebSocket` in `src/`). Fixes require an expo CLI/SDK bump (breaking). **Status:** PROPOSED (schedule with the next SDK upgrade).

@@ -38,9 +38,15 @@ function EncryptionBody() {
         showToast(
           r.encrypted > 0
             ? strings.encryptionDoneToast.replace('%1', String(r.encrypted))
-            : r.failed > 0
+            : r.noSpace
               ? strings.encryptionNoSpaceToast
-              : strings.encryptionNothingToast,
+              : r.failed > 0
+                ? strings.encryptionFailedToast.replace('%1', String(r.failed))
+                : r.skippedLarge > 0
+                  ? strings.encryptionAllLargeToast.replace('%1', String(r.skippedLarge))
+                  : r.alreadyEncrypted > 0
+                    ? strings.encryptionAllDoneToast.replace('%1', String(r.alreadyEncrypted))
+                    : strings.encryptionNothingToast,
         );
       })
       .finally(() => setBusy(false));

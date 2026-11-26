@@ -79,7 +79,6 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPinSalt: 'app_lock_pin_salt',
     appLockPinHash: 'app_lock_pin_hash',
     iconStyle: 'icon_style',
-    fontFamily: 'font_family',
   },
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),

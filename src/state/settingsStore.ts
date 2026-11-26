@@ -16,7 +16,6 @@ import {
   type IconChipStyleId,
   type IconSizeScaleId,
 } from '../domain/iconStyle';
-import { parseFontFamilyId, type FontFamilyId } from '../domain/fontFamily';
 import { normalizeSearchText } from '../domain/search';
 import { ACCENT_PRESETS } from '../ui/theme';
 import {
@@ -28,6 +27,7 @@ import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { PW_MAX_ATTEMPTS, nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { isBiometricAvailable } from '../services/appLock';
 import { appendErrorLog } from '../ui/errorLog';
+import { isDecoySession } from './decoyStore';
 import {
   encodePattern,
   isValidLockCombo,
@@ -128,13 +128,6 @@ type SettingsState = {
   /** v6.5 — the shape of tinted icon chips (rounded/square/circle), applied
    *  by the shared <IconChip>. */
   iconChipStyle: IconChipStyleId;
-  /** v6.4 — the app-wide font family (applied by re-registering the
-   *  canonical Cairo family names with the selected family's files). */
-  fontFamily: FontFamilyId;
-  /** v6.5 — SESSION-ONLY remount counter: bumped AFTER a successful live
-   *  font swap so the root re-mounts the tree and every Text re-resolves
-   *  its family in the new typeface. Never persisted. */
-  fontRemountTick: number;
 
   // v6.5 — search customization
   /** Live suggestions (chips matching the typed letters) under the search. */
@@ -230,13 +223,6 @@ type SettingsState = {
   setIconSizeScale: (scale: IconSizeScaleId) => Promise<void>;
   /** v6.5 — persists the icon chip shape. */
   setIconChipStyle: (style: IconChipStyleId) => Promise<void>;
-  /** v6.4 — persists the font family. The LIVE swap (re-registering the
-   *  canonical names) is driven by the appearance settings screen; this
-   *  setter only owns the stored value. */
-  setFontFamily: (family: FontFamilyId) => Promise<void>;
-  /** v6.5 — bumps the font remount counter (call AFTER a successful native
-   *  font swap so the re-mount paints the new typeface everywhere). */
-  bumpFontRemount: () => void;
 
   // v6.5 — search customization
   setSearchSuggestionsEnabled: (on: boolean) => Promise<void>;
@@ -385,8 +371,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   iconStyle: 'default', // v6.4 — the designed filled/outline mix
   iconSizeScale: 'normal', // v6.5 — 1:1 glyph sizes
   iconChipStyle: 'rounded', // v6.5 — the v6.2 rounded-square chip look
-  fontFamily: 'cairo', // v6.4 — Cairo is the app's native look
-  fontRemountTick: 0, // v6.5 — session-only; never read from the DB
   searchSuggestionsEnabled: true, // v6.5 — live suggestions ON by default
   searchHashtagsEnabled: true, // v6.5 — the idle hashtag row ON by default
   searchHistory: [], // v6.5 — persisted, capped at 8
@@ -425,7 +409,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appPinSaltRaw,
       appPinHashRaw,
       iconStyleRaw,
-      fontFamilyRaw,
       iconSizeScaleRaw,
       iconChipStyleRaw,
       searchSuggestionsRaw,
@@ -462,7 +445,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.appLockPinSalt),
       getSetting(db, SETTINGS_KEYS.appLockPinHash),
       getSetting(db, SETTINGS_KEYS.iconStyle),
-      getSetting(db, SETTINGS_KEYS.fontFamily),
       getSetting(db, SETTINGS_KEYS.iconSizeScale),
       getSetting(db, SETTINGS_KEYS.iconChipStyle),
       getSetting(db, SETTINGS_KEYS.searchSuggestionsEnabled),
@@ -616,7 +598,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       // pause a PiP candidate when the app is left (it expects a window).
       pipEnabled: false,
       iconStyle: isIconStyleId(iconStyleRaw) ? iconStyleRaw : 'default', // v6.4
-      fontFamily: parseFontFamilyId(fontFamilyRaw), // v6.4 — unknown → Cairo
       iconSizeScale: parseIconSizeScaleId(iconSizeScaleRaw), // v6.5
       iconChipStyle: parseIconChipStyleId(iconChipStyleRaw), // v6.5
       searchSuggestionsEnabled: searchSuggestionsRaw !== '0', // v6.5 — default ON
@@ -719,14 +700,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const db = await openDatabase();
     await setSetting(db, SETTINGS_KEYS.iconChipStyle, style);
   },
-  setFontFamily: async (family) => {
-    set({ fontFamily: family });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.fontFamily, family);
-  },
-  bumpFontRemount: () => {
-    set({ fontRemountTick: get().fontRemountTick + 1 });
-  },
 
   // v6.5 — search customization
   setSearchSuggestionsEnabled: async (on) => {
@@ -741,7 +714,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   },
   recordSearchQuery: async (query) => {
     const clean = query.trim();
-    if (!clean) {
+    // A decoy session must not write into the real search history.
+    if (!clean || isDecoySession()) {
       return;
     }
     const next = [
@@ -753,6 +727,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await setSetting(db, SETTINGS_KEYS.searchHistory, JSON.stringify(next));
   },
   clearSearchHistory: async () => {
+    if (isDecoySession()) {
+      return;
+    }
     set({ searchHistory: [] });
     const db = await openDatabase();
     await deleteSetting(db, SETTINGS_KEYS.searchHistory);

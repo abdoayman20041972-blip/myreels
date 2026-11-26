@@ -10,7 +10,7 @@ import { motionMs, motionSpring } from '@/ui/reduceMotion';
 
 /**
  * Side action column (v2.1 redesign): every action is a 44dp translucent
- * circle with the icon and, BELOW it, a small label (Cairo semiBold 11 with
+ * circle with the icon and, BELOW it, a small label (semiBold 11 with
  * a text shadow). Labels are controlled by the showActionLabels setting.
  *
  * The column sits on the END side above the progress bar — the same physical
@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 11,
     // v6.8.2 — a RELATIVE line box (1.8× = 19.8dp) that fits the fixed
-    // 20dp badge under every family (Cairo's natural box is 20.6 — the old
+    // 20dp badge at any size (the natural box is 20.6 — the old
     // pinned 20 clipped it with font padding on).
     lineHeight: 11 * 1.8,
     textAlign: 'center',

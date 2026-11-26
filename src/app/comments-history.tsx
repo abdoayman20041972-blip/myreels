@@ -226,7 +226,7 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
     // Deep-audit P2-1 — relative 1.5× line box (the v6.8.2 convention):
     // scales with the selected family's metrics instead of clipping its
-    // ascenders/descenders under Almarai/Readex.
+    // ascenders/descenders.
     lineHeight: fontSizes.md * 1.5,
   },
   metaRow: {

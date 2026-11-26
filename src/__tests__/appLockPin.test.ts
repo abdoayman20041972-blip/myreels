@@ -58,7 +58,6 @@ jest.mock('../data/settingsRepo', () => ({
     hiddenPwLockUntil: 'hidden_pw_lock_until',
     pipEnabled: 'pip_enabled',
     iconStyle: 'icon_style',
-    fontFamily: 'font_family',
     iconSizeScale: 'icon_size_scale',
     iconChipStyle: 'icon_chip_style',
     searchSuggestionsEnabled: 'search_suggestions_enabled',

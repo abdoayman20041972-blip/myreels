@@ -53,7 +53,7 @@
 - Expo SDK 58، React Native 0.88، TypeScript صارم، expo-router، البنية الجديدة (New Architecture).
 - expo-video (وليس expo-av)، expo-media-library، expo-sqlite (WAL مع مفاتيح أجنبية، وترحيلات
   بحسب user_version، والإصدار الحالي لقاعدة البيانات 11)، expo-sharing، expo-file-system،
-  expo-video-thumbnails، expo-haptics، expo-keep-awake، zustand، خط Cairo.
+  expo-video-thumbnails، expo-haptics، expo-keep-awake، zustand، خط التطبيق.
 - يلزم بناء تطوير (`npx expo run:android`). **Expo Go غير مدعوم** (صلاحيات المعرض محدودة فيه، ووحدة
   تبديل الأيقونة أصلية).
 

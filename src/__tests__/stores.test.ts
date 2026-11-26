@@ -102,7 +102,6 @@ jest.mock('../data/settingsRepo', () => ({
     progressThickness: 'progress_thickness',
     pipEnabled: 'pip_enabled',
     iconStyle: 'icon_style',
-    fontFamily: 'font_family',
     autoScrollEnabled: 'auto_scroll_enabled',
     // v6.9 — the app-lock method model keys.
     appLockMethod: 'app_lock_method',
