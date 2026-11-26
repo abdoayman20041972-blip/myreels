@@ -557,7 +557,7 @@ function FeedScreenInner({
         </Pressable>
       ) : null}
 
-      <TouchLock hidden={cleanMode} />
+      <TouchLock hidden={cleanMode || activeSheet !== null} />
 
       {/* Loading overlay during share cache-copy (plan 5.10) */}
       {shareBusy ? (

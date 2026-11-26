@@ -56,7 +56,13 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
 
   return (
     <>
-      {locked ? <View style={StyleSheet.absoluteFill} pointerEvents="auto" onStartShouldSetResponder={() => true} /> : null}
+      {locked ? (
+        <View
+          style={StyleSheet.absoluteFill}
+          pointerEvents="auto"
+          onStartShouldSetResponder={() => true}
+        />
+      ) : null}
       <View style={[styles.wrap, { top: insets.top + spacing.lg }]} pointerEvents="box-none">
         {locked ? (
           <Pressable
@@ -94,7 +100,12 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
               <Animated.View
                 style={[
                   styles.fill,
-                  { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) },
+                  {
+                    width: progress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['0%', '100%'],
+                    }),
+                  },
                 ]}
               />
             </View>
@@ -109,8 +120,14 @@ const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
     // Physical top-LEFT: the mute button owns the physical top-right, and
-    // `start` resolves to the right edge under RTL (the lock covered it).
-    left: spacing.lg,
+    // `start` resolves to the right edge under RTL (the lock covered it), and
+    // a plain `left` is ALSO flipped to the right by React Native's RTL
+    // left/right swap. So: a full-width row (symmetric, swap-proof) with
+    // direction 'ltr', and the button aligned to the start of that LTR row,
+    // exactly how TopBar pins the mute button to the physical right.
+    left: 0,
+    right: 0,
+    paddingHorizontal: spacing.lg,
     direction: 'ltr',
     alignItems: 'flex-start',
     gap: spacing.sm,
