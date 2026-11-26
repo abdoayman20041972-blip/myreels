@@ -169,7 +169,11 @@ export async function encryptVideoFile(
     reader.close();
     reader = null;
     removeQuietly(dst);
-    part.move(dst);
+    // expo-file-system 58: move() is ASYNC (returns a Promise). It used to be
+    // called without await, so the `dst.exists` check right below raced the
+    // rename and often saw «missing» — the cause of «تعذر تشغيل هذا الفيديو»
+    // and of failed saves/shares of encrypted videos.
+    await part.move(dst);
     // expo-file-system's move() REPOINTS `part.uri` at the destination. The
     // `finally` below used to delete `part` — i.e. the freshly written result
     // itself — so every "successful" encrypt/decrypt produced no file.
@@ -224,7 +228,7 @@ export async function decryptVideoFile(
     reader.close();
     reader = null;
     removeQuietly(dst);
-    part.move(dst);
+    await part.move(dst);
     moved = true; // see encryptVideoFile: move() repoints `part` at dst
     if (!dst.exists) {
       return { ok: false, reason: 'error', message: 'decrypted file missing after rename' };

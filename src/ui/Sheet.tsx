@@ -136,7 +136,13 @@ export function Sheet({
             styles.sheet,
             height != null && { height },
             { paddingBottom: inlineLift > 0 ? KEYBOARD_PADDING : 24 + bottomInset },
-            inlineLift > 0 && { transform: [{ translateY: -inlineLift }] },
+            // v7.3.2 — the lift is a real LAYOUT margin, not a transform. The
+            // field inside is focused when the lift lands (~50 ms after the
+            // tap), and a transform on its ancestor was the one thing that
+            // changed at the exact moment the field lost focus («الكيبورد
+            // يظهر ثم يختفي»). A margin moves the panel the way
+            // KeyboardAvoidingView does, which Android handles with focus kept.
+            inlineLift > 0 && { marginBottom: inlineLift },
           ]}
         >
           {body}

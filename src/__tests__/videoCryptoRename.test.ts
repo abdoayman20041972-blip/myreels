@@ -25,7 +25,10 @@ jest.mock('expo-file-system', () => {
     delete() {
       mockFs.delete(this.uri);
     }
-    move(dest: File) {
+    // expo-file-system 58: move() is ASYNC — the rename lands a tick LATER, so
+    // code that checks `dest.exists` without awaiting it sees «missing».
+    async move(dest: File) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
       const data = mockFs.get(this.uri);
       if (!data) throw new Error('missing source');
       mockFs.delete(this.uri);

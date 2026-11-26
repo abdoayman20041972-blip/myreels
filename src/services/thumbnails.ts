@@ -101,7 +101,7 @@ export async function getThumbnail(videoId: string, videoUri: string): Promise<s
       });
       try {
         const tmp = new File(result.uri);
-        tmp.move(target);
+        await tmp.move(target);
         cachePut(videoId, target.uri);
         return target.uri;
       } catch {

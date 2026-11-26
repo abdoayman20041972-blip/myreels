@@ -90,7 +90,7 @@ export async function shareVideoFile(
       if (localUri.startsWith('content://')) {
         await LegacyFileSystem.copyAsync({ from: localUri, to: copy.uri });
       } else {
-        new File(localUri).copy(copy);
+        await new File(localUri).copy(copy);
       }
       try {
         await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });

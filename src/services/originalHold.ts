@@ -41,7 +41,7 @@ export function holdFile(uri: string, videoId: string): string | null {
       return null;
     }
     const dst = new File(dir, heldFileName(videoId, Date.now(), baseName(uri)));
-    src.move(dst);
+    src.moveSync(dst); // the SYNC variant: move() is async in expo-file-system 58
     return dst.exists ? dst.uri : null;
   } catch (error) {
     appendErrorLog({
@@ -92,7 +92,7 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
           new Directory(Paths.document, 'myreels-private'),
           `${parsed.videoId}-restored-${parsed.filename}`,
         );
-        item.move(target);
+        await item.move(target);
         if (target.exists) {
           await videosRepo.restoreRowFile(db, row.id, {
             uri: target.uri,
