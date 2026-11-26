@@ -8,6 +8,7 @@ import {
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { GestureType } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
+import type { PlayerRegistry } from './types';
 import { VideoItem } from './VideoItem';
 import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
 import { PowerGestureLayer } from './PowerGestureLayer';
@@ -39,8 +40,9 @@ import { newWindowOwner, setWindow } from '@/services/playbackWindow';
  */
 const END_SENTINEL = '__end_of_feed__';
 
-/** Players of the mounted items, keyed by queue index. Owned by FeedScreen. */
-export type PlayerRegistry = Map<number, VideoPlayer>;
+// PlayerRegistry lives in ./types (type-only consumers must not import the
+// list module); re-exported here for the existing call sites.
+export type { PlayerRegistry } from './types';
 
 type FeedListProps = {
   emptyMessage: string;

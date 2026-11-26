@@ -5,7 +5,8 @@ import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-
 import { useRouter, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
-import { FeedList, type PlayerRegistry } from './FeedList';
+import { FeedList } from './FeedList';
+import type { PlayerRegistry } from './types';
 import { SpeedSheet } from './SpeedSheet';
 import { CommentsSheet } from './CommentsSheet';
 import { notePositionFromSeconds } from '@/domain/timedNotes';

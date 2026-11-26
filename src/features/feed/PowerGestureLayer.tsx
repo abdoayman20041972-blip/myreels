@@ -22,7 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { playerColors as colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 import { useAccent } from '@/ui/useAccent';
 import { SeekBubble } from './SeekBubble';
-import type { PlayerRegistry } from './FeedList';
+import type { PlayerRegistry } from './types';
 
 /**
  * v3.6 — the feed-level POWER GESTURE layer (hold-to-boost / horizontal seek
