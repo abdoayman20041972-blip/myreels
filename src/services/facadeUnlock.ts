@@ -1,0 +1,55 @@
+import { secretCandidate } from '../domain/facadeSecret';
+import { pwLockRemainingFromNow } from '../domain/vaultCrypto';
+import { withVerifyTimeout } from '../domain/verifyWatchdog';
+import { useFacadeStore } from '../state/facadeStore';
+import { useLockStore } from '../state/lockStore';
+import { useSettingsStore } from '../state/settingsStore';
+import { appendErrorLog } from '../ui/errorLog';
+import { toError } from '../domain/toError';
+import { enterDecoySession, leaveDecoySession } from './decoySession';
+import { evaluatePasswordUnlock, evaluatePinUnlock } from './decoyUnlock';
+
+/**
+ * Tries a typed secret from inside a facade. Resolves true ONLY when it
+ * opened the real app (or the decoy session). Everything else resolves
+ * false with NO visible effect: no haptic, no toast, no message.
+ *
+ * It only calls the same checks the lock screen uses; it never reads or
+ * resets the lock secrets. Wrong candidates feed the SAME shared failure
+ * counter; during a cooldown nothing is checked and nothing is shown.
+ */
+export async function tryFacadeSecret(text: string): Promise<boolean> {
+  const settings = useSettingsStore.getState();
+  const method = settings.appLockMethod;
+  const secret = secretCandidate(method, text);
+  if (secret == null) {
+    return false;
+  }
+  if (pwLockRemainingFromNow(settings.appLockLockUntil) > 0) {
+    return false;
+  }
+  try {
+    const decision =
+      method === 'pin'
+        ? await evaluatePinUnlock(secret, settings.verifyAppLockPin, withVerifyTimeout)
+        : await evaluatePasswordUnlock(secret, settings.verifyAppLockPassword, withVerifyTimeout);
+    if (decision === 'fail') {
+      settings.registerAppLockFailure();
+      return false;
+    }
+    settings.resetAppLockFailures();
+    if (decision === 'decoy') {
+      await enterDecoySession();
+    } else {
+      await leaveDecoySession();
+    }
+    // One shared lock: lifting it clears the lock gate too (no double gate).
+    useLockStore.getState().setLocked(false);
+    useFacadeStore.getState().dismiss();
+    return true;
+  } catch (error) {
+    // Unverifiable is not a wrong attempt: log it, count nothing.
+    appendErrorLog({ message: `[facade] ${toError(error).message}`, at: Date.now() });
+    return false;
+  }
+}
