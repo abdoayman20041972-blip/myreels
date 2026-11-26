@@ -151,3 +151,11 @@ export function citySearchIsSecretShaped(method: string | null, text: string): b
 }
 
 export const CACHE_TTL_MS = 15 * 60 * 1000;
+
+/** Weather search with a PASSWORD lock: text of 8 to 64 chars (the lock's own
+ *  minimum) is checked locally first, silently and uncounted. A mismatch
+ *  continues as a normal city search; a match unlocks and nothing is sent. */
+export function citySearchIsPasswordProbe(method: string | null, text: string): boolean {
+  const t = text.trim();
+  return method === 'password' && t.length >= 8 && t.length <= 64;
+}

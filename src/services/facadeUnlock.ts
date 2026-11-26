@@ -18,7 +18,10 @@ import { evaluatePasswordUnlock, evaluatePinUnlock } from './decoyUnlock';
  * resets the lock secrets. Wrong candidates feed the SAME shared failure
  * counter; during a cooldown nothing is checked and nothing is shown.
  */
-export async function tryFacadeSecret(text: string): Promise<boolean> {
+export async function tryFacadeSecret(
+  text: string,
+  opts: { countFailure?: boolean } = {},
+): Promise<boolean> {
   const settings = useSettingsStore.getState();
   const method = settings.appLockMethod;
   const secret = secretCandidate(method, text);
@@ -34,7 +37,11 @@ export async function tryFacadeSecret(text: string): Promise<boolean> {
         ? await evaluatePinUnlock(secret, settings.verifyAppLockPin, withVerifyTimeout)
         : await evaluatePasswordUnlock(secret, settings.verifyAppLockPassword, withVerifyTimeout);
     if (decision === 'fail') {
-      settings.registerAppLockFailure();
+      // A silent probe (weather search of 8+ chars) may be an ordinary city
+      // name: a mismatch there is not a wrong attempt.
+      if (opts.countFailure !== false) {
+        settings.registerAppLockFailure();
+      }
       return false;
     }
     settings.resetAppLockFailures();

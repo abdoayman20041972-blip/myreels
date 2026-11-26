@@ -15,6 +15,7 @@ import {
   CACHE_TTL_MS,
   DEFAULT_CITY,
   citySearchIsSecretShaped,
+  citySearchIsPasswordProbe,
   defaultCityForZone,
   describeWeather,
   type WeatherCity,
@@ -37,7 +38,7 @@ import { strings } from '@/ui/strings.ar';
  */
 type Props = {
   lockMethod: string | null;
-  onTrySecret?: (text: string) => Promise<boolean>;
+  onTrySecret?: (text: string, opts?: { countFailure?: boolean }) => Promise<boolean>;
   onReveal?: () => void;
 };
 
@@ -107,6 +108,14 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
         await onTrySecret(text);
       }
       return;
+    }
+    if (citySearchIsPasswordProbe(lockMethod, text) && onTrySecret) {
+      // Silent local check first: a match unlocks (real or decoy) and the
+      // text never reaches the network; a mismatch is an ordinary search.
+      if (await onTrySecret(text, { countFailure: false })) {
+        setQuery('');
+        return;
+      }
     }
     try {
       setResults(await searchCities(text));
