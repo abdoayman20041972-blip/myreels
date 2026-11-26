@@ -903,6 +903,16 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // methods (switching pin→password used to leave the old pin salt+hash
     // behind in SQLite forever).
     await get().purgeInactiveAppLockSecrets();
+    {
+      // prompt 5 — a decoy only makes sense next to a lock of the SAME method
+      const decoyKind = await getSetting(db, SETTINGS_KEYS.decoyKind);
+      const stored = decoyKind ?? 'pin';
+      if (stored !== method) {
+        await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
+        await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
+        await deleteSetting(db, SETTINGS_KEYS.decoyKind);
+      }
+    }
     persistAppLockFailures(0, 0);
   },
 
@@ -931,6 +941,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await deleteSetting(db, SETTINGS_KEYS.appLockPasswordHash);
     await deleteSetting(db, SETTINGS_KEYS.appLockPatternSalt);
     await deleteSetting(db, SETTINGS_KEYS.appLockPatternHash);
+    // prompt 5 — the decoy PIN lives and dies with the PIN lock
+    await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
+    await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
+    await deleteSetting(db, SETTINGS_KEYS.decoyKind);
     // L-08 — the lockout rows follow the lock: a fresh enable starts clean.
     await deleteSetting(db, SETTINGS_KEYS.appLockFails);
     await deleteSetting(db, SETTINGS_KEYS.appLockLockUntil);

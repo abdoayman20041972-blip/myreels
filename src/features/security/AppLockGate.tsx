@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
 import {
+  biometricOpensDecoy,
+  evaluatePasswordUnlock,
+  evaluatePatternUnlock,
+  evaluatePinUnlock,
+} from '@/services/decoyUnlock';
+import { warmDecoyDummies } from '@/services/decoyPin';
+import { enterDecoySession, leaveDecoySession } from '@/services/decoySession';
+import {
   Animated,
   AppState,
   BackHandler,
@@ -121,7 +129,21 @@ export function AppLockGate(): React.JSX.Element | null {
       });
       promptingRef.current = false;
       if (ok) {
-        useLockStore.getState().setLocked(false);
+        // Prompt 5: with a decoy set for this lock method the fingerprint
+        // opens the DECOY session (the real one needs the real secret).
+        // Awaited BEFORE the lock screen goes away, so no frame shows the
+        // wrong library. A failure falls back to the DECOY-safe side: stay
+        // locked rather than risk showing real rows.
+        try {
+          if (await biometricOpensDecoy(method)) {
+            await enterDecoySession();
+          } else {
+            await leaveDecoySession();
+          }
+          useLockStore.getState().setLocked(false);
+        } catch (err) {
+          appendErrorLog({ message: `[appLock] biometric session switch failed: ${String(err)}` });
+        }
       }
     })();
   }, [method]);
@@ -159,6 +181,13 @@ export function AppLockGate(): React.JSX.Element | null {
     return () => sub.remove();
   }, [locked]);
 
+  // Prompt 5: build the throwaway rows that keep unlock timing equal.
+  useEffect(() => {
+    if (locked) {
+      void warmDecoyDummies().catch(() => undefined);
+    }
+  }, [locked]);
+
   // v5.7 — engaging the lock wipes the decrypted-uri LRU: plaintext vault
   // photos must not outlive the lock overlay in memory.
   useEffect(() => {
@@ -171,7 +200,14 @@ export function AppLockGate(): React.JSX.Element | null {
     return null;
   }
 
-  const onUnlocked = () => useLockStore.getState().setLocked(false);
+  const onUnlocked = () => {
+    // password / pattern / PIN success = the REAL session. The library is
+    // restored BEFORE the lock screen goes away.
+    void leaveDecoySession().finally(() => useLockStore.getState().setLocked(false));
+  };
+  // Decoy PIN: the library is already rebuilt without private rows (awaited
+  // by the PIN screen) before the lock screen goes away.
+  const onDecoyUnlocked = () => useLockStore.getState().setLocked(false);
   const showBiometricButton = useBiometric && biometricAvailable;
 
   switch (method) {
@@ -181,6 +217,7 @@ export function AppLockGate(): React.JSX.Element | null {
           biometricAvailable={showBiometricButton}
           onBiometric={runPrompt}
           onUnlocked={onUnlocked}
+          onDecoyUnlocked={onDecoyUnlocked}
         />
       );
     case 'password':
@@ -189,6 +226,7 @@ export function AppLockGate(): React.JSX.Element | null {
           biometricAvailable={showBiometricButton}
           onBiometric={runPrompt}
           onUnlocked={onUnlocked}
+          onDecoyUnlocked={onDecoyUnlocked}
         />
       );
     case 'pattern':
@@ -197,6 +235,7 @@ export function AppLockGate(): React.JSX.Element | null {
           biometricAvailable={showBiometricButton}
           onBiometric={runPrompt}
           onUnlocked={onUnlocked}
+          onDecoyUnlocked={onDecoyUnlocked}
         />
       );
     case 'biometric':
@@ -279,10 +318,12 @@ function AppLockPinScreen({
   biometricAvailable,
   onBiometric,
   onUnlocked,
+  onDecoyUnlocked,
 }: {
   biometricAvailable: boolean;
   onBiometric: () => void;
   onUnlocked: () => void;
+  onDecoyUnlocked: () => void;
 }): React.JSX.Element {
   const accent = useAccent();
   const [digits, setDigits] = useState('');
@@ -333,11 +374,24 @@ function AppLockPinScreen({
     }
     setPhase('verifying');
     try {
-      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
-      if (ok) {
+      // Prompt 5: the REAL PIN is checked first; the decoy PIN is only tried
+      // when it fails, and a wrong PIN counts toward the SAME lockout.
+      const decision = await evaluatePinUnlock(
+        pin,
+        useSettingsStore.getState().verifyAppLockPin,
+        withVerifyTimeout,
+      );
+      if (decision === 'real') {
         useSettingsStore.getState().resetAppLockFailures();
         hapticSuccess();
         onUnlocked();
+        return;
+      }
+      if (decision === 'decoy') {
+        useSettingsStore.getState().resetAppLockFailures();
+        hapticSuccess();
+        await enterDecoySession();
+        onDecoyUnlocked();
         return;
       }
       const cooldown = registerFailure();
@@ -469,10 +523,12 @@ function AppLockPasswordScreen({
   biometricAvailable,
   onBiometric,
   onUnlocked,
+  onDecoyUnlocked,
 }: {
   biometricAvailable: boolean;
   onBiometric: () => void;
   onUnlocked: () => void;
+  onDecoyUnlocked: () => void;
 }): React.JSX.Element {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -503,13 +559,22 @@ function AppLockPasswordScreen({
     }
     setBusy(true);
     try {
-      const ok = await withVerifyTimeout(
-        useSettingsStore.getState().verifyAppLockPassword(draft),
+      const decision = await evaluatePasswordUnlock(
+        draft,
+        useSettingsStore.getState().verifyAppLockPassword,
+        withVerifyTimeout,
       );
-      if (ok) {
+      if (decision === 'real') {
         useSettingsStore.getState().resetAppLockFailures();
         hapticSuccess();
         onUnlocked();
+        return;
+      }
+      if (decision === 'decoy') {
+        useSettingsStore.getState().resetAppLockFailures();
+        hapticSuccess();
+        await enterDecoySession();
+        onDecoyUnlocked();
         return;
       }
       const cooldown = registerFailure();
@@ -596,10 +661,12 @@ function AppLockPatternScreen({
   biometricAvailable,
   onBiometric,
   onUnlocked,
+  onDecoyUnlocked,
 }: {
   biometricAvailable: boolean;
   onBiometric: () => void;
   onUnlocked: () => void;
+  onDecoyUnlocked: () => void;
 }): React.JSX.Element {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -630,11 +697,22 @@ function AppLockPatternScreen({
     }
     setBusy(true);
     try {
-      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPattern(dots));
-      if (ok) {
+      const decision = await evaluatePatternUnlock(
+        dots,
+        useSettingsStore.getState().verifyAppLockPattern,
+        withVerifyTimeout,
+      );
+      if (decision === 'real') {
         useSettingsStore.getState().resetAppLockFailures();
         hapticSuccess();
         onUnlocked();
+        return;
+      }
+      if (decision === 'decoy') {
+        useSettingsStore.getState().resetAppLockFailures();
+        hapticSuccess();
+        await enterDecoySession();
+        onDecoyUnlocked();
         return;
       }
       const cooldown = registerFailure();

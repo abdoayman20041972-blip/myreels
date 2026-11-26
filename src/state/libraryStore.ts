@@ -17,6 +17,8 @@ import {
   mapAlbumTitleToDisplayName,
 } from '../domain/folderMapping';
 import * as privateStore from '../services/privateStore';
+import { visibleRows } from '../domain/decoy';
+import { isDecoySession } from './decoyStore';
 import { materializePlain } from '../services/videoCrypto';
 import { journalPendingDeletes, removePendingDeletes } from '../services/deleteRecovery';
 import { hasVideoPermission } from '../services/permissions';
@@ -606,12 +608,17 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       commentsRepo.countsByVideo(db),
       getSetting(db, SETTINGS_KEYS.lastSyncAt),
     ]);
-    const videoMap = new Map(videos.map((v) => [v.id, v]));
+    // Prompt 5: a decoy session never sees app-only / hidden rows.
+    const shown = visibleRows(videos, isDecoySession());
+    const videoMap = new Map(shown.map((v) => [v.id, v]));
+    const shownCounts: Record<string, number> = isDecoySession()
+      ? Object.fromEntries(Object.entries(counts).filter(([id]) => videoMap.has(id)))
+      : counts;
     set({
       hydrated: true,
       videos: videoMap,
       folders: new Map(folders.map((f) => [f.id, f])),
-      commentCounts: counts,
+      commentCounts: shownCounts,
       lastSyncAt: lastSyncRaw ? Number(lastSyncRaw) || null : null,
     });
   },
@@ -620,7 +627,7 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     // Full replace (the DB is the source of truth): a merge would keep rows
     // whose id changed (relink) or that vanished from the DB forever.
     set({
-      videos: new Map(freshVideos.map((v) => [v.id, v])),
+      videos: new Map(visibleRows(freshVideos, isDecoySession()).map((v) => [v.id, v])),
       folders: new Map(freshFolders.map((f) => [f.id, f])),
     });
   },

@@ -1,4 +1,5 @@
 import { appAlert } from '@/ui/appDialog';
+import { isDecoySession } from '@/state/decoyStore';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -33,7 +34,10 @@ export default function CommentsHistoryScreen() {
 
   const load = useCallback(async () => {
     const db = await openDatabase();
-    setComments(await commentsRepo.listAllWithVideo(db));
+    const all = await commentsRepo.listAllWithVideo(db);
+    // Prompt 5: a decoy session only sees notes of videos it can see.
+    const known = useLibraryStore.getState().videos;
+    setComments(isDecoySession() ? all.filter((c) => known.has(c.video_id)) : all);
   }, []);
 
   // v5.6 — the focus effect alone covers the first mount too; the extra

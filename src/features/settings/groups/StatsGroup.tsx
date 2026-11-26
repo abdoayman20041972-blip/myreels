@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isDecoySession } from '@/state/decoyStore';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { openDatabase } from '@/data/db';
 import { getWatchAggregatesSince } from '@/data/videosRepo';
@@ -46,8 +47,12 @@ export function StatsGroup(): React.JSX.Element {
         getWatchAggregatesSince(db, since),
         getWatchAggregatesSince(db, 0),
       ]);
-      setWeekly(buildStats(weekRows));
-      setAllTime(buildStats(everRows));
+      // Prompt 5: a decoy session never counts watch time of hidden videos.
+      const known = useLibraryStore.getState().videos;
+      const keep = <T extends { video_id: string }>(rows: T[]): T[] =>
+        isDecoySession() ? rows.filter((r) => known.has(r.video_id)) : rows;
+      setWeekly(buildStats(keep(weekRows)));
+      setAllTime(buildStats(keep(everRows)));
     } catch {
       setWeekly(buildStats([]));
       setAllTime(buildStats([]));

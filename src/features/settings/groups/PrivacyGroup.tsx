@@ -5,6 +5,7 @@ import { useUiStore } from '@/state/uiStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { migrateVaultToEncrypted } from '@/services/vaultCrypto';
 import { SettingsSection } from '@/features/settings/SettingsSection';
+import { DecoyPinSection } from '@/features/settings/DecoyPinSection';
 import { AppIconSection } from '@/features/settings/AppIconSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
@@ -653,6 +654,8 @@ export function PrivacyGroup(): React.JSX.Element {
           onDone={onSecretSheetDone}
         />
       ) : null}
+
+      <DecoyPinSection />
 
       <AppIconSection />
 

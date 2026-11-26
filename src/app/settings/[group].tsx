@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -67,7 +68,11 @@ const GROUPS = {
     title: strings.privacySecurity,
     icon: 'shield-checkmark-outline' as IconName,
     tint: tints.green,
-    render: () => <PrivacyGroup />,
+    render: () => (
+      <DecoyGuard>
+        <PrivacyGroup />
+      </DecoyGuard>
+    ),
   },
   library: {
     title: strings.librarySection,
