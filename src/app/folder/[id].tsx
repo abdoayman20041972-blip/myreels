@@ -13,6 +13,7 @@ import { FolderCover } from '@/features/folders/FolderCover';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { partitionAppOnly, prioritizeSelectionIds } from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
@@ -259,7 +260,15 @@ export default function FolderDetailScreen() {
               } else {
                 showToast(`${strings.bulkRestoreDoneToast} (${outcome.ok})`);
               }
-            });
+            })
+            .catch(
+              guardBulkFailure('restore', () => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                showToast(strings.bulkFailedToast);
+              }),
+            );
         },
       },
     ]);
@@ -277,18 +286,27 @@ export default function FolderDetailScreen() {
           setBulkProgress(null);
           void deleteVideosFromDevice(selectedIds, (done, total) =>
             setBulkProgress({ done, total }),
-          ).then((outcome) => {
-            setBulkBusy(false);
-            setBulkProgress(null);
-            selection.exit();
-            if (outcome === 'ok') {
-              showToast(`${strings.deleteDoneToast} (${n})`);
-            } else if (outcome === 'denied') {
-              showToast(strings.deleteDeniedToast);
-            } else {
-              showToast(strings.deleteFailedToast);
-            }
-          });
+          )
+            .then((outcome) => {
+              setBulkBusy(false);
+              setBulkProgress(null);
+              selection.exit();
+              if (outcome === 'ok') {
+                showToast(`${strings.deleteDoneToast} (${n})`);
+              } else if (outcome === 'denied') {
+                showToast(strings.deleteDeniedToast);
+              } else {
+                showToast(strings.deleteFailedToast);
+              }
+            })
+            .catch(
+              guardBulkFailure('delete', () => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                showToast(strings.bulkFailedToast);
+              }),
+            );
         },
       },
     ]);

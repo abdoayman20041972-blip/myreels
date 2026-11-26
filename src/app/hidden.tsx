@@ -7,6 +7,7 @@ import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { isInHiddenFolder } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -133,7 +134,15 @@ function HiddenFolderScreenInner() {
               } else {
                 showToast(`${strings.bulkRestoreDoneToast} (${outcome.ok})`);
               }
-            });
+            })
+            .catch(
+              guardBulkFailure('restore', () => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                showToast(strings.bulkFailedToast);
+              }),
+            );
         },
       },
     ]);
@@ -151,18 +160,27 @@ function HiddenFolderScreenInner() {
           setBulkProgress(null);
           void deleteVideosFromDevice(selectedIds, (done, total) =>
             setBulkProgress({ done, total }),
-          ).then((outcome) => {
-            setBulkBusy(false);
-            setBulkProgress(null);
-            selection.exit();
-            if (outcome === 'ok') {
-              showToast(`${strings.deleteDoneToast} (${n})`);
-            } else if (outcome === 'denied') {
-              showToast(strings.deleteDeniedToast);
-            } else {
-              showToast(strings.deleteFailedToast);
-            }
-          });
+          )
+            .then((outcome) => {
+              setBulkBusy(false);
+              setBulkProgress(null);
+              selection.exit();
+              if (outcome === 'ok') {
+                showToast(`${strings.deleteDoneToast} (${n})`);
+              } else if (outcome === 'denied') {
+                showToast(strings.deleteDeniedToast);
+              } else {
+                showToast(strings.deleteFailedToast);
+              }
+            })
+            .catch(
+              guardBulkFailure('delete', () => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                showToast(strings.bulkFailedToast);
+              }),
+            );
         },
       },
     ]);

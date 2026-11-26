@@ -24,6 +24,7 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { takePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { syncLibrary } from '@/services/mediaSync';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import {
@@ -709,7 +710,14 @@ function FeedScreenInner({
                   .getState()
                   .showToast(willHide ? strings.hideFailedToast : strings.unhideFailedToast);
               }
-            });
+            })
+            .catch(
+              guardBulkFailure('hide', () => {
+                useUiStore
+                  .getState()
+                  .showToast(willHide ? strings.hideFailedToast : strings.unhideFailedToast);
+              }),
+            );
         }}
         onMakeAppOnly={() => {
           const v = sheetVideo;
@@ -736,7 +744,12 @@ function FeedScreenInner({
               } else {
                 ui.showToast(strings.appOnlyFailedToast);
               }
-            });
+            })
+            .catch(
+              guardBulkFailure('app-only', () => {
+                useUiStore.getState().showToast(strings.appOnlyFailedToast);
+              }),
+            );
         }}
         onExportToGallery={() => {
           const v = sheetVideo;
@@ -762,7 +775,12 @@ function FeedScreenInner({
               } else if (outcome !== 'no-op') {
                 useUiStore.getState().showToast(strings.saveToGalleryFailedToast);
               }
-            });
+            })
+            .catch(
+              guardBulkFailure('export', () => {
+                useUiStore.getState().showToast(strings.saveToGalleryFailedToast);
+              }),
+            );
         }}
       />
 
