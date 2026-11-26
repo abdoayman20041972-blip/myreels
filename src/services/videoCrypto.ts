@@ -315,6 +315,9 @@ export function cleanPlaybackTemp(keepUri?: string | null, force = false): numbe
         item.uri !== keepUri &&
         (force || !inUseUris.has(item.uri))
       ) {
+        // A deleted temp must never leave its in-use marker behind: a stale
+        // marker would protect a DIFFERENT file that later reuses the name.
+        inUseUris.delete(item.uri);
         removeQuietly(item);
         removed += 1;
       }
