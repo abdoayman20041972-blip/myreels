@@ -197,8 +197,10 @@ type SettingsState = {
    *  (Android 12+). Persisted, default ON. */
   pipEnabled: boolean;
 
-  /** v4.2 — session-only hidden-password lockout (super security): wrong
-   * attempts + the cooldown deadline. Never persisted. */
+  /** v4.2 — hidden-folder password lockout (super security): wrong attempts
+   * + the cooldown deadline. Persisted like the app-lock one
+   * (persistHiddenPwFailures, restored by hydrate) so an app restart cannot
+   * reset the cooldown. */
   hiddenPwFails: number;
   hiddenPwLevel: number;
   hiddenPwLockUntil: number;
