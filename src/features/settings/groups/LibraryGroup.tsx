@@ -9,6 +9,7 @@ import { SettingRow } from '@/features/settings/SettingRow';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
+import { useDecoyStore } from '@/state/decoyStore';
 import { isLibraryVisible } from '@/domain/visibility';
 import { formatDateTimeArabic } from '@/domain/timestamp';
 import { pluralizeCount } from '@/domain/arabicPlural';
@@ -32,6 +33,7 @@ export function LibraryGroup(): React.JSX.Element {
   const accent = useAccent();
   const permission = useSettingsStore((s) => s.permission);
 
+  const decoyActive = useDecoyStore((s) => s.active);
   const lastSyncAt = useLibraryStore((s) => s.lastSyncAt);
   const commentCount = useLibraryStore((s) => {
     let total = 0;
@@ -118,12 +120,14 @@ export function LibraryGroup(): React.JSX.Element {
       />
       {/* v6.8.1 — hint-free row, padded (matchHintHeight) to the exact height
           and label offset of the live-value rows around it. */}
-      <SettingRow
-        icon="shield-checkmark-outline"
-        tint={tints.green}
-        label={`${pluralizeCount(appOnlyCount, strings.videosCountForms)} — ${strings.appOnlyCountLabel}`}
-        matchHintHeight
-      />
+      {decoyActive ? null : (
+        <SettingRow
+          icon="shield-checkmark-outline"
+          tint={tints.green}
+          label={`${pluralizeCount(appOnlyCount, strings.videosCountForms)} — ${strings.appOnlyCountLabel}`}
+          matchHintHeight
+        />
+      )}
       <SettingRow icon="stats-chart-outline" tint={tints.violet} label={watchStats} matchHintHeight />
       <SettingRow
         icon="chatbubbles-outline"

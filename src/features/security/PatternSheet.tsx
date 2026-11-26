@@ -9,6 +9,8 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
+import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
+import { encodePattern } from '@/domain/lockMethods';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
@@ -22,6 +24,8 @@ type PatternSheetProps = {
   onDone: (result: SecretSheetResult) => void;
   /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
   offerBiometric?: boolean;
+  /** Prompt 5: 'decoy' saves the DECOY pattern instead of the lock's. */
+  target?: 'real' | 'decoy';
 };
 
 /**
@@ -44,6 +48,7 @@ export function PatternSheet({
   onClose,
   onDone,
   offerBiometric = false,
+  target = 'real',
 }: PatternSheetProps): React.JSX.Element {
   const accent = useAccent();
   const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
@@ -177,6 +182,29 @@ export function PatternSheet({
     }
     setBusy(true);
     try {
+      if (target === 'decoy') {
+        const settings = useSettingsStore.getState();
+        const res = await withVerifyTimeout(
+          setDecoySecret('pattern', encodePattern(newPattern), {
+            lockMethod: settings.appLockMethod,
+            verifyReal: () => settings.verifyAppLockPattern(newPattern),
+          }),
+        );
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(res === 'same-as-real' ? strings.decoySameAsReal : strings.lockPatternTooShort);
+        setStep('new');
+        return;
+      }
+      // Prompt 5: the REAL pattern may never equal the decoy pattern.
+      if (await withVerifyTimeout(verifyDecoySecret('pattern', encodePattern(newPattern)))) {
+        showError(strings.realSameAsDecoy);
+        setStep('new');
+        return;
+      }
       const ok = await withVerifyTimeout(
         useSettingsStore.getState().setAppLockPattern(newPattern),
       );

@@ -7,6 +7,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
+import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
@@ -30,6 +31,8 @@ type PasswordSheetProps = {
   /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change
    *  (activation flow). The biometric hardware was checked by the caller. */
   offerBiometric?: boolean;
+  /** Prompt 5: 'decoy' saves the DECOY password instead of the lock's. */
+  target?: 'real' | 'decoy';
 };
 
 /**
@@ -54,6 +57,7 @@ export function PasswordSheet({
   onClose,
   onDone,
   offerBiometric = false,
+  target = 'real',
 }: PasswordSheetProps): React.JSX.Element {
   const accent = useAccent();
   const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
@@ -201,6 +205,29 @@ export function PasswordSheet({
     setBusy(true);
     setMessage(strings.appPinChecking);
     try {
+      if (target === 'decoy') {
+        const settings = useSettingsStore.getState();
+        const res = await withVerifyTimeout(
+          setDecoySecret('password', newPw, {
+            lockMethod: settings.appLockMethod,
+            verifyReal: settings.verifyAppLockPassword,
+          }),
+        );
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(res === 'same-as-real' ? strings.decoySameAsReal : strings.lockPasswordTooShort);
+        setStep('new');
+        return;
+      }
+      // Prompt 5: the REAL password may never equal the decoy password.
+      if (await withVerifyTimeout(verifyDecoySecret('password', newPw))) {
+        showError(strings.realSameAsDecoy);
+        setStep('new');
+        return;
+      }
       const ok = await withVerifyTimeout(
         useSettingsStore.getState().setAppLockPassword(newPw),
       );

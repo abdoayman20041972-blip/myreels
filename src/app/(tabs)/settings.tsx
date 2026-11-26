@@ -15,6 +15,7 @@ import { shareErrorLog } from '@/ui/errorLog';
 import { strings } from '@/ui/strings.ar';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
+import { useDecoyStore } from '@/state/decoyStore';
 import {
   brandGradient,
   overlay,
@@ -45,6 +46,7 @@ import {
 export default function SettingsTab() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const decoyActive = useDecoyStore((s) => s.active);
   const showToast = useUiStore((s) => s.showToast);
   // v5.6 — read the version eagerly in the state initializer: the old
   // effect flashed «1.0.0» for one frame before Constants resolved.
@@ -146,12 +148,14 @@ export default function SettingsTab() {
           label={strings.searchSection}
           onPress={() => router.push('/settings/search')}
         />
-        <Tile
-          icon="shield-checkmark-outline"
-          tint={tints.green}
-          label={strings.privacySecurity}
-          onPress={() => router.push('/settings/privacy')}
-        />
+        {decoyActive ? null : (
+          <Tile
+            icon="shield-checkmark-outline"
+            tint={tints.green}
+            label={strings.privacySecurity}
+            onPress={() => router.push('/settings/privacy')}
+          />
+        )}
         <Tile
           icon="hand-left-outline"
           tint={tints.amber}
@@ -176,12 +180,14 @@ export default function SettingsTab() {
           label={strings.dupTitle}
           onPress={() => router.push('/settings/duplicates')}
         />
-        <Tile
-          icon="lock-closed-outline"
-          tint={tints.green}
-          label={strings.encryptionTitle}
-          onPress={() => router.push('/settings/encryption')}
-        />
+        {decoyActive ? null : (
+          <Tile
+            icon="lock-closed-outline"
+            tint={tints.green}
+            label={strings.encryptionTitle}
+            onPress={() => router.push('/settings/encryption')}
+          />
+        )}
         <Tile
           icon="trash-bin-outline"
           tint={tints.pink}

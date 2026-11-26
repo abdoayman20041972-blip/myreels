@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
@@ -36,7 +37,7 @@ import { colors, fonts, fontSizes, hitTarget, spacing, tints } from '@/ui/theme'
  * useCallback-stable handlers, the 20-selection cap with a toast, and live
  * bulk progress in the busy bar.
  */
-export default function HiddenFolderScreen() {
+function HiddenFolderScreenInner() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const videos = useLibraryStore((s) => s.videos);
@@ -379,3 +380,11 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
   },
 });
+
+export default function HiddenFolderScreen() {
+  return (
+    <DecoyGuard>
+      <HiddenFolderScreenInner />
+    </DecoyGuard>
+  );
+}

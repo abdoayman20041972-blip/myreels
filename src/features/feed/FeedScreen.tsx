@@ -1,4 +1,5 @@
 import { appAlert } from '@/ui/appDialog';
+import { useDecoyStore } from '@/state/decoyStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -402,6 +403,18 @@ function FeedScreenInner({
       store.getState().rebuild();
     }
   }, [hideWatched, scope, store]);
+
+  // Prompt 5: a decoy <-> real session switch rebuilds whatever feed is open
+  // (the queue is frozen per session, so it would otherwise keep ids the new
+  // session must not show). The epoch is bumped AFTER the library rebuild.
+  const decoyEpoch = useDecoyStore((s) => s.epoch);
+  const decoyEpochRef = useRef(decoyEpoch);
+  useEffect(() => {
+    if (decoyEpochRef.current !== decoyEpoch) {
+      decoyEpochRef.current = decoyEpoch;
+      store.getState().rebuild();
+    }
+  }, [decoyEpoch, store]);
 
   // v6.0 — REFRESH: pull-to-refresh on the feed, and re-pressing the Videos
   // (home) tab, re-scan the library and rebuild the queue. A failed scan

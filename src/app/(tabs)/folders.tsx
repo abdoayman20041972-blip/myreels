@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useDecoyStore } from '@/state/decoyStore';
 import {
   ActivityIndicator,
   Pressable,
@@ -79,7 +80,10 @@ export default function FoldersTab() {
   const syncing = useLibraryStore((s) => s.syncing);
   const syncProgress = useLibraryStore((s) => s.syncProgress);
   const hiddenFolderVisible = useSettingsStore((s) => s.hiddenFolderVisible);
-  const vaultImages = useVaultStore((s) => s.images);
+  const decoyActive = useDecoyStore((s) => s.active);
+  const vaultImagesAll = useVaultStore((s) => s.images);
+  // Prompt 5: a decoy session shows neither the images vault nor the hidden card.
+  const vaultImages = useMemo(() => (decoyActive ? [] : vaultImagesAll), [decoyActive, vaultImagesAll]);
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
@@ -132,7 +136,7 @@ export default function FoldersTab() {
         countForms: strings.imagesCountForms,
       },
     ];
-    if (hiddenFolderVisible) {
+    if (hiddenFolderVisible && !decoyActive) {
       // v6.8.1 — the hidden card shows NO count anywhere in the app: the
       // FolderCard ignores counts for the `hidden` variant (no subtitle, no
       // badge, nothing in the a11y label either).
@@ -159,7 +163,7 @@ export default function FoldersTab() {
       return a.title.localeCompare(b.title, 'ar');
     });
     return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, vaultImages]);
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);

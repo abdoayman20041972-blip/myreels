@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +12,7 @@ import { autoEncryptSweep, getEncryptLimit, setEncryptLimit } from '@/services/v
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** Prompt 6: pick the auto-encryption size limit and run it now. */
-export default function EncryptionScreen() {
+function EncryptionBody() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const showToast = useUiStore((s) => s.showToast);
@@ -132,3 +133,12 @@ const styles = StyleSheet.create({
   },
   runText: { color: colors.onInk, fontFamily: fonts.bold, fontSize: fontSizes.md },
 });
+
+/** Prompt 5: bulk encrypt/decrypt reads every row, so it does not exist in a decoy session. */
+export default function EncryptionScreen() {
+  return (
+    <DecoyGuard>
+      <EncryptionBody />
+    </DecoyGuard>
+  );
+}

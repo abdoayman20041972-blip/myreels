@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { appAlert } from '@/ui/appDialog';
+import { useLibraryStore } from '@/state/libraryStore';
+import { isDecoySession } from '@/state/decoyStore';
 import { useUiStore } from '@/state/uiStore';
 import { deleteForever, emptyTrash, listTrash, restoreFromTrash } from '@/services/trash';
 import { trashDaysLeft, type TrashItem } from '@/domain/trash';
@@ -21,7 +23,10 @@ export default function TrashScreen() {
   const [now, setNow] = useState(() => Date.now());
 
   const reload = useCallback(async () => {
-    setItems(await listTrash());
+    const all = await listTrash();
+    // Prompt 5: a decoy session only sees trash of videos it can see.
+    const known = useLibraryStore.getState().videos;
+    setItems(isDecoySession() ? all.filter((i) => known.has(i.video_id)) : all);
     setNow(Date.now());
   }, []);
 
@@ -56,7 +61,11 @@ export default function TrashScreen() {
         text: strings.trashEmpty,
         style: 'destructive',
         onPress: () => {
-          void emptyTrash().then(() => reload());
+          // A decoy session empties ONLY what it can see (never the hidden trash).
+          const run = isDecoySession()
+            ? Promise.all((items ?? []).map((i) => deleteForever(i)))
+            : emptyTrash();
+          void run.then(() => reload());
         },
       },
     ]);

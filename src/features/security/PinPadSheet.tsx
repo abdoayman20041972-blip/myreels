@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { setDecoyPin, verifyDecoyPin } from '@/services/decoyPin';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
@@ -26,6 +27,8 @@ type PinPadSheetProps = {
   onDone: (result: SecretSheetResult) => void;
   /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
   offerBiometric?: boolean;
+  /** prompt 5: 'decoy' saves the entered PIN as the DECOY PIN (mode 'set' only). */
+  target?: 'real' | 'decoy';
 };
 
 /**
@@ -54,6 +57,7 @@ export function PinPadSheet({
   onClose,
   onDone,
   offerBiometric = false,
+  target = 'real',
 }: PinPadSheetProps): React.JSX.Element {
   const accent = useAccent();
   const appLockBiometricAlso = useSettingsStore((s) => s.appLockBiometricAlso);
@@ -197,6 +201,30 @@ export function PinPadSheet({
     setPhase('verifying');
     setMessage(strings.appPinChecking);
     try {
+      if (target === 'decoy') {
+        const settings = useSettingsStore.getState();
+        const res = await withVerifyTimeout(
+          setDecoyPin(pin, {
+            lockMethod: settings.appLockMethod,
+            verifyRealPin: settings.verifyAppLockPin,
+          }),
+        );
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(res === 'same-as-real' ? strings.decoySameAsReal : strings.appPinMustBe4);
+        setStep('new');
+        return;
+      }
+      // Prompt 5: the REAL PIN may never equal the decoy PIN (the real one
+      // would win silently and the decoy would stop working).
+      if (await withVerifyTimeout(verifyDecoyPin(pin))) {
+        showError(strings.realSameAsDecoy);
+        setStep('new');
+        return;
+      }
       // v6.4 — watchdog here too (the SET path grinds the same KDF).
       const ok = await withVerifyTimeout(useSettingsStore.getState().setAppLockPin(pin));
       if (!ok) {

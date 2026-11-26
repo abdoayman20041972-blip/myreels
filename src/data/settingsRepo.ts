@@ -35,6 +35,11 @@ export const SETTINGS_KEYS = {
   // hidden-folder password)
   appLockPinSalt: 'app_lock_pin_salt',
   appLockPinHash: 'app_lock_pin_hash',
+  // prompt 5 — the decoy PIN (same pin1$/pin2$ row format as the real PIN)
+  decoyPinSalt: 'decoy_pin_salt',
+  decoyPinHash: 'decoy_pin_hash',
+  // which lock method the stored decoy secret belongs to (absent on a PIN-era row = 'pin')
+  decoyKind: 'decoy_kind',
   // v6.9 — the app lock's METHOD MODEL: the primary method
   // (pin/password/pattern/biometric), the optional biometric companion,
   // and the password/pattern secrets (salted PBKDF2 rows like the hidden
