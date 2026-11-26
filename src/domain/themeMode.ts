@@ -2,8 +2,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ThemeScheme = 'light' | 'dark';
 
-export const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system'];
-
 export function parseThemeMode(raw: string | null | undefined): ThemeMode {
   const v = (raw ?? '').trim();
   return v === 'light' || v === 'dark' || v === 'system' ? v : 'light';

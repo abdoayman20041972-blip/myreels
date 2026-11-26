@@ -132,11 +132,6 @@ export function pressCalc(state: CalcState, key: CalcKey): CalcState {
   return { ...state, acc: current, op: opKey, fresh: true };
 }
 
-/** What is on screen right now (operator hint included). */
-export function calcDisplay(state: CalcState): string {
-  return state.entry;
-}
-
 /**
  * The PIN-shaped entry: the digits typed so far when NO operator is pending
  * and the entry is exactly four plain digits. Only such an entry may be

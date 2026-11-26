@@ -265,12 +265,6 @@ export function markPlaybackInUse(uri: string): void {
   inUseUris.add(uri);
 }
 
-export function releasePlaybackInUse(uri: string | null | undefined): void {
-  if (uri) {
-    inUseUris.delete(uri);
-  }
-}
-
 function playDir(): Directory {
   const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
   if (!dir.exists) {

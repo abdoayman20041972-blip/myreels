@@ -108,11 +108,6 @@ function chunkAad(header: Uint8Array, isLast: boolean): Uint8Array {
   return aad;
 }
 
-/** True when `uri`/name is an encrypted video file. */
-export function isEncryptedVideoName(name: string): boolean {
-  return name.endsWith(ENCRYPTED_VIDEO_SUFFIX);
-}
-
 /** Space rule: need the file's size (the copy) plus a safety margin free. */
 export function hasEnoughSpace(availableBytes: number, neededBytes: number): boolean {
   return (
