@@ -76,6 +76,8 @@ export const strings = {
   playError: 'تعذر تشغيل هذا الفيديو',
   skip: 'تخطي',
   retry: 'إعادة المحاولة',
+  lostEncryptedVideo: 'ملف هذا الفيديو المشفّر مفقود ولا يمكن استرجاعه',
+  removeLostVideo: 'إزالة من المكتبة',
   comment: 'ملاحظة',
   comments: 'الملاحظات',
   commentPlaceholder: 'اكتب ملاحظة…',

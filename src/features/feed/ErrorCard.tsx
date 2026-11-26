@@ -10,20 +10,29 @@ import { playerColors as colors, fonts, fontSizes, radius, spacing, absoluteFill
 type ErrorCardProps = {
   onSkip: () => void;
   onRetry: () => void;
+  /** The encrypted file is gone from the disk: say so and offer removal. */
+  lost?: boolean;
+  onRemove?: () => void;
 };
 
-export function ErrorCard({ onSkip, onRetry }: ErrorCardProps): React.JSX.Element {
+export function ErrorCard({ onSkip, onRetry, lost = false, onRemove }: ErrorCardProps): React.JSX.Element {
   const accent = useAccent();
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>{strings.playError}</Text>
+      <Text style={styles.title}>{lost ? strings.lostEncryptedVideo : strings.playError}</Text>
       <View style={styles.row}>
         <Pressable style={styles.secondaryButton} onPress={onSkip} accessibilityLabel={strings.skip}>
           <Text style={styles.secondaryText}>{strings.skip}</Text>
         </Pressable>
-        <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onRetry} accessibilityLabel={strings.retry}>
-          <Text style={styles.primaryText}>{strings.retry}</Text>
-        </Pressable>
+        {lost && onRemove ? (
+          <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onRemove} accessibilityLabel={strings.removeLostVideo}>
+            <Text style={styles.primaryText}>{strings.removeLostVideo}</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={[styles.primaryButton, { backgroundColor: accent }]} onPress={onRetry} accessibilityLabel={strings.retry}>
+            <Text style={styles.primaryText}>{strings.retry}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

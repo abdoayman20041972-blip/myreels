@@ -20,6 +20,7 @@ import { SideActions } from './SideActions';
 import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
+import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { useWatchTracker } from './useWatchTracker';
 import { usePlayableUri } from './usePlayableUri';
 import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
@@ -724,6 +725,10 @@ export const VideoItem = memo(function VideoItem({
     >
       {hasError || playable.phase === 'error' ? (
         <ErrorCard
+          lost={playable.phase === 'error' && playable.lost === true}
+          onRemove={() => {
+            void deleteVideosFromDevice([videoId]).then(() => onSkip());
+          }}
           onSkip={onSkip}
           onRetry={() => {
             setHasError(false);
