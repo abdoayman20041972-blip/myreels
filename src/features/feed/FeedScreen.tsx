@@ -502,6 +502,9 @@ function FeedScreenInner({
     if (scope === 'liked') {
       return strings.emptyLiked;
     }
+    if (scope === 'encrypted') {
+      return strings.emptyEncrypted;
+    }
     if (scope === 'folder') {
       return strings.emptyFolder;
     }

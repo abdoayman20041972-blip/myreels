@@ -650,6 +650,18 @@ describe('folder counts (derived)', () => {
     expect(pseudo.all).toEqual({ total: 2, unseen: 1 });
     expect(pseudo.liked).toEqual({ total: 0, unseen: 0 });
   });
+
+  it('the encrypted pseudo folder counts only visible encrypted videos', () => {
+    const { computePseudoCounts } = require('../state/libraryStore');
+    seedStore([
+      makeVideo({ id: 'a', is_encrypted: 1, is_seen: 0 }),
+      makeVideo({ id: 'b', is_encrypted: 1, is_seen: 1 }),
+      makeVideo({ id: 'c', is_encrypted: 0 }),
+      makeVideo({ id: 'd', is_encrypted: 1, is_missing: 1 }),
+    ]);
+    const pseudo = computePseudoCounts(useLibraryStore.getState().videos);
+    expect(pseudo.encrypted).toEqual({ total: 2, unseen: 1 });
+  });
 });
 
 describe('home-tab unseen badge (Phase 3)', () => {

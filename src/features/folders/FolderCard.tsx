@@ -32,7 +32,7 @@ import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
  * grow the card instead of clipping the
  * subtitle — the single-line texts also drop Android's font padding.
  */
-type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images';
+type FolderCardVariant = 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'encrypted';
 
 /** Folder icons wear the ink only: one color for every card. */
 const TINTS: Record<FolderCardVariant, string> = {
@@ -40,6 +40,7 @@ const TINTS: Record<FolderCardVariant, string> = {
   liked: colors.text,
   hidden: colors.text,
   images: colors.text,
+  encrypted: colors.text,
   folder: colors.text,
 };
 
@@ -48,6 +49,7 @@ const ICONS: Record<FolderCardVariant, IconName> = {
   all: 'film',
   hidden: 'lock-closed',
   images: 'images',
+  encrypted: 'lock-closed',
   folder: 'folder',
 };
 

@@ -25,6 +25,7 @@ import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
   PSEUDO_ALL,
+  PSEUDO_ENCRYPTED,
   PSEUDO_LIKED,
   computeFolderCounts,
   computePseudoCounts,
@@ -118,7 +119,7 @@ export default function FoldersTab() {
       id: string;
       title: string;
       counts: { total: number; unseen: number };
-      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images';
+      variant: 'folder' | 'all' | 'liked' | 'hidden' | 'images' | 'encrypted';
       countForms?: CountForms;
     };
     const list: FolderCardEntry[] = [
@@ -135,6 +136,16 @@ export default function FoldersTab() {
         variant: 'liked',
       },
     ];
+    // The automatic «المشفرة» folder: only when something is encrypted, and
+    // never in a decoy session.
+    if (!decoyActive && pseudo.encrypted.total > 0) {
+      list.push({
+        id: PSEUDO_ENCRYPTED,
+        title: strings.encryptedFolder,
+        counts: pseudo.encrypted,
+        variant: 'encrypted',
+      });
+    }
     // v3.5 — the app-private vaults: filled ONLY by their in-screen add
     // button, never scanned into the reels feed. A decoy session has no
     // private-photos card at all (not even an empty one).
@@ -644,6 +655,8 @@ export default function FoldersTab() {
                       router.push('/');
                     } else if (entry.id === PSEUDO_LIKED) {
                       router.push('/feed/liked');
+                    } else if (entry.id === PSEUDO_ENCRYPTED) {
+                      router.push('/folder/encrypted');
                     } else if (entry.id === 'vault-images') {
                       router.push('/vault/images');
                     } else if (entry.id === 'hidden') {

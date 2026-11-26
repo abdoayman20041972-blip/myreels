@@ -2,7 +2,7 @@
  * Feed queue building (plan 5.5) — PURE logic.
  */
 
-export type FeedScopeType = 'general' | 'folder' | 'liked' | 'hidden';
+export type FeedScopeType = 'general' | 'folder' | 'liked' | 'hidden' | 'encrypted';
 
 export type QueueVideo = {
   id: string;
@@ -10,6 +10,8 @@ export type QueueVideo = {
   /** v2.1: lives in the hidden folder (is_hidden = 1). */
   isHidden: boolean;
   isSeen: boolean;
+  /** Stored as an encrypted .mrlv file (the automatic «المشفرة» folder). */
+  isEncrypted?: boolean;
   liked: boolean;
   likedAt: number | null;
   seenAt: number | null;
@@ -76,6 +78,10 @@ export function buildQueue(
     ordered = usable
       .filter((v) => v.liked)
       .sort((a, b) => (b.likedAt ?? 0) - (a.likedAt ?? 0));
+  } else if (scope === 'encrypted') {
+    ordered = usable
+      .filter((v) => v.isEncrypted === true)
+      .sort((a, b) => b.fileCreatedAt - a.fileCreatedAt);
   } else if (scope === 'general') {
     const unseen = seededShuffle(
       usable.filter((v) => !v.isSeen),

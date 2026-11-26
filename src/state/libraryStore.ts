@@ -32,6 +32,8 @@ export type FolderCounts = { total: number; unseen: number };
 
 export const PSEUDO_ALL = 'all';
 export const PSEUDO_LIKED = 'liked';
+/** The automatic folder that groups every encrypted video. */
+export const PSEUDO_ENCRYPTED = 'encrypted';
 
 /** Outcome of a hide/unhide/export move (v2.4 — these are FILE moves now). */
 type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
@@ -318,9 +320,11 @@ export function computeFolderCounts(videos: Map<string, VideoRow>): Record<strin
 export function computePseudoCounts(videos: Map<string, VideoRow>): {
   all: FolderCounts;
   liked: FolderCounts;
+  encrypted: FolderCounts;
 } {
   let all = { total: 0, unseen: 0 };
   let liked = { total: 0, unseen: 0 };
+  const encrypted = { total: 0, unseen: 0 };
   for (const v of videos.values()) {
     if (!isLibraryVisible(v)) {
       continue;
@@ -329,6 +333,12 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
     if (v.is_seen === 0) {
       all.unseen += 1;
     }
+    if (v.is_encrypted === 1) {
+      encrypted.total += 1;
+      if (v.is_seen === 0) {
+        encrypted.unseen += 1;
+      }
+    }
     if (v.liked === 1) {
       liked.total += 1;
       if (v.is_seen === 0) {
@@ -336,7 +346,7 @@ export function computePseudoCounts(videos: Map<string, VideoRow>): {
       }
     }
   }
-  return { all, liked };
+  return { all, liked, encrypted };
 }
 
 /* v6.8.1 — computeHiddenCount was removed: the hidden folder's video count

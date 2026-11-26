@@ -101,6 +101,8 @@ export const strings = {
   emptyFolder: 'لا توجد فيديوهات في هذا المجلد.',
   // v4.1 — folder grid section divider (app-only group)
   appOnlySectionTitle: 'فيديوهات خاصة بالتطبيق',
+  encryptedFolder: 'المشفرة',
+  emptyEncrypted: 'لا توجد فيديوهات مشفرة بعد.',
   emptyLiked: 'لم تعجب بأي فيديو بعد. اضغط على القلب في الفيد.',
   emptyUnseenGeneral:
     'شاهدت كل الفيديوهات. عطّل «إخفاء المشاهدة» من الإعدادات أو أعد تعيين سجل المشاهدة.',

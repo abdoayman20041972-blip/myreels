@@ -228,3 +228,16 @@ describe('empty input', () => {
     expect(buildQueue([], 'liked', SEED)).toEqual([]);
   });
 });
+
+describe('encrypted scope', () => {
+  it('queues only encrypted videos, newest first, never hidden or missing', () => {
+    const vids = [
+      video({ id: 'a', isEncrypted: true, fileCreatedAt: 1 }),
+      video({ id: 'b', isEncrypted: true, fileCreatedAt: 3 }),
+      video({ id: 'c', isEncrypted: false, fileCreatedAt: 9 }),
+      video({ id: 'd', isEncrypted: true, isHidden: true, fileCreatedAt: 8 }),
+      video({ id: 'e', isEncrypted: true, isMissing: true, fileCreatedAt: 7 }),
+    ];
+    expect(buildQueue(vids, 'encrypted', 1)).toEqual(['b', 'a']);
+  });
+});

@@ -86,6 +86,7 @@ function toQueueVideo(v: VideoRow): QueueVideo {
     isMissing: v.is_missing === 1,
     isHidden: v.is_hidden === 1,
     isSeen: v.is_seen === 1,
+    isEncrypted: v.is_encrypted === 1,
     liked: v.liked === 1,
     likedAt: v.liked_at,
     seenAt: v.seen_at,
@@ -119,6 +120,9 @@ function matchesScope(v: VideoRow, scope: FeedScope, folderId: string | null): b
   }
   if (scope === 'liked') {
     return v.liked === 1;
+  }
+  if (scope === 'encrypted') {
+    return v.is_encrypted === 1;
   }
   return folderId != null && v.folder_id === folderId;
 }

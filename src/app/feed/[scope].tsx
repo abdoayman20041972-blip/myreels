@@ -23,6 +23,9 @@ function useScopeParams(): {
   if (raw === 'general') {
     return { scope: 'general', folderId: null, startVideoId: startVideoId ?? null };
   }
+  if (raw === 'encrypted') {
+    return { scope: 'encrypted', folderId: null, startVideoId: startVideoId ?? null };
+  }
   if (raw === 'hidden') {
     return { scope: 'hidden', folderId: null, startVideoId: startVideoId ?? null };
   }

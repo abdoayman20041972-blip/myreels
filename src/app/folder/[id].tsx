@@ -18,7 +18,7 @@ import { partitionAppOnly, prioritizeSelectionIds } from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
-import { useLibraryStore } from '@/state/libraryStore';
+import { PSEUDO_ENCRYPTED, useLibraryStore } from '@/state/libraryStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
@@ -111,7 +111,9 @@ export default function FolderDetailScreen() {
     let total = 0;
     let unseen = 0;
     for (const v of videos.values()) {
-      if (v.folder_id !== folderId || !isLibraryVisible(v)) {
+      const inFolder =
+        folderId === PSEUDO_ENCRYPTED ? v.is_encrypted === 1 : v.folder_id === folderId;
+      if (!inFolder || !isLibraryVisible(v)) {
         continue;
       }
       total += 1;
@@ -132,7 +134,10 @@ export default function FolderDetailScreen() {
     };
   }, [videos, folderId, filter, sort, watchTotals, shuffleSeed]);
 
-  const title = folder?.display_name ?? strings.unsorted;
+  const title =
+    folderId === PSEUDO_ENCRYPTED
+      ? strings.encryptedFolder
+      : (folder?.display_name ?? strings.unsorted);
 
   // ---- v2.5 bulk operations ----
 
