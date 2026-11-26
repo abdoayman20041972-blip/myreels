@@ -227,6 +227,7 @@ export async function decryptVideoFile(
 // ── the ONE playback temp place ─────────────────────────────────────────────
 
 const PLAY_DIR_NAME = 'myreels-play';
+let playSeq = 0;
 
 function playDir(): Directory {
   const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
@@ -243,7 +244,11 @@ export async function decryptVideoForPlayback(
   options?: EngineOptions,
 ): Promise<{ ok: true; uri: string } | Exclude<VideoCryptoResult, { ok: true }>> {
   const safeId = videoId.replace(/[^A-Za-z0-9_-]/g, '_');
-  const target = new File(playDir(), `${safeId}.mp4`);
+  // Unique per call: a quick swipe away and back starts a second decrypt of
+  // the same video while the cancelled first one is still winding down; with
+  // a shared name its cleanup (.part removal) could break the new run.
+  playSeq += 1;
+  const target = new File(playDir(), `${safeId}-${playSeq}.mp4`);
   const result = await decryptVideoFile(encUri, target.uri, options);
   return result.ok ? { ok: true, uri: target.uri } : result;
 }
