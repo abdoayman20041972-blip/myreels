@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "myreels",
-    "userInterfaceStyle": "automatic",
     "platforms": [
       "android"
     ],
@@ -18,7 +17,9 @@
       "versionCode": 104,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_AUDIO",
-        "android.permission.ACCESS_MEDIA_LOCATION"
+        "android.permission.ACCESS_MEDIA_LOCATION",
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#050208",
@@ -58,7 +59,7 @@
         "expo-video",
         {
           "supportsBackgroundPlayback": false,
-          "supportsPictureInPicture": true
+          "supportsPictureInPicture": false
         }
       ],
       "expo-local-authentication",
