@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setDecoyPin, verifyDecoyPin } from '@/services/decoyPin';
+import { saveOwnDecoySecret, verifyOwnDecoySecret } from '@/services/decoySelf';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
@@ -28,7 +29,7 @@ type PinPadSheetProps = {
   /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
   offerBiometric?: boolean;
   /** prompt 5: 'decoy' saves the entered PIN as the DECOY PIN (mode 'set' only). */
-  target?: 'real' | 'decoy';
+  target?: 'real' | 'decoy' | 'decoy-self';
 };
 
 /**
@@ -155,16 +156,25 @@ export function PinPadSheet({
     setMessage(strings.appPinChecking);
     try {
       // v6.4 — the watchdog ceiling: never an eternal «جارٍ التحقق…».
-      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
-      if (!ok) {
-        const next = useSettingsStore.getState().registerAppLockFailure();
-        if (next.lockedUntil > 0) {
-          setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+      if (target === 'decoy-self') {
+        // Inside a decoy session: check the DECOY pin only, never the real
+        // one or the real lockout counter.
+        if (!(await withVerifyTimeout(verifyOwnDecoySecret('pin', pin)))) {
+          showError(strings.appPinWrong);
+          return;
         }
-        showError(strings.appPinWrong);
-        return;
+      } else {
+        const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPin(pin));
+        if (!ok) {
+          const next = useSettingsStore.getState().registerAppLockFailure();
+          if (next.lockedUntil > 0) {
+            setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+          }
+          showError(strings.appPinWrong);
+          return;
+        }
+        useSettingsStore.getState().resetAppLockFailures();
       }
-      useSettingsStore.getState().resetAppLockFailures();
       if (mode === 'verify') {
         onDone({ ok: true });
         return;
@@ -204,6 +214,22 @@ export function PinPadSheet({
     setPhase('verifying');
     setMessage(strings.appPinChecking);
     try {
+      if (target === 'decoy-self') {
+        if (!/^\d{4}$/.test(pin)) {
+          showError(strings.appPinMustBe4);
+          setStep('new');
+          return;
+        }
+        const res = await withVerifyTimeout(saveOwnDecoySecret('pin', pin));
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(strings.appPinMustBe4);
+        setStep('new');
+        return;
+      }
       if (target === 'decoy') {
         const settings = useSettingsStore.getState();
         const res = await withVerifyTimeout(

@@ -7,6 +7,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
+import { saveOwnDecoySecret, verifyOwnDecoySecret } from '@/services/decoySelf';
 import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
@@ -32,7 +33,7 @@ type PasswordSheetProps = {
    *  (activation flow). The biometric hardware was checked by the caller. */
   offerBiometric?: boolean;
   /** Prompt 5: 'decoy' saves the DECOY password instead of the lock's. */
-  target?: 'real' | 'decoy';
+  target?: 'real' | 'decoy' | 'decoy-self';
 };
 
 /**
@@ -150,16 +151,23 @@ export function PasswordSheet({
     setBusy(true);
     setMessage(strings.appPinChecking);
     try {
-      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPassword(draft));
-      if (!ok) {
-        const next = useSettingsStore.getState().registerAppLockFailure();
-        if (next.lockedUntil > 0) {
-          setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+      if (target === 'decoy-self') {
+        if (!(await withVerifyTimeout(verifyOwnDecoySecret('password', draft)))) {
+          showError(strings.lockPasswordWrong);
+          return;
         }
-        showError(strings.lockPasswordWrong);
-        return;
+      } else {
+        const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPassword(draft));
+        if (!ok) {
+          const next = useSettingsStore.getState().registerAppLockFailure();
+          if (next.lockedUntil > 0) {
+            setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+          }
+          showError(strings.lockPasswordWrong);
+          return;
+        }
+        useSettingsStore.getState().resetAppLockFailures();
       }
-      useSettingsStore.getState().resetAppLockFailures();
       if (mode === 'verify') {
         onDone({ ok: true });
         return;
@@ -205,6 +213,17 @@ export function PasswordSheet({
     setBusy(true);
     setMessage(strings.appPinChecking);
     try {
+      if (target === 'decoy-self') {
+        const res = await withVerifyTimeout(saveOwnDecoySecret('password', newPw));
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(strings.lockPasswordTooShort);
+        setStep('new');
+        return;
+      }
       if (target === 'decoy') {
         const settings = useSettingsStore.getState();
         const res = await withVerifyTimeout(

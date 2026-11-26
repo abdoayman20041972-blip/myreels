@@ -9,6 +9,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
+import { saveOwnDecoySecret, verifyOwnDecoySecret } from '@/services/decoySelf';
 import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
 import { encodePattern } from '@/domain/lockMethods';
 import { strings } from '@/ui/strings.ar';
@@ -25,7 +26,7 @@ type PatternSheetProps = {
   /** Offer the «إضافة البصمة أيضًا؟» step after a successful set/change. */
   offerBiometric?: boolean;
   /** Prompt 5: 'decoy' saves the DECOY pattern instead of the lock's. */
-  target?: 'real' | 'decoy';
+  target?: 'real' | 'decoy' | 'decoy-self';
 };
 
 /**
@@ -136,16 +137,23 @@ export function PatternSheet({
     }
     setBusy(true);
     try {
-      const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPattern(dots));
-      if (!ok) {
-        const next = useSettingsStore.getState().registerAppLockFailure();
-        if (next.lockedUntil > 0) {
-          setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+      if (target === 'decoy-self') {
+        if (!(await withVerifyTimeout(verifyOwnDecoySecret('pattern', encodePattern(dots))))) {
+          showError(strings.lockPatternWrong);
+          return;
         }
-        showError(strings.lockPatternWrong);
-        return;
+      } else {
+        const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPattern(dots));
+        if (!ok) {
+          const next = useSettingsStore.getState().registerAppLockFailure();
+          if (next.lockedUntil > 0) {
+            setLockRemainingMs(pwLockRemainingFromNow(next.lockedUntil));
+          }
+          showError(strings.lockPatternWrong);
+          return;
+        }
+        useSettingsStore.getState().resetAppLockFailures();
       }
-      useSettingsStore.getState().resetAppLockFailures();
       if (mode === 'verify') {
         onDone({ ok: true });
         return;
@@ -182,6 +190,17 @@ export function PatternSheet({
     }
     setBusy(true);
     try {
+      if (target === 'decoy-self') {
+        const res = await withVerifyTimeout(saveOwnDecoySecret('pattern', encodePattern(newPattern)));
+        if (res === 'ok') {
+          hapticSuccess();
+          onDone({ ok: true, biometricAlso: false });
+          return;
+        }
+        showError(strings.lockPatternTooShort);
+        setStep('new');
+        return;
+      }
       if (target === 'decoy') {
         const settings = useSettingsStore.getState();
         const res = await withVerifyTimeout(
