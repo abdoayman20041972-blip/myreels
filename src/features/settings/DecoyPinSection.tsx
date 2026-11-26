@@ -21,6 +21,9 @@ export function DecoyPinSection(): React.JSX.Element | null {
   const [configured, setConfigured] = useState(false);
   const kind = asDecoyKind(method);
   const [sheet, setSheet] = useState(false);
+  // Setting, changing or removing the decoy first proves the REAL secret
+  // (the same verify sheets as disabling the lock; shared lockout counter).
+  const [gate, setGate] = useState<'set' | 'remove' | null>(null);
 
   const refresh = useCallback(() => {
     // a decoy only counts when it belongs to the CURRENT lock method
@@ -32,7 +35,7 @@ export function DecoyPinSection(): React.JSX.Element | null {
     return null;
   }
 
-  const remove = (): void => {
+  const runRemove = (): void => {
     appAlert(strings.decoyRemoveTitle, strings.decoyRemoveBody, [
       { text: strings.cancel, style: 'cancel' },
       {
@@ -46,6 +49,31 @@ export function DecoyPinSection(): React.JSX.Element | null {
         },
       },
     ]);
+  };
+
+  const gateDone = (): void => {
+    const next = gate;
+    setGate(null);
+    if (next === 'set') {
+      setSheet(true);
+    } else if (next === 'remove') {
+      runRemove();
+    }
+  };
+  const renderGate = (): React.JSX.Element => {
+    const props = {
+      visible: true,
+      mode: 'verify' as const,
+      onClose: () => setGate(null),
+      onDone: gateDone,
+    };
+    if (kind === 'password') {
+      return <PasswordSheet key="decoy-gate" {...props} />;
+    }
+    if (kind === 'pattern') {
+      return <PatternSheet key="decoy-gate" {...props} />;
+    }
+    return <PinPadSheet key="decoy-gate" {...props} />;
   };
 
   const done = (): void => {
@@ -91,7 +119,7 @@ export function DecoyPinSection(): React.JSX.Element | null {
           tint={tints.violet}
           label={configured ? strings.decoyChange : strings.decoyAdd}
           variant="action"
-          onPress={() => setSheet(true)}
+          onPress={() => setGate('set')}
         />
         {configured ? (
           <SettingRow
@@ -99,7 +127,7 @@ export function DecoyPinSection(): React.JSX.Element | null {
             tint={tints.red}
             label={strings.decoyRemove}
             variant="danger"
-            onPress={remove}
+            onPress={() => setGate('remove')}
           />
         ) : null}
         <Text
@@ -113,6 +141,7 @@ export function DecoyPinSection(): React.JSX.Element | null {
           {strings.decoyNote}
         </Text>
       </SettingsSection>
+      {gate != null ? renderGate() : null}
       {sheet ? renderSheet() : null}
     </>
   );
