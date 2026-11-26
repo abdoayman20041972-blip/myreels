@@ -489,3 +489,15 @@ export async function markDecrypted(
   );
   return res.changes > 0;
 }
+
+/** Points a private row at a restored file (recovery from the hold folder). */
+export async function restoreRowFile(
+  db: SQLiteDatabase,
+  id: string,
+  v: { uri: string; isEncrypted: boolean },
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE videos SET uri = ?, is_encrypted = ?, is_missing = 0 WHERE id = ? AND storage = 'private'`,
+    [v.uri, v.isEncrypted ? 1 : 0, id],
+  );
+}

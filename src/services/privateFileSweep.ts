@@ -3,7 +3,8 @@ import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import { findOrphanPrivateFiles } from '../domain/orphans';
-import { deletePrivateFile, privateDirIfExisting, type PrivateArea } from './privateStore';
+import { privateDirIfExisting, type PrivateArea } from './privateStore';
+import { holdFile } from './originalHold';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
@@ -50,8 +51,11 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
         return [{ uri: item.uri, ageMs: fileAgeMs(item) }];
       });
       for (const uri of findOrphanPrivateFiles(listed, referenced)) {
-        deletePrivateFile(uri);
-        deleted += 1;
+        // Parked, not deleted: an orphan may still be the only copy of a
+        // video (the hold sweep removes it after the retention).
+        if (holdFile(uri, 'orphan') != null) {
+          deleted += 1;
+        }
       }
     } catch (error) {
       const err = toError(error);
@@ -63,7 +67,7 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
   }
   if (deleted > 0) {
     appendErrorLog({
-      message: `[privateFileSweep] removed ${deleted} orphan private file(s)`,
+      message: `[privateFileSweep] parked ${deleted} orphan private file(s) in the hold folder`,
       at: Date.now(),
     });
   }

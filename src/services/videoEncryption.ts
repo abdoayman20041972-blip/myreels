@@ -12,6 +12,7 @@ import { toError } from '../domain/toError';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 import { deletePrivateFile } from './privateStore';
+import { holdFile } from './originalHold';
 import { getThumbnail } from './thumbnails';
 import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
 
@@ -99,7 +100,10 @@ export async function encryptVideoRow(
       videos.set(id, { ...current, uri: dst, is_encrypted: 1 });
       useLibraryStore.setState({ videos });
     }
-    deletePrivateFile(oldUri); // LAST: only after the row points at the encrypted file
+    // LAST: only after the row points at the encrypted file. The original is
+    // PARKED in the hold folder (never deleted here); if parking fails it
+    // simply stays where it is (the orphan sweep also parks, never deletes).
+    holdFile(oldUri, id);
     return 'ok';
   } catch (error) {
     const err = toError(error);
@@ -160,7 +164,7 @@ export async function decryptVideoRow(
       videos.set(id, { ...current, uri: dst, is_encrypted: 0 });
       useLibraryStore.setState({ videos });
     }
-    deletePrivateFile(oldUri);
+    holdFile(oldUri, id); // parked, not deleted
     return 'ok';
   } catch (error) {
     const err = toError(error);

@@ -24,6 +24,10 @@ jest.mock('../services/thumbnails', () => ({ getThumbnail: jest.fn(async () => '
 jest.mock('../services/privateStore', () => ({
   deletePrivateFile: (u: string) => mockDeleted.push(u),
 }));
+const mockHeld: string[] = [];
+jest.mock('../services/originalHold', () => ({
+  holdFile: async (u: string) => { mockHeld.push(u); return true; },
+}));
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoFile: async (_src: string, dst: string) => {
     if (mockResult.ok) mockFiles.add(dst);
@@ -56,6 +60,7 @@ const db = () => mockDb;
 describe('encryptVideoRow no-loss scenarios', () => {
   beforeEach(async () => {
     mockDeleted.length = 0;
+    mockHeld.length = 0;
     mockFiles.clear();
     mockResult = { ok: true };
     mockBeforeResult = null;
@@ -68,7 +73,8 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect(await encryptVideoRow('v')).toBe('ok');
     const r = await getVideoById(mockDb, 'v');
     expect([r?.is_encrypted, r?.uri]).toEqual([1, 'file:///p/a.mrlv']);
-    expect(mockDeleted).toEqual(['file:///p/a.mp4']);
+    expect(mockDeleted).toEqual([]);
+    expect(mockHeld).toEqual(['file:///p/a.mp4']);
   });
 
   it.each(['no-space', 'cancelled', 'error'] as const)(
@@ -104,9 +110,10 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(1);
     expect(mockDeleted).toEqual([]);
     mockResult = { ok: true };
+    mockHeld.length = 0;
     expect(await decryptVideoRow('v')).toBe('ok');
     const r = await getVideoById(mockDb, 'v');
     expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
-    expect(mockDeleted).toEqual(['file:///p/a.mrlv']);
+    expect(mockHeld).toEqual(['file:///p/a.mrlv']);
   });
 });

@@ -28,6 +28,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
+import { sweepHeldOriginals } from '@/services/originalHold';
 import { autoEncryptSweep } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
@@ -157,6 +158,9 @@ export default function RootLayout() {
         // denial retries on the next boot.
         scheduleBootTask(20000, () => {
           void autoEncryptSweep();
+        });
+        scheduleBootTask(8000, () => {
+          void sweepHeldOriginals();
         });
         scheduleBootTask(3000, () => {
           void purgeExpiredTrash();
