@@ -5,6 +5,7 @@ import { useUiStore } from '@/state/uiStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { migrateVaultToEncrypted } from '@/services/vaultCrypto';
 import { SettingsSection } from '@/features/settings/SettingsSection';
+import { AppIconSection } from '@/features/settings/AppIconSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import {
@@ -652,6 +653,8 @@ export function PrivacyGroup(): React.JSX.Element {
           onDone={onSecretSheetDone}
         />
       ) : null}
+
+      <AppIconSection />
 
       {/* Hidden-folder gate prompt (open via useHiddenAccess). */}
       {hiddenPrompt}

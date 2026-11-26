@@ -2,7 +2,7 @@
   "expo": {
     "name": "My Reels",
     "slug": "my-reels-",
-    "version": "7.1.21",
+    "version": "7.1.22",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "myreels",
@@ -15,7 +15,7 @@
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
-      "versionCode": 73,
+      "versionCode": 74,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_MEDIA_LOCATION"
@@ -73,7 +73,8 @@
           }
         }
       ],
-      "./plugins/withNoAudioCapture"
+      "./plugins/withNoAudioCapture",
+      "./plugins/withAppIcons"
     ],
     "experiments": {
       "typedRoutes": false
