@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type Ref } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { Animated, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { VideoView, type VideoPlayer } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -140,72 +140,88 @@ export const ZoomableVideo = memo(function ZoomableVideo({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoKey]);
 
-  const pinch = Gesture.Pinch()
-    .runOnJS(true)
-    .onUpdate((event) => {
-      const next = clampZoom(baseRef.current.zoom * event.scale);
-      const limitX = ((next - 1) * containerSize.width) / 2;
-      const limitY = ((next - 1) * containerSize.height) / 2;
-      const x = clampTranslation((baseRef.current.x / Math.max(baseRef.current.zoom, 1)) * next, limitX);
-      const y = clampTranslation((baseRef.current.y / Math.max(baseRef.current.zoom, 1)) * next, limitY);
-      applyValues(next, x, y);
-    })
-    .onEnd(() => {
-      const zoom = animRef.current.zoom;
-      baseRef.current = { zoom, x: animRef.current.x, y: animRef.current.y };
-      if (zoom <= 1.01) {
-        resetZoom();
-      } else {
-        setScrollEnabled(false);
-      }
-    });
+  // The gesture tree must not be rebuilt on every parent render (each
+  // rebuild re-attaches the native handlers): the callbacks ride refs, so
+  // the tree only changes when its real inputs (size, zoom-enabled) do.
+  const applyValuesRef = useRef(applyValues);
+  const resetZoomRef = useRef(resetZoom);
+  const onSingleTapRef = useRef(onSingleTap);
+  const onDoubleTapRef = useRef(onDoubleTap);
+  useEffect(() => {
+    applyValuesRef.current = applyValues;
+    resetZoomRef.current = resetZoom;
+    onSingleTapRef.current = onSingleTap;
+    onDoubleTapRef.current = onDoubleTap;
+  });
 
-  const pan = Gesture.Pan()
+  const gesture = useMemo(() => {
+    const pinch = Gesture.Pinch()
     .runOnJS(true)
-    .enabled(isZoomed)
-    .minPointers(1)
-    .maxPointers(1)
-    .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
-    .activeOffsetY([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
-    .onUpdate((event) => {
-      if (animRef.current.zoom <= 1.01) {
-        return; // safety: never pan when not zoomed
-      }
-      const limitX = ((animRef.current.zoom - 1) * containerSize.width) / 2;
-      const limitY = ((animRef.current.zoom - 1) * containerSize.height) / 2;
-      const x = clampTranslation(baseRef.current.x + event.translationX, limitX);
-      const y = clampTranslation(baseRef.current.y + event.translationY, limitY);
-      applyValues(animRef.current.zoom, x, y);
-    })
-    .onEnd(() => {
-      if (animRef.current.zoom > 1.01) {
-        baseRef.current = { zoom: animRef.current.zoom, x: animRef.current.x, y: animRef.current.y };
-      }
-    });
+      .onUpdate((event) => {
+        const next = clampZoom(baseRef.current.zoom * event.scale);
+        const limitX = ((next - 1) * containerSize.width) / 2;
+        const limitY = ((next - 1) * containerSize.height) / 2;
+        const x = clampTranslation((baseRef.current.x / Math.max(baseRef.current.zoom, 1)) * next, limitX);
+        const y = clampTranslation((baseRef.current.y / Math.max(baseRef.current.zoom, 1)) * next, limitY);
+        applyValuesRef.current(next, x, y);
+      })
+      .onEnd(() => {
+        const zoom = animRef.current.zoom;
+        baseRef.current = { zoom, x: animRef.current.x, y: animRef.current.y };
+        if (zoom <= 1.01) {
+          resetZoomRef.current();
+        } else {
+          setScrollEnabled(false);
+        }
+      });
 
-  const singleTap = Gesture.Tap()
-    .runOnJS(true)
-    .maxDuration(TAP_MAX_DURATION_MS)
-    .onEnd(() => {
-      onSingleTap();
-    });
+    const pan = Gesture.Pan()
+      .runOnJS(true)
+      .enabled(isZoomed)
+      .minPointers(1)
+      .maxPointers(1)
+      .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
+      .activeOffsetY([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
+      .onUpdate((event) => {
+        if (animRef.current.zoom <= 1.01) {
+          return; // safety: never pan when not zoomed
+        }
+        const limitX = ((animRef.current.zoom - 1) * containerSize.width) / 2;
+        const limitY = ((animRef.current.zoom - 1) * containerSize.height) / 2;
+        const x = clampTranslation(baseRef.current.x + event.translationX, limitX);
+        const y = clampTranslation(baseRef.current.y + event.translationY, limitY);
+        applyValuesRef.current(animRef.current.zoom, x, y);
+      })
+      .onEnd(() => {
+        if (animRef.current.zoom > 1.01) {
+          baseRef.current = { zoom: animRef.current.zoom, x: animRef.current.x, y: animRef.current.y };
+        }
+      });
 
-  const doubleTap = Gesture.Tap()
-    .runOnJS(true)
-    .numberOfTaps(2)
-    // Single tap waits only this long for the second tap (plan 6.2: ~220 ms).
-    .maxDelay(feedLayout.tapDoubleWindowMs)
-    .onEnd((event) => {
-      if (animRef.current.zoom > 1.01) {
-        resetZoom();
-        return;
-      }
-      // Phase 5: like at the tap point instead of toggling zoom.
-      onDoubleTap?.(event.x, event.y);
-    });
+    const singleTap = Gesture.Tap()
+      .runOnJS(true)
+      .maxDuration(TAP_MAX_DURATION_MS)
+      .onEnd(() => {
+        onSingleTapRef.current();
+      });
 
-  const taps = Gesture.Exclusive(doubleTap, singleTap);
-  const gesture = Gesture.Simultaneous(taps, pinch, pan);
+    const doubleTap = Gesture.Tap()
+      .runOnJS(true)
+      .numberOfTaps(2)
+      // Single tap waits only this long for the second tap (plan 6.2: ~220 ms).
+      .maxDelay(feedLayout.tapDoubleWindowMs)
+      .onEnd((event) => {
+        if (animRef.current.zoom > 1.01) {
+          resetZoomRef.current();
+          return;
+        }
+        // Phase 5: like at the tap point instead of toggling zoom.
+        onDoubleTapRef.current?.(event.x, event.y);
+      });
+
+    const taps = Gesture.Exclusive(doubleTap, singleTap);
+    return Gesture.Simultaneous(taps, pinch, pan);
+  }, [containerSize.width, containerSize.height, isZoomed, setScrollEnabled]);
 
   return (
     <GestureDetector gesture={gesture}>
