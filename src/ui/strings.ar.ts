@@ -337,6 +337,7 @@ export const strings = {
   // L-03 — shown when the user picks another method while a lock is on:
   // the first sheet asks for the CURRENT secret (by design), which used to
   // read like «the wrong screen opened».
+  decoyMethodUnavailable: 'تعذّر تغيير طريقة القفل الآن',
   lockSwitchVerifyHint: 'للتبديل، أكّد سر طريقة القفل الحالية أولًا',
   hiddenFolder: 'المجلد الخفي',
   showHiddenInFolders: 'إظهار المجلد الخفي في المجلدات',

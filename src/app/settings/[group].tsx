@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaybackGroup } from '@/features/settings/groups/PlaybackGroup';
 import { AppearanceGroup } from '@/features/settings/groups/AppearanceGroup';
 import { GesturesGroup } from '@/features/settings/groups/GesturesGroup';
+import { DecoyPrivacyGroup } from '@/features/settings/groups/DecoyPrivacyGroup';
+import { useDecoyStore } from '@/state/decoyStore';
 import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
@@ -32,6 +34,18 @@ import {
  * settings-wide hint purge: the header is the back key + chip + title.
  * Unknown ids (stale deep link) bounce back to the settings tab.
  */
+
+/** A decoy session gets its own decoy-only security page, never the real one. */
+function PrivacyRoute(): React.JSX.Element {
+  const decoy = useDecoyStore((s) => s.active);
+  return decoy ? (
+    <DecoyPrivacyGroup />
+  ) : (
+    <DecoyGuard>
+      <PrivacyGroup />
+    </DecoyGuard>
+  );
+}
 
 const GROUPS = {
   playback: {
@@ -68,11 +82,7 @@ const GROUPS = {
     title: strings.privacySecurity,
     icon: 'shield-checkmark-outline' as IconName,
     tint: tints.green,
-    render: () => (
-      <DecoyGuard>
-        <PrivacyGroup />
-      </DecoyGuard>
-    ),
+    render: () => <PrivacyRoute />,
   },
   library: {
     title: strings.librarySection,

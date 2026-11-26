@@ -148,14 +148,12 @@ export default function SettingsTab() {
           label={strings.searchSection}
           onPress={() => router.push('/settings/search')}
         />
-        {decoyActive ? null : (
-          <Tile
-            icon="shield-checkmark-outline"
-            tint={tints.green}
-            label={strings.privacySecurity}
-            onPress={() => router.push('/settings/privacy')}
-          />
-        )}
+        <Tile
+          icon="shield-checkmark-outline"
+          tint={tints.green}
+          label={strings.privacySecurity}
+          onPress={() => router.push('/settings/privacy')}
+        />
         <Tile
           icon="hand-left-outline"
           tint={tints.amber}
