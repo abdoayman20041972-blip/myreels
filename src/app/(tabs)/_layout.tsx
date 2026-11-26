@@ -6,9 +6,9 @@ import { useUiStore } from '@/state/uiStore';
 import { hapticSelect } from '@/ui/haptics';
 import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 
-import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
  * does not re-export its BottomTabBarProps publicly). It carries state /

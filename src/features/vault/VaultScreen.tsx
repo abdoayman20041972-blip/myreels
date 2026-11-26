@@ -877,10 +877,6 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
     paddingBottom: spacing.xxl,
   },
-  listContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
-  },
   imageCell: {
     flex: 1 / 3,
     aspectRatio: 1,
@@ -1010,9 +1006,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     direction: 'ltr',
-  },
-  viewerImage: {
-    flex: 1,
   },
   viewerClose: {
     position: 'absolute',

@@ -124,7 +124,6 @@ export function useKeyboardLift(
       show.remove();
       hide.remove();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref, enabled, extra, keepVisible]);
 
   return enabled ? overlap : 0;

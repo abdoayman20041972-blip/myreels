@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { strings } from '@/ui/strings.ar';
-import { brandGradient, colors, fonts, fontSizes, radius, softShadow, spacing, tints, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, softShadow, spacing, tints, withAlpha } from '@/ui/theme';
 
 /**
  * «عن التطبيق» — /settings/about.

@@ -7,8 +7,7 @@ import { useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { loadFacadeEnabled, saveFacadeEnabled } from '@/services/facadeSettings';
 import { strings } from '@/ui/strings.ar';
-import { tints } from '@/ui/theme';
-import { colors, fonts, fontSizes, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, spacing, tints } from '@/ui/theme';
 import { getAppIcon, isAppIconSupported, setAppIcon, type AppIconKey } from '@/services/appIcon';
 
 const OPTIONS: {

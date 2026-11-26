@@ -13,7 +13,7 @@ import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
-import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 import type { SecretSheetResult } from './PasswordSheet';
 
 /** What the sheet is being used for (mirrors the other secret sheets).

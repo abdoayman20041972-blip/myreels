@@ -7,7 +7,6 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useAccent } from '@/ui/useAccent';
 import {
   colors as lightColors,
-  playerColors as colors,
   feedLayout,
   fonts,
   fontSizes,

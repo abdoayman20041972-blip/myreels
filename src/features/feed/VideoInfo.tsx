@@ -155,15 +155,6 @@ const styles = StyleSheet.create({
     gap: 6,
     maxWidth: '100%',
   },
-  appOnlyChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-  },
   iconChip: {
     // Same height as the folder chip (15 glyph + 2x4 padding vs 12px text
     // line), so the row stays aligned.
@@ -173,12 +164,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
-  },
-  appOnlyText: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    includeFontPadding: false,
   },
   folderText: {
     color: colors.text,

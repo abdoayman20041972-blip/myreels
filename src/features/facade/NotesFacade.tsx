@@ -8,7 +8,6 @@ import {
   noteDateLabel,
   removeNote,
   restoreNote,
-  togglePin,
   upsertNote,
   type FacadeNote,
 } from '@/domain/facadeNotes';
