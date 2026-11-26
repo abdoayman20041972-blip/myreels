@@ -1,23 +1,23 @@
-import { useEffect, useRef } from 'react';
-import { Animated, BackHandler, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
-import { TOUCH_UNLOCK_HOLD_MS } from '@/domain/playerChrome';
 import { hapticLight } from '@/ui/haptics';
 import { playerColors as colors, fonts, fontSizes, overlay, spacing } from '@/ui/theme';
 
 /**
  * Touch lock (prompt 2.2): a small floating button. Pressing it locks the
  * screen: an invisible layer swallows every touch (gestures, buttons, swipes),
- * while playback and sound carry on. Holding the lock button for two seconds
- * unlocks it, with a visible progress bar while you hold.
+ * while playback and sound carry on. One tap on the lock button locks, one
+ * tap on it unlocks (no hold). Accidental taps are guarded because the locked
+ * screen swallows everything except the lock button itself, and the system
+ * back key is blocked while locked.
  */
 export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | null {
   const insets = useSafeAreaInsets();
   const locked = useUiStore((s) => s.touchLocked);
-  const progress = useRef(new Animated.Value(0)).current;
 
   // The system back key must not walk out of a locked screen.
   useEffect(() => {
@@ -40,20 +40,6 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
     return null;
   }
 
-  const startHold = (): void => {
-    progress.setValue(0);
-    Animated.timing(progress, {
-      toValue: 1,
-      duration: TOUCH_UNLOCK_HOLD_MS,
-      easing: Easing.linear,
-      useNativeDriver: false,
-    }).start();
-  };
-  const cancelHold = (): void => {
-    progress.stopAnimation();
-    progress.setValue(0);
-  };
-
   return (
     <>
       {locked ? (
@@ -67,11 +53,8 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
         {locked ? (
           <Pressable
             style={styles.button}
-            delayLongPress={TOUCH_UNLOCK_HOLD_MS}
-            onPressIn={startHold}
-            onPressOut={cancelHold}
-            onLongPress={() => {
-              cancelHold();
+            hitSlop={8}
+            onPress={() => {
               hapticLight();
               useUiStore.getState().setTouchLocked(false);
             }}
@@ -96,19 +79,6 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
         {locked ? (
           <View style={styles.hintBox}>
             <Text style={styles.hint}>{strings.touchLockedHint}</Text>
-            <View style={styles.track}>
-              <Animated.View
-                style={[
-                  styles.fill,
-                  {
-                    width: progress.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['0%', '100%'],
-                    }),
-                  },
-                ]}
-              />
-            </View>
           </View>
         ) : null}
       </View>
@@ -152,6 +122,4 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
-  track: { height: 4, borderRadius: 999, backgroundColor: overlay.ringSoft, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: colors.accent },
 });

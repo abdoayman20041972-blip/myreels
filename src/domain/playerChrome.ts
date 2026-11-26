@@ -45,9 +45,6 @@ export function playerBottomLift(bottomInset: number): number {
   return bottomInset + NAV_BOTTOM_GAP + NAV_CAPSULE_HEIGHT + NAV_PROGRESS_GAP;
 }
 
-/** Touch lock: how long the unlock button must be held (ms). */
-export const TOUCH_UNLOCK_HOLD_MS = 2000;
-
 /** Rail bottom offset that puts the centre of the rail's last item on the
  *  centre line of the folder chip (chip bottom = base + blockH - chipH). */
 export function railBottomAlignedToChip(

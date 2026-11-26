@@ -209,8 +209,8 @@ export const strings = {
   sortMostPlayed: 'الأكثر تشغيلًا',
   sortRandom: 'عشوائي',
   a11yTouchLock: 'قفل اللمس',
-  a11yTouchUnlock: 'اضغط مطولًا ثانيتين لفتح القفل',
-  touchLockedHint: 'اضغط مطولًا للفتح',
+  a11yTouchUnlock: 'اضغط لفتح القفل',
+  touchLockedHint: 'الشاشة مقفلة، اضغط على القفل للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
