@@ -115,8 +115,15 @@ export const ZoomableVideo = memo(function ZoomableVideo({
       Animated.timing(scale, { toValue: 1, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
       Animated.timing(translateX, { toValue: 0, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
       Animated.timing(translateY, { toValue: 0, duration: motionMs(ANIM_SPEED), useNativeDriver: true }),
-    ]).start(() => {
-      applyValues(1, 0, 0);
+    ]).start(({ finished }) => {
+      // A new pinch/double-tap inside the 180ms reset stops this animation
+      // (setValue / a new timing on the same values kills it): finished is
+      // then false, and applying (1,0,0) here would clobber that gesture's
+      // first frames + flip the zoom bit mid-pinch. Only settle on a REAL
+      // completion.
+      if (finished) {
+        applyValues(1, 0, 0);
+      }
     });
     if (disableScrollAgain) {
       setScrollEnabled(true);

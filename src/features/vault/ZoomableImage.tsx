@@ -81,8 +81,14 @@ export const ZoomableImage = memo(function ZoomableImage({
       Animated.timing(scale, { toValue: next.zoom, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
       Animated.timing(translateX, { toValue: next.x, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
       Animated.timing(translateY, { toValue: next.y, duration: motionMs(RESET_SPEED_MS), useNativeDriver: true }),
-    ]).start(() => {
-      applyValues(next);
+    ]).start(({ finished }) => {
+      // A pinch/double-tap that starts inside the reset animation stops it
+      // (the gesture's setValue / the new timing kills it): finished is then
+      // false, and applying `next` here would clobber the live gesture's
+      // first frames. Only settle on a REAL completion.
+      if (finished) {
+        applyValues(next);
+      }
     });
   };
 
