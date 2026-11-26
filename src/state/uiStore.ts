@@ -9,12 +9,9 @@ type SheetName = 'comments' | 'speed' | 'more' | null;
 type Toast = { id: number; message: string };
 
 type UiState = {
-  /** Design phase 2: the floating nav capsule is hidden by the player's 3s timer. */
-  navHidden: boolean;
   /** Prompt 2.2: the player's touch lock is on (gestures and buttons off). */
   touchLocked: boolean;
   setTouchLocked: (locked: boolean) => void;
-  setNavHidden: (hidden: boolean) => void;
   cleanMode: boolean;
   activeSheet: SheetName;
   sheetVideoId: string | null;
@@ -87,10 +84,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   pipConfirmed: false,
   pipSetAt: 0,
 
-  navHidden: false,
   touchLocked: false,
   setTouchLocked: (locked) => set({ touchLocked: locked }),
-  setNavHidden: (hidden) => set({ navHidden: hidden }),
   toggleCleanMode: () => set({ cleanMode: !get().cleanMode }),
   setCleanMode: (on) => set({ cleanMode: on }),
 

@@ -1,6 +1,6 @@
 /**
  * Pure rules for the player chrome (design phase 2): the speed button cycle
- * and the floating nav capsule's auto-hide. No React, no I/O.
+ * and the docked nav bar's metrics. No React, no I/O.
  */
 
 /** The speed button's loop: 1x → 1.25x → 1.5x → 2x → 1x. */
@@ -22,27 +22,20 @@ export function speedLabel(rate: number): string {
   return `${Number.isInteger(rate) ? rate : rate}x`;
 }
 
-/** The nav capsule hides this long after playback starts in the player. */
-export const NAV_AUTO_HIDE_MS = 3000;
-
-/** True when the capsule must be visible: always off the player tab, and in
- *  the player until it was hidden by the timer (touch resets it). */
-export function isNavVisible(onPlayerTab: boolean, hiddenByTimer: boolean): boolean {
-  return !onPlayerTab || !hiddenByTimer;
-}
-
-/** Floating nav capsule metrics (dp). Height is the original 56 (the user
- *  asked for ~20% more LENGTH only); it sits NAV_BOTTOM_GAP above the system
- *  inset, a little lower than before. */
-const NAV_CAPSULE_HEIGHT = 56;
-export const NAV_BOTTOM_GAP = 6;
-/** Clear space kept between the progress bar and the capsule's top edge. */
-const NAV_PROGRESS_GAP = 10;
+/** Docked nav bar metrics (dp). The bar is FIXED (no auto-hide) and a bit
+ *  taller than the old 56: 52dp tabs + the row's 6+6 vertical padding = 64.
+ *  Keep in sync with the tab's minHeight in (tabs)/_layout.tsx. */
+const NAV_BAR_HEIGHT = 64;
+/** Clear space kept between the progress bar and the bar's top edge: small,
+ *  so the bar fills the black band under it instead of floating below it. */
+const NAV_PROGRESS_GAP = 2;
 
 /** How far the player's bottom content (progress bar, caption, tools) must
- *  rise so it ends above the capsule: inset + gap + capsule + clearance. */
+ *  rise so it ends above the docked bar: inset + bar + clearance. The bar
+ *  itself sits flush at the bottom edge (its own paddingBottom covers the
+ *  system inset), so no gap is added below it. */
 export function playerBottomLift(bottomInset: number): number {
-  return bottomInset + NAV_BOTTOM_GAP + NAV_CAPSULE_HEIGHT + NAV_PROGRESS_GAP;
+  return bottomInset + NAV_BAR_HEIGHT + NAV_PROGRESS_GAP;
 }
 
 /** Rail bottom offset that puts the centre of the rail's last item on the

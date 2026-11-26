@@ -7,7 +7,7 @@ import { hapticSelect } from '@/ui/haptics';
 import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { NAV_BOTTOM_GAP, isNavVisible } from '@/domain/playerChrome';
+
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
 /** The tabBar prop's first parameter, straight from Tabs itself (expo-router
@@ -34,7 +34,6 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
   const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
   const badge = unseenBadgeLabel(videos);
-  const navHiddenByTimer = useUiStore((s) => s.navHidden);
   const touchLocked = useUiStore((s) => s.touchLocked);
   // With the soft keyboard up (comments, search) the bar would show through
   // the keyboard: it steps aside until the keyboard closes.
@@ -43,12 +42,11 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
   // the capsule used to float over the sheet's input row.
   const sheetOpen = useUiStore((s) => s.activeSheet !== null);
   // The touch lock also hides the capsule: nothing may be tappable while locked.
-  const navHidden = navHiddenByTimer || touchLocked;
   const onPlayer = state.routes[state.index]?.name === 'index';
-  // Design phase 2: a floating capsule. Over the player it hides 3s after
-  // playback starts (a touch brings it back); elsewhere it is always shown
-  // and sits in the page flow so it never covers content.
-  if (keyboardOpen || sheetOpen || !isNavVisible(onPlayer, navHidden)) {
+  // The bar is FIXED: it never auto-hides during playback. It still steps
+  // aside only while the keyboard or a bottom sheet owns the bottom edge,
+  // and while the touch lock is on (nothing may be tappable then).
+  if (keyboardOpen || sheetOpen || touchLocked) {
     return null;
   }
 
@@ -162,8 +160,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     borderRadius: radius.pill,
-    paddingHorizontal: 20, // +20% length only (width), height is the original 44
-    minHeight: 44,
+    paddingHorizontal: 20, // +20% length only (width)
+    // A bit bigger: 52dp tall (NAV_BAR_HEIGHT in playerChrome = 52 + the
+    // row's 6+6 vertical padding); keep the two in sync.
+    minHeight: 52,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },

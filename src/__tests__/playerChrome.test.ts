@@ -1,4 +1,4 @@
-import { NAV_AUTO_HIDE_MS, playerBottomLift, railBottomAlignedToChip, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
+import { playerBottomLift, railBottomAlignedToChip, nextSpeed, speedLabel } from '@/domain/playerChrome';
 
 describe('playerChrome', () => {
   it('cycles 1 → 1.25 → 1.5 → 2 → 1', () => {
@@ -15,15 +15,11 @@ describe('playerChrome', () => {
     expect(speedLabel(1)).toBe('1x');
     expect(speedLabel(1.25)).toBe('1.25x');
   });
-  it('auto-hides only in the player', () => {
-    expect(NAV_AUTO_HIDE_MS).toBe(3000);
-    expect(isNavVisible(true, true)).toBe(false);
-    expect(isNavVisible(true, false)).toBe(true);
-    expect(isNavVisible(false, true)).toBe(true);
-  });
-  it('lifts player content above the capsule', () => {
-    expect(playerBottomLift(0)).toBe(72);
-    expect(playerBottomLift(20)).toBe(92);
+  it('lifts player content just above the docked bar', () => {
+    // inset + 64dp bar + 2dp clearance: the bar fills the black band, the
+    // progress bar sits a touch lower than before.
+    expect(playerBottomLift(0)).toBe(66);
+    expect(playerBottomLift(20)).toBe(86);
   });
 });
 

@@ -36,7 +36,6 @@ import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  NAV_AUTO_HIDE_MS,
   nextSpeed,
   playerBottomLift,
   railBottomAlignedToChip,
@@ -524,31 +523,7 @@ export const VideoItem = memo(function VideoItem({
     return undefined;
   }, [isActive, isPlaying]);
 
-  // Design phase 2 — the floating nav capsule hides NAV_AUTO_HIDE_MS after
-  // playback starts and returns on any touch (the touch re-arms the timer).
-  const [navTouch, setNavTouch] = useState(0);
-  useEffect(() => {
-    if (!(isActive && isPlaying)) {
-      return undefined;
-    }
-    const timer = setTimeout(() => useUiStore.getState().setNavHidden(true), NAV_AUTO_HIDE_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [isActive, isPlaying, navTouch]);
-  useEffect(() => {
-    if (isActive && !isPlaying) {
-      useUiStore.getState().setNavHidden(false);
-    }
-  }, [isActive, isPlaying]);
-  useEffect(
-    () => () => {
-      if (isActive) {
-        useUiStore.getState().setNavHidden(false);
-      }
-    },
-    [isActive],
-  );
+  // The navigation bar is FIXED: it no longer auto-hides during playback.
 
   // v2.3.2 — background pause/resume moved UP to FeedScreen: the screen focus
   // decides whether playback may resume on return (never behind another tab),
@@ -663,7 +638,7 @@ export const VideoItem = memo(function VideoItem({
   // raised so the last label (المزيد) shares the chip's text baseline; with
   // filename only, it meets the filename row; with no info block it keeps
   // the old clearance.
-  // The floating nav capsule overlays the bottom: everything rises above it.
+  // The docked nav bar overlays the bottom: everything rises above it.
   const insetsBottom = useSafeAreaInsets().bottom;
   const progressLift = playerBottomLift(insetsBottom) + 2; // time row + progress bar: original position
   const navLift = progressLift + 12; // folder chip and side rail ride 12dp higher, aligned together
@@ -767,12 +742,6 @@ export const VideoItem = memo(function VideoItem({
   return (
     <View
       style={[styles.item, { height: itemHeight }]}
-      onTouchStart={() => {
-        if (isActive) {
-          useUiStore.getState().setNavHidden(false);
-          setNavTouch((n) => n + 1);
-        }
-      }}
     >
       {hasError || playable.phase === 'error' ? (
         <ErrorCard
