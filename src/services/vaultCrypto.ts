@@ -62,7 +62,15 @@ let masterKeyPromise: Promise<Uint8Array> | null = null;
 /** Reads the stored key or creates it once (the shared in-flight promise
  *  makes "create once" true even under parallel first use). */
 async function loadOrCreateMasterKey(): Promise<Uint8Array> {
-  const stored = await SecureStore.getItemAsync(KEY_ALIAS);
+  let stored = await SecureStore.getItemAsync(KEY_ALIAS);
+  // v7.2.1 — a Keystore read can come back empty TRANSIENTLY (just after a
+  // boot or an update). Creating a replacement key on that single read would
+  // permanently orphan every encrypted photo and video, so a missing key is
+  // re-read a few times, with a pause, before a new one is ever created.
+  for (let attempt = 0; attempt < 3 && !stored; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    stored = await SecureStore.getItemAsync(KEY_ALIAS);
+  }
   if (stored && stored.length === MASTER_KEY_BYTES * 2) {
     masterKeyCache = hexToBytes(stored);
     return masterKeyCache;

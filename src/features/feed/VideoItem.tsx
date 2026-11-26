@@ -29,6 +29,7 @@ import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { useWatchTracker } from './useWatchTracker';
 import { appendErrorLog } from '@/ui/errorLog';
 import { usePlayableUri } from './usePlayableUri';
+import { describePlaybackFile } from '@/services/videoCrypto';
 import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
 import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
@@ -133,6 +134,8 @@ export const VideoItem = memo(function VideoItem({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasError, setHasError] = useState(false);
+  // v7.2.1 — why the PLAYER refused an (encrypted) video, for the error card.
+  const [playerErrorDetail, setPlayerErrorDetail] = useState<string | undefined>(undefined);
   const [ready, setReady] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
   // v4.1 — long-video support: a debounced mid-playback stall indicator,
@@ -167,6 +170,10 @@ export const VideoItem = memo(function VideoItem({
   const heartOpacity = useRef(new Animated.Value(0)).current;
 
   const playable = usePlayableUri(video ?? null, isActive, locked);
+  const playableUriRef = useRef<string | null>(null);
+  useEffect(() => {
+    playableUriRef.current = playable.uri;
+  }, [playable.uri]);
   const player = useVideoPlayer(video && playable.uri ? { uri: playable.uri } : null, (p) => {
     // v6.0 — loop only when auto-scroll is OFF: with it ON the player
     // parks at the end and the timeUpdate listener advances the feed.
@@ -354,6 +361,11 @@ export const VideoItem = memo(function VideoItem({
           at: Date.now(),
         });
         setHasError(true);
+        if (videoRef.current?.is_encrypted === 1) {
+          setPlayerErrorDetail(
+            `player: ${error?.message ?? 'unknown'} · ${describePlaybackFile(playableUriRef.current)}`,
+          );
+        }
         setIsPlaying(false);
         setStalled(false);
       } else if (status === 'idle') {
@@ -765,12 +777,14 @@ export const VideoItem = memo(function VideoItem({
       {hasError || playable.phase === 'error' ? (
         <ErrorCard
           lost={playable.phase === 'error' && playable.lost === true}
+          detail={playable.phase === 'error' ? playable.detail : playerErrorDetail}
           onRemove={() => {
             void deleteVideosFromDevice([videoId]).then(() => onSkip());
           }}
           onSkip={onSkip}
           onRetry={() => {
             setHasError(false);
+            setPlayerErrorDetail(undefined);
             if (player) {
               player.currentTime = 0;
               void player.play();

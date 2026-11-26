@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentRef, type PropsWithChildren } from 'react';
+import { useEffect, useRef, type ComponentRef, type PropsWithChildren, type RefObject } from 'react';
 import {
   BackHandler,
   Modal,
@@ -54,6 +54,11 @@ type SheetProps = PropsWithChildren<{
    *  parent must be a full-area container (the feed screen root). The panel
    *  rises by the MEASURED overlap with the keyboard (useKeyboardLift). */
   inline?: boolean;
+  /** v7.2.1 — inline mode: the field that must always end up above the
+   *  keyboard (see useKeyboardLift). */
+  keepVisibleRef?: RefObject<ComponentRef<typeof View> | null>;
+  /** v7.2.1 — inline mode: receives a line with the numbers behind the lift. */
+  onKeyboardDebug?: (line: string) => void;
   /** Wrap the content in a vertical ScrollView so a sheet taller than its
    *  82% cap scrolls instead of being clipped at the screen edge (the More
    *  sheet's video info lost its last rows). Only for sheets with no
@@ -71,6 +76,8 @@ export function Sheet({
   keyboardLift = false,
   gestures = false,
   inline = false,
+  keepVisibleRef,
+  onKeyboardDebug,
   scroll = false,
   children,
 }: SheetProps): React.JSX.Element | null {
@@ -83,7 +90,13 @@ export function Sheet({
   // v7.0.8 — inline mode: measure the UNtransformed full-area wrapper (its
   // bottom edge is where the panel rests) against the keyboard's top edge.
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const inlineLift = useKeyboardLift(wrapRef, inline && keyboardLift && visible, 0);
+  const inlineLift = useKeyboardLift(
+    wrapRef,
+    inline && keyboardLift && visible,
+    0,
+    keepVisibleRef,
+    onKeyboardDebug,
+  );
   useEffect(() => {
     if (!visible) {
       return;

@@ -151,3 +151,35 @@ describe('video encrypt/decrypt keep their result after the rename', () => {
     expect(mockFs.has('file:///p/b.mp4')).toBe(true);
   });
 });
+
+describe('unknown free space (v7.2.1)', () => {
+  beforeEach(() => mockFs.clear());
+
+  it('a decrypt is NOT refused when the free-space reading is unknown (NaN)', async () => {
+    seedPlain('file:///p/a.mp4', 1024 * 1024 + 5);
+    expect((await encryptVideoFile('file:///p/a.mp4', 'file:///p/a.mrlv')).ok).toBe(true);
+    const fs = jest.requireMock('expo-file-system') as { Paths: { availableDiskSpace: number } };
+    const before = fs.Paths.availableDiskSpace;
+    fs.Paths.availableDiskSpace = Number.NaN;
+    try {
+      const res = await decryptVideoFile('file:///p/a.mrlv', 'file:///p/c.mp4');
+      expect(res.ok).toBe(true);
+    } finally {
+      fs.Paths.availableDiskSpace = before;
+    }
+  });
+
+  it('a KNOWN shortage still refuses', async () => {
+    seedPlain('file:///p/a.mp4', 1024 * 1024 + 5);
+    expect((await encryptVideoFile('file:///p/a.mp4', 'file:///p/a.mrlv')).ok).toBe(true);
+    const fs = jest.requireMock('expo-file-system') as { Paths: { availableDiskSpace: number } };
+    const before = fs.Paths.availableDiskSpace;
+    fs.Paths.availableDiskSpace = 1024;
+    try {
+      const res = await decryptVideoFile('file:///p/a.mrlv', 'file:///p/d.mp4');
+      expect(res.ok).toBe(false);
+    } finally {
+      fs.Paths.availableDiskSpace = before;
+    }
+  });
+});

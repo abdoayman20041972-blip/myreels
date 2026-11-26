@@ -13,13 +13,23 @@ type ErrorCardProps = {
   /** The encrypted file is gone from the disk: say so and offer removal. */
   lost?: boolean;
   onRemove?: () => void;
+  /** v7.2.1 — short technical reason (encrypted videos): one screenshot of
+   *  the card says why playback failed, no log sharing needed. */
+  detail?: string;
 };
 
-export function ErrorCard({ onSkip, onRetry, lost = false, onRemove }: ErrorCardProps): React.JSX.Element {
+export function ErrorCard({
+  onSkip,
+  onRetry,
+  lost = false,
+  onRemove,
+  detail,
+}: ErrorCardProps): React.JSX.Element {
   const accent = useAccent();
   return (
     <View style={styles.card}>
       <Text style={styles.title}>{lost ? strings.lostEncryptedVideo : strings.playError}</Text>
+      {detail ? <Text style={styles.detail}>{detail}</Text> : null}
       <View style={styles.row}>
         <Pressable style={styles.secondaryButton} onPress={onSkip} accessibilityLabel={strings.skip}>
           <Text style={styles.secondaryText}>{strings.skip}</Text>
@@ -52,6 +62,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: fontSizes.lg,
     textAlign: 'center',
+  },
+  detail: {
+    color: colors.text,
+    opacity: 0.7,
+    fontSize: 11,
+    textAlign: 'left',
+    writingDirection: 'ltr',
   },
   row: {
     flexDirection: 'row',

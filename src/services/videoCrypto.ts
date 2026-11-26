@@ -207,7 +207,11 @@ export async function decryptVideoFile(
   let moved = false;
   try {
     const encSize = enc.size ?? 0;
-    if (!hasEnoughSpace(freeBytes(), encSize)) {
+    // v7.2.1 — a decrypt only writes a temp copy and never touches the
+    // encrypted original, so an UNKNOWN free-space reading (NaN) must not
+    // refuse playback; only a KNOWN shortage does.
+    const free = freeBytes();
+    if (Number.isFinite(free) && !hasEnoughSpace(free, encSize)) {
       return { ok: false, reason: 'no-space' };
     }
     removeQuietly(part);
@@ -246,6 +250,23 @@ export async function decryptVideoFile(
 const PLAY_DIR_NAME = 'myreels-play';
 let playSeq = 0;
 
+/** v7.2.1 — temp files a player is using RIGHT NOW. A cleaner that runs for
+ *  some other reason (a failed share/save decrypt, the boot sweep finishing
+ *  late) used to delete the file under the player, which then reported
+ *  «تعذر تشغيل هذا الفيديو». Only a lock/background wipe (`force`) may remove
+ *  them. */
+const inUseUris = new Set<string>();
+
+export function markPlaybackInUse(uri: string): void {
+  inUseUris.add(uri);
+}
+
+export function releasePlaybackInUse(uri: string | null | undefined): void {
+  if (uri) {
+    inUseUris.delete(uri);
+  }
+}
+
 function playDir(): Directory {
   const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
   if (!dir.exists) {
@@ -276,7 +297,7 @@ export async function decryptVideoForPlayback(
  * many files it removed. Called on video change, leaving the player, app lock,
  * every launch, and after any failed operation.
  */
-export function cleanPlaybackTemp(keepUri?: string | null): number {
+export function cleanPlaybackTemp(keepUri?: string | null, force = false): number {
   let removed = 0;
   try {
     const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
@@ -284,7 +305,11 @@ export function cleanPlaybackTemp(keepUri?: string | null): number {
       return 0;
     }
     for (const item of dir.list()) {
-      if (item instanceof File && item.uri !== keepUri) {
+      if (
+        item instanceof File &&
+        item.uri !== keepUri &&
+        (force || !inUseUris.has(item.uri))
+      ) {
         removeQuietly(item);
         removed += 1;
       }
@@ -298,6 +323,19 @@ export function cleanPlaybackTemp(keepUri?: string | null): number {
   return removed;
 }
 
+/** One short line about a temp file (diagnostics on the error card). */
+export function describePlaybackFile(uri: string | null | undefined): string {
+  if (!uri) {
+    return 'file=none';
+  }
+  try {
+    const file = new File(uri);
+    return file.exists ? `file=${file.size ?? '?'}B` : 'file=MISSING';
+  } catch {
+    return 'file=?';
+  }
+}
+
 /** Deletes ONE decrypted playback temp file (only inside the playback dir). */
 export function deletePlaybackFile(uri: string | null | undefined): void {
   if (!uri) {
@@ -306,6 +344,7 @@ export function deletePlaybackFile(uri: string | null | undefined): void {
   try {
     const dir = new Directory(Paths.cache, PLAY_DIR_NAME);
     if (uri.startsWith(dir.uri)) {
+      inUseUris.delete(uri);
       removeQuietly(new File(uri));
     }
   } catch {

@@ -13,3 +13,31 @@
 export function keyboardLiftFor(extent: number, gapBelow: number, extra: number): number {
   return Math.max(0, extent - Math.max(0, gapBelow)) + extra;
 }
+
+/**
+ * Where the keyboard's top edge is, in window coordinates. Two independent
+ * estimates exist and either can be wrong on a given device/stack: the
+ * extent measured up from the screen bottom, and the event's own screenY
+ * (which under edge-to-edge is sometimes just the screen bottom). The HIGHER
+ * keyboard (smaller y) wins: a gap above the keyboard is cosmetic, a field
+ * hidden behind it is a broken screen.
+ */
+export function keyboardTopFor(screenHeight: number, extent: number, eventScreenY: number): number {
+  const estimate = screenHeight - extent;
+  return eventScreenY > 0 && eventScreenY < estimate ? eventScreenY : estimate;
+}
+
+/**
+ * Closed-loop correction: the lift needed so the field that must stay
+ * visible (`rowBottom`, measured WHERE IT REALLY IS on screen, i.e. including
+ * the lift already applied) ends `margin` above the keyboard. Returns the new
+ * TOTAL lift (never negative).
+ */
+export function keepVisibleLift(
+  currentLift: number,
+  rowBottom: number,
+  keyboardTop: number,
+  margin: number,
+): number {
+  return Math.max(0, currentLift + (rowBottom - (keyboardTop - margin)));
+}

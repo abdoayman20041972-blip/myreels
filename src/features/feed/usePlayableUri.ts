@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import type { VideoRow } from '@/data/types';
 import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
-import { decryptVideoForPlayback, deletePlaybackFile } from '@/services/videoCrypto';
+import {
+  decryptVideoForPlayback,
+  deletePlaybackFile,
+  markPlaybackInUse,
+} from '@/services/videoCrypto';
 
 type PlayablePhase = 'plain' | 'idle' | 'decrypting' | 'ready' | 'error';
 
@@ -14,6 +18,8 @@ type Playable = {
   progress: number;
   /** Error only: the encrypted file itself is gone from disk (not recoverable). */
   lost?: boolean;
+  /** Error only: the short technical reason, shown on the error card. */
+  detail?: string;
 };
 
 /**
@@ -57,13 +63,20 @@ export function usePlayableUri(
           deletePlaybackFile(produced);
           return;
         }
+        markPlaybackInUse(res.uri);
         setState({ uri: res.uri, phase: 'ready', progress: 1 });
       } else if (!cancelled && res.reason !== 'cancelled') {
         appendErrorLog({
           message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(encUri)}`,
           at: Date.now(),
         });
-        setState({ uri: null, phase: 'error', progress: 0, lost: !privateFileExists(encUri) });
+        setState({
+          uri: null,
+          phase: 'error',
+          progress: 0,
+          lost: !privateFileExists(encUri),
+          detail: `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`,
+        });
       }
     });
     return () => {

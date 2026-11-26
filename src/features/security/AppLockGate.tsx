@@ -113,7 +113,7 @@ export function AppLockGate(): React.JSX.Element | null {
           shouldLockOnResume(backgroundedAtRef.current, Date.now(), s.lockTimeoutSec)
         ) {
           useLockStore.getState().setLocked(true);
-          cleanPlaybackTemp();
+          cleanPlaybackTemp(null, true);
         }
       }
     });

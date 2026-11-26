@@ -56,7 +56,7 @@ export function FacadeGate(): React.JSX.Element | null {
         return;
       }
       useUiStore.getState().setHiddenUnlocked(false);
-      cleanPlaybackTemp();
+      cleanPlaybackTemp(null, true);
       useLockStore.getState().setLocked(true);
       useFacadeStore.getState().engage(wanted);
     });

@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Dimensions, Keyboard, Platform, View } from 'react-native';
 import * as SafeArea from 'react-native-safe-area-context';
-import { keyboardLiftFor } from '../domain/keyboardLift';
+import { keepVisibleLift, keyboardLiftFor, keyboardTopFor } from '../domain/keyboardLift';
 
 /** A missing export (partial test mocks) falls back to a private null context. */
 const insetsContext: Context<{ bottom: number } | null> =
@@ -18,7 +18,7 @@ const insetsContext: Context<{ bottom: number } | null> =
   createContext<{ bottom: number } | null>(null);
 
 /** Re-measure delays (ms) after the keyboard shows, while the window settles. */
-export const KEYBOARD_REMEASURE_MS = [80, 200, 400];
+export const KEYBOARD_REMEASURE_MS = [80, 200, 400, 700];
 
 /** The host instance type behind a <View> (RN 0.88: View is a function). */
 type ViewInstance = ComponentRef<typeof View>;
@@ -40,8 +40,21 @@ export function useKeyboardLift(
   ref: RefObject<ViewInstance | null>,
   enabled: boolean,
   extra = 16,
+  /** v7.2.1 — the field that MUST end up above the keyboard (the input row).
+   *  Measured where it really is, so a wrong geometry estimate can no longer
+   *  leave it hidden: the lift is raised until this field clears the keyboard. */
+  keepVisible?: RefObject<ViewInstance | null>,
+  /** v7.2.1 — optional one-line report of the numbers used (diagnostics). */
+  onDebug?: (line: string) => void,
 ): number {
-  const [overlap, setOverlap] = useState(0);
+  const [overlap, setOverlapState] = useState(0);
+  const overlapRef = useRef(0);
+  const setOverlap = (value: number): void => {
+    overlapRef.current = value;
+    setOverlapState(value);
+  };
+  const debugRef = useRef(onDebug);
+  debugRef.current = onDebug;
   const insets = useContext(insetsContext);
   const navBarRef = useRef(0);
   navBarRef.current = Platform.OS === 'android' ? (insets?.bottom ?? 0) : 0;
@@ -53,6 +66,7 @@ export function useKeyboardLift(
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     let keyboardHeight: number | null = null;
+    let eventScreenY = 0;
     let timers: ReturnType<typeof setTimeout>[] = [];
     const clearTimers = (): void => {
       timers.forEach(clearTimeout);
@@ -71,18 +85,40 @@ export function useKeyboardLift(
       const node = ref.current;
       const screenH = Dimensions.get('screen').height;
       const extent = height + navBarRef.current;
+      const kbTop = keyboardTopFor(screenH, extent, eventScreenY);
+      const finish = (wrapLift: number, wrapBottom: number): void => {
+        const row = keepVisible?.current;
+        if (!row) {
+          setOverlap(wrapLift);
+          debugRef.current?.(`lift=${Math.round(wrapLift)} wrapBottom=${Math.round(wrapBottom)} kbTop=${Math.round(kbTop)}`);
+          return;
+        }
+        row.measureInWindow((_rx: number, ry: number, _rw: number, rh: number) => {
+          if (keyboardHeight !== height) {
+            return;
+          }
+          const rowLift = keepVisibleLift(overlapRef.current, ry + rh, kbTop, 12);
+          const next = Math.max(wrapLift, rowLift);
+          setOverlap(next);
+          debugRef.current?.(
+            `lift=${Math.round(next)} (wrap ${Math.round(wrapLift)}, row ${Math.round(rowLift)}) rowBottom=${Math.round(ry + rh)} kbTop=${Math.round(kbTop)} scr=${Math.round(screenH)}`,
+          );
+        });
+      };
       if (!node) {
-        setOverlap(keyboardLiftFor(extent, 0, extra));
+        finish(keyboardLiftFor(extent, 0, extra), screenH);
         return;
       }
       node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
         if (keyboardHeight === height) {
-          setOverlap(keyboardLiftFor(extent, screenH - (y + h), extra));
+          finish(keyboardLiftFor(extent, screenH - (y + h), extra), y + h);
         }
       });
     };
     const show = Keyboard.addListener(showEvt, (e) => {
       keyboardHeight = Math.max(0, e.endCoordinates.height);
+      eventScreenY = e.endCoordinates.screenY ?? 0;
+      debugRef.current?.(`KB show h=${Math.round(keyboardHeight)} y=${Math.round(eventScreenY)} nav=${Math.round(navBarRef.current)}`);
       clearTimers();
       measure();
       timers = KEYBOARD_REMEASURE_MS.map((ms) => setTimeout(measure, ms));
@@ -91,13 +127,15 @@ export function useKeyboardLift(
       keyboardHeight = null;
       clearTimers();
       setOverlap(0);
+      debugRef.current?.('KB hide');
     });
     return () => {
       clearTimers();
       show.remove();
       hide.remove();
     };
-  }, [ref, enabled, extra]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ref, enabled, extra, keepVisible]);
 
   return enabled ? overlap : 0;
 }

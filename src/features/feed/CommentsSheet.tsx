@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'rea
 import {
   AppState,
   Dimensions,
-  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,7 +30,7 @@ const KNOCKOUT_MS = 900;
  *  keyboard debugging (focus / keyboard show / blur / hide / app state /
  *  window size). Off in release builds; flip to true only while chasing a
  *  keyboard bug on a real phone. */
-const KEYBOARD_DEBUG = false;
+const KEYBOARD_DEBUG = true;
 /** v6.8.2 — the counter appears only NEAR the cap, not for every keystroke. */
 const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
 
@@ -94,6 +93,7 @@ export function CommentsSheet({
   const bumpCommentCount = useLibraryStore((s) => s.bumpCommentCount);
   const accent = useAccent();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  const inputRowRef = useRef<ComponentRef<typeof View>>(null);
   // v7.0.6 — still tracks focus for the compact list only (the list shrinks
   // while typing so the panel fits above the keyboard); the panel's lift
   // itself is driven by the keyboard events inside Sheet (keyboardLift).
@@ -117,12 +117,6 @@ export function CommentsSheet({
       return;
     }
     t0Ref.current = Date.now();
-    const show = Keyboard.addListener('keyboardDidShow', (e) =>
-      note(
-        `KB show h=${Math.round(e.endCoordinates.height)} y=${Math.round(e.endCoordinates.screenY)}`,
-      ),
-    );
-    const hide = Keyboard.addListener('keyboardDidHide', () => note('KB hide'));
     const app = AppState.addEventListener('change', (st) => note(`app ${st}`));
     const dim = Dimensions.addEventListener(
       'change',
@@ -131,8 +125,6 @@ export function CommentsSheet({
     );
     note(`open win ${Math.round(Dimensions.get('window').height)}`);
     return () => {
-      show.remove();
-      hide.remove();
       app.remove();
       dim.remove();
     };
@@ -241,7 +233,14 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift inline>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      keyboardLift
+      inline
+      keepVisibleRef={inputRowRef}
+      onKeyboardDebug={note}
+    >
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
@@ -288,7 +287,7 @@ export function CommentsSheet({
             </Text>
           </Pressable>
         ) : null}
-        <View style={styles.inputRow}>
+        <View ref={inputRowRef} collapsable={false} style={styles.inputRow}>
           <TextInput
             ref={inputRef}
             style={styles.input}
