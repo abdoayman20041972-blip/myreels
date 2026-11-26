@@ -6,8 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import * as ScreenCapture from 'expo-screen-capture';
 import { loadAppFonts } from '@/services/appFonts';
+import { useScreenCapturePolicy } from '@/ui/useScreenCapturePolicy';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { appendErrorLog } from '@/ui/errorLog';
 import { AppDialogHost } from '@/ui/AppDialogHost';
@@ -256,18 +256,8 @@ export default function RootLayout() {
   // v4.2 — SUPER SECURITY (FLAG_SECURE): while the setting is on (default),
   // the app content renders BLACK in screenshots, screen recording and
   // screen mirroring. Toggling it off lets the user screenshot reels again.
-  const blockScreenshots = useSettingsStore((s) => s.blockScreenshots);
-  // With the disguise on, real content is always protected; only the fake
-  // app screen may be screenshotted.
-  const facadeEnabled = useFacadeStore((s) => s.enabled);
-  const facadeCovers = useFacadeStore((s) => s.active && !s.revealLock);
-  useEffect(() => {
-    if (blockScreenshots || (facadeEnabled && !facadeCovers)) {
-      ScreenCapture.preventScreenCaptureAsync().catch(() => {});
-    } else {
-      ScreenCapture.allowScreenCaptureAsync().catch(() => {});
-    }
-  }, [blockScreenshots, facadeEnabled, facadeCovers]);
+  // The setting is the ONLY decider; the disguise no longer forces it.
+  useScreenCapturePolicy();
 
   const showApp = booted && permission?.granted === true;
 
