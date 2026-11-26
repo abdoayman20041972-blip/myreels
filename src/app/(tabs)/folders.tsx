@@ -136,9 +136,9 @@ export default function FoldersTab() {
         variant: 'liked',
       },
     ];
-    // The automatic «المشفرة» folder: only when something is encrypted, and
-    // never in a decoy session.
-    if (!decoyActive && pseudo.encrypted.total > 0) {
+    // The automatic «المشفرة» folder: ALWAYS present (even with zero encrypted
+    // videos), never in a decoy session.
+    if (!decoyActive) {
       list.push({
         id: PSEUDO_ENCRYPTED,
         title: strings.encryptedFolder,
