@@ -396,6 +396,8 @@ const styles = StyleSheet.create({
   /** Design phase 4 — one white rounded group; rows = icon square + title + arrow. */
   grid: {
     marginHorizontal: spacing.md,
+    // The «about» card below it had no top margin, so the two cards touched.
+    marginBottom: spacing.lg,
     backgroundColor: colors.surface,
     borderRadius: radius.card,
     overflow: 'hidden',
