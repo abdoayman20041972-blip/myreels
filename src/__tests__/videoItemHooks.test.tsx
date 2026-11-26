@@ -336,6 +336,56 @@ describe('VideoItem auto-advance gating (V-08 — recycled-cell stale ticks)', (
   });
 });
 
+describe('VideoItem auto-advance scroll-back loop', () => {
+  it('a video parked at its end is rewound when revisited and does not skip again until it plays to the end again', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ autoScrollEnabled: true });
+    const store = createFeedStore();
+    const onSkip = jest.fn();
+    const el = (active: boolean) => (
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={active}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={onSkip}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>
+    );
+    const utils = await render(el(true));
+    await act(async () => {
+      mockPlayer.emit('statusChange', { status: 'readyToPlay' });
+    });
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.8 });
+    });
+    expect(onSkip).toHaveBeenCalledTimes(1);
+
+    // Feed moved on, the user scrolls back UP: the player is still parked at the end.
+    mockPlayer.currentTime = 59.9;
+    await utils.rerender(el(false));
+    await utils.rerender(el(true));
+    expect(mockPlayer.currentTime).toBe(0);
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.9 }); // stale end tick
+    });
+    expect(onSkip).toHaveBeenCalledTimes(1);
+
+    // It replays; reaching the end again advances once more.
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 5 });
+    });
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.8 });
+    });
+    expect(onSkip).toHaveBeenCalledTimes(2);
+    await utils.unmount();
+  });
+});
+
 describe('VideoItem scrim gating (V-10 — no bare gradient)', () => {
   it('hides the bottom scrim when every info element is disabled', async () => {
     setLibraryVideos([makeVideo('v1')]);

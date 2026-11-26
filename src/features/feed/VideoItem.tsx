@@ -43,7 +43,7 @@ import {
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { retryPlayback } from '@/domain/retryPlayback';
-import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
+import { isParkedAtEnd, shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
 import { shouldEnterPipOnBackground } from '@/domain/pip';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
@@ -491,6 +491,16 @@ export const VideoItem = memo(function VideoItem({
       player.bufferOptions = bufferPolicyForDuration(video.duration_ms);
       player.playbackRate = effectiveRate;
       player.muted = useSettingsStore.getState().muted;
+      // Revisiting a video that already auto-advanced: it is parked at its
+      // end. Rewind it and keep the latch closed until playback moves away
+      // from the end, so a stale end tick cannot skip again (scroll-back loop).
+      if (
+        useSettingsStore.getState().autoScrollEnabled &&
+        isParkedAtEnd(player.currentTime, player.duration)
+      ) {
+        advanceFiredRef.current = true;
+        player.currentTime = 0;
+      }
       void player.play();
     } else {
       player.pause();

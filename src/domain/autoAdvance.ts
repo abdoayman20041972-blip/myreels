@@ -38,3 +38,15 @@ export function shouldResetAdvanceLatch(
   }
   return currentTimeS < durationS - 1;
 }
+
+/** A video that already played to its end is parked at (or within one tick
+ * of) its duration. Re-activating it (the user scrolled back UP) must not
+ * count that parked position as a fresh "ended" tick: the feed would push
+ * him straight down again, every time. True = rewind it before playing. */
+export function isParkedAtEnd(currentTimeS: number, durationS: number): boolean {
+  return (
+    Number.isFinite(durationS) &&
+    durationS > 0 &&
+    currentTimeS >= durationS - AUTO_ADVANCE_TOLERANCE_S
+  );
+}
