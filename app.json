@@ -15,7 +15,7 @@
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
-      "versionCode": 94,
+      "versionCode": 95,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_MEDIA_LOCATION"
