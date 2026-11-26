@@ -160,6 +160,15 @@ function logMoveFailure(where: string, error: unknown): void {
  * gallery sync corrects it.
  */
 async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
+  try {
+    return await privateToGalleryInner(row);
+  } catch (error) {
+    logMoveFailure('export-to-gallery(uncaught)', error);
+    return 'error';
+  }
+}
+
+async function privateToGalleryInner(row: VideoRow): Promise<PrivateMoveOutcome> {
   const { getState, setState } = libraryStore;
   if (!(await hasVideoPermission())) {
     return 'no-permission';
@@ -427,7 +436,15 @@ async function moveVideosToArea(
     return result;
   }
 
-  const db = await openDatabase();
+  let db: Awaited<ReturnType<typeof openDatabase>>;
+  try {
+    db = await openDatabase();
+  } catch (error) {
+    // A dead DB must fail the batch, not throw out of the action.
+    logMoveFailure(`move-to-${area}(open-db)`, error);
+    result.failed = rows.length;
+    return result;
+  }
   let done = 0;
   const report = (): void => {
     done += 1;
@@ -773,12 +790,17 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       // Legacy row (hidden before v2.4, vault migration not run yet): the file
       // is still a gallery asset, so a plain flag flip is all un-hiding needs.
       if (current.storage === 'gallery') {
-        const db = await openDatabase();
-        await videosRepo.setHidden(db, videoId, false);
-        const next = cloneMap(get().videos);
-        next.set(videoId, { ...current, is_hidden: 0 });
-        set({ videos: next });
-        return 'ok';
+        try {
+          const db = await openDatabase();
+          await videosRepo.setHidden(db, videoId, false);
+          const next = cloneMap(get().videos);
+          next.set(videoId, { ...current, is_hidden: 0 });
+          set({ videos: next });
+          return 'ok';
+        } catch (error) {
+          logMoveFailure('unhide-legacy', error);
+          return 'error';
+        }
       }
       // v2.6: a hidden APP-ONLY row returns to its app-only state in its
       // folder (both areas are inside the sandbox — no export, no dialog).
@@ -814,10 +836,16 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     if (videoIds.length === 0) {
       return result;
     }
-    if (!(await hasVideoPermission())) {
-      return { ...result, noPermission: true };
+    let db: Awaited<ReturnType<typeof openDatabase>>;
+    try {
+      if (!(await hasVideoPermission())) {
+        return { ...result, noPermission: true };
+      }
+      db = await openDatabase();
+    } catch (error) {
+      logMoveFailure('restore-bulk(init)', error);
+      return result;
     }
-    const db = await openDatabase();
     const flagFlips = new Map<string, VideoRow>();
     // v3.0: pre-resolve the batch (bounded by the 20-selection cap) so
     // progress is reported against a stable total.
@@ -837,9 +865,14 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
       // Legacy hidden row (pre-v2.4): a flag flip is enough.
       if (row.storage === 'gallery') {
         if (row.is_hidden === 1) {
-          await videosRepo.setHidden(db, row.id, false);
-          flagFlips.set(row.id, { ...row, is_hidden: 0 });
-          result.ok += 1;
+          try {
+            await videosRepo.setHidden(db, row.id, false);
+            flagFlips.set(row.id, { ...row, is_hidden: 0 });
+            result.ok += 1;
+          } catch (error) {
+            logMoveFailure('restore-bulk(flag-flip)', error);
+            result.failed += 1;
+          }
         }
         report();
         continue;
