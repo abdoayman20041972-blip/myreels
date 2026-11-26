@@ -98,8 +98,10 @@ export function AddVideosToFolderSheet({
       return;
     }
     void addToUserFolder(folderId, picks).then((added) => {
-      hapticSuccess();
       if (added > 0) {
+        // Success feedback only when rows were ACTUALLY added (a no-op add
+        // used to buzz success with no toast at all).
+        hapticSuccess();
         showToast(strings.videosAddedToast.replace('%1', String(added)));
       }
       setSelected(new Set());

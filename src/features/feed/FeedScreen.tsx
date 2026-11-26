@@ -132,6 +132,9 @@ function FeedScreenInner({
   // active player was playing at that moment. The expand-grace resume reads
   // it; a dismissal (X) consumes it silently on the next 'active'.
   const pipStopRef = useRef<{ at: number; wasPlaying: boolean } | null>(null);
+  // The predicted-PiP sweep timer, tracked so unmounting the screen cancels
+  // it (an unmount used to leave it firing into a dead registry).
+  const pipConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const registerPlayer = useCallback(
     (index: number, player: VideoPlayer | null, expected?: VideoPlayer | null) => {
       if (player) {
@@ -287,7 +290,11 @@ function FeedScreenInner({
             // confirm window. Self-guarding — no bookkeeping on the other
             // paths: a returned-to-foreground app or a since-confirmed
             // window makes the callback a no-op.
-            setTimeout(() => {
+            if (pipConfirmTimerRef.current != null) {
+              clearTimeout(pipConfirmTimerRef.current);
+            }
+            pipConfirmTimerRef.current = setTimeout(() => {
+              pipConfirmTimerRef.current = null;
               if (AppState.currentState !== 'active' && !useUiStore.getState().pipActive) {
                 wasPlayingBeforeBackgroundRef.current = false;
                 pauseAllRegistered();
@@ -346,7 +353,13 @@ function FeedScreenInner({
         }
       }
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (pipConfirmTimerRef.current != null) {
+        clearTimeout(pipConfirmTimerRef.current);
+        pipConfirmTimerRef.current = null;
+      }
+    };
   }, [store, pauseAllRegistered]);
 
   // v6.10 — PiP window lifecycle: the deep VideoView reports start/stop into
