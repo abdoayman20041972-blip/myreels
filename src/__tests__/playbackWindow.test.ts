@@ -3,6 +3,7 @@ type Deferred = {
   seq: number;
   opts: { shouldCancel?: () => boolean };
   resolve: (r: unknown) => void;
+  reject: (e: unknown) => void;
 };
 const mockCalls: Deferred[] = [];
 const mockDeleted: string[] = [];
@@ -13,9 +14,9 @@ jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }))
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: (_enc: string, id: string, opts: Deferred['opts']) =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
       mockSeq += 1;
-      mockCalls.push({ id, seq: mockSeq, opts, resolve });
+      mockCalls.push({ id, seq: mockSeq, opts, resolve, reject });
     }),
   deletePlaybackFile: (u: string) => void mockDeleted.push(u),
   markPlaybackInUse: () => undefined,
@@ -133,5 +134,21 @@ describe('playbackWindow', () => {
     demand('a', 'enc://a');
     expect(mockCalls.length).toBe(2);
     expect(getWindowSnapshot('a').phase).toBe('decrypting');
+  });
+
+  it('a decrypt that THROWS marks the entry error and never blocks the queue', async () => {
+    const owner = newWindowOwner();
+    const release = demand('b', 'enc://b');
+    setWindow(owner, [it3('b'), it3('c')]);
+    expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+    mockCalls[0].reject(new Error('boom'));
+    await flush();
+    expect(getWindowSnapshot('b').phase).toBe('error');
+    expect(getWindowSnapshot('b').detail).toContain('boom');
+    // the wedged-entry regression: the neighbour prefetch must still start
+    expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+    await finish(mockCalls[1]);
+    expect(getWindowSnapshot('c').phase).toBe('ready');
+    release();
   });
 });

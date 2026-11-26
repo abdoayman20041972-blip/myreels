@@ -1,3 +1,4 @@
+import { toError } from '@/domain/toError';
 import { useLockStore } from '@/state/lockStore';
 import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
@@ -140,6 +141,30 @@ function start(e: Entry): void {
       e.status = 'error';
       e.lost = !privateFileExists(e.encUri);
       e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
+      publish(e);
+    }
+    pump();
+  }).catch((error: unknown) => {
+    // The engine returns failures instead of throwing, but a synchronous
+    // throw (cache-dir creation, File constructor) or a regression must not
+    // wedge the window: without this catch the entry stayed 'running'
+    // forever and pump() refused to start anything else all session.
+    const err = toError(error);
+    appendErrorLog({
+      message: `[playback] decrypt threw: ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    const alive = entries.get(e.id) === e && e.run === run;
+    if (alive) {
+      e.run = null;
+      if (run.cancelled) {
+        e.status = 'queued';
+      } else {
+        e.status = 'error';
+        e.lost = !privateFileExists(e.encUri);
+        e.detail = `decrypt threw: ${err.message}`;
+      }
       publish(e);
     }
     pump();
