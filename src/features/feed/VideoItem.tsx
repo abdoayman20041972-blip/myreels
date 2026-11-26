@@ -774,6 +774,13 @@ export const VideoItem = memo(function VideoItem({
           onRetry={() => {
             setHasError(false);
             setPlayerErrorDetail(undefined);
+            if (playable.phase === 'error') {
+              // The DECRYPT failed: re-demand it (the window resets the error
+              // entry and runs it again). Feeding the encrypted uri to the
+              // player here would just error a second time.
+              playable.retry();
+              return;
+            }
             retryPlayback(player, playable.uri ?? video.uri);
           }}
         />

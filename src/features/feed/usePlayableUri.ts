@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { VideoRow } from '@/data/types';
 import { demand, getWindowSnapshot, subscribeWindow } from '@/services/playbackWindow';
 
@@ -14,6 +14,9 @@ type Playable = {
   lost?: boolean;
   /** Error only: the short technical reason, shown on the error card. */
   detail?: string;
+  /** Re-demand the decrypt after an error (a failed entry resets and runs
+   *  again); a no-op for plain rows and non-error phases. */
+  retry: () => void;
 };
 
 /**
@@ -33,12 +36,19 @@ export function usePlayableUri(
   const encUri = encrypted ? (video?.uri ?? null) : null;
   const videoId = video?.id ?? null;
 
+  // Retry after a decrypt error: bumping the nonce re-runs the demand
+  // effect, and demand() resets an error entry to 'queued' so the decrypt
+  // runs again (the player-level retryPlayback cannot help — it would feed
+  // the ENCRYPTED bytes to the player and fail again).
+  const [retryNonce, setRetryNonce] = useState(0);
+  const retry = useCallback(() => setRetryNonce((n) => n + 1), []);
+
   useEffect(() => {
     if (!encUri || !videoId || !isActive || locked) {
       return;
     }
     return demand(videoId, encUri);
-  }, [encUri, videoId, isActive, locked]);
+  }, [encUri, videoId, isActive, locked, retryNonce]);
 
   const subscribe = useCallback((cb: () => void) => subscribeWindow(videoId, cb), [videoId]);
   const snap = useSyncExternalStore(
@@ -48,10 +58,10 @@ export function usePlayableUri(
   );
 
   if (!encrypted) {
-    return { uri: video?.uri ?? null, phase: 'plain', progress: 1 };
+    return { uri: video?.uri ?? null, phase: 'plain', progress: 1, retry };
   }
   if (locked) {
-    return { uri: null, phase: 'idle', progress: 0 };
+    return { uri: null, phase: 'idle', progress: 0, retry };
   }
-  return snap;
+  return { ...snap, retry };
 }
