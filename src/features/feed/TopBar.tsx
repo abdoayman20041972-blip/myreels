@@ -39,7 +39,7 @@ export function TopBar({
           accessibilityRole="button"
           accessibilityLabel={muted ? strings.a11yUnmuteButton : strings.a11yMuteButton}
         >
-          <Icon name={muted ? 'volume-mute' : 'volume-high'} size={22} />
+          <Icon name={muted ? 'volume-mute' : 'volume-high'} size={22} color={colors.text} />
         </Pressable>
       </View>
     </View>

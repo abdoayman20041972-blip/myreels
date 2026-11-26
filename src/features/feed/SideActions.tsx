@@ -86,7 +86,7 @@ function ActionButton({
       accessibilityLabel={a11yLabel}
     >
       <View style={[styles.circle, compact && styles.circleCompact]}>
-        <Icon name={icon} size={compact ? 23 : 26} flipX={flipX} />
+        <Icon name={icon} size={compact ? 23 : 26} color={colors.text} flipX={flipX} />
       </View>
       {label ? (
         <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>{label}</Text>
@@ -175,7 +175,7 @@ export function SideActions({
             circle: the circle's overflow:hidden clipped its outer rim. */}
         <View style={styles.circleWrap}>
           <View style={[styles.circle, compact && styles.circleCompact]}>
-            <Icon name="chatbubble-outline" size={glyphSize} />
+            <Icon name="chatbubble-outline" size={glyphSize} color={colors.text} />
           </View>
           {commentCount > 0 ? (
             <View style={[styles.countBadge, { backgroundColor: accent }]}>

@@ -554,7 +554,7 @@ function FeedScreenInner({
             accessibilityRole="button"
             accessibilityLabel={strings.a11yExitCleanModeButton}
           >
-            <Icon name="eye" size={24} />
+            <Icon name="eye" size={24} color={colors.text} />
           </Pressable>
         </View>
       ) : null}
