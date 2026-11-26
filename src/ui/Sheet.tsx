@@ -16,6 +16,11 @@ import { useKeyboardHeight } from './useKeyboardHeight';
 import { useKeyboardLift } from './useKeyboardLift';
 import { useBottomInset } from './useBottomInset';
 
+/** Bottom padding while the keyboard is up: the keyboard already covers the
+ *  system inset, so the usual 24 + inset left a ~60dp blank band between the
+ *  field and the keyboard. */
+export const KEYBOARD_PADDING = 8;
+
 type SheetProps = PropsWithChildren<{
   visible: boolean;
   onClose: () => void;
@@ -117,7 +122,7 @@ export function Sheet({
           style={[
             styles.sheet,
             height != null && { height },
-            { paddingBottom: 24 + bottomInset },
+            { paddingBottom: inlineLift > 0 ? KEYBOARD_PADDING : 24 + bottomInset },
             inlineLift > 0 && { transform: [{ translateY: -inlineLift }] },
           ]}
         >
@@ -152,7 +157,7 @@ export function Sheet({
           style={[
             styles.sheet,
             height != null && { height },
-            { paddingBottom: 24 + bottomInset },
+            { paddingBottom: lift > 0 ? KEYBOARD_PADDING : 24 + bottomInset },
             lift > 0 && { transform: [{ translateY: -lift }] },
           ]}
         >

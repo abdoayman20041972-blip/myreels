@@ -124,3 +124,31 @@ describe('Sheet inline (v7.0.8) — no Modal window for the comments keyboard', 
     expect(r.getByTestId('sheet-panel')).toBeTruthy();
   });
 });
+
+describe('Sheet bottom padding with the keyboard (v7.2.0)', () => {
+  const paddingOf = (screen: Awaited<ReturnType<typeof render>>): number | undefined => {
+    const style = screen.getByTestId('sheet-panel').props.style as unknown[];
+    const entry = [...style].reverse().find(
+      (s): s is { paddingBottom: number } =>
+        typeof s === 'object' && s !== null && 'paddingBottom' in s,
+    );
+    return entry?.paddingBottom;
+  };
+
+  it('drops the system-inset padding while lifted so no blank band sits above the keyboard', async () => {
+    const screen = await render(
+      <SafeAreaInsetsContext.Provider value={{ top: 0, left: 0, right: 0, bottom: 40 }}>
+        <Sheet visible onClose={() => undefined} keyboardLift>
+          <Text>body</Text>
+        </Sheet>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    const resting = paddingOf(screen);
+    expect(resting).toBeGreaterThanOrEqual(24);
+    await fire('keyboardDidShow', 300);
+    expect(paddingOf(screen)).toBeLessThan(resting as number);
+    expect(paddingOf(screen)).toBeLessThanOrEqual(12);
+    await fire('keyboardDidHide', 0);
+    expect(paddingOf(screen)).toBe(resting);
+  });
+});
