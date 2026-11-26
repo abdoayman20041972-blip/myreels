@@ -1,0 +1,165 @@
+import { sweepOrphanPrivateFiles } from '../services/privateFileSweep';
+import { runMigrations } from '../data/migrations';
+import { openTestDb, type RealSqliteDb } from './helpers/sqliteDriver';
+
+/**
+ * Phase-3 coverage: the sweep that parks (holds) private files no DB row
+ * references. REAL service over REAL SQLite (node:sqlite) with a fake
+ * expo-file-system and a fake hold — the same harness as legacyPurge.test.
+ * The pure selection logic (grace window, unknown mtime) is covered by
+ * orphans.test.ts; these tests pin the plumbing: db-down safety, per-area
+ * failure isolation, referenced files untouched, counting and logging.
+ */
+
+const mockDbRef: { current: RealSqliteDb | null } = { current: null };
+let mockDbShouldThrow = false;
+jest.mock('../data/db', () => ({
+  openDatabase: jest.fn(async () => {
+    if (mockDbShouldThrow) {
+      throw new Error('db down');
+    }
+    return mockDbRef.current;
+  }),
+}));
+
+// Fake FS entries. The File class lives INSIDE the factory (jest hoists
+// jest.mock above every declaration, so an outer class is still in its TDZ
+// when the factory runs — "Right-hand side of 'instanceof' is not an
+// object"). Tests build files through the mocked module (see fsFile below).
+const mockAreaFiles: Record<string, unknown[]> = { downloads: [], vault: [], private: [] };
+const mockAreaThrows = new Set<string>();
+jest.mock('expo-file-system', () => ({
+  File: class FakeFile {
+    uri: string;
+    mtime: number | undefined;
+    constructor(uri: string, mtime: number | undefined) {
+      this.uri = uri;
+      this.mtime = mtime;
+    }
+    get modificationTime() {
+      return this.mtime;
+    }
+    get creationTime() {
+      return undefined;
+    }
+  },
+  Paths: { document: '/data/files' },
+}));
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const MockedFile = (require('expo-file-system') as { File: new (u: string, m?: number) => unknown }).File;
+const fsFile = (uri: string, mtime?: number) => new MockedFile(uri, mtime);
+
+jest.mock('../services/privateStore', () => ({
+  privateDirIfExisting: jest.fn((area: string) => {
+    if (!(area in mockAreaFiles)) {
+      return null;
+    }
+    return {
+      list: () => {
+        if (mockAreaThrows.has(area)) {
+          throw new Error(`list ${area} failed`);
+        }
+        return mockAreaFiles[area];
+      },
+    };
+  }),
+}));
+
+const mockHeld: { uri: string; reason: string }[] = [];
+jest.mock('../services/originalHold', () => ({
+  holdFile: jest.fn((uri: string, reason: string) => {
+    mockHeld.push({ uri, reason });
+    return { uri };
+  }),
+}));
+
+const mockLogs: { message?: string }[] = [];
+jest.mock('../ui/errorLog', () => ({
+  appendErrorLog: jest.fn((e: { message?: string }) => {
+    mockLogs.push(e);
+  }),
+}));
+
+const OLD = Date.now() - 10 * 60 * 1000; // beyond the 60s grace
+const FRESH = Date.now() - 5 * 1000; // inside the grace window
+
+async function insertFolder(id: string): Promise<void> {
+  await mockDbRef.current!.runAsync(
+    `INSERT INTO folders (id, album_title, display_name, created_at) VALUES (?, ?, ?, 1)`,
+    [id, id, id],
+  );
+}
+
+async function insertVideo(id: string, uri: string): Promise<void> {
+  await mockDbRef.current!.runAsync(
+    `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at,
+       added_to_library_at, storage, is_hidden, is_private)
+     VALUES (?, ?, ?, 'vault', 1000, 1, 1, 'private', 1, 0)`,
+    [id, uri, `${id}.mp4`],
+  );
+}
+
+describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
+  let db: RealSqliteDb;
+
+  beforeEach(async () => {
+    db = await openTestDb();
+    mockDbRef.current = db;
+    mockDbShouldThrow = false;
+    await runMigrations(db);
+    await insertFolder('vault');
+    mockAreaFiles.downloads = [];
+    mockAreaFiles.vault = [];
+    mockAreaFiles.private = [];
+    mockAreaThrows.clear();
+    mockHeld.length = 0;
+    mockLogs.length = 0;
+  });
+
+  afterEach(() => {
+    db.close();
+    mockDbRef.current = null;
+  });
+
+  it('parks an old unreferenced file, keeps referenced and fresh files', async () => {
+    await insertVideo('v1', '/data/files/myreels-vault/kept.mp4');
+    mockAreaFiles.vault = [
+      fsFile('/data/files/myreels-vault/kept.mp4', OLD), // referenced
+      fsFile('/data/files/myreels-vault/stray.mp4', OLD), // orphan
+      fsFile('/data/files/myreels-vault/fresh.mp4', FRESH), // grace
+      fsFile('/data/files/myreels-vault/nomtime.mp4', undefined), // unknown age
+    ];
+    const deleted = await sweepOrphanPrivateFiles();
+    expect(deleted).toBe(1);
+    expect(mockHeld).toEqual([{ uri: '/data/files/myreels-vault/stray.mp4', reason: 'orphan' }]);
+    expect(mockLogs.some((l) => l.message?.includes('parked 1 orphan'))).toBe(true);
+  });
+
+  it('returns 0 and never touches the FS when the db is unavailable', async () => {
+    mockDbShouldThrow = true;
+    mockAreaFiles.vault = [fsFile('/data/files/myreels-vault/stray.mp4', OLD)];
+    const deleted = await sweepOrphanPrivateFiles();
+    expect(deleted).toBe(0);
+    expect(mockHeld).toEqual([]);
+    expect(mockLogs.some((l) => l.message?.includes('skipped (db unavailable)'))).toBe(true);
+  });
+
+  it('a failing area is logged and skipped; the other areas still sweep', async () => {
+    mockAreaThrows.add('vault');
+    mockAreaFiles.private = [fsFile('/data/files/myreels-private/stray.mp4', OLD)];
+    const deleted = await sweepOrphanPrivateFiles();
+    expect(deleted).toBe(1);
+    expect(mockHeld).toEqual([{ uri: '/data/files/myreels-private/stray.mp4', reason: 'orphan' }]);
+    expect(mockLogs.some((l) => l.message?.includes('area vault failed'))).toBe(true);
+  });
+
+  it('a fully referenced set parks nothing and logs no summary', async () => {
+    await insertVideo('v1', '/data/files/myreels-vault/kept.mp4');
+    mockAreaFiles.vault = [fsFile('/data/files/myreels-vault/kept.mp4', OLD)];
+    const deleted = await sweepOrphanPrivateFiles();
+    expect(deleted).toBe(0);
+    expect(mockHeld).toEqual([]);
+    expect(mockLogs.some((l) => l.message?.includes('parked'))).toBe(false);
+  });
+});
