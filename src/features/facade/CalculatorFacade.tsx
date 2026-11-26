@@ -75,7 +75,12 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + 8 }]}>
       <View style={styles.display}>
-        <Text style={[styles.displayText, shown.length > 9 && { fontSize: 44 }]} numberOfLines={1}>
+        <Text
+          style={styles.displayText}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.4}
+        >
           {shown}
         </Text>
       </View>
@@ -97,7 +102,13 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
                 accessibilityRole="button"
                 accessibilityLabel={b.label}
               >
-                <Text style={[styles.btnText, b.kind === 'op' && { color: '#FFFFFF' }]}>
+                <Text
+                  style={[
+                    styles.btnText,
+                    b.kind === 'op' && { color: '#FFFFFF' },
+                    b.kind === 'fn' && { color: '#000000' },
+                  ]}
+                >
                   {b.label}
                 </Text>
               </Pressable>
@@ -111,8 +122,14 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
 
 const styles = StyleSheet.create({
   root: { ...absoluteFill, backgroundColor: '#000000', direction: 'ltr' },
-  display: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: 24 },
-  displayText: { color: '#FFFFFF', fontSize: 72, fontWeight: '300' },
+  display: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    padding: 24,
+    paddingBottom: 12,
+  },
+  displayText: { color: '#FFFFFF', fontSize: 84, fontWeight: '300', maxWidth: '100%' },
   pad: { paddingHorizontal: 12, gap: 12 },
   row: { flexDirection: 'row', gap: 12 },
   btn: {
@@ -121,10 +138,11 @@ const styles = StyleSheet.create({
     maxHeight: 84,
     borderRadius: 999,
     backgroundColor: '#333333',
+    elevation: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
   btnFn: { backgroundColor: '#A5A5A5' },
   btnOp: { backgroundColor: '#FF9F0A' },
-  btnText: { color: '#FFFFFF', fontSize: 30 },
+  btnText: { color: '#FFFFFF', fontSize: 32, fontWeight: '400' },
 });
