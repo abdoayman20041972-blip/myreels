@@ -142,7 +142,7 @@ export function MoreSheet({
   // videos already live inside the sandbox.
   const canMakeAppOnly = video?.storage === 'gallery';
   return (
-    <Sheet visible={visible} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} scroll>
       <SheetHandle />
       <Text style={styles.title}>{strings.more}</Text>
       <Pressable

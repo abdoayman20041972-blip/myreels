@@ -1,5 +1,13 @@
 import { useEffect, useRef, type ComponentRef, type PropsWithChildren } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, View, type DimensionValue } from 'react-native';
+import {
+  BackHandler,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type DimensionValue,
+} from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
@@ -41,6 +49,11 @@ type SheetProps = PropsWithChildren<{
    *  parent must be a full-area container (the feed screen root). The panel
    *  rises by the MEASURED overlap with the keyboard (useKeyboardLift). */
   inline?: boolean;
+  /** Wrap the content in a vertical ScrollView so a sheet taller than its
+   *  82% cap scrolls instead of being clipped at the screen edge (the More
+   *  sheet's video info lost its last rows). Only for sheets with no
+   *  drag/draw gestures and no flex:1 body. */
+  scroll?: boolean;
 }>;
 
 /**
@@ -53,6 +66,7 @@ export function Sheet({
   keyboardLift = false,
   gestures = false,
   inline = false,
+  scroll = false,
   children,
 }: SheetProps): React.JSX.Element | null {
   // v7.0.6 — keyboard extent (0 when hidden). Listeners live for the whole
@@ -80,6 +94,20 @@ export function Sheet({
     return null;
   }
 
+  const body = scroll ? (
+    <ScrollView
+      style={styles.scrollBody}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      bounces={false}
+      contentContainerStyle={styles.scrollContent}
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    children
+  );
+
   if (inline) {
     return (
       <View ref={wrapRef} style={styles.inlineRoot} collapsable={false}>
@@ -93,7 +121,7 @@ export function Sheet({
             inlineLift > 0 && { transform: [{ translateY: -inlineLift }] },
           ]}
         >
-          {children}
+          {body}
         </View>
       </View>
     );
@@ -124,10 +152,11 @@ export function Sheet({
           style={[
             styles.sheet,
             height != null && { height },
+            { paddingBottom: 24 + bottomInset },
             lift > 0 && { transform: [{ translateY: -lift }] },
           ]}
         >
-          {children}
+          {body}
         </View>
         {/* Deep-audit P1-2 — Android renders this Modal in its own system
             Dialog window ABOVE the app window: toasts fired while the sheet
@@ -172,6 +201,12 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  scrollBody: {
+    flexGrow: 0,
+  },
+  scrollContent: {
+    paddingBottom: 8,
   },
   handleRow: {
     alignItems: 'center',
