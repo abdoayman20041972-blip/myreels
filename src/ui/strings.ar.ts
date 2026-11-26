@@ -78,6 +78,7 @@ export const strings = {
   retry: 'إعادة المحاولة',
   comment: 'ملاحظة',
   comments: 'الملاحظات',
+  commentPlaceholder: 'اكتب ملاحظة…',
   commentHint: 'اكتب ملاحظتك على هذا الفيديو',
   noteAtTime: 'عند %1',
   noteGeneral: 'ملاحظة عامة بلا وقت',

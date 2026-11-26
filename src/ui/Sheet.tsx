@@ -6,6 +6,7 @@ import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useKeyboardHeight } from './useKeyboardHeight';
 import { useKeyboardLift } from './useKeyboardLift';
+import { useBottomInset } from './useBottomInset';
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
@@ -57,6 +58,7 @@ export function Sheet({
   // v7.0.6 — keyboard extent (0 when hidden). Listeners live for the whole
   // component lifetime (a hide event fired while the sheet is closed must
   // not be missed), and the LIFT applies only while the sheet is visible.
+  const bottomInset = useBottomInset();
   const keyboard = useKeyboardHeight(keyboardLift);
   const lift = visible && keyboardLift && !inline ? keyboard : 0;
   // v7.0.8 — inline mode: measure the UNtransformed full-area wrapper (its
@@ -81,16 +83,13 @@ export function Sheet({
   if (inline) {
     return (
       <View ref={wrapRef} style={styles.inlineRoot} collapsable={false}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityLabel={strings.close}
-        />
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         <View
           testID="sheet-panel"
           style={[
             styles.sheet,
             height != null && { height },
+            { paddingBottom: 24 + bottomInset },
             inlineLift > 0 && { transform: [{ translateY: -inlineLift }] },
           ]}
         >
@@ -119,11 +118,7 @@ export function Sheet({
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
       <Root style={styles.root}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityLabel={strings.close}
-        />
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         <View
           testID="sheet-panel"
           style={[

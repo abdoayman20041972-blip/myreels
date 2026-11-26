@@ -30,7 +30,6 @@ type CustomTabBarProps = Parameters<TabBarFn>[0];
  * and the FIXED content height keeps every tab identical.
  */
 
-
 function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBarProps) {
   const accent = useAccent();
   const videos = useLibraryStore((s) => s.videos);
@@ -40,13 +39,16 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
   // With the soft keyboard up (comments, search) the bar would show through
   // the keyboard: it steps aside until the keyboard closes.
   const keyboardOpen = useKeyboardHeight() > 0;
+  // A bottom sheet (comments, speed, more) owns the bottom edge while open:
+  // the capsule used to float over the sheet's input row.
+  const sheetOpen = useUiStore((s) => s.activeSheet !== null);
   // The touch lock also hides the capsule: nothing may be tappable while locked.
   const navHidden = navHiddenByTimer || touchLocked;
   const onPlayer = state.routes[state.index]?.name === 'index';
   // Design phase 2: a floating capsule. Over the player it hides 3s after
   // playback starts (a touch brings it back); elsewhere it is always shown
   // and sits in the page flow so it never covers content.
-  if (keyboardOpen || !isNavVisible(onPlayer, navHidden)) {
+  if (keyboardOpen || sheetOpen || !isNavVisible(onPlayer, navHidden)) {
     return null;
   }
 
@@ -64,9 +66,15 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
           const { options } = descriptors[route.key];
           const focused = state.index === index;
           const label =
-            typeof options.tabBarLabel === 'string' ? options.tabBarLabel : options.title ?? route.name;
+            typeof options.tabBarLabel === 'string'
+              ? options.tabBarLabel
+              : (options.title ?? route.name);
           const iconName: IconName =
-            route.name === 'index' ? 'play-circle' : route.name === 'folders' ? 'folder' : 'settings';
+            route.name === 'index'
+              ? 'play-circle'
+              : route.name === 'folders'
+                ? 'folder'
+                : 'settings';
           const showBadge = route.name === 'index' && badge != null;
           return (
             <Pressable

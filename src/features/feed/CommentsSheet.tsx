@@ -118,12 +118,16 @@ export function CommentsSheet({
     }
     t0Ref.current = Date.now();
     const show = Keyboard.addListener('keyboardDidShow', (e) =>
-      note(`KB show h=${Math.round(e.endCoordinates.height)} y=${Math.round(e.endCoordinates.screenY)}`),
+      note(
+        `KB show h=${Math.round(e.endCoordinates.height)} y=${Math.round(e.endCoordinates.screenY)}`,
+      ),
     );
     const hide = Keyboard.addListener('keyboardDidHide', () => note('KB hide'));
     const app = AppState.addEventListener('change', (st) => note(`app ${st}`));
-    const dim = Dimensions.addEventListener('change', ({ window }: { window: { width: number; height: number } }) =>
-      note(`win ${Math.round(window.width)}x${Math.round(window.height)}`),
+    const dim = Dimensions.addEventListener(
+      'change',
+      ({ window }: { window: { width: number; height: number } }) =>
+        note(`win ${Math.round(window.width)}x${Math.round(window.height)}`),
     );
     note(`open win ${Math.round(Dimensions.get('window').height)}`);
     return () => {
@@ -133,7 +137,8 @@ export function CommentsSheet({
       dim.remove();
     };
   }, [visible, note]);
-  const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
+  const canSend =
+    draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
 
   const latestVideoRef = useRef(videoId);
@@ -243,11 +248,7 @@ export function CommentsSheet({
         {KEYBOARD_DEBUG && debugLog.length > 0 ? (
           <Text style={styles.debug}>{debugLog.join('\n')}</Text>
         ) : null}
-        <ScrollView
-          ref={listRef}
-          style={styles.list}
-          keyboardShouldPersistTaps="handled"
-        >
+        <ScrollView ref={listRef} style={styles.list} keyboardShouldPersistTaps="handled">
           {comments.length === 0 ? (
             <Text style={styles.empty}>{strings.commentHint}</Text>
           ) : (
@@ -268,9 +269,7 @@ export function CommentsSheet({
                   <Text style={styles.timeChip}>{formatNoteTime(comment.position_ms)}</Text>
                 ) : null}
                 <Text style={styles.commentBody}>{comment.body}</Text>
-                <Text style={styles.commentDate}>
-                  {formatDateTimeArabic(comment.created_at)}
-                </Text>
+                <Text style={styles.commentDate}>{formatDateTimeArabic(comment.created_at)}</Text>
               </Pressable>
             ))
           )}
@@ -283,7 +282,9 @@ export function CommentsSheet({
             accessibilityLabel={timed ? strings.noteGeneral : strings.noteTapToTime}
           >
             <Text style={styles.timedToggleText}>
-              {timed ? strings.noteAtTime.replace('%1', formatNoteTime(nowMs)) : strings.noteGeneral}
+              {timed
+                ? strings.noteAtTime.replace('%1', formatNoteTime(nowMs))
+                : strings.noteGeneral}
             </Text>
           </Pressable>
         ) : null}
@@ -301,11 +302,7 @@ export function CommentsSheet({
               note(`input blur +${age}ms`);
               // v7.0.11 — knocked out right after focusing (the reported
               // «الكيبورد يظهر ثم يختفي»): take the focus back, once.
-              if (
-                visibleRef.current &&
-                age < KNOCKOUT_MS &&
-                !refocusedRef.current
-              ) {
+              if (visibleRef.current && age < KNOCKOUT_MS && !refocusedRef.current) {
                 refocusedRef.current = true;
                 setTimeout(() => {
                   if (visibleRef.current) {
@@ -318,7 +315,7 @@ export function CommentsSheet({
             blurOnSubmit={false}
             value={draft}
             onChangeText={setDraft}
-            placeholder={editingId != null ? strings.editComment : strings.commentHint}
+            placeholder={editingId != null ? strings.editComment : strings.commentPlaceholder}
             placeholderTextColor={colors.textSecondary}
             multiline
             maxLength={MAX_COMMENT_LENGTH}
@@ -466,15 +463,17 @@ const styles = StyleSheet.create({
     // v6.8.2 — 44 → 48 (unified with the send button) + symmetric padding.
     minHeight: hitTarget,
     maxHeight: 120,
-    backgroundColor: colors.surface,
+    // The field must read as a field: tinted fill + a visible border (it was
+    // white on the white sheet with a near-invisible hairline).
+    backgroundColor: colors.elevated,
     borderRadius: radius.card,
     color: colors.text,
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
     textAlign: 'right',
     writingDirection: 'rtl',
     // Deep-audit P2-1 — same vertical metrics as MoreSheet's rename field:
