@@ -1,4 +1,4 @@
-import { NAV_AUTO_HIDE_MS, playerBottomLift, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
+import { NAV_AUTO_HIDE_MS, playerBottomLift, railBottomAlignedToChip, isNavVisible, nextSpeed, speedLabel } from '@/domain/playerChrome';
 
 describe('playerChrome', () => {
   it('cycles 1 → 1.25 → 1.5 → 2 → 1', () => {
@@ -24,5 +24,17 @@ describe('playerChrome', () => {
   it('lifts player content above the capsule', () => {
     expect(playerBottomLift(0)).toBe(72);
     expect(playerBottomLift(20)).toBe(92);
+  });
+});
+
+describe('railBottomAlignedToChip', () => {
+  it('centres the last rail item on the chip', () => {
+    const base = 100;
+    const blockH = 60;
+    const chipH = 28;
+    const itemH = 48;
+    const rail = railBottomAlignedToChip(base, blockH, chipH, itemH);
+    const chipBottom = base + (blockH - chipH);
+    expect(rail + itemH / 2).toBe(chipBottom + chipH / 2);
   });
 });

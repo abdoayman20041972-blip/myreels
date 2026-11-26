@@ -27,7 +27,7 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NAV_AUTO_HIDE_MS, nextSpeed, playerBottomLift } from '@/domain/playerChrome';
+import { NAV_AUTO_HIDE_MS, nextSpeed, playerBottomLift, railBottomAlignedToChip } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
@@ -51,6 +51,8 @@ import { motionMs, motionSpring } from '@/ui/reduceMotion';
  * item is mounted with a paused player for instant start; items outside the
  * 3-item window unmount and release their player.
  */
+/** The rail's bottom item: minHeight 48 (SideActions.action). */
+const ACTION_ITEM_HEIGHT = 48;
 const SKELETON_DELAY_MS = 400;
 const KEEP_AWAKE_TAG = 'feed-active';
 /** v4.1 — mid-playback stall indicator: sub-350ms buffering blips (common on
@@ -630,7 +632,7 @@ export const VideoItem = memo(function VideoItem({
   // the old clearance.
   // The floating nav capsule overlays the bottom: everything rises above it.
   const insetsBottom = useSafeAreaInsets().bottom;
-  const navLift = playerBottomLift(insetsBottom) + 2; // v7.2.0: +16dp higher than before (was - 14)
+  const navLift = playerBottomLift(insetsBottom) + 14; // v7.2.0: chips, rail and progress row ride 12dp higher together
   const actionsBottom = useMemo(() => {
     // v2.3.2 — the info block sits right above the progress bar now, so the
     // rail's baseline tracks the block's own bottom edge (infoBottomInset).
@@ -642,7 +644,9 @@ export const VideoItem = memo(function VideoItem({
       return base;
     }
     if (showFolderChip && sourceLabel != null && infoChipH != null && infoBlockH > 0) {
-      return base + infoBlockH - infoChipH + feedLayout.chipBaselineFudge;
+      // Centre the rail's last circle (48dp item, 44dp circle) on the chip's
+      // centre so the ⋮ button and the chips share one horizontal line.
+      return railBottomAlignedToChip(base, infoBlockH, infoChipH, ACTION_ITEM_HEIGHT);
     }
     return base;
   }, [cleanMode, hasError, showFolderChip, showFilename, video, sourceLabel, infoChipH, infoBlockH, navLift]);
