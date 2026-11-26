@@ -27,7 +27,7 @@ import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { useWatchTracker } from './useWatchTracker';
-import { appendErrorLog } from '@/ui/errorLog';
+import { appendErrorLog, stripUriLike } from '@/ui/errorLog';
 import { usePlayableUri } from './usePlayableUri';
 import { describePlaybackFile } from '@/services/videoCrypto';
 import { useFeedStoreInstance, useFeedStore } from '@/state/feedStore';
@@ -366,7 +366,7 @@ export const VideoItem = memo(function VideoItem({
         }
       } else if (status === 'error') {
         appendErrorLog({
-          message: `[player] error: ${error?.message ?? 'unknown'}`,
+          message: `[player] error: ${stripUriLike(error?.message ?? 'unknown')}`,
           at: Date.now(),
         });
         setHasError(true);

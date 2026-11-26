@@ -45,6 +45,13 @@ function truncate(text: string | undefined, maxLines: number): string {
   return lines.length <= maxLines ? text : `${lines.slice(0, maxLines).join('\n')}\n… (+${lines.length - maxLines} more lines)`;
 }
 
+/** L4 — scrubs `file://` / `content://` URIs from a message before it lands
+ *  in the shareable log. Player (ExoPlayer) error text embeds the media URI,
+ *  which can expose a vault or private-file path. */
+export function stripUriLike(text: string): string {
+  return text.replace(/(?:file|content):\/\/\S+/g, '[uri]');
+}
+
 /** Formats an error the same way it is stored, for on-screen display. */
 export function formatCapturedError(entry: StampedError): string {
   const when = new Date(entry.at).toISOString();

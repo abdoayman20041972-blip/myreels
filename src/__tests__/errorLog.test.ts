@@ -3,6 +3,7 @@ import * as Sharing from 'expo-sharing';
 import {
   appendErrorLog,
   shareErrorLog,
+  stripUriLike,
   waitForErrorLogWrites,
 } from '../ui/errorLog';
 
@@ -135,5 +136,28 @@ describe('shareErrorLog outcomes (S-11)', () => {
       'file:///mock-cache/myreels-error-log.txt',
       expect.objectContaining({ mimeType: 'text/plain' }),
     );
+  });
+});
+describe('stripUriLike (L4 — no vault/private paths in the shareable log)', () => {
+  it('scrubs file:// URIs from player error text', () => {
+    expect(
+      stripUriLike(
+        'Source error: Unable to connect to file:///data/user/0/com.myreels/cache/playback/vid_42.mp4',
+      ),
+    ).toBe('Source error: Unable to connect to [uri]');
+  });
+
+  it('scrubs content:// URIs', () => {
+    expect(
+      stripUriLike('open failed: content://media/external/video/media/1337 EACCES'),
+    ).toBe('open failed: [uri] EACCES');
+  });
+
+  it('scrubs several URIs in one message', () => {
+    expect(stripUriLike('a file:///x/y.mp4 b content://z/w c')).toBe('a [uri] b [uri] c');
+  });
+
+  it('leaves URI-free text untouched', () => {
+    expect(stripUriLike('player: decoder init failed')).toBe('player: decoder init failed');
   });
 });
