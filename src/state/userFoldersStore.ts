@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
@@ -8,9 +9,11 @@ import {
   newUserFolderId,
   parseUserFolderIcon,
   sanitizeUserFolderName,
+  visibleUserFolders,
   type UserFolderIcon,
 } from '../domain/userFolders';
 import { appendErrorLog } from '../ui/errorLog';
+import { isDecoySession, useDecoyStore } from './decoyStore';
 
 /**
  * v6.5 — USER-CREATED FOLDERS store («مجلداتي»).
@@ -42,7 +45,11 @@ type UserFoldersState = {
 
   hydrate: () => Promise<void>;
   /** Creates a folder (sanitized name, chosen icon) and returns its id. */
-  createUserFolder: (name: string, icon: UserFolderIcon, videoIds: string[]) => Promise<string | null>;
+  createUserFolder: (
+    name: string,
+    icon: UserFolderIcon,
+    videoIds: string[],
+  ) => Promise<string | null>;
   /** Appends non-member ids; returns how many were actually added. */
   addToUserFolder: (folderId: string, videoIds: string[]) => Promise<number>;
   removeFromUserFolder: (folderId: string, videoIds: string[]) => Promise<void>;
@@ -112,7 +119,7 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
       return null;
     }
     const row: UserFolderRow = {
-      id: newUserFolderId(),
+      id: newUserFolderId(isDecoySession()),
       name: clean,
       icon: icon ?? DEFAULT_USER_FOLDER_ICON,
       created_at: Date.now(),
@@ -165,9 +172,7 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
     const dropped = new Set(videoIds);
     set({
       userFolders: get().userFolders.map((f) =>
-        f.id === folderId
-          ? { ...f, videoIds: f.videoIds.filter((id) => !dropped.has(id)) }
-          : f,
+        f.id === folderId ? { ...f, videoIds: f.videoIds.filter((id) => !dropped.has(id)) } : f,
       ),
     });
   },
@@ -237,3 +242,11 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
     }
   },
 }));
+
+/** The folders THIS session may see (real vs decoy). Subscribes to both the
+ *  store and the session flag so a session switch re-renders at once. */
+export function useVisibleUserFolders(): UserFolderSummary[] {
+  const all = useUserFoldersStore((s) => s.userFolders);
+  const decoyActive = useDecoyStore((s) => s.active);
+  return useMemo(() => visibleUserFolders(all, decoyActive), [all, decoyActive]);
+}

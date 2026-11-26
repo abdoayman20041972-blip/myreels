@@ -30,7 +30,7 @@ import {
   computePseudoCounts,
   useLibraryStore,
 } from '@/state/libraryStore';
-import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
@@ -95,7 +95,7 @@ export default function FoldersTab() {
   const [createSheetVisible, setCreateSheetVisible] = useState(false);
   const showToast = useUiStore((s) => s.showToast);
   // v6.5 — user-created folders («مجلداتي») + the search-suggestion settings.
-  const userFolders = useUserFoldersStore((s) => s.userFolders);
+  const userFolders = useVisibleUserFolders();
   // v6.5.1 — hide the «مجلداتي» row until the folder store hydrated (same
   // flash-guard as the library above).
   const userFoldersHydrated = useUserFoldersStore((s) => s.hydrated);

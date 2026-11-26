@@ -58,12 +58,30 @@ export function sanitizeUserFolderName(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, USER_FOLDER_NAME_MAX);
 }
 
+/** Id prefix of a folder created INSIDE a decoy session. Real folders are
+ *  `uf_...`; the prefix is the whole session tag (no schema change). */
+export const DECOY_FOLDER_PREFIX = 'ufd_';
+
+/** Was this folder created in a decoy session? */
+export function isDecoyFolderId(id: string): boolean {
+  return id.startsWith(DECOY_FOLDER_PREFIX);
+}
+
+/** Folders a session may see: a real session sees only real folders, a decoy
+ *  session only the folders it created itself. */
+export function visibleUserFolders<T extends { id: string }>(
+  folders: readonly T[],
+  decoyActive: boolean,
+): T[] {
+  return folders.filter((f) => isDecoyFolderId(f.id) === decoyActive);
+}
+
 /** Mints a collision-safe id (ms timestamp + a random tail). */
-export function newUserFolderId(): string {
+export function newUserFolderId(decoy = false): string {
   const rand = Math.floor(Math.random() * 0x10000)
     .toString(16)
     .padStart(4, '0');
-  return `uf_${Date.now().toString(36)}_${rand}`;
+  return `${decoy ? DECOY_FOLDER_PREFIX : 'uf_'}${Date.now().toString(36)}_${rand}`;
 }
 
 /**

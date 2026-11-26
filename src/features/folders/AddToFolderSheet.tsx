@@ -6,7 +6,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { useAccent, accentInk } from '@/ui/useAccent';
 import { useUiStore } from '@/state/uiStore';
-import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
@@ -31,7 +31,7 @@ export function AddToFolderSheet({
   onClose: () => void;
 }): React.JSX.Element | null {
   const accent = useAccent();
-  const userFolders = useUserFoldersStore((s) => s.userFolders);
+  const userFolders = useVisibleUserFolders();
   const addToUserFolder = useUserFoldersStore((s) => s.addToUserFolder);
   const videos = useLibraryStore((s) => s.videos);
   const showToast = useUiStore((s) => s.showToast);

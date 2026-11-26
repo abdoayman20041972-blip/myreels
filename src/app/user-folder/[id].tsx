@@ -12,7 +12,7 @@ import { usableFolderVideoIds } from '@/domain/userFolders';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
@@ -44,7 +44,9 @@ export default function UserFolderScreen() {
 
   const videos = useLibraryStore((s) => s.videos);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
-  const folder = useUserFoldersStore((s) => s.userFolders.find((f) => f.id === folderId));
+  // A real folder is invisible (not found) in a decoy session, and vice versa.
+  const visibleFolders = useVisibleUserFolders();
+  const folder = visibleFolders.find((f) => f.id === folderId);
   // Deep-audit P1-5 — a cold-opened deep link reaches this screen BEFORE the
   // folders store hydrates; without the flag the `!folder → back()` guard
   // below used to eject the user instantly even though the folder exists.
