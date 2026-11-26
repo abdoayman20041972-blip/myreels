@@ -13,7 +13,7 @@ import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 import { deletePrivateFile } from './privateStore';
 import { holdFile } from './originalHold';
-import { getThumbnail } from './thumbnails';
+import { dropThumbnail } from './thumbnails';
 import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
 
 /**
@@ -79,11 +79,6 @@ export async function encryptVideoRow(
       return 'skipped';
     }
     const oldUri = row.uri;
-    try {
-      await getThumbnail(row.id, oldUri); // keep the grid thumbnail
-    } catch {
-      /* no thumbnail is not a reason to skip */
-    }
     let dst = encryptedTarget(oldUri);
     if (new File(dst).exists) {
       dst = `${dst.slice(0, -ENCRYPTED_VIDEO_SUFFIX.length)}-${Date.now()}${ENCRYPTED_VIDEO_SUFFIX}`;
@@ -117,6 +112,10 @@ export async function encryptVideoRow(
       videos.set(id, { ...current, uri: dst, is_encrypted: 1 });
       useLibraryStore.setState({ videos });
     }
+    // No plaintext trace: any cached thumbnail of this video goes with the
+    // encryption (older builds generated one right before encrypting; the
+    // grid now shows the lock placeholder for encrypted rows).
+    dropThumbnail(id);
     // LAST: only after the row points at the encrypted file. The original is
     // PARKED in the hold folder (never deleted here); if parking fails it
     // simply stays where it is (the orphan sweep also parks, never deletes).
@@ -262,4 +261,31 @@ export async function autoEncryptSweep(): Promise<SweepResult> {
     sweeping = false;
   }
   return out;
+}
+
+/**
+ * Boot-time, idempotent, silent: delete cached thumbnails of encrypted rows.
+ * Builds before the no-plaintext-trace rule generated a grid thumbnail right
+ * before encrypting; those frames must not stay in the cache. Safe to run
+ * every launch (dropThumbnail is a no-op when nothing is cached).
+ */
+export async function purgeEncryptedThumbnails(): Promise<number> {
+  try {
+    const db = await openDatabase();
+    const rows = await videosRepo.getAllVideos(db);
+    let purged = 0;
+    for (const row of rows) {
+      if (row.is_encrypted === 1 && dropThumbnail(row.id)) {
+        purged += 1;
+      }
+    }
+    return purged;
+  } catch (error) {
+    const err = toError(error);
+    appendErrorLog({
+      message: `[videoEncryption] thumbnail purge: ${err.message}`,
+      at: Date.now(),
+    });
+    return 0;
+  }
 }

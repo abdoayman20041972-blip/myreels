@@ -20,7 +20,11 @@ jest.mock('expo-file-system', () => ({
   },
 }));
 jest.mock('../data/db', () => ({ openDatabase: async () => mockDb }));
-jest.mock('../services/thumbnails', () => ({ getThumbnail: jest.fn(async () => 't') }));
+const mockDropThumbnail = jest.fn((_id: string) => true);
+jest.mock('../services/thumbnails', () => ({
+  getThumbnail: jest.fn(async () => 't'),
+  dropThumbnail: (id: string) => mockDropThumbnail(id),
+}));
 jest.mock('../services/privateStore', () => ({
   deletePrivateFile: (u: string) => mockDeleted.push(u),
 }));
@@ -47,6 +51,7 @@ import {
   decryptVideoRow,
   encryptVideoRow,
   getAutoEncryptEnabled,
+  purgeEncryptedThumbnails,
   setAutoEncryptEnabled,
 } from '../services/videoEncryption';
 import { getVideoById } from '../data/videosRepo';
@@ -66,6 +71,7 @@ describe('encryptVideoRow no-loss scenarios', () => {
   beforeEach(async () => {
     mockDeleted.length = 0;
     mockHeld.length = 0;
+    mockDropThumbnail.mockClear().mockReturnValue(true);
     mockFiles.clear();
     mockResult = { ok: true };
     mockBeforeResult = null;
@@ -74,12 +80,30 @@ describe('encryptVideoRow no-loss scenarios', () => {
     await seed();
   });
 
-  it('success: row switched, original deleted last', async () => {
+  it('success: row switched, original deleted last, cached thumbnail dropped', async () => {
     expect(await encryptVideoRow('v')).toBe('ok');
     const r = await getVideoById(mockDb, 'v');
     expect([r?.is_encrypted, r?.uri]).toEqual([1, 'file:///p/a.mrlv']);
     expect(mockDeleted).toEqual([]);
     expect(mockHeld).toEqual(['file:///p/a.mp4']);
+    // no-plaintext-trace: encrypting drops the grid thumbnail (and no new
+    // one is generated — the pre-encrypt getThumbnail call is gone)
+    expect(mockDropThumbnail).toHaveBeenCalledWith('v');
+  });
+
+  it('purgeEncryptedThumbnails drops cached thumbs of encrypted rows only', async () => {
+    await encryptVideoRow('v'); // 'v' now encrypted; seed() left one plain row? no: only 'v'
+    await mockDb.runAsync(
+      `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private)
+       VALUES ('w','file:///p/b.mp4','b.mp4','f',1000,1,1,'private',1)`,
+    );
+    mockDropThumbnail.mockClear();
+    await expect(purgeEncryptedThumbnails()).resolves.toBe(1);
+    expect(mockDropThumbnail).toHaveBeenCalledTimes(1);
+    expect(mockDropThumbnail).toHaveBeenCalledWith('v');
+    // idempotent: a second run finds nothing (mock returns false once cache is "empty")
+    mockDropThumbnail.mockClear().mockReturnValue(false);
+    await expect(purgeEncryptedThumbnails()).resolves.toBe(0);
   });
 
   it.each(['no-space', 'cancelled', 'error'] as const)(

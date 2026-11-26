@@ -47,6 +47,33 @@ function thumbsDir(): Directory {
   return dir;
 }
 
+function thumbsDirIfExists(): Directory | null {
+  const dir = new Directory(Paths.cache, 'myreels-thumbs');
+  return dir.exists ? dir : null;
+}
+
+/** Removes a cached thumbnail (memory + disk). Returns true when there was
+ *  something to remove. Used when a video becomes encrypted — no plaintext
+ *  frame of it may stay in the cache — and by the boot purge for rows that
+ *  were encrypted before that rule existed. */
+export function dropThumbnail(videoId: string): boolean {
+  const hadMemory = MEMORY_CACHE.delete(videoId);
+  let hadDisk = false;
+  try {
+    const dir = thumbsDirIfExists();
+    if (dir) {
+      const f = new File(dir, `${videoId}.jpg`);
+      if (f.exists) {
+        f.delete();
+        hadDisk = true;
+      }
+    }
+  } catch {
+    // best effort
+  }
+  return hadMemory || hadDisk;
+}
+
 function scheduleNext(): void {
   if (activeJobs >= MAX_CONCURRENCY) {
     return;

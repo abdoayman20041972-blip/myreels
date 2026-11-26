@@ -53,7 +53,7 @@ jest.mock('expo-video-thumbnails', () => ({
   getThumbnailAsync: (uri: string, opts: unknown) => mockNativeThumb(uri, opts),
 }));
 
-import { getThumbnail } from '../services/thumbnails';
+import { dropThumbnail, getThumbnail } from '../services/thumbnails';
 
 const THUMBS = 'file:///cache/myreels-thumbs/';
 
@@ -84,5 +84,19 @@ describe('thumbnails and encrypted videos', () => {
     expect(mockNativeThumb).toHaveBeenCalledTimes(1);
     expect(out).toBe(`${THUMBS}plain-v3.jpg`);
     expect(mockFs.has(`${THUMBS}plain-v3.jpg`)).toBe(true);
+  });
+
+  it('dropThumbnail clears memory + disk so a plain uri regenerates natively', async () => {
+    mockFs.set('file:///gal/v4.mp4.thumb-tmp', new Uint8Array([9]));
+    await getThumbnail('plain-v4', 'file:///gal/v4.mp4');
+    expect(mockFs.has(`${THUMBS}plain-v4.jpg`)).toBe(true);
+    expect(dropThumbnail('plain-v4')).toBe(true);
+    expect(mockFs.has(`${THUMBS}plain-v4.jpg`)).toBe(false);
+    // memory cache cleared too: the next fetch calls native again
+    mockFs.set('file:///gal/v4.mp4.thumb-tmp', new Uint8Array([9]));
+    await getThumbnail('plain-v4', 'file:///gal/v4.mp4');
+    expect(mockNativeThumb).toHaveBeenCalledTimes(2);
+    // nothing cached: drop reports false
+    expect(dropThumbnail('never-cached')).toBe(false);
   });
 });
