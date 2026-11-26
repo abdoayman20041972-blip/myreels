@@ -103,11 +103,12 @@ const withResources = (config) =>
         copy(`ic_alias_${i.key}.png`, 'mipmap-xxxhdpi', `ic_alias_${i.key}.png`);
         copy(`ic_alias_${i.key}_foreground.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_fg.png`);
         copy(`ic_alias_${i.key}_background.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_bg.png`);
+        copy(`ic_alias_${i.key}_monochrome.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_mono.png`);
         const any = path.join(res, 'mipmap-anydpi-v26');
         fs.mkdirSync(any, { recursive: true });
         fs.writeFileSync(
           path.join(any, `ic_alias_${i.key}.xml`),
-          `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/ic_alias_${i.key}_bg"/>\n  <foreground android:drawable="@drawable/ic_alias_${i.key}_fg"/>\n</adaptive-icon>\n`,
+          `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/ic_alias_${i.key}_bg"/>\n  <foreground android:drawable="@drawable/ic_alias_${i.key}_fg"/>\n  <monochrome android:drawable="@drawable/ic_alias_${i.key}_mono"/>\n</adaptive-icon>\n`,
         );
       }
       return cfg;
