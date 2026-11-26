@@ -40,7 +40,6 @@ const layerOf = (p) => {
 };
 
 const IMPORT_RE = /(?:import|export)\s+(?:type\s+)?[^'";]*?from\s+['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g;
-const ALIAS_RE = /^(@\/|\.\.?\/)/;
 
 const graph = new Map(); // file -> Set<resolved file>
 const importsOf = new Map(); // file -> [{spec, resolved, layer}]
@@ -98,7 +97,6 @@ for (const [file, deps] of graph) {
     for (const dep of deps) {
       const to = layerOf(dep);
       if (rule.banned.includes(to)) {
-        const spec = (importsOf.get(file) || []).find((s) => s.endsWith(relative(ROOT, dep).replace(/\.tsx?$/, '')) || s.includes(relative(ROOT, dep).split('/')[0]));
         const typeOnly = /import\s+type\s/.test(
           readFileSync(file, 'utf8').split('\n').find((l) => l.includes(relative(ROOT, dep).replace(/^.*\//, ''))) || '',
         );
@@ -141,7 +139,7 @@ for (const comp of sccs) console.log(comp.map((i) => relative(ROOT, [...graph.ke
 console.log('\n== Exports never referenced by another file ==');
 const allSources = files.map((f) => ({ f, src: readFileSync(f, 'utf8') }));
 let unusedCount = 0;
-for (const { f, src } of allSources) {
+for (const { f } of allSources) {
   if (isTest(f)) continue;
   const names = exportsOf.get(f) ?? new Set();
   for (const name of names) {
