@@ -74,6 +74,14 @@ export async function encryptVideoRow(
     if (!result.ok) {
       return result.reason;
     }
+    // Never touch the original unless the encrypted file is really on disk.
+    if (!new File(dst).exists) {
+      appendErrorLog({
+        message: '[videoEncryption] encrypted file missing after encrypt',
+        at: Date.now(),
+      });
+      return 'error';
+    }
     let switched = false;
     try {
       switched = await videosRepo.markEncrypted(db, id, { oldUri, newUri: dst });
@@ -128,6 +136,13 @@ export async function decryptVideoRow(
     if (!result.ok) {
       return result.reason;
     }
+    if (!new File(dst).exists) {
+      appendErrorLog({
+        message: '[videoEncryption] plain file missing after decrypt',
+        at: Date.now(),
+      });
+      return 'error';
+    }
     let switched = false;
     try {
       switched = await videosRepo.markDecrypted(db, id, { oldUri, newUri: dst });
@@ -173,7 +188,13 @@ export type SweepResult = {
 };
 
 export async function autoEncryptSweep(): Promise<SweepResult> {
-  const out: SweepResult = { encrypted: 0, failed: 0, noSpace: false, skippedLarge: 0, alreadyEncrypted: 0 };
+  const out: SweepResult = {
+    encrypted: 0,
+    failed: 0,
+    noSpace: false,
+    skippedLarge: 0,
+    alreadyEncrypted: 0,
+  };
   if (sweeping) {
     return out;
   }

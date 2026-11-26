@@ -138,6 +138,7 @@ export async function encryptVideoFile(
   const part = new File(`${dstUri}.part`);
   let reader: ReturnType<typeof readerFor> | null = null;
   let writer: ReturnType<typeof writerFor> | null = null;
+  let moved = false;
   try {
     const size = src.size ?? 0;
     if (!(size > 0)) {
@@ -169,6 +170,13 @@ export async function encryptVideoFile(
     reader = null;
     removeQuietly(dst);
     part.move(dst);
+    // expo-file-system's move() REPOINTS `part.uri` at the destination. The
+    // `finally` below used to delete `part` — i.e. the freshly written result
+    // itself — so every "successful" encrypt/decrypt produced no file.
+    moved = true;
+    if (!dst.exists) {
+      return { ok: false, reason: 'error', message: 'encrypted file missing after rename' };
+    }
     return { ok: true };
   } catch (error) {
     return fail(error, 'encrypt');
@@ -179,7 +187,9 @@ export async function encryptVideoFile(
     } catch {
       // ignore
     }
-    removeQuietly(part);
+    if (!moved) {
+      removeQuietly(part);
+    }
   }
 }
 
@@ -194,6 +204,7 @@ export async function decryptVideoFile(
   const part = new File(`${dstUri}.part`);
   let reader: ReturnType<typeof readerFor> | null = null;
   let writer: ReturnType<typeof writerFor> | null = null;
+  let moved = false;
   try {
     const encSize = enc.size ?? 0;
     if (!hasEnoughSpace(freeBytes(), encSize)) {
@@ -210,6 +221,10 @@ export async function decryptVideoFile(
     reader = null;
     removeQuietly(dst);
     part.move(dst);
+    moved = true; // see encryptVideoFile: move() repoints `part` at dst
+    if (!dst.exists) {
+      return { ok: false, reason: 'error', message: 'decrypted file missing after rename' };
+    }
     return { ok: true };
   } catch (error) {
     return fail(error, 'decrypt');
@@ -220,7 +235,9 @@ export async function decryptVideoFile(
     } catch {
       // ignore
     }
-    removeQuietly(part);
+    if (!moved) {
+      removeQuietly(part);
+    }
   }
 }
 
@@ -306,8 +323,7 @@ export async function materializePlain(row: {
   uri: string;
   is_encrypted?: 0 | 1;
 }): Promise<
-  | { ok: true; uri: string; release: () => void }
-  | Exclude<VideoCryptoResult, { ok: true }>
+  { ok: true; uri: string; release: () => void } | Exclude<VideoCryptoResult, { ok: true }>
 > {
   if (row.is_encrypted !== 1) {
     return { ok: true, uri: row.uri, release: () => undefined };

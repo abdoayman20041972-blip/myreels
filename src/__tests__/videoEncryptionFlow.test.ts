@@ -2,6 +2,7 @@ import { openTestDb } from './helpers/sqliteDriver';
 import { runMigrations } from '../data/migrations';
 
 const mockDeleted: string[] = [];
+const mockFiles = new Set<string>();
 let mockDb: Awaited<ReturnType<typeof openTestDb>>;
 let mockResult: { ok: true } | { ok: false; reason: string } = { ok: true };
 let mockBeforeResult: (() => Promise<void>) | null = null;
@@ -9,10 +10,12 @@ let mockBeforeResult: (() => Promise<void>) | null = null;
 jest.mock('expo-file-system', () => ({
   File: class {
     uri: string;
-    exists = false;
     size = 1000;
     constructor(u: string) {
       this.uri = u;
+    }
+    get exists(): boolean {
+      return mockFiles.has(this.uri);
     }
   },
 }));
@@ -22,9 +25,13 @@ jest.mock('../services/privateStore', () => ({
   deletePrivateFile: (u: string) => mockDeleted.push(u),
 }));
 jest.mock('../services/videoCrypto', () => ({
-  decryptVideoFile: async () => mockResult,
-  encryptVideoFile: async () => {
+  decryptVideoFile: async (_src: string, dst: string) => {
+    if (mockResult.ok) mockFiles.add(dst);
+    return mockResult;
+  },
+  encryptVideoFile: async (_src: string, dst: string) => {
     await mockBeforeResult?.();
+    if (mockResult.ok) mockFiles.add(dst);
     return mockResult;
   },
 }));
@@ -49,6 +56,7 @@ const db = () => mockDb;
 describe('encryptVideoRow no-loss scenarios', () => {
   beforeEach(async () => {
     mockDeleted.length = 0;
+    mockFiles.clear();
     mockResult = { ok: true };
     mockBeforeResult = null;
     mockDb = await openTestDb();
