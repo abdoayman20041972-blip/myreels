@@ -65,6 +65,9 @@ describe('no hex colors inside the light screens', () => {
     `${path.sep}ui${path.sep}theme.ts`,
     `${path.sep}ui${path.sep}Scrim.tsx`,
     `${path.sep}features${path.sep}feed${path.sep}`,
+    // The disguise facades imitate other apps: they keep their own fixed look
+    // whatever the theme is.
+    `${path.sep}features${path.sep}facade${path.sep}`,
   ];
   function walk(dir: string, out: string[]): string[] {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
