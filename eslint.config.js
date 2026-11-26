@@ -1,10 +1,17 @@
 const { defineConfig } = require('eslint/config');
 const expoConfig = require('eslint-config-expo/flat');
+const globals = require('globals');
 
 module.exports = defineConfig([
   expoConfig,
   {
     ignores: ['dist/*', 'node_modules/*', '.expo/*'],
+  },
+  {
+    // Root setup file is not matched by eslint-config-expo's test patterns,
+    // so give it the jest globals explicitly.
+    files: ['jest.setup.js'],
+    languageOptions: { globals: { ...globals.jest } },
   },
   {
     rules: {
