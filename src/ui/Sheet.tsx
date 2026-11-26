@@ -57,8 +57,6 @@ type SheetProps = PropsWithChildren<{
   /** v7.2.1 — inline mode: the field that must always end up above the
    *  keyboard (see useKeyboardLift). */
   keepVisibleRef?: RefObject<ComponentRef<typeof View> | null>;
-  /** v7.2.1 — inline mode: receives a line with the numbers behind the lift. */
-  onKeyboardDebug?: (line: string) => void;
   /** Wrap the content in a vertical ScrollView so a sheet taller than its
    *  82% cap scrolls instead of being clipped at the screen edge (the More
    *  sheet's video info lost its last rows). Only for sheets with no
@@ -77,7 +75,6 @@ export function Sheet({
   gestures = false,
   inline = false,
   keepVisibleRef,
-  onKeyboardDebug,
   scroll = false,
   children,
 }: SheetProps): React.JSX.Element | null {
@@ -95,7 +92,6 @@ export function Sheet({
     inline && keyboardLift && visible,
     0,
     keepVisibleRef,
-    onKeyboardDebug,
   );
   useEffect(() => {
     if (!visible) {

@@ -44,8 +44,6 @@ export function useKeyboardLift(
    *  Measured where it really is, so a wrong geometry estimate can no longer
    *  leave it hidden: the lift is raised until this field clears the keyboard. */
   keepVisible?: RefObject<ViewInstance | null>,
-  /** v7.2.1 — optional one-line report of the numbers used (diagnostics). */
-  onDebug?: (line: string) => void,
 ): number {
   const [overlap, setOverlapState] = useState(0);
   const overlapRef = useRef(0);
@@ -53,8 +51,6 @@ export function useKeyboardLift(
     overlapRef.current = value;
     setOverlapState(value);
   };
-  const debugRef = useRef(onDebug);
-  debugRef.current = onDebug;
   const insets = useContext(insetsContext);
   const navBarRef = useRef(0);
   navBarRef.current = Platform.OS === 'android' ? (insets?.bottom ?? 0) : 0;
@@ -90,7 +86,6 @@ export function useKeyboardLift(
         const row = keepVisible?.current;
         if (!row) {
           setOverlap(wrapLift);
-          debugRef.current?.(`lift=${Math.round(wrapLift)} wrapBottom=${Math.round(wrapBottom)} kbTop=${Math.round(kbTop)}`);
           return;
         }
         row.measureInWindow((_rx: number, ry: number, _rw: number, rh: number) => {
@@ -100,9 +95,6 @@ export function useKeyboardLift(
           const rowLift = keepVisibleLift(overlapRef.current, ry + rh, kbTop, 12);
           const next = Math.max(wrapLift, rowLift);
           setOverlap(next);
-          debugRef.current?.(
-            `lift=${Math.round(next)} (wrap ${Math.round(wrapLift)}, row ${Math.round(rowLift)}) rowBottom=${Math.round(ry + rh)} kbTop=${Math.round(kbTop)} scr=${Math.round(screenH)}`,
-          );
         });
       };
       if (!node) {
@@ -118,7 +110,6 @@ export function useKeyboardLift(
     const show = Keyboard.addListener(showEvt, (e) => {
       keyboardHeight = Math.max(0, e.endCoordinates.height);
       eventScreenY = e.endCoordinates.screenY ?? 0;
-      debugRef.current?.(`KB show h=${Math.round(keyboardHeight)} y=${Math.round(eventScreenY)} nav=${Math.round(navBarRef.current)}`);
       clearTimers();
       measure();
       timers = KEYBOARD_REMEASURE_MS.map((ms) => setTimeout(measure, ms));
@@ -127,7 +118,6 @@ export function useKeyboardLift(
       keyboardHeight = null;
       clearTimers();
       setOverlap(0);
-      debugRef.current?.('KB hide');
     });
     return () => {
       clearTimers();

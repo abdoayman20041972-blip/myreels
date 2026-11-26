@@ -1,8 +1,6 @@
 import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AppState,
-  Dimensions,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -26,11 +24,6 @@ const MAX_COMMENT_LENGTH = 2000;
 /** v7.0.11 — a blur within this window of the focus, with no user action, is
  *  not the user closing the keyboard: it is the field being knocked out. */
 const KNOCKOUT_MS = 900;
-/** v7.0.11 — the line of timestamped events shown inside the sheet for
- *  keyboard debugging (focus / keyboard show / blur / hide / app state /
- *  window size). Off in release builds; flip to true only while chasing a
- *  keyboard bug on a real phone. */
-const KEYBOARD_DEBUG = true;
 /** v6.8.2 — the counter appears only NEAR the cap, not for every keystroke. */
 const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
 
@@ -103,32 +96,6 @@ export function CommentsSheet({
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
-  const t0Ref = useRef(0);
-  const [debugLog, setDebugLog] = useState<string[]>([]);
-  const note = useCallback((text: string) => {
-    if (!KEYBOARD_DEBUG) {
-      return;
-    }
-    const ms = Date.now() - t0Ref.current;
-    setDebugLog((prev) => [...prev.slice(-7), `${ms}ms ${text}`]);
-  }, []);
-  useEffect(() => {
-    if (!visible) {
-      return;
-    }
-    t0Ref.current = Date.now();
-    const app = AppState.addEventListener('change', (st) => note(`app ${st}`));
-    const dim = Dimensions.addEventListener(
-      'change',
-      ({ window }: { window: { width: number; height: number } }) =>
-        note(`win ${Math.round(window.width)}x${Math.round(window.height)}`),
-    );
-    note(`open win ${Math.round(Dimensions.get('window').height)}`);
-    return () => {
-      app.remove();
-      dim.remove();
-    };
-  }, [visible, note]);
   const canSend =
     draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
@@ -239,14 +206,10 @@ export function CommentsSheet({
       keyboardLift
       inline
       keepVisibleRef={inputRowRef}
-      onKeyboardDebug={note}
     >
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
-        {KEYBOARD_DEBUG && debugLog.length > 0 ? (
-          <Text style={styles.debug}>{debugLog.join('\n')}</Text>
-        ) : null}
         <ScrollView ref={listRef} style={styles.list} keyboardShouldPersistTaps="handled">
           {comments.length === 0 ? (
             <Text style={styles.empty}>{strings.commentHint}</Text>
@@ -294,18 +257,15 @@ export function CommentsSheet({
             onFocus={() => {
               focusAtRef.current = Date.now();
               refocusedRef.current = false;
-              note('input focus');
             }}
             onBlur={() => {
               const age = Date.now() - focusAtRef.current;
-              note(`input blur +${age}ms`);
               // v7.0.11 — knocked out right after focusing (the reported
               // «الكيبورد يظهر ثم يختفي»): take the focus back, once.
               if (visibleRef.current && age < KNOCKOUT_MS && !refocusedRef.current) {
                 refocusedRef.current = true;
                 setTimeout(() => {
                   if (visibleRef.current) {
-                    note('refocus');
                     inputRef.current?.focus();
                   }
                 }, 60);
@@ -382,13 +342,6 @@ const styles = StyleSheet.create({
     maxHeight: 240,
     paddingHorizontal: spacing.lg,
     flexGrow: 0,
-  },
-  debug: {
-    color: colors.textSecondary,
-    fontSize: 10,
-    textAlign: 'left',
-    writingDirection: 'ltr',
-    paddingHorizontal: spacing.lg,
   },
   empty: {
     color: colors.textSecondary,
