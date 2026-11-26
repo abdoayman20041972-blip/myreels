@@ -31,7 +31,6 @@ jest.mock('@/services/mediaVault', () => ({
     denied: false,
     originalsKept: 0,
   })),
-  shareVaultEntry: jest.fn(async () => true),
   listVaultEntries: jest.fn(() => []),
 }));
 

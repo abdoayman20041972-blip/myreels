@@ -23,7 +23,6 @@ import {
   writeEncryptedThumb,
 } from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
-import { withSystemDialogGuard } from '../state/uiStore';
 import { deleteFromGalleryWithSurvivors, exportPrivateToGallery } from './privateStore';
 
 /**
@@ -450,7 +449,7 @@ export async function importPhotosToVault(
  *  H-10 note (تقرير المرحلة 6): the IMMEDIATE delete is safe HERE only
  *  because createAssetAsync fully copies the file into MediaStore before
  *  it resolves — unlike the share sheet, whose receiver may still be
- *  reading when shareAsync resolves (see shareVaultEntry). */
+ *  reading when shareAsync resolves. */
 export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
   let tempUri: string | null = null;
   try {
@@ -506,26 +505,4 @@ export async function fetchGalleryPhotos(
     endCursor: page.endCursor ?? null,
     hasNext: page.hasNextPage,
   };
-}
-
-/** Shares/opens a vault file with the system sheet (expo-sharing). v4.2 —
- *  encrypted entries are decrypted to an app-cache temp file (the system
- *  sheet needs a real file).
- *  H-10 (تقرير المرحلة 6) — the temp is intentionally NOT deleted the
- *  moment shareAsync resolves: on Android the receiving app can still be
- *  reading it through the FileProvider, and yanking the file at that point
- *  was a suspected cause of broken shares (device verification pending).
- *  The file lives in the dedicated myreels-vault-tmp cache dir now — the
- *  age-gated sweep (5 min, on backgrounding) and the boot wipe guarantee
- *  it never outlives the session on disk. */
-export async function shareVaultEntry(uri: string): Promise<boolean> {
-  try {
-    const tempUri = await decryptToTempFile(uri);
-    await withSystemDialogGuard(() =>
-      import('expo-sharing').then((m) => m.shareAsync(tempUri)),
-    );
-    return true;
-  } catch {
-    return false;
-  }
 }

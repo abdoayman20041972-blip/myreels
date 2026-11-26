@@ -1,6 +1,7 @@
 // Fails the install (and therefore the EAS build) if the expo-media-library
 // native patch was not applied. Without it, Android < 13 throws
 // "Missing MEDIA_LIBRARY permissions" and the library stays empty.
+/* global __dirname */
 const fs = require('fs');
 const path = require('path');
 const file = path.join(
