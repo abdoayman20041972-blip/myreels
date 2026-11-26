@@ -12,7 +12,7 @@ import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import { appendErrorLog } from '@/ui/errorLog';
 import { AppDialogHost } from '@/ui/AppDialogHost';
 import { ToastHost } from '@/ui/Toast';
-import { colors } from '@/ui/theme';
+import { colors, isDark } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
@@ -413,7 +413,7 @@ export default function RootLayout() {
           style={{ flex: 1, backgroundColor: colors.background }}
         >
           <ErrorBoundary>
-            <StatusBar style="dark" />
+            <StatusBar style={isDark ? 'light' : 'dark'} />
             {renderContent()}
           </ErrorBoundary>
           <AppLockGate />

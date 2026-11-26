@@ -313,6 +313,12 @@ export const strings = {
   iconPreviewRow: 'معاينة',
 
   // v6.5 — appearance sub-section titles (settings restructure)
+  themeSection: 'السمة',
+  themeLight: 'فاتح',
+  themeDark: 'داكن',
+  themeSystem: 'حسب النظام',
+  themeRestartNote: 'تُطبَّق السمة الجديدة بعد إغلاق التطبيق وفتحه من جديد.',
+  themeCloseNow: 'إغلاق التطبيق الآن',
   appearanceColorsSection: 'الألوان',
   appearanceIconsSection: 'الأيقونات',
   appearanceFeedSection: 'عناصر الواجهة',

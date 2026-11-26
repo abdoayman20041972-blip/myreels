@@ -1,19 +1,16 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSettingsStore } from '@/state/settingsStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import { ColorSwatches } from '@/features/settings/ColorSwatches';
-import {
-  type IconChipStyleId,
-  type IconSizeScaleId,
-  type IconStyleId,
-} from '@/domain/iconStyle';
+import { type IconChipStyleId, type IconSizeScaleId, type IconStyleId } from '@/domain/iconStyle';
 import { Icon } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
-import { colors, fonts, fontSizes, spacing, tints } from '@/ui/theme';
+import { colors, fonts, fontSizes, saveThemeMode, spacing, themeMode, tints } from '@/ui/theme';
+import type { ThemeMode } from '@/domain/themeMode';
 
 /**
  * v3.0 — settings sub-page body: المظهر والتخصيص.
@@ -54,7 +51,14 @@ const ICON_CHIP_OPTIONS: readonly SegmentOption<IconChipStyleId>[] = [
 /** The sample glyphs each icon-shape option preview row shows. */
 const ICON_PREVIEW_NAMES = ['play-circle', 'heart', 'search', 'lock-closed'] as const;
 
+const THEME_OPTIONS: readonly SegmentOption<ThemeMode>[] = [
+  { value: 'light', label: strings.themeLight },
+  { value: 'dark', label: strings.themeDark },
+  { value: 'system', label: strings.themeSystem },
+];
+
 export function AppearanceGroup(): React.JSX.Element {
+  const [theme, setTheme] = useState<ThemeMode>(themeMode);
   const accentColor = useSettingsStore((s) => s.accentColor);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
@@ -73,10 +77,49 @@ export function AppearanceGroup(): React.JSX.Element {
 
   return (
     <SettingsSection title={strings.settingsAppearance}>
+      {/* ── السمة: فاتح / داكن / حسب النظام ───────────────────────────── */}
+      <SubHeader label={strings.themeSection} />
+      <SegmentedControl
+        options={THEME_OPTIONS}
+        selected={theme}
+        onSelect={(mode) => {
+          setTheme(mode as ThemeMode);
+          saveThemeMode(mode as ThemeMode);
+        }}
+      />
+      {theme !== themeMode ? (
+        <View style={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}>
+          <Text
+            style={{
+              color: colors.textSecondary,
+              fontFamily: fonts.regular,
+              fontSize: fontSizes.sm,
+            }}
+          >
+            {strings.themeRestartNote}
+          </Text>
+          <Pressable
+            onPress={() => BackHandler.exitApp()}
+            accessibilityRole="button"
+            style={{ alignSelf: 'flex-start', paddingVertical: spacing.sm }}
+          >
+            <Text style={{ color: colors.text, fontFamily: fonts.bold, fontSize: fontSizes.md }}>
+              {strings.themeCloseNow}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* ── الألوان ─────────────────────────────────────────────────────── */}
       <SubHeader label={strings.appearanceColorsSection} />
-      <SettingRow icon="color-palette"
-        tint={tints.pink} label={strings.accentColor} variant="info" matchHintHeight last />
+      <SettingRow
+        icon="color-palette"
+        tint={tints.pink}
+        label={strings.accentColor}
+        variant="info"
+        matchHintHeight
+        last
+      />
       <ColorSwatches selected={accentColor} onSelect={(hex) => void setAccentColor(hex)} />
 
       {/* ── الأيقونات ───────────────────────────────────────────────────── */}
@@ -159,8 +202,14 @@ export function AppearanceGroup(): React.JSX.Element {
       {/* v6.7 — matchHintHeight: keeps the same even rhythm across the
           section. v6.8.1 — every row is hint-free now, so the prop is a
           uniform no-op that guards future hinted siblings. */}
-      <SettingRow icon="reorder-four"
-        tint={tints.amber} label={strings.progressThickness} variant="info" matchHintHeight last />
+      <SettingRow
+        icon="reorder-four"
+        tint={tints.amber}
+        label={strings.progressThickness}
+        variant="info"
+        matchHintHeight
+        last
+      />
       <SegmentedControl
         options={THICKNESS_OPTIONS}
         selected={progressThickness}

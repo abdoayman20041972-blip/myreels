@@ -7,9 +7,18 @@
  * overlay tints that sit on top of VIDEO live in `overlay` / `playerColors`
  * below because the player stays dark by design).
  */
+import { Appearance } from 'react-native';
+import { File, FileMode, Paths } from 'expo-file-system';
+import {
+  parseThemeMode,
+  resolveScheme,
+  type ThemeMode,
+  type ThemeScheme,
+} from '../domain/themeMode';
+
 const INK = '#0B1B3A';
 
-export const colors = {
+const lightColors = {
   background: '#F3F5F8',
   surface: '#FFFFFF',
   elevated: '#EEF1F6',
@@ -39,6 +48,83 @@ export const colors = {
   sheetBackdrop: 'rgba(11,27,58,0.40)',
   disabled: '#C5CCDA',
 } as const;
+
+type Palette = { [K in keyof typeof lightColors]: string };
+
+/** Dark page palette: the same roles, flipped. The "ink" role (text, primary
+ *  buttons) becomes a soft white and `onInk` the dark ink on top of it. */
+const darkColors: Palette = {
+  background: '#0B0E15',
+  surface: '#151A24',
+  elevated: '#1C2230',
+  raised: '#262D3E',
+  border: 'rgba(238,241,248,0.10)',
+  borderStrong: 'rgba(238,241,248,0.20)',
+  text: '#EEF1F8',
+  textSecondary: '#A9B2C7',
+  textTertiary: '#98A2B8',
+  accent: '#CDF56A',
+  onAccent: INK,
+  onInk: INK,
+  encryptedBg: '#12362A',
+  encrypted: '#34D399',
+  success: '#34D399',
+  danger: '#FF6B7F',
+  wash: 'rgba(238,241,248,0.05)',
+  washPressed: 'rgba(238,241,248,0.12)',
+  scrim: 'rgba(0,0,0,0.60)',
+  sheetBackdrop: 'rgba(0,0,0,0.60)',
+  disabled: '#4A5368',
+};
+
+const THEME_FILE = 'theme-mode.txt';
+
+/** Reads the saved choice SYNCHRONOUSLY: every screen builds its styles at
+ *  import time, so the palette must be known before any screen loads. */
+function readStoredThemeMode(): ThemeMode {
+  try {
+    const file = new File(Paths.document, THEME_FILE);
+    if (!file.exists) {
+      return 'light';
+    }
+    const handle = file.open(FileMode.ReadOnly);
+    try {
+      const bytes = handle.readBytesSync(16);
+      return parseThemeMode(String.fromCharCode(...bytes));
+    } finally {
+      handle.close();
+    }
+  } catch {
+    return 'light';
+  }
+}
+
+/** The saved choice. */
+export const themeMode: ThemeMode = readStoredThemeMode();
+
+let systemScheme: string | null = null;
+try {
+  systemScheme = Appearance.getColorScheme() ?? null;
+} catch {
+  systemScheme = null;
+}
+
+/** The scheme actually in use for this app run. */
+export const activeScheme: ThemeScheme = resolveScheme(themeMode, systemScheme);
+export const isDark = activeScheme === 'dark';
+
+/** Saves the choice; it takes effect the next time the app starts (screens
+ *  build their styles once at launch). */
+export function saveThemeMode(mode: ThemeMode): void {
+  try {
+    const file = new File(Paths.document, THEME_FILE);
+    file.write(mode);
+  } catch {
+    // best effort
+  }
+}
+
+export const colors: Palette = isDark ? darkColors : lightColors;
 
 /** The dark palette of the PLAYER (the video needs a dark stage). Feed
  * overlays read these instead of `colors`. */
@@ -79,11 +165,14 @@ export const overlay = {
 
 /** Brand: a flat ink. (The old violet/pink/amber gradient is gone; the
  * constant stays so the few gradient call sites keep one source.) */
-export const brandGradient = [INK, '#15305E'] as const;
+export const brandGradient = (isDark ? ['#EEF1F8', '#C9D3EA'] : [INK, '#15305E']) as readonly [
+  string,
+  string,
+];
 
 /** The color every ACTIVE/SELECTED control wears when it is not the
  * signature color: switch tracks, confirm keys, primary CTAs. */
-export const brandViolet = INK;
+export const brandViolet: string = isDark ? '#EEF1F8' : INK;
 
 /** Quiet per-section tints for icon chips. Deep enough to read on white. */
 export const tints = {
