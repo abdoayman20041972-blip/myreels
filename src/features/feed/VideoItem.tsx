@@ -9,7 +9,12 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useVideoPlayer, VideoView, isPictureInPictureSupported, type VideoPlayer } from 'expo-video';
+import {
+  useVideoPlayer,
+  VideoView,
+  isPictureInPictureSupported,
+  type VideoPlayer,
+} from 'expo-video';
 import { mayPlayAudio, isPipLive } from '@/domain/audioGate';
 import { trackPlayer } from '@/services/playerRegistry';
 import { takePendingSeek } from '@/services/seekBridge';
@@ -28,7 +33,12 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NAV_AUTO_HIDE_MS, nextSpeed, playerBottomLift, railBottomAlignedToChip } from '@/domain/playerChrome';
+import {
+  NAV_AUTO_HIDE_MS,
+  nextSpeed,
+  playerBottomLift,
+  railBottomAlignedToChip,
+} from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
@@ -156,32 +166,29 @@ export const VideoItem = memo(function VideoItem({
   const heartOpacity = useRef(new Animated.Value(0)).current;
 
   const playable = usePlayableUri(video ?? null, isActive, locked);
-  const player = useVideoPlayer(
-    video && playable.uri ? { uri: playable.uri } : null,
-    (p) => {
-      // v6.0 — loop only when auto-scroll is OFF: with it ON the player
-      // parks at the end and the timeUpdate listener advances the feed.
-      p.loop = !useSettingsStore.getState().autoScrollEnabled;
-      p.muted = useSettingsStore.getState().muted;
-      p.preservesPitch = true;
-      p.timeUpdateEventInterval = 0.5;
-      // v6.10 — audio focus: claim EXCLUSIVE focus (doNotMix). expo-video's
-      // native AudioFocusManager then pauses every unmuted player on
-      // AUDIOFOCUS_LOSS / _LOSS_TRANSIENT (incoming call, another app
-      // starting audio) and pauses instead of ducking on a CAN_DUCK loss —
-      // our audio never mixes over, or under, anyone else's. Background
-      // playback and the now-playing notification are explicitly OFF so a
-      // future expo-video default change can't resurrect them.
-      p.audioMixingMode = 'doNotMix';
-      p.staysActiveInBackground = false;
-      p.showNowPlayingNotification = false;
-      // v4.1 — ADAPTIVE buffering (was one-size-fits-all v3.2 values): the
-      // policy comes from the row's known duration_ms, so a long movie gets a
-      // 90s forward cushion + 3s resume gate while reels keep the snappy 30s /
-      // 1.5s profile. Re-asserted in the activation effect below.
-      p.bufferOptions = bufferPolicyForDuration(video ? video.duration_ms : 0);
-    },
-  );
+  const player = useVideoPlayer(video && playable.uri ? { uri: playable.uri } : null, (p) => {
+    // v6.0 — loop only when auto-scroll is OFF: with it ON the player
+    // parks at the end and the timeUpdate listener advances the feed.
+    p.loop = !useSettingsStore.getState().autoScrollEnabled;
+    p.muted = useSettingsStore.getState().muted;
+    p.preservesPitch = true;
+    p.timeUpdateEventInterval = 0.5;
+    // v6.10 — audio focus: claim EXCLUSIVE focus (doNotMix). expo-video's
+    // native AudioFocusManager then pauses every unmuted player on
+    // AUDIOFOCUS_LOSS / _LOSS_TRANSIENT (incoming call, another app
+    // starting audio) and pauses instead of ducking on a CAN_DUCK loss —
+    // our audio never mixes over, or under, anyone else's. Background
+    // playback and the now-playing notification are explicitly OFF so a
+    // future expo-video default change can't resurrect them.
+    p.audioMixingMode = 'doNotMix';
+    p.staysActiveInBackground = false;
+    p.showNowPlayingNotification = false;
+    // v4.1 — ADAPTIVE buffering (was one-size-fits-all v3.2 values): the
+    // policy comes from the row's known duration_ms, so a long movie gets a
+    // 90s forward cushion + 3s resume gate while reels keep the snappy 30s /
+    // 1.5s profile. Re-asserted in the activation effect below.
+    p.bufferOptions = bufferPolicyForDuration(video ? video.duration_ms : 0);
+  });
 
   // v6.0 — auto-scroll latch: fires the skip ONCE per video end; a seek back
   // (or a new activation) re-arms it so a replay can advance again.
@@ -432,7 +439,10 @@ export const VideoItem = memo(function VideoItem({
   // useVideoPlayer replaces the source; the loop/pitch/mute/rate props are
   // re-asserted afterwards so playback continues seamlessly with sound.
   const effectiveRate = useMemo(
-    () => (video ? effectivePlaybackRate(video.playback_rate, video.playback_rate_custom, defaultSpeed) : 1),
+    () =>
+      video
+        ? effectivePlaybackRate(video.playback_rate, video.playback_rate_custom, defaultSpeed)
+        : 1,
     [video, defaultSpeed],
   );
   useEffect(() => {
@@ -615,7 +625,12 @@ export const VideoItem = memo(function VideoItem({
     if (width <= 0 || height <= 0) {
       return 'cover' as const;
     }
-    return decideResizeMode(width, height, window.width, itemHeight > 0 ? itemHeight : window.height);
+    return decideResizeMode(
+      width,
+      height,
+      window.width,
+      itemHeight > 0 ? itemHeight : window.height,
+    );
   }, [video, trackSize, window.width, window.height, itemHeight]);
 
   const isLandscapeVideo = useMemo(() => {
@@ -633,7 +648,8 @@ export const VideoItem = memo(function VideoItem({
   // the old clearance.
   // The floating nav capsule overlays the bottom: everything rises above it.
   const insetsBottom = useSafeAreaInsets().bottom;
-  const navLift = playerBottomLift(insetsBottom) + 14; // v7.2.0: chips, rail and progress row ride 12dp higher together
+  const progressLift = playerBottomLift(insetsBottom) + 2; // time row + progress bar: original position
+  const navLift = progressLift + 12; // folder chip and side rail ride 12dp higher, aligned together
   const actionsBottom = useMemo(() => {
     // v2.3.2 — the info block sits right above the progress bar now, so the
     // rail's baseline tracks the block's own bottom edge (infoBottomInset).
@@ -650,7 +666,17 @@ export const VideoItem = memo(function VideoItem({
       return railBottomAlignedToChip(base, infoBlockH, infoChipH, ACTION_ITEM_HEIGHT);
     }
     return base;
-  }, [cleanMode, hasError, showFolderChip, showFilename, video, sourceLabel, infoChipH, infoBlockH, navLift]);
+  }, [
+    cleanMode,
+    hasError,
+    showFolderChip,
+    showFilename,
+    video,
+    sourceLabel,
+    infoChipH,
+    infoBlockH,
+    navLift,
+  ]);
 
   const handleShare = useCallback(() => {
     if (!video) {
@@ -682,11 +708,19 @@ export const VideoItem = memo(function VideoItem({
       Animated.sequence([
         Animated.parallel([
           motionSpring(heartScale, 1.15, 5),
-          Animated.timing(heartOpacity, { toValue: 1, duration: motionMs(90), useNativeDriver: true }),
+          Animated.timing(heartOpacity, {
+            toValue: 1,
+            duration: motionMs(90),
+            useNativeDriver: true,
+          }),
         ]),
         Animated.timing(heartScale, { toValue: 1, duration: motionMs(90), useNativeDriver: true }),
         Animated.delay(340),
-        Animated.timing(heartOpacity, { toValue: 0, duration: motionMs(240), useNativeDriver: true }),
+        Animated.timing(heartOpacity, {
+          toValue: 0,
+          duration: motionMs(240),
+          useNativeDriver: true,
+        }),
       ]).start();
     },
     [heartX, heartY, heartScale, heartOpacity],
@@ -851,13 +885,18 @@ export const VideoItem = memo(function VideoItem({
                 onShare={handleShare}
                 onCleanMode={() => useUiStore.getState().toggleCleanMode()}
                 speed={effectiveRate}
-                onSpeed={() => void useLibraryStore.getState().setPlaybackRate(videoId, nextSpeed(effectiveRate))}
+                onSpeed={() =>
+                  void useLibraryStore.getState().setPlaybackRate(videoId, nextSpeed(effectiveRate))
+                }
                 onMore={() => useUiStore.getState().openSheet('more', videoId)}
                 onFullscreen={
                   isLandscapeVideo ? () => void viewRef.current?.enterFullscreen() : null
                 }
               />
-              <View style={[styles.progressWrap, { bottom: navLift }]} pointerEvents="box-none">
+              <View
+                style={[styles.progressWrap, { bottom: progressLift }]}
+                pointerEvents="box-none"
+              >
                 <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
               </View>
             </>
