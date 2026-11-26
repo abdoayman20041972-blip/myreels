@@ -25,6 +25,14 @@ on:
 permissions:
   contents: write
 
+# v7.3.x — one build at a time. Every code push to main queues a 30-60 min
+# local build and all runs upload to the SAME release tag with --clobber;
+# overlapping runs raced each other and burned runner hours. A newer push
+# cancels the older in-flight build (the newest commit always wins).
+concurrency:
+  group: eas-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
