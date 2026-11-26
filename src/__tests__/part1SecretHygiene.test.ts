@@ -4,9 +4,10 @@
  *
  * Runs the REAL settingsStore actions (PIN / password / hidden-password set,
  * wrong verifies, failure registration) against a capturing fake settings
- * repo, with expo-crypto's digest mocked to an OPAQUE value (the global
- * jest.setup.js mock returns `sha(<input>)`, which would embed the secret in
- * the "hash" and make the plaintext assertions meaningless).
+ * repo, with expo-crypto's digest mocked to an OPAQUE value locally (the
+ * global jest.setup.js mock now runs a REAL SHA-256 via node:crypto; a local
+ * FNV digest is kept here anyway so the "hash" can never embed the secret
+ * even accidentally, keeping the plaintext assertions meaningful).
  */
 
 // Opaque, deterministic digest: FNV-1a of the input, hex-encoded. Same input

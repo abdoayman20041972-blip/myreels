@@ -1,20 +1,22 @@
 /**
  * v6.5 — the app-lock PIN's OWN hash scheme (services/appPin).
  *
- * The jest.setup mock makes expo-crypto deterministic:
- *   digestStringAsync(SHA256, s) === `sha(${s})`
- * so the pin1$ rows are fully predictable here — the tests pin the FORMAT,
+ * The jest.setup mock runs a REAL SHA-256 via node:crypto, so the pin1$
+ * rows here are byte-identical to what a device stores — the tests pin the FORMAT,
  * the fast path, and the two legacy migration paths (v2$ PBKDF2 and the
  * v2.1 plain hex row) that upgrade to pin1$ after one successful verify.
  */
+import { createHash } from 'crypto';
 import { hashAppPinAsync, isPin1Row, verifyAppPinAsync } from '../services/appPin';
+
+const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 import { hashPasswordV2 } from '../services/hiddenFolder';
 
 describe('pin1$ rows (v6.5)', () => {
   it('hashes a 4-digit PIN into the pin1$ format', async () => {
     const { salt, hash } = await hashAppPinAsync('1234');
     expect(salt).toMatch(/^[0-9a-f]{32}$/);
-    expect(hash).toBe(`pin1$${salt}$sha(${salt}:1234)`);
+    expect(hash).toBe(`pin1$${salt}$${sha(`${salt}:1234`)}`);
     expect(isPin1Row(hash)).toBe(true);
   });
 
@@ -55,9 +57,8 @@ describe('legacy v2$ rows upgrade to pin1$ (v6.5)', () => {
 
 describe('legacy plain-SHA rows upgrade to pin1$ (v6.5)', () => {
   it('a correct legacy verify upgrades; a wrong one fails', async () => {
-    // The v2.1 format was a single salted SHA-256 hex — the jest mock makes
-    // it `sha(<salt>:<pin>)`.
-    const legacyHash = `sha(cafecafe:2468)`;
+    // The v2.1 format was a single salted SHA-256 hex.
+    const legacyHash = sha('cafecafe:2468');
     const ok = await verifyAppPinAsync('2468', 'cafecafe', legacyHash);
     expect(ok.ok).toBe(true);
     expect(isPin1Row(ok.upgrade!.hash)).toBe(true);
@@ -93,13 +94,13 @@ describe('pin2$ Keystore-pepper rows', () => {
     expect(isPin2Row(hash)).toBe(true);
     const pepper = [...store.values()][0];
     expect(pepper).toMatch(/^[0-9a-f]{64}$/);
-    expect(hash).toBe(`pin2$${salt}$sha(${pepper}:${salt}:1234)`);
+    expect(hash).toBe(`pin2$${salt}$${sha(`${pepper}:${salt}:1234`)}`);
     expect(await verifyAppPinAsync('1234', salt, hash)).toEqual({ ok: true });
     expect(await verifyAppPinAsync('1235', salt, hash)).toEqual({ ok: false });
   });
 
   it('a pin1$ row verifies and migrates to pin2$', async () => {
-    const row = 'pin1$aa$sha(aa:4321)';
+    const row = `pin1$aa$${sha('aa:4321')}`;
     const r = await verifyAppPinAsync('4321', 'aa', row);
     expect(r.ok).toBe(true);
     expect(isPin2Row(r.upgrade!.hash)).toBe(true);

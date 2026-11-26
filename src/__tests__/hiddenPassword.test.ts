@@ -1,10 +1,11 @@
 /**
  * v4.2 — hidden-folder password service (PBKDF2 upgrade).
- * expo-crypto is mocked globally (jest.setup.js) with a deterministic fake,
+ * expo-crypto is mocked globally (jest.setup.js) with a REAL SHA-256 (node:crypto),
  * so the LEGACY path tests exercise OUR service logic; the v2 path runs the
  * real @noble/hashes pbkdf2 (pure JS) with small iteration counts for speed,
  * plus one full-strength hash to validate the production format.
  */
+import { createHash } from 'crypto';
 import {
   hashPassword,
   hashPasswordAsync,
@@ -16,6 +17,8 @@ import {
   verifyPassword,
   verifyPasswordAsync,
 } from '../services/hiddenFolder';
+
+const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 describe('hiddenFolder password service', () => {
   beforeEach(() => {
@@ -59,9 +62,9 @@ describe('hiddenFolder password service', () => {
 
   it('LEGACY single-SHA256 rows still verify and offer a v2 upgrade', async () => {
     const salt = await newSalt();
-    // What v2.1 stored: plain SHA-256(salt:pw) hex (mocked digest here).
+    // What v2.1 stored: plain SHA-256(salt:pw) hex (real digest via node:crypto mock).
     const legacyHash = await hashPasswordLegacy('1234', salt);
-    expect(legacyHash).toBe(`sha(${salt}:1234)`);
+    expect(legacyHash).toBe(sha(`${salt}:1234`));
 
     const ok = await verifyPassword('1234', salt, legacyHash);
     expect(ok.ok).toBe(true);

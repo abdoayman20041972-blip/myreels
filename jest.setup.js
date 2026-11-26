@@ -27,7 +27,15 @@ function mockRngBytes(n) {
 jest.mock('expo-crypto', () => ({
   getRandomBytes: jest.fn((n) => mockRngBytes(n)),
   getRandomBytesAsync: jest.fn(async (n) => mockRngBytes(n)),
-  digestStringAsync: jest.fn(async (_alg, data) => `sha(${data})`),
+  // Phase-3 fix: the digest mock used to return the literal string
+  // `sha(<input>)`, so PIN/password tests validated the app's hashing against
+  // a fake digest (a real device-side hash bug would ship green). It now runs
+  // a REAL SHA-256 via node:crypto — still hermetic and deterministic, but the
+  // pin1$/pin2$/legacy rows in tests are byte-identical to what a device
+  // stores.
+  digestStringAsync: jest.fn(async (_alg, data) =>
+    require('crypto').createHash('sha256').update(data, 'utf8').digest('hex'),
+  ),
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
 }));
 
@@ -54,14 +62,14 @@ jest.mock('expo-brightness', () => ({
  * vault PhotoPager can render in component tests (they are identity/pass-
  * through; nothing asserts on animation values). */
 jest.mock('react-native-reanimated', () => ({
-  runOnJS: (fn: unknown) => fn,
-  useSharedValue: (init: unknown) => ({ value: init }),
-  withSpring: (toValue: unknown) => toValue,
-  withTiming: (toValue: unknown) => toValue,
-  useAnimatedStyle: (fn: () => unknown) => fn(),
+  runOnJS: (fn) => fn,
+  useSharedValue: (init) => ({ value: init }),
+  withSpring: (toValue) => toValue,
+  withTiming: (toValue) => toValue,
+  useAnimatedStyle: (fn) => fn(),
   // RNGH's v3 detector reads Reanimated.default.createAnimatedComponent at
   // module scope; an identity wrapper keeps the native detector usable.
-  default: { createAnimatedComponent: (component: unknown) => component },
+  default: { createAnimatedComponent: (component) => component },
 }));
 
 /* v4.2 — super-security native modules: hermetic stubs (the real crypto
@@ -79,6 +87,6 @@ jest.mock('expo-screen-capture', () => ({
 }));
 
 jest.mock('expo-image-manipulator', () => ({
-  manipulateAsync: jest.fn(async (uri: string) => ({ uri, width: 480, height: 640 })),
+  manipulateAsync: jest.fn(async (uri) => ({ uri, width: 480, height: 640 })),
   SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
 }));
