@@ -630,7 +630,7 @@ export const VideoItem = memo(function VideoItem({
   // the old clearance.
   // The floating nav capsule overlays the bottom: everything rises above it.
   const insetsBottom = useSafeAreaInsets().bottom;
-  const navLift = playerBottomLift(insetsBottom) - 14;
+  const navLift = playerBottomLift(insetsBottom) + 2; // v7.2.0: +16dp higher than before (was - 14)
   const actionsBottom = useMemo(() => {
     // v2.3.2 — the info block sits right above the progress bar now, so the
     // rail's baseline tracks the block's own bottom edge (infoBottomInset).

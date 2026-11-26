@@ -2,7 +2,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { displayVideoName } from '@/domain/displayName';
-import { playerColors as colors, fonts, fontSizes, radius, spacing, feedLayout, tints } from '@/ui/theme';
+import {
+  playerColors as colors,
+  fonts,
+  fontSizes,
+  radius,
+  spacing,
+  feedLayout,
+  tints,
+} from '@/ui/theme';
 
 /**
  * v2.1 — bottom info block: folder chip ABOVE the video name, at the
@@ -86,21 +94,20 @@ export function VideoInfo({
             </View>
           ) : null}
           {appOnly ? (
-            <View style={styles.appOnlyChip}>
-              <Icon name="shield-checkmark" size={13} color={colors.text} />
-              <Text numberOfLines={1} style={styles.appOnlyText}>
-                {/* Deep-audit P2-5 — the caption lives in strings.ar.ts with
-                    the rest of the copy (it drifted out of sync by design). */}
-                {strings.makeAppOnly}
-              </Text>
+            // Icon-only: a shield. (The words live in strings.makeAppOnly for
+            // the menu and for screen readers.)
+            <View style={styles.iconChip} accessible accessibilityLabel={strings.makeAppOnly}>
+              <Icon name="shield-checkmark" size={15} color={colors.text} />
             </View>
           ) : null}
           {encrypted ? (
-            <View style={[styles.appOnlyChip, { backgroundColor: tints.green }]}>
-              <Icon name="lock-closed" size={13} color={colors.text} />
-              <Text numberOfLines={1} style={styles.appOnlyText}>
-                {strings.encryptedBadge}
-              </Text>
+            // Icon-only: a lock on the green encryption color.
+            <View
+              style={[styles.iconChip, { backgroundColor: tints.green }]}
+              accessible
+              accessibilityLabel={strings.encryptedBadge}
+            >
+              <Icon name="lock-closed" size={15} color={colors.text} />
             </View>
           ) : null}
         </View>
@@ -156,6 +163,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
+  },
+  iconChip: {
+    // Same height as the folder chip (15 glyph + 2x4 padding vs 12px text
+    // line), so the row stays aligned.
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
   },
   appOnlyText: {
     color: colors.text,
