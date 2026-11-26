@@ -116,6 +116,7 @@ export const VideoItem = memo(function VideoItem({
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
   const cleanMode = useUiStore((s) => s.cleanMode);
+  const navHidden = useUiStore((s) => s.navHidden);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
@@ -894,10 +895,17 @@ export const VideoItem = memo(function VideoItem({
                 }
               />
               <View
-                style={[styles.progressWrap, { bottom: progressLift }]}
+                style={[
+                  styles.progressWrap,
+                  navHidden ? styles.progressWrapFlush : { bottom: progressLift },
+                ]}
                 pointerEvents="box-none"
               >
-                <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
+                <ProgressBar
+                  player={player}
+                  fallbackDurationMs={video.duration_ms}
+                  flush={navHidden}
+                />
               </View>
             </>
           ) : null}
@@ -954,6 +962,12 @@ const styles = StyleSheet.create({
     height: HEART_ICON_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // Nav capsule hidden: the bar spans the full width, glued to the very bottom edge.
+  progressWrapFlush: {
+    bottom: 0,
+    paddingHorizontal: 0,
+    paddingBottom: 0,
   },
   progressWrap: {
     position: 'absolute',

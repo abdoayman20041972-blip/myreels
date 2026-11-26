@@ -36,9 +36,15 @@ const SCRUB_CARD_W = 64;
 type ProgressBarProps = {
   player: VideoPlayer | null;
   fallbackDurationMs: number;
+  /** Edge to edge, square track (used when the bar sits flush at the screen bottom). */
+  flush?: boolean;
 };
 
-export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): React.JSX.Element {
+export function ProgressBar({
+  player,
+  fallbackDurationMs,
+  flush = false,
+}: ProgressBarProps): React.JSX.Element {
   const [progress, setProgress] = useState(0);
   const [touching, setTouching] = useState(false);
   const [dragFraction, setDragFraction] = useState(0);
@@ -109,7 +115,10 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
             styles.scrubCard,
             {
               left: Math.min(
-                Math.max((PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth - SCRUB_CARD_W / 2, 0),
+                Math.max(
+                  (PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth - SCRUB_CARD_W / 2,
+                  0,
+                ),
                 barWidth - SCRUB_CARD_W,
               ),
             },
@@ -127,7 +136,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
             setBarWidth(e.nativeEvent.layout.width);
           }}
         >
-          <Animated.View style={[styles.track, { height }]}>
+          <Animated.View style={[styles.track, { height }, flush && styles.trackFlush]}>
             <View
               style={[
                 styles.fill,
@@ -175,6 +184,9 @@ const styles = StyleSheet.create({
     backgroundColor: overlay.ringSoft,
     borderRadius: 999,
     overflow: 'hidden',
+  },
+  trackFlush: {
+    borderRadius: 0,
   },
   fill: {
     height: '100%',
