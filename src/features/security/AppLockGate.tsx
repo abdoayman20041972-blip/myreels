@@ -31,7 +31,7 @@ import { clearDecryptedUriCache } from '@/services/vaultCrypto';
 import { Icon } from '@/ui/Icon';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { useKeyboardHeight } from '@/ui/useKeyboardHeight';
 import {
   absoluteFill,
@@ -240,10 +240,7 @@ export function AppLockGate(): React.JSX.Element | null {
       );
     case 'biometric':
       return (
-        <AppLockBiometricScreen
-          biometricAvailable={biometricAvailable}
-          onBiometric={runPrompt}
-        />
+        <AppLockBiometricScreen biometricAvailable={biometricAvailable} onBiometric={runPrompt} />
       );
     default:
       // No valid method (corrupt row / disabled): never render a lock the
@@ -286,7 +283,9 @@ function BiometricButton({ onPress }: { onPress: () => void }): React.JSX.Elemen
       accessibilityLabel={strings.unlockWithFingerprint}
     >
       <Icon name="finger-print" size={22} color={accent} />
-      <Text style={[styles.buttonText, { color: accent }]}>{strings.unlockWithFingerprint}</Text>
+      <Text style={[styles.buttonText, { color: accentInk(accent) }]}>
+        {strings.unlockWithFingerprint}
+      </Text>
     </Pressable>
   );
 }
@@ -415,7 +414,12 @@ function AppLockPinScreen({
     const next = (digits + d).slice(0, 4);
     setDigits(next);
     dotPop.setValue(0.55);
-    Animated.spring(dotPop, { toValue: 1, friction: 4, tension: 200, useNativeDriver: true }).start();
+    Animated.spring(dotPop, {
+      toValue: 1,
+      friction: 4,
+      tension: 200,
+      useNativeDriver: true,
+    }).start();
     if (next.length === 4) {
       setTimeout(() => void submit(next), 90);
     }
@@ -440,7 +444,9 @@ function AppLockPinScreen({
   return (
     <View style={styles.overlay}>
       <LockHeader message={strings.appPinEnter} />
-      <Animated.View style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}>
+      <Animated.View
+        style={[styles.dotsRow, { transform: [{ translateX: shake }, { scale: dotPop }] }]}
+      >
         {[0, 1, 2, 3].map((i) => {
           const fill = dotFill(i);
           return (
@@ -463,7 +469,9 @@ function AppLockPinScreen({
         </Text>
       ) : (
         <Text style={styles.hintText}>
-          {busy ? strings.appPinCheckingSecs.replace('%1', String(busySeconds)) : strings.appPinHint}
+          {busy
+            ? strings.appPinCheckingSecs.replace('%1', String(busySeconds))
+            : strings.appPinHint}
         </Text>
       )}
       <View style={styles.keypad}>
@@ -748,7 +756,9 @@ function AppLockPatternScreen({
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
         </Text>
       ) : (
-        <Text style={styles.hintText}>{busy ? strings.appPinChecking : strings.lockPatternEnter}</Text>
+        <Text style={styles.hintText}>
+          {busy ? strings.appPinChecking : strings.lockPatternEnter}
+        </Text>
       )}
       {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
     </View>
@@ -908,7 +918,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.xs,
-        // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
+    // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
     direction: 'rtl',
   },
   key: {

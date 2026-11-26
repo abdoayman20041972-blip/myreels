@@ -1,13 +1,6 @@
 import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  BackHandler,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
@@ -26,7 +19,7 @@ import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
 import type { VideoRow } from '@/data/types';
 
@@ -152,8 +145,7 @@ export default function UserFolderScreen() {
   // folders with more than 20 videos, so the button stayed «تحديد الكل» and
   // a second tap just re-filled the batch.
   const maxSelectable = Math.min(folderVideos.length, selection.maxCount);
-  const allSelected =
-    selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
+  const allSelected = selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
 
   const selectAllInFolder = useCallback(() => {
     selection.selectAll(folderVideos.map((v) => v.id));
@@ -266,7 +258,7 @@ export default function UserFolderScreen() {
               size={18}
               color={accent}
             />
-            <Text style={[styles.selectToggleText, { color: accent }]}>
+            <Text style={[styles.selectToggleText, { color: accentInk(accent) }]}>
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -363,9 +355,7 @@ export default function UserFolderScreen() {
           onVideoLongPress={handleVideoLongPress}
           selection={selection.active ? selection : null}
           contentContainerStyle={
-            selection.active || busy
-              ? [styles.gridWrap, styles.gridWrapClearance]
-              : styles.gridWrap
+            selection.active || busy ? [styles.gridWrap, styles.gridWrapClearance] : styles.gridWrap
           }
         />
       )}

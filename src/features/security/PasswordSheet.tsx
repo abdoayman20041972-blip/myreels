@@ -9,7 +9,7 @@ import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
 import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** What the sheet is being used for (mirrors PinPadMode). */
@@ -71,8 +71,8 @@ export function PasswordSheet({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const [lockRemainingMs, setLockRemainingMs] = useState(
-    () => pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
+  const [lockRemainingMs, setLockRemainingMs] = useState(() =>
+    pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
   );
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
@@ -228,9 +228,7 @@ export function PasswordSheet({
         setStep('new');
         return;
       }
-      const ok = await withVerifyTimeout(
-        useSettingsStore.getState().setAppLockPassword(newPw),
-      );
+      const ok = await withVerifyTimeout(useSettingsStore.getState().setAppLockPassword(newPw));
       if (!ok) {
         showError(strings.lockPasswordTooShort);
         setStep('new');
@@ -309,12 +307,15 @@ export function PasswordSheet({
           <View style={styles.bioStep}>
             <Text style={styles.bioHint}>{strings.lockOfferBiometric}</Text>
             <Pressable
-              style={[styles.bioButton, { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) }]}
+              style={[
+                styles.bioButton,
+                { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) },
+              ]}
               onPress={() => void addBiometric()}
               accessibilityRole="button"
               accessibilityLabel={strings.lockOfferBiometricYes}
             >
-              <Text style={[styles.bioButtonText, { color: accent }]}>
+              <Text style={[styles.bioButtonText, { color: accentInk(accent) }]}>
                 {strings.lockOfferBiometricYes}
               </Text>
             </Pressable>

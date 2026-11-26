@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Icon } from '@/ui/Icon';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { watchedFraction } from '@/domain/watchedProgress';
@@ -129,9 +129,7 @@ function ThumbCell({
   // partial-progress bar only refreshed after some unrelated change. A
   // numeric per-id selector re-renders exactly THIS cell when its number
   // moves, with zero cost while scrolling.
-  const watchedMs = useLibraryStore(
-    (s) => s.videos.get(video.id)?.watched_ms ?? video.watched_ms,
-  );
+  const watchedMs = useLibraryStore((s) => s.videos.get(video.id)?.watched_ms ?? video.watched_ms);
 
   // Phase 5 — watched-progress fraction (null = no bar).
   const progress = useMemo(
@@ -150,10 +148,7 @@ function ThumbCell({
       )}
       {selectable ? (
         <View
-          style={[
-            styles.checkCircle,
-            selected && { backgroundColor: accent, borderColor: accent },
-          ]}
+          style={[styles.checkCircle, selected && { backgroundColor: accent, borderColor: accent }]}
         >
           {selected ? <Icon name="checkmark" size={16} color={colors.text} /> : null}
         </View>
@@ -184,7 +179,10 @@ function ThumbCell({
       {progress != null ? (
         <View style={styles.progressTrack} pointerEvents="none">
           <View
-            style={[styles.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: accent }]}
+            style={[
+              styles.progressFill,
+              { width: `${Math.round(progress * 100)}%`, backgroundColor: accent },
+            ]}
           />
         </View>
       ) : null}
@@ -233,7 +231,7 @@ function AppOnlyDivider({ count }: { count: number }): React.JSX.Element {
       <View style={styles.dividerBadge}>
         <Icon name="shield-checkmark" size={14} color={accent} />
         <Text style={styles.dividerText}>{strings.appOnlySectionTitle}</Text>
-        <Text style={[styles.dividerCount, { color: accent }]}>{count}</Text>
+        <Text style={[styles.dividerCount, { color: accentInk(accent) }]}>{count}</Text>
       </View>
       <View style={styles.dividerLine} />
     </View>

@@ -10,7 +10,7 @@ import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 import type { SecretSheetResult } from './PasswordSheet';
 
@@ -116,22 +116,25 @@ export function PinPadSheet({
     };
   }, [busy]);
 
-  const showError = useCallback((text: string) => {
-    setPhase('error');
-    setMessage(text);
-    hapticError();
-    shake.setValue(0);
-    Animated.sequence([
-      Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: -10, duration: 55, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
-      Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
-    ]).start();
-    setTimeout(() => {
-      setPhase('idle');
-      setDigits('');
-    }, 650);
-  }, [shake]);
+  const showError = useCallback(
+    (text: string) => {
+      setPhase('error');
+      setMessage(text);
+      hapticError();
+      shake.setValue(0);
+      Animated.sequence([
+        Animated.timing(shake, { toValue: 10, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: -10, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 6, duration: 55, useNativeDriver: true }),
+        Animated.timing(shake, { toValue: 0, duration: 55, useNativeDriver: true }),
+      ]).start();
+      setTimeout(() => {
+        setPhase('idle');
+        setDigits('');
+      }, 650);
+    },
+    [shake],
+  );
 
   const titleFor = (): string => {
     if (step === 'entry') {
@@ -286,7 +289,12 @@ export function PinPadSheet({
     const next = (digits + d).slice(0, 4);
     setDigits(next);
     dotPop.setValue(0.55);
-    Animated.spring(dotPop, { toValue: 1, friction: 4, tension: 200, useNativeDriver: true }).start();
+    Animated.spring(dotPop, {
+      toValue: 1,
+      friction: 4,
+      tension: 200,
+      useNativeDriver: true,
+    }).start();
     if (next.length === 4) {
       // Let the 4th dot paint before the (chunked) verify starts.
       setTimeout(() => submit(next), 90);
@@ -351,7 +359,7 @@ export function PinPadSheet({
               accessibilityRole="button"
               accessibilityLabel={strings.lockOfferBiometricYes}
             >
-              <Text style={[styles.bioButtonText, { color: accent }]}>
+              <Text style={[styles.bioButtonText, { color: accentInk(accent) }]}>
                 {strings.lockOfferBiometricYes}
               </Text>
             </Pressable>
@@ -450,7 +458,7 @@ export function PinPadSheet({
             {step === 'entry' && appLockBiometricAlso ? (
               <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
                 <Icon name="finger-print" size={16} color={accent} />
-                <Text style={[styles.forgotText, { color: accent }]}>
+                <Text style={[styles.forgotText, { color: accentInk(accent) }]}>
                   {strings.lockForgotSecret}
                 </Text>
               </Pressable>
@@ -510,7 +518,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     marginTop: spacing.sm,
-        // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
+    // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
     direction: 'rtl',
   },
   key: {

@@ -14,10 +14,7 @@ import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
-import {
-  partitionAppOnly,
-  prioritizeSelectionIds,
-} from '@/domain/videoSort';
+import { partitionAppOnly, prioritizeSelectionIds } from '@/domain/videoSort';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
@@ -27,7 +24,7 @@ import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -59,7 +56,6 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  * long-pressed video lives in first.
  */
 type Filter = 'all' | 'unseen' | 'liked';
-
 
 export default function FolderDetailScreen() {
   const router = useRouter();
@@ -142,10 +138,7 @@ export default function FolderDetailScreen() {
 
   // The selection set only ever contains ids from THIS screen, and the cap
   // keeps it at 20 — so reading it directly is both correct and O(batch).
-  const selectedIds = useMemo(
-    () => Array.from(selection.selected),
-    [selection.selected],
-  );
+  const selectedIds = useMemo(() => Array.from(selection.selected), [selection.selected]);
 
   // v3.0 — toast once when the 20-cap rejects a tap.
   useEffect(() => {
@@ -334,8 +327,19 @@ export default function FolderDetailScreen() {
       });
     }
     actions.push(
-      { key: 'hidden', label: strings.bulkToHidden, icon: 'lock-closed-outline', onPress: bulkToHidden },
-      { key: 'delete', label: strings.bulkDelete, icon: 'trash-outline', destructive: true, onPress: bulkDelete },
+      {
+        key: 'hidden',
+        label: strings.bulkToHidden,
+        icon: 'lock-closed-outline',
+        onPress: bulkToHidden,
+      },
+      {
+        key: 'delete',
+        label: strings.bulkDelete,
+        icon: 'trash-outline',
+        destructive: true,
+        onPress: bulkDelete,
+      },
     );
     return actions;
   }, [selectedIds, videos, bulkMakeAppOnly, bulkRestore, bulkToHidden, bulkDelete]);
@@ -346,8 +350,7 @@ export default function FolderDetailScreen() {
   // with more than 20 videos (a re-tap just re-filled the batch). Folders
   // with ≤ 20 videos keep the exact previous behavior.
   const maxSelectable = Math.min(folderVideos.length, selection.maxCount);
-  const allSelected =
-    selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
+  const allSelected = selection.active && maxSelectable > 0 && selectedIds.length >= maxSelectable;
 
   // v5.6 — the first hardware back during multi-select EXITS the selection
   // instead of popping the whole screen and silently losing it.
@@ -433,7 +436,7 @@ export default function FolderDetailScreen() {
               size={18}
               color={accent}
             />
-            <Text style={[styles.selectToggleText, { color: accent }]}>
+            <Text style={[styles.selectToggleText, { color: accentInk(accent) }]}>
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -494,15 +497,17 @@ export default function FolderDetailScreen() {
           ).map(([key, label]) => (
             <Pressable
               key={key}
-              style={[styles.filterChip, filter === key && styles.filterChipActive, filter === key && { backgroundColor: accent, borderColor: accent }]}
+              style={[
+                styles.filterChip,
+                filter === key && styles.filterChipActive,
+                filter === key && { backgroundColor: accent, borderColor: accent },
+              ]}
               onPress={() => setFilter(key)}
               accessibilityRole="button"
               accessibilityState={{ selected: filter === key }}
               accessibilityLabel={label}
             >
-              <Text
-                style={[styles.filterText, filter === key && styles.filterTextActive]}
-              >
+              <Text style={[styles.filterText, filter === key && styles.filterTextActive]}>
                 {label}
               </Text>
             </Pressable>

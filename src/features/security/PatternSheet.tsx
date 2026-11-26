@@ -12,7 +12,7 @@ import { hapticError, hapticSuccess } from '@/ui/haptics';
 import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
 import { encodePattern } from '@/domain/lockMethods';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 export type PatternSheetMode = 'verify' | 'set' | 'change';
@@ -60,8 +60,8 @@ export function PatternSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [lockRemainingMs, setLockRemainingMs] = useState(
-    () => pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
+  const [lockRemainingMs, setLockRemainingMs] = useState(() =>
+    pwLockRemainingFromNow(useSettingsStore.getState().appLockLockUntil),
   );
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
@@ -205,9 +205,7 @@ export function PatternSheet({
         setStep('new');
         return;
       }
-      const ok = await withVerifyTimeout(
-        useSettingsStore.getState().setAppLockPattern(newPattern),
-      );
+      const ok = await withVerifyTimeout(useSettingsStore.getState().setAppLockPattern(newPattern));
       if (!ok) {
         showError(strings.lockPatternTooShort);
         setStep('new');
@@ -278,12 +276,15 @@ export function PatternSheet({
           <View style={styles.bioStep}>
             <Text style={styles.bioHint}>{strings.lockOfferBiometric}</Text>
             <Pressable
-              style={[styles.bioButton, { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) }]}
+              style={[
+                styles.bioButton,
+                { borderColor: accent, backgroundColor: withAlpha(accent, 0.18) },
+              ]}
               onPress={() => void addBiometric()}
               accessibilityRole="button"
               accessibilityLabel={strings.lockOfferBiometricYes}
             >
-              <Text style={[styles.bioButtonText, { color: accent }]}>
+              <Text style={[styles.bioButtonText, { color: accentInk(accent) }]}>
                 {strings.lockOfferBiometricYes}
               </Text>
             </Pressable>

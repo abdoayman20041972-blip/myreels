@@ -44,7 +44,7 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
@@ -83,7 +83,10 @@ export default function FoldersTab() {
   const decoyActive = useDecoyStore((s) => s.active);
   const vaultImagesAll = useVaultStore((s) => s.images);
   // Prompt 5: a decoy session shows neither the images vault nor the hidden card.
-  const vaultImages = useMemo(() => (decoyActive ? [] : vaultImagesAll), [decoyActive, vaultImagesAll]);
+  const vaultImages = useMemo(
+    () => (decoyActive ? [] : vaultImagesAll),
+    [decoyActive, vaultImagesAll],
+  );
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
   const [query, setQuery] = useState('');
@@ -242,9 +245,7 @@ export default function FoldersTab() {
   }, [videos]);
   const typingSuggestions = useMemo(
     () =>
-      searchSuggestionsEnabled && query.trim() !== ''
-        ? suggestTokens(query, displayNames, 8)
-        : [],
+      searchSuggestionsEnabled && query.trim() !== '' ? suggestTokens(query, displayNames, 8) : [],
     [searchSuggestionsEnabled, query, displayNames],
   );
   const idleChips = useMemo(
@@ -372,11 +373,7 @@ export default function FoldersTab() {
             searchFocused && { borderColor: withAlpha(accent, 0.55) },
           ]}
         >
-          <Icon
-            name="search"
-            size={18}
-            color={searchFocused ? accent : colors.textSecondary}
-          />
+          <Icon name="search" size={18} color={searchFocused ? accent : colors.textSecondary} />
           <TextInput
             style={styles.searchInput}
             value={query}
@@ -438,7 +435,7 @@ export default function FoldersTab() {
                     accessibilityLabel={strings.a11ySuggestionChip}
                   >
                     <Icon name="search" size={13} color={accent} />
-                    <Text style={[styles.chipText, { color: accent }]} numberOfLines={1}>
+                    <Text style={[styles.chipText, { color: accentInk(accent) }]} numberOfLines={1}>
                       {token}
                     </Text>
                   </Pressable>
@@ -492,8 +489,12 @@ export default function FoldersTab() {
         // the grid gains exactly the keyboard's overlap as extra bottom
         // content while the search field holds focus.
         <View ref={resultsRef} style={styles.resultsFlex}>
-          <Text style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]} accessibilityRole="header">
-            {strings.searchResults} · {pluralizeCount(searchResults.length, strings.videosCountForms)}
+          <Text
+            style={[styles.resultsTitle, { paddingHorizontal: spacing.lg }]}
+            accessibilityRole="header"
+          >
+            {strings.searchResults} ·{' '}
+            {pluralizeCount(searchResults.length, strings.videosCountForms)}
           </Text>
           {searchResults.length === 0 ? (
             <Text style={styles.searchEmpty}>{strings.searchEmpty}</Text>
@@ -504,7 +505,9 @@ export default function FoldersTab() {
               commentCounts={commentCounts}
               onVideoPress={openVideoInItsFolder}
               contentContainerStyle={
-                keyboardLift > 0 ? [styles.gridWrap, { paddingBottom: keyboardLift }] : styles.gridWrap
+                keyboardLift > 0
+                  ? [styles.gridWrap, { paddingBottom: keyboardLift }]
+                  : styles.gridWrap
               }
               refreshControl={refreshControl}
               keyboardShouldPersistTaps="handled"
@@ -519,21 +522,19 @@ export default function FoldersTab() {
           <ActivityIndicator color={colors.textSecondary} />
         </View>
       ) : isEmpty ? (
-        <ScrollView
-          contentContainerStyle={styles.emptyWrap}
-          refreshControl={refreshControl}
-        >
+        <ScrollView contentContainerStyle={styles.emptyWrap} refreshControl={refreshControl}>
           <Text style={styles.emptyTitle}>{strings.emptyLibrary}</Text>
           <Text style={styles.emptyBody}>{strings.emptyLibraryHint}</Text>
-          <Pressable style={styles.rescanButton} onPress={() => void rescan()} accessibilityRole="button">
+          <Pressable
+            style={styles.rescanButton}
+            onPress={() => void rescan()}
+            accessibilityRole="button"
+          >
             <Text style={styles.rescanText}>{strings.rescan}</Text>
           </Pressable>
         </ScrollView>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.gridWrap}
-          refreshControl={refreshControl}
-        >
+        <ScrollView contentContainerStyle={styles.gridWrap} refreshControl={refreshControl}>
           {/* v6.5 — «مجلداتي»: the user-created folder cards.
               Gated on the folder store's hydrate so the section never
               flashes during the background boot phase.
@@ -548,7 +549,9 @@ export default function FoldersTab() {
             <ContinueCard
               video={continueVideo}
               onPress={() =>
-                router.push(`/feed/${continueVideo.folder_id ?? 'unsorted'}?startVideoId=${continueVideo.id}`)
+                router.push(
+                  `/feed/${continueVideo.folder_id ?? 'unsorted'}?startVideoId=${continueVideo.id}`,
+                )
               }
             />
           ) : null}
@@ -562,13 +565,20 @@ export default function FoldersTab() {
             ).map(([key, label]) => (
               <Pressable
                 key={key}
-                style={[styles.filterPill, libFilter === key && { backgroundColor: accent, borderColor: accent }]}
+                style={[
+                  styles.filterPill,
+                  libFilter === key && { backgroundColor: accent, borderColor: accent },
+                ]}
                 onPress={() => setLibFilter(key)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: libFilter === key }}
                 accessibilityLabel={label}
               >
-                <Text style={[styles.filterPillText, libFilter === key && { color: colors.onAccent }]}>{label}</Text>
+                <Text
+                  style={[styles.filterPillText, libFilter === key && { color: colors.onAccent }]}
+                >
+                  {label}
+                </Text>
               </Pressable>
             ))}
           </View>
@@ -625,7 +635,9 @@ export default function FoldersTab() {
                   counts={entry.counts}
                   variant={entry.variant}
                   countForms={entry.countForms}
-                  previews={entry.variant === 'folder' ? previewsByFolder[entry.id] ?? [] : undefined}
+                  previews={
+                    entry.variant === 'folder' ? (previewsByFolder[entry.id] ?? []) : undefined
+                  }
                   onPress={() => {
                     if (entry.id === PSEUDO_ALL) {
                       // Pseudo folder for the general feed = home tab.
@@ -634,7 +646,7 @@ export default function FoldersTab() {
                       router.push('/feed/liked');
                     } else if (entry.id === 'vault-images') {
                       router.push('/vault/images');
-                } else if (entry.id === 'hidden') {
+                    } else if (entry.id === 'hidden') {
                       openHidden();
                     } else {
                       router.push(`/folder/${entry.id}`);

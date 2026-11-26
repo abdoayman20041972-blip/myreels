@@ -201,3 +201,34 @@ export function withAlpha(hex: string, a: number): string {
   const b = n & 255;
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
+
+const hexToRgb = (hex: string): [number, number, number] => {
+  const h = hex.replace('#', '');
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+};
+const luminance = ([r, g, b]: [number, number, number]): number => {
+  const f = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+
+/**
+ * The accent as TEXT on a light surface. The presets are light (peach, cyan,
+ * lime), so raw accent text washes out on white. This mixes the accent toward
+ * the navy ink until it reaches 4.5:1 against white; dark accents come back
+ * unchanged.
+ */
+export function accentInk(accent: string): string {
+  if (!/^#[0-9a-fA-F]{6}$/.test(accent)) return INK;
+  const base = hexToRgb(accent);
+  const ink = hexToRgb(INK);
+  for (let t = 0; t <= 1.0001; t += 0.05) {
+    const c = base.map((v, i) => Math.round(v + (ink[i] - v) * t)) as [number, number, number];
+    if (1.05 / (luminance(c) + 0.05) >= 4.5) {
+      return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    }
+  }
+  return INK;
+}

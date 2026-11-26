@@ -4,7 +4,7 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { useAccent } from '@/ui/useAccent';
+import { useAccent, accentInk } from '@/ui/useAccent';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -45,10 +45,7 @@ export function AddToFolderSheet({
   // G-01 (phase-5 audit) — the seed ids passed to CreateFolderSheet must be
   // a STABLE reference while that sheet is open, or its open-sync effect
   // re-runs on every unrelated re-render here and resets the selection.
-  const createSeedIds = useMemo(
-    () => (videoId && canAdd ? [videoId] : []),
-    [videoId, canAdd],
-  );
+  const createSeedIds = useMemo(() => (videoId && canAdd ? [videoId] : []), [videoId, canAdd]);
 
   const foldersWithCounts = useMemo(
     () =>
@@ -77,7 +74,7 @@ export function AddToFolderSheet({
                 key={folder.id}
                 style={({ pressed }) => [
                   styles.row,
-                  pressed && { backgroundColor: withAlpha(accent, 0.10) },
+                  pressed && { backgroundColor: withAlpha(accent, 0.1) },
                 ]}
                 onPress={() => {
                   if (!videoId || !canAdd) {
@@ -116,7 +113,7 @@ export function AddToFolderSheet({
         <Pressable
           style={({ pressed }) => [
             styles.newRow,
-            pressed && { backgroundColor: withAlpha(accent, 0.10) },
+            pressed && { backgroundColor: withAlpha(accent, 0.1) },
           ]}
           onPress={() => {
             if (!videoId) {
@@ -129,7 +126,9 @@ export function AddToFolderSheet({
         >
           {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
           <IconChip name="add" size={20} side={40} tint={accent} />
-          <Text style={[styles.rowName, { color: accent }]}>{strings.createFolderTitle}</Text>
+          <Text style={[styles.rowName, { color: accentInk(accent) }]}>
+            {strings.createFolderTitle}
+          </Text>
         </Pressable>
       </Sheet>
       {/* Create seeded with the current video → straight to the name step. */}

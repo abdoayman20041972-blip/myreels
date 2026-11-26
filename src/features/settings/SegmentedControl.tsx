@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useAccent, withAlpha } from '@/ui/useAccent';
+import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
 import { colors, fonts, spacing } from '@/ui/theme';
 
 /**
@@ -60,7 +60,7 @@ export function SegmentedControl<T extends string | number>({
             <Text
               style={[
                 styles.text,
-                isSelected && { color: accent, fontFamily: fonts.bold },
+                isSelected && { color: accentInk(accent), fontFamily: fonts.bold },
               ]}
             >
               {option.label}
