@@ -81,7 +81,7 @@ function HiddenFolderScreenInner() {
       return true;
     });
     return () => sub.remove();
-  }, [selection.active, selection.exit]);
+  }, [selection, selection.active, selection.exit]);
 
   const hiddenVideos = useMemo(() => {
     const list = [];
@@ -109,7 +109,7 @@ function HiddenFolderScreenInner() {
       showToast(strings.selectionLimitToast);
       selection.clearLimitReached();
     }
-  }, [selection.limitReached, selection.clearLimitReached, showToast]);
+  }, [selection, selection.limitReached, selection.clearLimitReached, showToast]);
 
   const bulkUnhide = useCallback(() => {
     const n = selectedIds.length;

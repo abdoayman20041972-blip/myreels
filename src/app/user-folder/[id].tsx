@@ -95,10 +95,10 @@ export default function UserFolderScreen() {
       showToast(strings.selectionLimitToast);
       selection.clearLimitReached();
     }
-    // The selection object changes identity on every toggle; the EFFECT
-    // only cares about the flag itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection.limitReached, selection.clearLimitReached, showToast]);
+    // `selection` rides along (identity changes per toggle, and the rule
+    // asks for the whole object); the flag check inside keeps the behavior
+    // identical — the toast still fires only when the cap flag flips up.
+  }, [selection, selection.limitReached, selection.clearLimitReached, showToast]);
 
   // First hardware back during selection exits the selection, not the screen.
   useEffect(() => {
@@ -110,7 +110,7 @@ export default function UserFolderScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [selection.active, selection.exit]);
+  }, [selection, selection.active, selection.exit]);
 
   // A folder deleted from under the screen pops back gracefully — but ONLY
   // once the store has hydrated (deep-audit P1-5): popping on a not-yet-

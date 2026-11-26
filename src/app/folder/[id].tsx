@@ -152,7 +152,7 @@ export default function FolderDetailScreen() {
       showToast(strings.selectionLimitToast);
       selection.clearLimitReached();
     }
-  }, [selection.limitReached, selection.clearLimitReached, showToast]);
+  }, [selection, selection.limitReached, selection.clearLimitReached, showToast]);
 
   const confirmBulkMove = useCallback(
     (
@@ -386,7 +386,7 @@ export default function FolderDetailScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [selection.active, selection.exit]);
+  }, [selection, selection.active, selection.exit]);
 
   // v3.0 — stable grid handlers: identity changes only when the MODE flips,
   // so a checkmark toggle re-renders exactly one memoized cell.
