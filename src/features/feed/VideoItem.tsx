@@ -42,6 +42,7 @@ import {
 } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
+import { retryPlayback } from '@/domain/retryPlayback';
 import { shouldAutoAdvance, shouldResetAdvanceLatch } from '@/domain/autoAdvance';
 import { shouldEnterPipOnBackground } from '@/domain/pip';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -196,6 +197,15 @@ export const VideoItem = memo(function VideoItem({
     // 1.5s profile. Re-asserted in the activation effect below.
     p.bufferOptions = bufferPolicyForDuration(video ? video.duration_ms : 0);
   });
+
+  // A new (or missing) player is not playing yet: without this the center
+  // play icon stayed hidden and keep-awake stayed on while an encrypted
+  // video re-decrypted. Render-phase reset (set-state-in-effect is banned).
+  const [statePlayer, setStatePlayer] = useState(player);
+  if (statePlayer !== player) {
+    setStatePlayer(player);
+    setIsPlaying(false);
+  }
 
   // v6.0 — auto-scroll latch: fires the skip ONCE per video end; a seek back
   // (or a new activation) re-arms it so a replay can advance again.
@@ -754,10 +764,7 @@ export const VideoItem = memo(function VideoItem({
           onRetry={() => {
             setHasError(false);
             setPlayerErrorDetail(undefined);
-            if (player) {
-              player.currentTime = 0;
-              void player.play();
-            }
+            retryPlayback(player, playable.uri ?? video.uri);
           }}
         />
       ) : (
