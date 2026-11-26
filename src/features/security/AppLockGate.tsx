@@ -47,6 +47,7 @@ import {
 // Deep-audit P2-6 — the error states below use the semantic colors.danger
 // (replacing the scattered #FF3B5C / #FF6B7F literals this file carried).
 import { PatternGrid } from './PatternGrid';
+import { PinKeypad } from './PinKeypad';
 
 /**
  * v6.9 — the METHOD-MODEL lock gate (full redesign).
@@ -478,52 +479,14 @@ function AppLockPinScreen({
             : strings.appPinHint}
         </Text>
       )}
-      <View style={styles.keypad}>
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-          <Pressable
-            key={d}
-            style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-            onPress={() => pressDigit(d)}
-            disabled={locked || busy}
-            accessibilityLabel={d}
-          >
-            <Text style={styles.keyText}>{d}</Text>
-          </Pressable>
-        ))}
-        <Pressable
-          style={({ pressed }) => [
-            styles.key,
-            canConfirm ? styles.keyConfirm : styles.keyGhost,
-            pressed && styles.keyPressed,
-          ]}
-          onPress={() => (canConfirm ? void submit(digits) : hapticSelect())}
-          disabled={!canConfirm}
-          accessibilityLabel={strings.appPinUnlock}
-          accessibilityRole="button"
-        >
-          <Icon
-            name="checkmark"
-            size={26}
-            color={canConfirm ? colors.onInk : colors.textSecondary}
-          />
-        </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-          onPress={() => pressDigit('0')}
-          disabled={locked || busy}
-          accessibilityLabel="0"
-        >
-          <Text style={styles.keyText}>0</Text>
-        </Pressable>
-        <Pressable
-          style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-          onPress={deleteDigit}
-          disabled={locked || busy || digits.length === 0}
-          accessibilityLabel={strings.appPinDeleteDigit}
-        >
-          <Icon name="backspace-outline" size={26} color={colors.text} />
-        </Pressable>
-      </View>
+      <PinKeypad
+        disabled={locked || busy}
+        canConfirm={canConfirm}
+        deleteDisabled={digits.length === 0}
+        onDigit={pressDigit}
+        onDelete={deleteDigit}
+        onConfirm={() => void submit(digits)}
+      />
       {biometricAvailable ? <BiometricButton onPress={onBiometric} /> : null}
     </View>
   );
@@ -913,42 +876,6 @@ const styles = StyleSheet.create({
     minHeight: 20,
     color: colors.textSecondary,
     textAlign: 'center',
-    includeFontPadding: false,
-  },
-  keypad: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    width: 276,
-    justifyContent: 'center',
-    gap: spacing.md,
-    marginTop: spacing.xs,
-    // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
-    direction: 'rtl',
-  },
-  key: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.pill,
-    // Light identity: plain numerals, no circles around the keys.
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  keyPressed: {
-    backgroundColor: colors.washPressed,
-    transform: [{ scale: 0.94 }],
-  },
-  keyConfirm: {
-    backgroundColor: brandViolet,
-    borderColor: brandViolet,
-  },
-  keyGhost: {
-    backgroundColor: 'transparent',
-  },
-  keyText: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: 26,
     includeFontPadding: false,
   },
   // ── password screen ──

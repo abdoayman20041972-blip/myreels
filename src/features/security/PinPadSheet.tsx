@@ -3,6 +3,7 @@ import { setDecoyPin, verifyDecoyPin } from '@/services/decoyPin';
 import { saveOwnDecoySecret, verifyOwnDecoySecret } from '@/services/decoySelf';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { PinKeypad } from './PinKeypad';
 import { Icon } from '@/ui/Icon';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
@@ -434,52 +435,14 @@ export function PinPadSheet({
               </Text>
             )}
 
-            <View style={styles.keypad}>
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                <Pressable
-                  key={d}
-                  style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                  onPress={() => pressDigit(d)}
-                  disabled={locked || busy}
-                  accessibilityLabel={d}
-                >
-                  <Text style={styles.keyText}>{d}</Text>
-                </Pressable>
-              ))}
-              <Pressable
-                style={({ pressed }) => [
-                  styles.key,
-                  canConfirm ? styles.keyConfirm : styles.keyGhost,
-                  pressed && styles.keyPressed,
-                ]}
-                onPress={() => (canConfirm ? submit(digits) : hapticSelect())}
-                disabled={!canConfirm}
-                accessibilityLabel={strings.appPinUnlock}
-                accessibilityRole="button"
-              >
-                <Icon
-                  name="checkmark"
-                  size={26}
-                  color={canConfirm ? colors.onInk : colors.textSecondary}
-                />
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                onPress={() => pressDigit('0')}
-                disabled={locked || busy}
-                accessibilityLabel="0"
-              >
-                <Text style={styles.keyText}>0</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
-                onPress={deleteDigit}
-                disabled={locked || busy || digits.length === 0}
-                accessibilityLabel={strings.appPinDeleteDigit}
-              >
-                <Icon name="backspace-outline" size={26} color={colors.text} />
-              </Pressable>
-            </View>
+            <PinKeypad
+              disabled={locked || busy}
+              canConfirm={canConfirm}
+              deleteDisabled={digits.length === 0}
+              onDigit={pressDigit}
+              onDelete={deleteDigit}
+              onConfirm={() => submit(digits)}
+            />
 
             {step === 'entry' && appLockBiometricAlso ? (
               <Pressable style={styles.forgot} onPress={() => void forgot()} disabled={busy}>
@@ -536,46 +499,6 @@ const styles = StyleSheet.create({
     minHeight: 20,
     color: colors.textSecondary,
     textAlign: 'center',
-  },
-  keypad: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    width: 276,
-    justifyContent: 'center',
-    gap: spacing.md,
-    marginTop: spacing.sm,
-    // v7.0.1 — the user wants 1 on the RIGHT (3-2-1 across): RTL on purpose.
-    direction: 'rtl',
-  },
-  key: {
-    width: 80,
-    height: 80,
-    borderRadius: radius.pill,
-    // v6.2 — GLASS keys, matching the lock screen keypad exactly.
-    // Light identity: plain numerals, no circles around the keys.
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  keyPressed: {
-    backgroundColor: colors.washPressed,
-    transform: [{ scale: 0.94 }],
-  },
-  keyConfirm: {
-    // v6.7 — the ACTIVE confirm key wears the brand violet (the one
-    // activation color), matching every switch track and primary CTA.
-    backgroundColor: brandViolet,
-    borderColor: brandViolet,
-  },
-  keyGhost: {
-    backgroundColor: 'transparent',
-  },
-  keyText: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: 26,
-    // v6.8.2 — digits center optically under every family.
-    includeFontPadding: false,
   },
   bioStep: {
     alignItems: 'center',

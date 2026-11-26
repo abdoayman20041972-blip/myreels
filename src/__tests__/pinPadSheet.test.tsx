@@ -63,10 +63,11 @@ jest.mock('../data/settingsRepo', () => ({
 type Screen = Awaited<ReturnType<typeof render>>;
 
 /** Types 4 digits through the on-screen keypad. A small gap between keys
- *  lets each act() flush (the auto-submit itself rides a 90ms timer). */
+ *  lets each act() flush (the auto-submit itself rides a 90ms timer).
+ *  Keys register on press-IN now (touch-down), like a real keypad. */
 async function typePin(screen: Screen, pin: string) {
   for (const d of pin) {
-    fireEvent.press(screen.getByText(new RegExp(`^${d}$`)));
+    await fireEvent(screen.getByText(new RegExp(`^${d}$`)), 'pressIn');
     await new Promise((resolve) => {
       setTimeout(resolve, 40);
     });
