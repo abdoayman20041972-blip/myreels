@@ -436,7 +436,9 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
     // v6.8.2 — pinned direction: the body reads right-to-left even if the
     // process started before the RTL preference applied.
-    textAlign: 'right',
+    // Android maps 'right' to ALIGN_OPPOSITE, which under a forced RTL
+    // paragraph lands on the LEFT. 'auto' = start = right for RTL text.
+    textAlign: 'auto',
     writingDirection: 'rtl',
     // Deep-audit P2-1 — relative 1.5× line box, matching comments-history
     // and the other multi-line bodies (family-metric-safe under font swap).
@@ -447,7 +449,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     marginTop: spacing.xs,
-    textAlign: 'right',
+    // Android maps 'right' to ALIGN_OPPOSITE, which under a forced RTL
+    // paragraph lands on the LEFT. 'auto' = start = right for RTL text.
+    textAlign: 'auto',
     writingDirection: 'rtl',
     includeFontPadding: false,
   },

@@ -117,8 +117,7 @@ export default function CommentsHistoryScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.listWrap}>
           {comments.map((comment) => {
-            const folderName =
-              folders.get(comment.folder_id)?.display_name ?? comment.folder_id;
+            const folderName = folders.get(comment.folder_id)?.display_name ?? comment.folder_id;
             return (
               <Pressable
                 key={comment.id}
@@ -222,7 +221,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.md,
     // v6.8.2 — pinned direction: comment bodies read right-to-left.
-    textAlign: 'right',
+    // Android maps 'right' to ALIGN_OPPOSITE, which under a forced RTL
+    // paragraph lands on the LEFT. 'auto' = start = right for RTL text.
+    textAlign: 'auto',
     writingDirection: 'rtl',
     // Deep-audit P2-1 — relative 1.5× line box (the v6.8.2 convention):
     // scales with the selected family's metrics instead of clipping its
@@ -253,7 +254,9 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: fontSizes.xs,
     marginTop: 2,
-    textAlign: 'right',
+    // Android maps 'right' to ALIGN_OPPOSITE, which under a forced RTL
+    // paragraph lands on the LEFT. 'auto' = start = right for RTL text.
+    textAlign: 'auto',
     writingDirection: 'rtl',
     includeFontPadding: false,
   },
