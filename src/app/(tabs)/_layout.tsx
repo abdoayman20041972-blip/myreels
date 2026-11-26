@@ -54,11 +54,7 @@ function CustomTabBar({ state, descriptors, insets, navigateToTab }: CustomTabBa
 
   return (
     <View
-      style={[
-        styles.bar,
-        onPlayer && styles.barOverlay,
-        { paddingBottom: insets.bottom + NAV_BOTTOM_GAP },
-      ]}
+      style={[styles.bar, onPlayer && styles.barOverlay, { paddingBottom: insets.bottom }]}
       pointerEvents="box-none"
     >
       <View style={styles.row}>
@@ -135,9 +131,11 @@ const styles = StyleSheet.create({
    *  with a hairline top edge instead of the old floating pill's margins —
    *  nothing renders "under" it anymore. */
   bar: {
-    alignItems: 'center',
+    alignItems: 'stretch',
     paddingTop: 0,
-    backgroundColor: colors.background,
+    // Docked: one surface from the tabs through the gesture zone to the
+    // physical bottom edge, no black strip under it.
+    backgroundColor: colors.surface,
   },
   /** Over the player the capsule floats on the video, no page strip. */
   barOverlay: {
@@ -145,17 +143,18 @@ const styles = StyleSheet.create({
     start: 0,
     end: 0,
     bottom: 0,
-    backgroundColor: 'transparent',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'center',
+    justifyContent: 'space-around',
+    alignSelf: 'stretch',
     backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    padding: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
     gap: 4,
-    ...softShadow,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   tab: {
     flexDirection: 'row',
