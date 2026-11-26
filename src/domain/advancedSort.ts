@@ -35,7 +35,7 @@ type Sortable = Pick<VideoRow, 'id' | 'filename' | 'file_created_at' | 'duration
   size_bytes?: number | null;
 };
 
-export type SortContext = {
+type SortContext = {
   /** Total watch time per video id (ms). Missing = never played. */
   watchTotals?: ReadonlyMap<string, number>;
   /** Seed for 'random': a new seed on every screen open reshuffles. */

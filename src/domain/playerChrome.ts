@@ -4,7 +4,7 @@
  */
 
 /** The speed button's loop: 1x → 1.25x → 1.5x → 2x → 1x. */
-export const SPEED_CYCLE = [1, 1.25, 1.5, 2] as const;
+const SPEED_CYCLE = [1, 1.25, 1.5, 2] as const;
 
 /** The next speed in the loop. Any rate outside the loop (0.5x, 0.75x)
  *  steps to the next faster loop entry, or back to 1x past the end. */
@@ -34,10 +34,10 @@ export function isNavVisible(onPlayerTab: boolean, hiddenByTimer: boolean): bool
 /** Floating nav capsule metrics (dp). Height is the original 56 (the user
  *  asked for ~20% more LENGTH only); it sits NAV_BOTTOM_GAP above the system
  *  inset, a little lower than before. */
-export const NAV_CAPSULE_HEIGHT = 56;
+const NAV_CAPSULE_HEIGHT = 56;
 export const NAV_BOTTOM_GAP = 6;
 /** Clear space kept between the progress bar and the capsule's top edge. */
-export const NAV_PROGRESS_GAP = 10;
+const NAV_PROGRESS_GAP = 10;
 
 /** How far the player's bottom content (progress bar, caption, tools) must
  *  rise so it ends above the capsule: inset + gap + capsule + clearance. */

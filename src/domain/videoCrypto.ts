@@ -23,15 +23,15 @@
  * key the encrypted photos use.
  */
 
-export const MRLV_MAGIC = new Uint8Array([0x4d, 0x52, 0x4c, 0x56]);
-export const MRLV_VERSION = 1;
+const MRLV_MAGIC = new Uint8Array([0x4d, 0x52, 0x4c, 0x56]);
+const MRLV_VERSION = 1;
 export const MRLV_HEADER_BYTES = 32;
-export const MRLV_CHUNK_BYTES = 1024 * 1024;
+const MRLV_CHUNK_BYTES = 1024 * 1024;
 export const GCM_TAG_BYTES = 16;
 /** Extension of an encrypted video file. */
 export const ENCRYPTED_VIDEO_SUFFIX = '.mrlv';
 /** Free space that must remain after the operation, besides the file itself. */
-export const SPACE_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
+const SPACE_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
 
 /** Auto-encrypt limit choices (bytes); default 250 MB. */
 export const ENCRYPT_LIMIT_CHOICES_BYTES = [
@@ -42,7 +42,7 @@ export const ENCRYPT_LIMIT_CHOICES_BYTES = [
 ] as const;
 export const DEFAULT_ENCRYPT_LIMIT_BYTES = 250 * 1024 * 1024;
 
-export type MrlvHeader = {
+type MrlvHeader = {
   chunkSize: number;
   plainSize: number;
   noncePrefix: Uint8Array;
@@ -94,14 +94,14 @@ export function parseHeader(bytes: Uint8Array): MrlvHeader | null {
   return { chunkSize, plainSize, noncePrefix: bytes.slice(20, 28) };
 }
 
-export function chunkNonce(prefix: Uint8Array, index: number): Uint8Array {
+function chunkNonce(prefix: Uint8Array, index: number): Uint8Array {
   const nonce = new Uint8Array(12);
   nonce.set(prefix, 0);
   new DataView(nonce.buffer).setUint32(8, index);
   return nonce;
 }
 
-export function chunkAad(header: Uint8Array, isLast: boolean): Uint8Array {
+function chunkAad(header: Uint8Array, isLast: boolean): Uint8Array {
   const aad = new Uint8Array(header.length + 1);
   aad.set(header, 0);
   aad[header.length] = isLast ? 1 : 0;
@@ -200,7 +200,7 @@ export async function encryptStream(
 }
 
 /** Reads and validates the header + total size of an encrypted file. */
-export async function readEncryptedHeader(
+async function readEncryptedHeader(
   enc: ReadableBytes,
 ): Promise<{ raw: Uint8Array; header: MrlvHeader }> {
   const raw = await enc.read(0, MRLV_HEADER_BYTES);

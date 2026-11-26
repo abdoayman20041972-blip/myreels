@@ -105,7 +105,7 @@ export async function listTrash(): Promise<TrashItem[]> {
   return trashRepo.getTrashItems(db);
 }
 
-export type RestoreOutcome = 'ok' | 'error';
+type RestoreOutcome = 'ok' | 'error';
 
 /** Brings a trashed video back (see the module note for where it lands). */
 export async function restoreFromTrash(item: TrashItem): Promise<RestoreOutcome> {

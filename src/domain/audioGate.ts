@@ -11,7 +11,7 @@
  * triggered it.
  */
 
-export type AudioGateInput = {
+type AudioGateInput = {
   /** This cell is the feed's current item (neighbors never make sound). */
   isActiveItem: boolean;
   /** This screen is the focused one (no other tab / pushed route on top). */

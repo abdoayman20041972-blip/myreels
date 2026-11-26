@@ -24,7 +24,7 @@ import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
  * Any failure leaves the original and the row untouched.
  */
 
-export const ENCRYPT_LIMIT_KEY = 'video_encrypt_limit_bytes';
+const ENCRYPT_LIMIT_KEY = 'video_encrypt_limit_bytes';
 
 export async function getEncryptLimit(): Promise<number> {
   const db = await openDatabase();
@@ -42,7 +42,7 @@ export async function setEncryptLimit(bytes: number): Promise<void> {
   await setSetting(db, ENCRYPT_LIMIT_KEY, String(bytes));
 }
 
-export type EncryptOutcome = 'ok' | 'skipped' | 'changed' | 'no-space' | 'cancelled' | 'error';
+type EncryptOutcome = 'ok' | 'skipped' | 'changed' | 'no-space' | 'cancelled' | 'error';
 
 function encryptedTarget(uri: string): string {
   const base = uri.replace(/\.[^./]+$/, '');

@@ -160,10 +160,10 @@ export const PW_LOCKOUT_MS = 30_000;
 /** Escalating cooldown ladder: each further run of wrong tries (after a
  *  lockout, without a success in between) locks for the next, longer step.
  *  The last step repeats. A correct answer resets the ladder. */
-export const PW_LOCKOUT_LADDER_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
+const PW_LOCKOUT_LADDER_MS = [30_000, 120_000, 600_000, 1_800_000, 3_600_000] as const;
 
 /** Cooldown for a given escalation level (0 = first lockout). */
-export function lockoutDurationMs(level: number): number {
+function lockoutDurationMs(level: number): number {
   const i = Math.min(Math.max(0, Math.floor(level) || 0), PW_LOCKOUT_LADDER_MS.length - 1);
   return PW_LOCKOUT_LADDER_MS[i];
 }

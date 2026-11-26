@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import type { VideoRow } from '@/data/types';
 import { decryptVideoForPlayback, deletePlaybackFile } from '@/services/videoCrypto';
 
-export type PlayablePhase = 'plain' | 'idle' | 'decrypting' | 'ready' | 'error';
+type PlayablePhase = 'plain' | 'idle' | 'decrypting' | 'ready' | 'error';
 
-export type Playable = {
+type Playable = {
   /** The uri the player may open; null while there is nothing to play yet. */
   uri: string | null;
   phase: PlayablePhase;

@@ -1,7 +1,7 @@
 import { MyAppIcon, type AppIconKey } from '../../modules/my-app-icon';
 
 export type { AppIconKey };
-export const APP_ICON_KEYS: readonly AppIconKey[] = ['default', 'calculator', 'notes', 'weather'];
+const APP_ICON_KEYS: readonly AppIconKey[] = ['default', 'calculator', 'notes', 'weather'];
 
 /** False in builds that do not carry the native module (old builds, Jest). */
 export function isAppIconSupported(): boolean {

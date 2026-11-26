@@ -33,7 +33,7 @@ import { appendErrorLog } from '../ui/errorLog';
  *  - on ANY failure the `.part` file is deleted.
  */
 
-export type VideoCryptoResult =
+type VideoCryptoResult =
   { ok: true } | { ok: false; reason: 'no-space' | 'cancelled' | 'error'; message?: string };
 
 let keyPromise: Promise<AESEncryptionKey> | null = null;

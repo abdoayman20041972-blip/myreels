@@ -1,8 +1,8 @@
 import type { VideoRow } from '../data/types';
 
-export type FolderUsage = { folderId: string; bytes: number; count: number };
+type FolderUsage = { folderId: string; bytes: number; count: number };
 
-export type SpaceUsage = {
+type SpaceUsage = {
   totalBytes: number;
   /** Videos whose size is not measured yet (the bar excludes them). */
   unknownCount: number;

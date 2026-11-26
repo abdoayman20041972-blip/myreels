@@ -1,6 +1,6 @@
 /** Prompt 3 — pure rules of the in-app trash. */
 
-export const TRASH_DAYS = 7;
+const TRASH_DAYS = 7;
 export const TRASH_RETENTION_MS = TRASH_DAYS * 24 * 60 * 60 * 1000;
 
 export type TrashItem = {

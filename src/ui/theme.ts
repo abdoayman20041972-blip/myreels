@@ -7,7 +7,7 @@
  * overlay tints that sit on top of VIDEO live in `overlay` / `playerColors`
  * below because the player stays dark by design).
  */
-export const INK = '#0B1B3A';
+const INK = '#0B1B3A';
 
 export const colors = {
   background: '#F3F5F8',

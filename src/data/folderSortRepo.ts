@@ -5,7 +5,7 @@ import { parseFolderSortMode, type FolderSortMode } from '@/domain/advancedSort'
 const KEY = 'folder_sorts';
 
 /** Parse the stored JSON map; bad data gives an empty map (never throws). */
-export function parseFolderSorts(raw: string | null): Record<string, FolderSortMode> {
+function parseFolderSorts(raw: string | null): Record<string, FolderSortMode> {
   if (!raw) {
     return {};
   }

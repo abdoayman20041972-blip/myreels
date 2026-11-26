@@ -3,7 +3,7 @@
  * the same call shape, rendered by <AppDialogHost/> in the app's own style.
  * This file is the pure queue; no React.
  */
-export type DialogButton = {
+type DialogButton = {
   text: string;
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
