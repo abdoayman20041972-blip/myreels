@@ -1,6 +1,6 @@
 {
   "name": "myreels",
-  "version": "7.1.28",
+  "version": "7.1.29",
   "main": "index.js",
   "private": true,
   "scripts": {

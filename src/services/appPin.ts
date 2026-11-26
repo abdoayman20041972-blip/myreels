@@ -42,6 +42,14 @@ const APP_PIN_HASH_PREFIX = 'pin1$';
 const APP_PIN2_HASH_PREFIX = 'pin2$';
 const PEPPER_ALIAS = 'myreels_applock_pepper_v1';
 
+/** The Keystore pepper could not be read: a verify cannot say right or wrong. */
+export class PepperUnavailableError extends Error {
+  constructor() {
+    super('app lock pepper unavailable');
+    this.name = 'PepperUnavailableError';
+  }
+}
+
 let pepperPromise: Promise<string | null> | null = null;
 
 async function loadOrCreatePepper(): Promise<string | null> {
@@ -137,8 +145,13 @@ export async function verifyAppPinAsync(
   if (isPin2Row(hash)) {
     const parts = hash.split('$');
     const pepper = parts.length === 3 ? await getPepper() : null;
+    if (parts.length === 3 && !pepper) {
+      // The Keystore did not answer: that is NOT a wrong PIN. Throwing keeps
+      // the attempt out of the lockout counter (callers treat it as an error).
+      throw new PepperUnavailableError();
+    }
     if (!pepper) {
-      return { ok: false };
+      return { ok: false }; // malformed row
     }
     const digest = await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,

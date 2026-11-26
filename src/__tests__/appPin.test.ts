@@ -111,6 +111,6 @@ describe('pin2$ Keystore-pepper rows', () => {
     store.clear();
     resetPepperCacheForTests();
     SecureStore.getItemAsync.mockImplementation(async () => null);
-    expect((await verifyAppPinAsync('1234', salt, hash)).ok).toBe(false);
+    await expect(verifyAppPinAsync('1234', salt, hash)).rejects.toThrow('pepper unavailable');
   });
 });
