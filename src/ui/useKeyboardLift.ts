@@ -1,5 +1,21 @@
-import { useEffect, useState, type ComponentRef, type RefObject } from 'react';
-import { Keyboard, Platform, View } from 'react-native';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type Context,
+  type RefObject,
+} from 'react';
+import { Dimensions, Keyboard, Platform, View } from 'react-native';
+import * as SafeArea from 'react-native-safe-area-context';
+import { keyboardLiftFor } from '../domain/keyboardLift';
+
+/** A missing export (partial test mocks) falls back to a private null context. */
+const insetsContext: Context<{ bottom: number } | null> =
+  (SafeArea.SafeAreaInsetsContext as Context<{ bottom: number } | null> | undefined) ??
+  createContext<{ bottom: number } | null>(null);
 
 /** Re-measure delays (ms) after the keyboard shows, while the window settles. */
 export const KEYBOARD_REMEASURE_MS = [80, 200, 400];
@@ -26,6 +42,9 @@ export function useKeyboardLift(
   extra = 16,
 ): number {
   const [overlap, setOverlap] = useState(0);
+  const insets = useContext(insetsContext);
+  const navBarRef = useRef(0);
+  navBarRef.current = Platform.OS === 'android' ? (insets?.bottom ?? 0) : 0;
 
   useEffect(() => {
     if (!enabled) {
@@ -33,8 +52,7 @@ export function useKeyboardLift(
     }
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    let keyboardTop: number | null = null;
-    let keyboardHeight = 0;
+    let keyboardHeight: number | null = null;
     let timers: ReturnType<typeof setTimeout>[] = [];
     const clearTimers = (): void => {
       timers.forEach(clearTimeout);
@@ -46,30 +64,31 @@ export function useKeyboardLift(
     // keyboard) or too small (the field under the keyboard). It is repeated
     // while the keyboard settles, each run replacing the last.
     const measure = (): void => {
-      if (keyboardTop == null) {
+      if (keyboardHeight == null) {
         return;
       }
-      const top = keyboardTop;
+      const height = keyboardHeight;
       const node = ref.current;
+      const screenH = Dimensions.get('screen').height;
+      const extent = height + navBarRef.current;
       if (!node) {
-        setOverlap(keyboardHeight + extra);
+        setOverlap(keyboardLiftFor(extent, 0, extra));
         return;
       }
       node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
-        if (keyboardTop === top) {
-          setOverlap(Math.max(0, y + h - top) + extra);
+        if (keyboardHeight === height) {
+          setOverlap(keyboardLiftFor(extent, screenH - (y + h), extra));
         }
       });
     };
     const show = Keyboard.addListener(showEvt, (e) => {
-      keyboardTop = e.endCoordinates.screenY;
-      keyboardHeight = e.endCoordinates.height;
+      keyboardHeight = Math.max(0, e.endCoordinates.height);
       clearTimers();
       measure();
       timers = KEYBOARD_REMEASURE_MS.map((ms) => setTimeout(measure, ms));
     });
     const hide = Keyboard.addListener(hideEvt, () => {
-      keyboardTop = null;
+      keyboardHeight = null;
       clearTimers();
       setOverlap(0);
     });

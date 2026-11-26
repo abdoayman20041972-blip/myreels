@@ -1,4 +1,4 @@
-import { Keyboard } from 'react-native';
+import { Dimensions, Keyboard } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useKeyboardLift } from '../ui/useKeyboardLift';
 
@@ -14,7 +14,8 @@ describe('useKeyboardLift settles after the window resizes', () => {
       return { remove: () => undefined };
     }) as never);
     // The wrapper's bottom edge: 800 before the window resizes, 500 after.
-    let bottom = 800;
+    const screenH = Dimensions.get('screen').height;
+    let bottom = screenH;
     const ref = {
       current: {
         measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
@@ -28,7 +29,7 @@ describe('useKeyboardLift settles after the window resizes', () => {
       });
     });
     expect(result.current).toBe(300); // early: window not resized yet
-    bottom = 500; // the window then resizes by itself
+    bottom = screenH - 300; // the window then shrinks by the keyboard
     await act(async () => {
       jest.advanceTimersByTime(500);
     });
