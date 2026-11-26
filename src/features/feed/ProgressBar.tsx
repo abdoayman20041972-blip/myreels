@@ -40,6 +40,14 @@ type ProgressBarProps = {
 
 export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): React.JSX.Element {
   const [progress, setProgress] = useState(0);
+  // A replaced player (recycled cell, decrypted source arriving) starts at 0:
+  // the old fill must not linger until the first timeUpdate. Render-phase
+  // reset (the effect form is forbidden by react-hooks/set-state-in-effect).
+  const [barPlayer, setBarPlayer] = useState(player);
+  if (barPlayer !== player) {
+    setBarPlayer(player);
+    setProgress(0);
+  }
   const [touching, setTouching] = useState(false);
   const [dragFraction, setDragFraction] = useState(0);
   const widthRef = useRef(0);
@@ -129,6 +137,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
         >
           <Animated.View style={[styles.track, { height }]}>
             <View
+              testID="progress-fill"
               style={[
                 styles.fill,
                 { width: `${Math.round(shownFraction * 1000) / 10}%`, backgroundColor: accent },
