@@ -136,12 +136,20 @@ export function CommentsSheet({
   const canSend = draft.trim().length > 0 && draft.trim().length <= MAX_COMMENT_LENGTH && !submitting;
   const showCounter = draft.length >= COUNTER_THRESHOLD;
 
+  const latestVideoRef = useRef(videoId);
+  useEffect(() => {
+    latestVideoRef.current = videoId;
+  }, [videoId]);
+
   const load = useCallback(async () => {
     if (!videoId) {
       return;
     }
     const db = await openDatabase();
     const rows = await commentsRepo.listForVideo(db, videoId);
+    if (latestVideoRef.current !== videoId) {
+      return; // the sheet moved to another video while this read was in flight
+    }
     setComments(rows);
     requestAnimationFrame(() => {
       listRef.current?.scrollToEnd({ animated: false });
