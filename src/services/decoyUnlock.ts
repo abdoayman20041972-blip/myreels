@@ -9,7 +9,7 @@ import { dummyDecoyWork, getDecoyKind, verifyDecoySecret } from './decoyPin';
  * decoy. The REAL secret wins when both match. `guard` wraps each step (the
  * screen passes its 12s watchdog). A 'fail' feeds the SAME lockout counter.
  */
-export async function evaluateUnlock(
+async function evaluateUnlock(
   kind: DecoyKind,
   secret: string,
   verifyReal: () => Promise<boolean>,

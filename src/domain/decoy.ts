@@ -30,7 +30,7 @@ export function decideUnlock(input: {
 type Maskable = { is_private: 0 | 1; is_hidden: 0 | 1 };
 
 /** Must this row stay invisible in a decoy session? */
-export function isHiddenInDecoy(row: Maskable): boolean {
+function isHiddenInDecoy(row: Maskable): boolean {
   return row.is_private === 1 || row.is_hidden === 1;
 }
 
@@ -38,8 +38,6 @@ export function isHiddenInDecoy(row: Maskable): boolean {
 export function visibleRows<T extends Maskable>(rows: readonly T[], decoyActive: boolean): T[] {
   return decoyActive ? rows.filter((r) => !isHiddenInDecoy(r)) : [...rows];
 }
-
-export const DECOY_PIN_LENGTH = 4;
 
 export type DecoySetupCheck = 'ok' | 'bad-format' | 'same-as-real' | 'needs-pin-lock';
 
