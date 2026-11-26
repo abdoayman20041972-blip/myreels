@@ -141,9 +141,12 @@ export async function restoreFromTrash(item: TrashItem): Promise<RestoreOutcome>
 
 /** Deletes one trashed video for good. */
 export async function deleteForever(item: TrashItem): Promise<void> {
-  deletePrivateFile(item.trash_uri);
+  // Row first: if the DB write fails nothing was lost (the file is still
+  // there and the item stays listed); the reverse order could leave a listed
+  // item whose file is already gone.
   const db = await openDatabase();
   await trashRepo.removeTrashItem(db, item.video_id);
+  deletePrivateFile(item.trash_uri);
 }
 
 /** Empties the whole trash. Returns how many were removed. */
