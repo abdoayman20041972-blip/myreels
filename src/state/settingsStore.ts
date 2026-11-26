@@ -25,7 +25,7 @@ import {
   verifyPasswordAsync,
 } from '../services/hiddenFolder';
 import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
-import { nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
+import { PW_MAX_ATTEMPTS, nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { isBiometricAvailable } from '../services/appLock';
 import { appendErrorLog } from '../ui/errorLog';
 import {
@@ -528,7 +528,13 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     const storedLockUntil = Number(appLockLockUntilRaw);
     const appLockLockUntil =
       Number.isFinite(storedLockUntil) && storedLockUntil > Date.now() ? storedLockUntil : 0;
-    const appLockFails = appLockLockUntil > 0 ? Math.max(0, Number(appLockFailsRaw) || 0) : 0;
+    // The run counter survives a restart even with no live cooldown: killing
+    // the app after 4 wrong tries must not hand out 4 fresh tries each time.
+    // (A lockout resets it to 0 when it engages, so a stored value is mid-run.)
+    const appLockFails = Math.min(
+      PW_MAX_ATTEMPTS - 1,
+      Math.max(0, Math.floor(Number(appLockFailsRaw) || 0)),
+    );
     // The escalation step survives a restart (a success is the only reset).
     const appLockLevel = Math.max(
       0,

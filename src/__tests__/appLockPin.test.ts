@@ -364,7 +364,17 @@ describe('phase-1 hardening: L-05 fail-open, L-06 secret hygiene, L-08 persisted
     await useSettingsStore.getState().hydrate();
     const s = useSettingsStore.getState();
     expect(s.appLockLockUntil).toBe(0);
-    expect(s.appLockFails).toBe(0);
+    // the mid-run counter is kept: a restart must not hand out fresh tries
+    expect(s.appLockFails).toBe(3);
+  });
+
+  it('L-08: a persisted mid-run counter (no cooldown) survives a restart, clamped below the cap', async () => {
+    mockSettings({ app_lock_fails: '4', app_lock_lock_until: '0' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().appLockFails).toBe(4);
+    mockSettings({ app_lock_fails: '99', app_lock_lock_until: '0' });
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().appLockFails).toBe(4);
   });
 
   it('L-06: enableAppLock purges the OTHER methods’ secret rows', async () => {
