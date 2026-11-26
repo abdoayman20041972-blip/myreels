@@ -37,8 +37,8 @@ function candidateKey(v: VideoRow): string | null {
 export function candidateGroups(videos: Iterable<VideoRow>): VideoRow[][] {
   const map = new Map<string, VideoRow[]>();
   for (const v of videos) {
-    if (v.is_missing === 1 || v.is_hidden === 1) {
-      continue;
+    if (v.is_missing === 1 || v.is_hidden === 1 || v.is_encrypted === 1) {
+      continue; // encrypted files hold ciphertext (random nonce): never equal
     }
     const key = candidateKey(v);
     if (key == null) {

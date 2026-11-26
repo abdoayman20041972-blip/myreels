@@ -389,4 +389,21 @@ describe('relinks keep «مجلداتي» membership + watch events (G-02, phase
     const events = await db.getAllAsync<{ video_id: string }>('SELECT video_id FROM watch_events');
     expect(events.map((e) => String(e.video_id))).toEqual(['pnew']);
   });
+  it('relinkToGallery survives a sync-inserted row for the new asset id', async () => {
+    await seedVideo(db, { id: 'pold2', folder: 'cam', storage: 'private' });
+    await seedVideo(db, { id: 'pnew2', folder: 'cam' });
+    await videosRepo.relinkToGallery(db, 'pold2', {
+      id: 'pnew2',
+      uri: 'content://media/pnew2',
+      filename: 'pold2.mp4',
+      folder_id: 'cam',
+      duration_ms: 5000,
+      width: 1080,
+      height: 1920,
+      file_created_at: 1,
+      file_modified_at: 2,
+    });
+    expect(await videosRepo.getVideoById(db, 'pold2')).toBeNull();
+    expect((await videosRepo.getVideoById(db, 'pnew2'))?.storage).toBe('gallery');
+  });
 });

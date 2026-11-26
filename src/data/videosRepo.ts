@@ -80,10 +80,12 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
     for (const v of payload.updates) {
       await db.runAsync(
         `UPDATE videos SET
-           uri = ?, folder_id = ?, duration_ms = ?, width = ?, height = ?, file_modified_at = ?,
+           uri = ?, folder_id = ?, duration_ms = ?, width = ?, height = ?,
+           size_bytes = CASE WHEN file_modified_at IS ? THEN size_bytes ELSE NULL END,
+           file_modified_at = ?,
            is_missing = 0
          WHERE id = ?`,
-        [v.uri, v.folder_id, v.duration_ms, v.width, v.height, v.file_modified_at, v.id],
+        [v.uri, v.folder_id, v.duration_ms, v.width, v.height, v.file_modified_at, v.file_modified_at, v.id],
       );
     }
     for (const id of payload.missingIds) {
@@ -128,10 +130,10 @@ export async function relinkMove(
          (id, uri, filename, folder_id, duration_ms, width, height,
           file_created_at, file_modified_at, added_to_library_at, is_missing,
           watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-          playback_rate_custom, is_hidden, is_private, category, custom_name, storage)
+          playback_rate_custom, is_hidden, is_private, category, custom_name, size_bytes, storage)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
               watched_ms, is_seen, seen_at, liked, liked_at, playback_rate,
-              playback_rate_custom, is_hidden, is_private, category, custom_name, 'gallery'
+              playback_rate_custom, is_hidden, is_private, category, custom_name, size_bytes, 'gallery'
        FROM videos WHERE id = ?`,
       [
         scan.id,
@@ -261,6 +263,13 @@ export async function relinkToGallery(
     const old = await getVideoById(db, oldId);
     if (!old) {
       return;
+    }
+    // A media sync that ran between the export and this relink may already
+    // have inserted the fresh asset as its own (empty) row; the INSERT below
+    // would then die on the primary key and leave a duplicate. That row holds
+    // no user state yet (no comments/likes), so it is replaced.
+    if (scan.id !== oldId) {
+      await db.runAsync(`DELETE FROM videos WHERE id = ?`, [scan.id]);
     }
     await db.runAsync(
       `INSERT INTO videos

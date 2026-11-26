@@ -190,3 +190,19 @@ describe('syncDiff.planSync — empty inputs', () => {
     expect(plan).toEqual({ inserts: [], updates: [], missingIds: [], relinks: [] });
   });
 });
+
+describe('syncDiff.planSync — trashed rows are never relink sources', () => {
+  it('a new asset with the same fingerprint as a trashed row is inserted, not relinked', () => {
+    const trashed = row({ id: 'old', filename: 'clip.mp4', is_missing: 1 });
+    const collected = new Map([['new', entry({ id: 'new', filename: 'clip.mp4' })]]);
+    const plan = planSync(collected, [trashed], new Set(['old']));
+    expect(plan.relinks).toEqual([]);
+    expect(plan.inserts.map((i) => i.id)).toEqual(['new']);
+  });
+
+  it('without the protection the same input relinks (regression guard)', () => {
+    const trashed = row({ id: 'old', filename: 'clip.mp4', is_missing: 1 });
+    const collected = new Map([['new', entry({ id: 'new', filename: 'clip.mp4' })]]);
+    expect(planSync(collected, [trashed]).relinks).toHaveLength(1);
+  });
+});

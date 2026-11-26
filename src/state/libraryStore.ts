@@ -245,6 +245,7 @@ async function privateToGallery(row: VideoRow): Promise<PrivateMoveOutcome> {
     is_private: 0,
     is_missing: 0,
     is_encrypted: 0,
+    size_bytes: null, // the exported plain file is re-measured
   };
   const videos = cloneMap(getState().videos);
   videos.delete(row.id);

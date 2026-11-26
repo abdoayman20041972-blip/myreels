@@ -46,6 +46,11 @@ function rowNeedsUpdate(current: VideoRow, scan: VideoScanInput): boolean {
 export function planSync(
   collected: ReadonlyMap<string, CollectedEntry>,
   existing: readonly VideoRow[],
+  /** Rows that must never be relink sources (e.g. videos sitting in the
+   *  in-app trash: their trash entry is keyed by the row id, so relinking
+   *  the row to another asset would orphan the trash entry and make the
+   *  restore fail for good). */
+  noRelinkIds: ReadonlySet<string> = new Set(),
 ): SyncPlan {
   const existingById = new Map(existing.map((v) => [v.id, v]));
   const presentIds = new Set(collected.keys());
@@ -53,6 +58,7 @@ export function planSync(
   // Rows absent from the gallery scan are relink candidates (regardless of the
   // current is_missing flag: a row may have gone missing in an earlier sync).
   const absentRows = existing.filter((v) => !presentIds.has(v.id));
+  const relinkableRows = absentRows.filter((v) => !noRelinkIds.has(v.id));
 
   // Pass 1 — relink: match NEW assets to absent rows by fingerprint. Each
   // absent row can be consumed at most once; an ambiguous fingerprint (two
@@ -68,7 +74,7 @@ export function planSync(
   // bucket with more than one unconsumed row is ambiguous and never
   // relinks, and each row is still consumed at most once.
   const absentByFingerprint = new Map<string, VideoRow[]>();
-  for (const row of absentRows) {
+  for (const row of relinkableRows) {
     const fp = fingerprintOfRow(row);
     const bucket = absentByFingerprint.get(fp);
     if (bucket) {

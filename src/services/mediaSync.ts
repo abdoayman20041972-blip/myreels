@@ -4,6 +4,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as foldersRepo from '../data/foldersRepo';
+import * as trashRepo from '../data/trashRepo';
 import type { VideoScanInput } from '../data/types';
 import {
   UNSORTED_DISPLAY_NAME,
@@ -208,7 +209,8 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   // is harmless — a folder only renders while it owns visible videos.
 
   // Pure diff (domain/syncDiff.ts): inserts / updates / soft-missing / relinks.
-  const plan = planSync(collected, existing);
+  const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => t.video_id));
+  const plan = planSync(collected, existing, trashedIds);
 
   // v3.2 — LEAK GUARD (root fix for the Google-Photos exposure): a live
   // gallery asset that is the ORIGINAL of a private row (the batch delete
