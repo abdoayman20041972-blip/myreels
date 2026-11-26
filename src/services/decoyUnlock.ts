@@ -1,5 +1,6 @@
 import { decideUnlock, type DecoyKind, type UnlockDecision } from '../domain/decoy';
 import { encodePattern, isValidPattern } from '../domain/lockMethods';
+import { PepperUnavailableError } from './appPin';
 import { dummyDecoyWork, getDecoyKind, verifyDecoySecret } from './decoyPin';
 
 /**
@@ -18,10 +19,21 @@ async function evaluateUnlock(
   const realOk = await guard(verifyReal());
   const configured = (await getDecoyKind()) === kind;
   let decoyOk = false;
-  if (configured) {
-    decoyOk = await guard(verifyDecoySecret(kind, secret));
-  } else {
-    await guard(dummyDecoyWork(kind, secret));
+  try {
+    if (configured) {
+      decoyOk = await guard(verifyDecoySecret(kind, secret));
+    } else {
+      await guard(dummyDecoyWork(kind, secret));
+    }
+  } catch (error) {
+    // The REAL secret already matched: a momentarily unreachable Keystore
+    // (a pin2$ decoy/dummy row cannot be verified without its pepper) must
+    // not strand the owner behind a PIN that just verified fine. When the
+    // real check failed the error still propagates — an unverifiable answer
+    // is an error, never a counted wrong attempt (7.1.29).
+    if (!(realOk && error instanceof PepperUnavailableError)) {
+      throw error;
+    }
   }
   return decideUnlock({ realOk, decoyConfigured: configured, decoyOk });
 }
