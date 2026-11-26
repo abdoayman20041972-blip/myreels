@@ -1,0 +1,293 @@
+import { useLockStore } from '@/state/lockStore';
+import { appendErrorLog } from '@/ui/errorLog';
+import { privateFileExists } from '@/services/privateStore';
+import {
+  decryptVideoForPlayback,
+  deletePlaybackFile,
+  markPlaybackInUse,
+  onForceWipe,
+} from '@/services/videoCrypto';
+
+/**
+ * Decrypted-copy window for encrypted videos.
+ *
+ * The feed asks for the ids around the current video (2 before, 2 after,
+ * priority order); the ACTIVE item additionally "demands" its own. Rules:
+ *  - the demanded (current) video decrypts at once and a running prefetch is
+ *    cancelled so it never competes with it; prefetch starts only when no
+ *    demanded video is still waiting, and only ONE prefetch runs at a time;
+ *  - a copy that leaves the window is cancelled (running) or deleted (ready);
+ *  - locked, or a force wipe (lock/background): everything is dropped, the
+ *    window refills only while unlocked.
+ */
+
+export type WindowSnap = {
+  uri: string | null;
+  phase: 'idle' | 'decrypting' | 'ready' | 'error';
+  progress: number;
+  lost?: boolean;
+  detail?: string;
+};
+
+type Item = { id: string; encUri: string };
+type Run = { cancelled: boolean };
+type Entry = {
+  id: string;
+  encUri: string;
+  status: 'queued' | 'running' | 'ready' | 'error';
+  run: Run | null;
+  progress: number;
+  uri: string | null;
+  lost?: boolean;
+  detail?: string;
+  snap: WindowSnap;
+};
+
+const IDLE: WindowSnap = { uri: null, phase: 'idle', progress: 0 };
+
+const entries = new Map<string, Entry>();
+const owners = new Map<number, Item[]>();
+const demands = new Map<string, string>();
+const subs = new Map<string, Set<() => void>>();
+const isLocked = (): boolean => useLockStore.getState().locked;
+
+function notify(id: string): void {
+  for (const cb of [...(subs.get(id) ?? [])]) {
+    cb();
+  }
+}
+
+function publish(e: Entry): void {
+  const demanded = demands.has(e.id);
+  let snap: WindowSnap;
+  if (e.status === 'ready') {
+    snap = { uri: e.uri, phase: 'ready', progress: 1 };
+  } else if (e.status === 'error') {
+    snap = { uri: null, phase: 'error', progress: 0, lost: e.lost, detail: e.detail };
+  } else if (e.status === 'running' || demanded) {
+    snap = { uri: null, phase: 'decrypting', progress: e.progress };
+  } else {
+    snap = IDLE;
+  }
+  e.snap = snap;
+  notify(e.id);
+}
+
+function teardown(e: Entry): void {
+  if (e.run) {
+    e.run.cancelled = true;
+  }
+  if (e.uri) {
+    deletePlaybackFile(e.uri);
+  }
+}
+
+function desired(): Item[] {
+  const out: Item[] = [];
+  const seen = new Set<string>();
+  const add = (item: Item): void => {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  };
+  for (const [id, encUri] of demands) {
+    add({ id, encUri });
+  }
+  for (const list of owners.values()) {
+    list.forEach(add);
+  }
+  return out;
+}
+
+function start(e: Entry): void {
+  const run: Run = { cancelled: false };
+  e.run = run;
+  e.status = 'running';
+  e.progress = 0;
+  publish(e);
+  void decryptVideoForPlayback(e.encUri, e.id, {
+    shouldCancel: () => run.cancelled,
+    onProgress: (done, total) => {
+      if (!run.cancelled && total > 0 && demands.has(e.id)) {
+        e.progress = done / total;
+        publish(e);
+      }
+    },
+  }).then((res) => {
+    const alive = entries.get(e.id) === e && e.run === run;
+    if (res.ok && (!alive || run.cancelled)) {
+      deletePlaybackFile(res.uri);
+    }
+    if (!alive) {
+      pump();
+      return;
+    }
+    e.run = null;
+    if (run.cancelled || (!res.ok && res.reason === 'cancelled')) {
+      e.status = 'queued'; // preempted by the current video: retried later
+      publish(e);
+    } else if (res.ok) {
+      markPlaybackInUse(res.uri);
+      e.uri = res.uri;
+      e.status = 'ready';
+      publish(e);
+    } else {
+      appendErrorLog({
+        message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(e.encUri)}`,
+        at: Date.now(),
+      });
+      e.status = 'error';
+      e.lost = !privateFileExists(e.encUri);
+      e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
+      publish(e);
+    }
+    pump();
+  });
+}
+
+function dropAll(): void {
+  const all = [...entries.values()];
+  entries.clear();
+  for (const e of all) {
+    teardown(e);
+  }
+  for (const e of all) {
+    e.snap = IDLE;
+    notify(e.id);
+  }
+}
+
+function pump(): void {
+  if (isLocked()) {
+    if (entries.size > 0) {
+      dropAll();
+    }
+    return;
+  }
+  const want = desired();
+  // leave the window: cancel or delete
+  for (const [id, e] of [...entries]) {
+    const w = want.find((x) => x.id === id);
+    if (!w || w.encUri !== e.encUri) {
+      entries.delete(id);
+      teardown(e);
+      e.snap = IDLE;
+      notify(id);
+    }
+  }
+  for (const w of want) {
+    if (!entries.has(w.id)) {
+      const e: Entry = {
+        id: w.id,
+        encUri: w.encUri,
+        status: 'queued',
+        run: null,
+        progress: 0,
+        uri: null,
+        snap: IDLE,
+      };
+      entries.set(w.id, e);
+      publish(e);
+    }
+  }
+  const demandedPending = want.some((w) => {
+    const e = entries.get(w.id);
+    return demands.has(w.id) && e != null && (e.status === 'queued' || e.status === 'running');
+  });
+  if (demandedPending) {
+    // the current video comes first: preempt any running prefetch
+    for (const w of want) {
+      const e = entries.get(w.id);
+      if (e && !demands.has(w.id) && e.status === 'running' && e.run) {
+        e.run.cancelled = true;
+      }
+    }
+    for (const w of want) {
+      const e = entries.get(w.id);
+      if (e && demands.has(w.id) && e.status === 'queued') {
+        start(e);
+      }
+    }
+    return;
+  }
+  const anyRunning = [...entries.values()].some((e) => e.status === 'running');
+  if (anyRunning) {
+    return;
+  }
+  for (const w of want) {
+    const e = entries.get(w.id);
+    if (e && e.status === 'queued') {
+      start(e);
+      return;
+    }
+  }
+}
+
+let nextOwner = 1;
+export function newWindowOwner(): number {
+  nextOwner += 1;
+  return nextOwner;
+}
+
+/** A feed's window, in priority order (encrypted rows only). */
+export function setWindow(owner: number, items: Item[]): void {
+  if (items.length === 0) {
+    owners.delete(owner);
+  } else {
+    owners.set(owner, items);
+  }
+  pump();
+}
+
+/** The ACTIVE item needs its copy now. Returns the release function. */
+export function demand(id: string, encUri: string): () => void {
+  demands.set(id, encUri);
+  const e = entries.get(id);
+  if (e && e.status === 'error') {
+    e.status = 'queued'; // a fresh demand retries a failed prefetch
+  }
+  pump();
+  return () => {
+    if (demands.get(id) === encUri) {
+      demands.delete(id);
+      const cur = entries.get(id);
+      if (cur) {
+        publish(cur);
+      }
+      pump();
+    }
+  };
+}
+
+export function getWindowSnapshot(id: string | null): WindowSnap {
+  return (id ? entries.get(id)?.snap : null) ?? IDLE;
+}
+
+export function subscribeWindow(id: string | null, cb: () => void): () => void {
+  if (!id) {
+    return () => {};
+  }
+  const set = subs.get(id) ?? new Set();
+  set.add(cb);
+  subs.set(id, set);
+  return () => {
+    set.delete(cb);
+  };
+}
+
+/** test hook */
+export function resetPlaybackWindowForTests(): void {
+  dropAll();
+  owners.clear();
+  demands.clear();
+  subs.clear();
+}
+
+onForceWipe(() => {
+  // the files are already gone: forget them; refill only while unlocked
+  dropAll();
+  pump();
+});
+
+useLockStore.subscribe(() => pump());

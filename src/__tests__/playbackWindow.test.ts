@@ -1,0 +1,137 @@
+type Deferred = {
+  id: string;
+  seq: number;
+  opts: { shouldCancel?: () => boolean };
+  resolve: (r: unknown) => void;
+};
+const mockCalls: Deferred[] = [];
+const mockDeleted: string[] = [];
+let mockWipe: (() => void) | undefined;
+let mockSeq = 0;
+
+jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }));
+jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+jest.mock('../services/videoCrypto', () => ({
+  decryptVideoForPlayback: (_enc: string, id: string, opts: Deferred['opts']) =>
+    new Promise((resolve) => {
+      mockSeq += 1;
+      mockCalls.push({ id, seq: mockSeq, opts, resolve });
+    }),
+  deletePlaybackFile: (u: string) => void mockDeleted.push(u),
+  markPlaybackInUse: () => undefined,
+  onForceWipe: (cb: () => void) => {
+    mockWipe = cb;
+    return () => undefined;
+  },
+}));
+
+import {
+  demand,
+  getWindowSnapshot,
+  newWindowOwner,
+  resetPlaybackWindowForTests,
+  setWindow,
+} from '../services/playbackWindow';
+import { useLockStore } from '../state/lockStore';
+
+const it3 = (id: string) => ({ id, encUri: `enc://${id}` });
+const flush = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+const finish = async (c: Deferred) => {
+  c.resolve({ ok: true, uri: `plain://${c.id}-${c.seq}` });
+  await flush();
+};
+
+describe('playbackWindow', () => {
+  beforeEach(() => {
+    resetPlaybackWindowForTests();
+    mockCalls.length = 0;
+    mockDeleted.length = 0;
+    useLockStore.setState({ locked: false });
+  });
+
+  it('the current video decrypts first; neighbours go one at a time after it', async () => {
+    const owner = newWindowOwner();
+    const release = demand('b', 'enc://b');
+    setWindow(owner, [it3('b'), it3('c'), it3('a')]);
+    expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+    expect(getWindowSnapshot('b').phase).toBe('decrypting');
+    await finish(mockCalls[0]);
+    expect(getWindowSnapshot('b').phase).toBe('ready');
+    expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']); // one prefetch only
+    await finish(mockCalls[1]);
+    expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c', 'a']);
+    release();
+  });
+
+  it('a running prefetch is cancelled when the current video needs its decrypt, then resumes', async () => {
+    const owner = newWindowOwner();
+    setWindow(owner, [it3('b'), it3('c')]); // nothing demanded yet: prefetch runs
+    expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+    const prefetchB = mockCalls[0];
+    demand('c', 'enc://c'); // user swiped to c
+    expect(prefetchB.opts.shouldCancel?.()).toBe(true);
+    expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+    prefetchB.resolve({ ok: false, reason: 'cancelled' });
+    await flush();
+    await finish(mockCalls[1]);
+    expect(getWindowSnapshot('c').phase).toBe('ready');
+    expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c', 'b']); // b retried after c
+  });
+
+  it('a copy that leaves the window is cancelled (running) or deleted (ready)', async () => {
+    const owner = newWindowOwner();
+    setWindow(owner, [it3('a'), it3('b')]);
+    await finish(mockCalls[0]); // a ready
+    const uriA = getWindowSnapshot('a').uri;
+    expect(uriA).toBeTruthy();
+    const runningB = mockCalls[1];
+    setWindow(owner, [it3('c')]); // window moved: a and b leave
+    expect(mockDeleted).toContain(uriA);
+    expect(runningB.opts.shouldCancel?.()).toBe(true);
+    expect(getWindowSnapshot('a').phase).toBe('idle');
+    // a late result of the cancelled run is deleted, never kept
+    await finish(runningB);
+    expect(mockDeleted).toContain(`plain://b-${runningB.seq}`);
+    expect(getWindowSnapshot('b').uri).toBeNull();
+  });
+
+  it('locking drops every copy and stops all decrypts; unlocking refills', async () => {
+    const owner = newWindowOwner();
+    setWindow(owner, [it3('a'), it3('b')]);
+    await finish(mockCalls[0]);
+    const uriA = getWindowSnapshot('a').uri;
+    useLockStore.setState({ locked: true });
+    expect(mockDeleted).toContain(uriA);
+    expect(getWindowSnapshot('a').phase).toBe('idle');
+    expect(mockCalls[1].opts.shouldCancel?.()).toBe(true);
+    const before = mockCalls.length;
+    setWindow(owner, [it3('a'), it3('b')]); // still locked: no decrypt starts
+    expect(mockCalls.length).toBe(before);
+    useLockStore.setState({ locked: false });
+    expect(mockCalls.length).toBe(before + 1);
+  });
+
+  it('a force wipe forgets the copies so the files are decrypted again', async () => {
+    const owner = newWindowOwner();
+    setWindow(owner, [it3('a')]);
+    await finish(mockCalls[0]);
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+    mockWipe?.();
+    expect(mockCalls.length).toBe(2); // re-decrypt started, nothing stale served
+    expect(getWindowSnapshot('a').uri).toBeNull();
+  });
+
+  it('a failed prefetch is retried when that video becomes current', async () => {
+    const owner = newWindowOwner();
+    setWindow(owner, [it3('a')]);
+    mockCalls[0].resolve({ ok: false, reason: 'error', message: 'boom' });
+    await flush();
+    expect(getWindowSnapshot('a').phase).toBe('error');
+    demand('a', 'enc://a');
+    expect(mockCalls.length).toBe(2);
+    expect(getWindowSnapshot('a').phase).toBe('decrypting');
+  });
+});

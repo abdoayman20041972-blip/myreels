@@ -301,6 +301,13 @@ export async function decryptVideoForPlayback(
  * many files it removed. Called on video change, leaving the player, app lock,
  * every launch, and after any failed operation.
  */
+const wipeListeners = new Set<() => void>();
+/** Called after a FORCE wipe (lock/background) so caches forget their copies. */
+export function onForceWipe(cb: () => void): () => void {
+  wipeListeners.add(cb);
+  return () => wipeListeners.delete(cb);
+}
+
 export function cleanPlaybackTemp(keepUri?: string | null, force = false): number {
   let removed = 0;
   try {
@@ -323,6 +330,11 @@ export function cleanPlaybackTemp(keepUri?: string | null, force = false): numbe
       message: `[videoCrypto] cleaner failed: ${toError(error).message}`,
       at: Date.now(),
     });
+  }
+  if (force) {
+    for (const cb of [...wipeListeners]) {
+      cb();
+    }
   }
   return removed;
 }

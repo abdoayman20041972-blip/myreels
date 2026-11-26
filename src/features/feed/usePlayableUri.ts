@@ -1,12 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { VideoRow } from '@/data/types';
-import { appendErrorLog } from '@/ui/errorLog';
-import { privateFileExists } from '@/services/privateStore';
-import {
-  decryptVideoForPlayback,
-  deletePlaybackFile,
-  markPlaybackInUse,
-} from '@/services/videoCrypto';
+import { demand, getWindowSnapshot, subscribeWindow } from '@/services/playbackWindow';
 
 type PlayablePhase = 'plain' | 'idle' | 'decrypting' | 'ready' | 'error';
 
@@ -23,11 +17,12 @@ type Playable = {
 };
 
 /**
- * Prompt 6 — what the player should open for a row.
+ * What the player should open for a row.
  *  - plain row: its own uri, synchronously (the old path, untouched);
- *  - encrypted row: nothing until this item is the ACTIVE one and the app is
- *    unlocked, then a decrypted temp copy. The temp copy is deleted when the
- *    item stops being active, the video changes, or the item unmounts.
+ *  - encrypted row: the decrypted temp copy kept by the playback window
+ *    (services/playbackWindow): the ACTIVE item demands its copy at once,
+ *    the neighbours (2 before, 2 after) are decrypted in the background, so a
+ *    swipe usually lands on a ready copy. Locked: nothing.
  */
 export function usePlayableUri(
   video: VideoRow | null,
@@ -37,56 +32,26 @@ export function usePlayableUri(
   const encrypted = video?.is_encrypted === 1;
   const encUri = encrypted ? (video?.uri ?? null) : null;
   const videoId = video?.id ?? null;
-  const [state, setState] = useState<Playable>({ uri: null, phase: 'idle', progress: 0 });
 
   useEffect(() => {
     if (!encUri || !videoId || !isActive || locked) {
-      setState((s) =>
-        s.uri == null && s.phase === 'idle' ? s : { uri: null, phase: 'idle', progress: 0 },
-      );
       return;
     }
-    let cancelled = false;
-    let produced: string | null = null;
-    setState({ uri: null, phase: 'decrypting', progress: 0 });
-    void decryptVideoForPlayback(encUri, videoId, {
-      shouldCancel: () => cancelled,
-      onProgress: (done, total) => {
-        if (!cancelled && total > 0) {
-          setState((s) => (s.phase === 'decrypting' ? { ...s, progress: done / total } : s));
-        }
-      },
-    }).then((res) => {
-      if (res.ok) {
-        produced = res.uri;
-        if (cancelled) {
-          deletePlaybackFile(produced);
-          return;
-        }
-        markPlaybackInUse(res.uri);
-        setState({ uri: res.uri, phase: 'ready', progress: 1 });
-      } else if (!cancelled && res.reason !== 'cancelled') {
-        appendErrorLog({
-          message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(encUri)}`,
-          at: Date.now(),
-        });
-        setState({
-          uri: null,
-          phase: 'error',
-          progress: 0,
-          lost: !privateFileExists(encUri),
-          detail: `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`,
-        });
-      }
-    });
-    return () => {
-      cancelled = true;
-      deletePlaybackFile(produced);
-    };
+    return demand(videoId, encUri);
   }, [encUri, videoId, isActive, locked]);
+
+  const subscribe = useCallback((cb: () => void) => subscribeWindow(videoId, cb), [videoId]);
+  const snap = useSyncExternalStore(
+    subscribe,
+    () => getWindowSnapshot(videoId),
+    () => getWindowSnapshot(videoId),
+  );
 
   if (!encrypted) {
     return { uri: video?.uri ?? null, phase: 'plain', progress: 1 };
   }
-  return state;
+  if (locked) {
+    return { uri: null, phase: 'idle', progress: 0 };
+  }
+  return snap;
 }

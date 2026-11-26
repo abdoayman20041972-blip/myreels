@@ -6,6 +6,8 @@ jest.mock('../services/privateStore', () => ({ privateFileExists: (u: string) =>
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: async () => ({ ok: false, reason: 'error' }),
   deletePlaybackFile: () => undefined,
+  markPlaybackInUse: () => undefined,
+  onForceWipe: () => () => undefined,
 }));
 
 import { usePlayableUri } from '../features/feed/usePlayableUri';

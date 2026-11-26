@@ -14,6 +14,8 @@ import { PowerGestureLayer } from './PowerGestureLayer';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { feedLayout } from '@/ui/theme';
+import { windowIndices } from '@/domain/decryptWindow';
+import { newWindowOwner, setWindow } from '@/services/playbackWindow';
 
 /**
  * Vertical paging feed (plan 6.2):
@@ -74,6 +76,30 @@ export function FeedList({
   const scrollEnabled = useFeedStore((s) => s.scrollEnabled);
   const foldersMap = useLibraryStore((s) => s.folders);
   const videosMap = useLibraryStore((s) => s.videos);
+
+  const screenFocused = useFeedStore((s) => s.screenFocused);
+  // Decrypt window: keep decrypted copies for 2 videos before and 2 after the
+  // current one (encrypted rows only); an unfocused feed releases its window.
+  const windowOwner = useRef(0);
+  if (windowOwner.current === 0) {
+    windowOwner.current = newWindowOwner();
+  }
+  useEffect(() => {
+    const items: { id: string; encUri: string }[] = [];
+    if (screenFocused) {
+      for (const i of windowIndices(queue.length, activeIndex)) {
+        const row = videosMap.get(queue[i]);
+        if (row && row.is_encrypted === 1 && row.uri) {
+          items.push({ id: row.id, encUri: row.uri });
+        }
+      }
+    }
+    setWindow(windowOwner.current, items);
+  }, [queue, activeIndex, videosMap, screenFocused]);
+  useEffect(() => {
+    const owner = windowOwner.current;
+    return () => setWindow(owner, []);
+  }, []);
 
   const [itemHeight, setItemHeight] = useState(0);
   const listRef = useRef<RNGHFlatList<string> | null>(null);
