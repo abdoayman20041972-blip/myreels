@@ -56,3 +56,24 @@ export function saveWeatherCache(cache: WeatherCache): void {
     // best effort
   }
 }
+
+function citiesFile(): File {
+  return new File(Paths.document, 'facade-weather-cities.json');
+}
+
+export async function loadSavedCities(): Promise<WeatherCity[]> {
+  try {
+    const f = citiesFile();
+    return f.exists ? parseCities({ results: JSON.parse(await f.text()) }) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedCities(list: readonly WeatherCity[]): void {
+  try {
+    citiesFile().write(JSON.stringify(list));
+  } catch {
+    // best effort
+  }
+}

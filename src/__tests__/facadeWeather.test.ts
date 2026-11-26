@@ -57,3 +57,46 @@ describe('facade weather', () => {
     expect(citySearchIsSecretShaped('password', '1234')).toBe(false);
   });
 });
+
+import { weatherGradient } from '../features/facade/weatherTheme';
+
+describe('facade weather extras', () => {
+  const { addSavedCity, removeSavedCity, upcomingHours, MAX_SAVED_CITIES } =
+    jest.requireActual('../domain/facadeWeather');
+  const c = (n: number) => ({ name: `c${n}`, country: '', latitude: n, longitude: n });
+  it('parses hourly + is_day, old shape still parses', () => {
+    const d = parseForecast({
+      current: { temperature_2m: 1, weather_code: 0, is_day: 0 },
+      daily: { time: [] },
+      hourly: { time: ['2026-11-26T10:00', 'x'], temperature_2m: [3, 4], weather_code: [1, 2] },
+    });
+    expect(d?.isDay).toBe(false);
+    expect(d?.hours).toHaveLength(2);
+  });
+  it('upcoming hours start at the current hour', () => {
+    const hrs = ['09', '10', '11', '12'].map((h) => ({
+      time: `2026-11-26T${h}:00`,
+      tempC: 1,
+      code: 0,
+    }));
+    expect(
+      upcomingHours(hrs, '2026-11-26T10:40', 2).map((h: { time: string }) => h.time.slice(11, 13)),
+    ).toEqual(['10', '11']);
+    expect(upcomingHours(undefined, '2026-11-26T10:40')).toEqual([]);
+  });
+  it('gradient depends on condition and day/night', () => {
+    expect(weatherGradient(0, true)).not.toEqual(weatherGradient(0, false));
+    expect(weatherGradient(61, true)).not.toEqual(weatherGradient(0, true));
+  });
+  it('saved cities: no duplicates, capped, never emptied', () => {
+    let l = addSavedCity([], c(1));
+    l = addSavedCity(l, c(1));
+    expect(l).toHaveLength(1);
+    for (let i = 2; i < 12; i += 1) {
+      l = addSavedCity(l, c(i));
+    }
+    expect(l).toHaveLength(MAX_SAVED_CITIES);
+    expect(removeSavedCity([c(1)], c(1))).toHaveLength(1);
+    expect(removeSavedCity([c(1), c(2)], c(1))).toEqual([c(2)]);
+  });
+});

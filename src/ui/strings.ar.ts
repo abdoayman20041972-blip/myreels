@@ -22,7 +22,8 @@ export const strings = {
   manualDecrypt: 'إلغاء التشفير',
   manualEncryptTitle: 'تشفير هذا الفيديو؟',
   manualDecryptTitle: 'إلغاء تشفير هذا الفيديو؟',
-  manualConfirmBody: 'حجم الفيديو: %1. المساحة المؤقتة المطلوبة: %2.\nسيتأخر فتحه عدة ثوانٍ في كل مرة.',
+  manualConfirmBody:
+    'حجم الفيديو: %1. المساحة المؤقتة المطلوبة: %2.\nسيتأخر فتحه عدة ثوانٍ في كل مرة.',
   manualDecryptBody: 'حجم الفيديو: %1. المساحة المؤقتة المطلوبة: %2.',
   manualProgress: 'جارٍ التنفيذ…',
   manualCancel: 'إلغاء العملية',
@@ -49,14 +50,25 @@ export const strings = {
   facadeWeatherHumidity: 'الرطوبة',
   facadeWeatherWind: 'الرياح كم/س',
   facadeWeatherUpdated: 'آخر تحديث',
+  facadeWeatherHourly: 'ساعة بساعة',
+  facadeWeatherDaily: 'الأسبوع',
+  facadeWeatherToday: 'اليوم',
+  facadeWeatherNow: 'الآن',
+  facadeWeatherHigh: 'العظمى',
+  facadeWeatherLow: 'الصغرى',
+  facadeWeatherNoResults: 'لا توجد نتائج',
   facadeWeatherOffline: 'لا يوجد اتصال',
-  appIconNote: 'يغيّر الأيقونة والاسم على الشاشة الرئيسية. عند تفعيل «واجهة التمويه» يفتح التطبيق على تطبيق وهمي يعمل فعلًا (آلة حاسبة أو ملاحظات أو طقس) ولا يظهر التطبيق الحقيقي إلا بعد إدخال سرّك. يبقى باسمه الحقيقي في إعدادات الجوال وفي قائمة التطبيقات الأخيرة قد يظهر اسمه، وقد يتأخر تغيير الأيقونة لحظات. لا يمس بياناتك أو إعداداتك.',
+  appIconNote:
+    'يغيّر الأيقونة والاسم على الشاشة الرئيسية. عند تفعيل «واجهة التمويه» يفتح التطبيق على تطبيق وهمي يعمل فعلًا (آلة حاسبة أو ملاحظات أو طقس) ولا يظهر التطبيق الحقيقي إلا بعد إدخال سرّك. يبقى باسمه الحقيقي في إعدادات الجوال وفي قائمة التطبيقات الأخيرة قد يظهر اسمه، وقد يتأخر تغيير الأيقونة لحظات. لا يمس بياناتك أو إعداداتك.',
   facadeToggle: 'واجهة التمويه',
   facadeToggleHint: 'تحتاج قفلًا مفعّلًا. تعود الواجهة فور الخروج من التطبيق.',
   facadeHowTitle: 'كيف تدخل التطبيق الحقيقي',
-  facadeHowCalculator: 'الآلة الحاسبة: اكتب رمز PIN ثم اضغط =. بديل لكل أنواع القفل: ضغطة مطوّلة على زر ×.',
-  facadeHowNotes: 'الملاحظات: ملاحظة جديدة عنوانها سرّك وبدون نص ثم حفظ. بديل: ضغطة مطوّلة على أيقونة الملاحظات.',
-  facadeHowWeather: 'الطقس: مع قفل PIN اكتب الرمز في خانة البحث عن مدينة ثم أرسل. بديل لكل أنواع القفل: ضغطة مطوّلة على أيقونة الطقس.',
+  facadeHowCalculator:
+    'الآلة الحاسبة: اكتب رمز PIN ثم اضغط =. بديل لكل أنواع القفل: ضغطة مطوّلة على زر ×.',
+  facadeHowNotes:
+    'الملاحظات: ملاحظة جديدة عنوانها سرّك وبدون نص ثم حفظ. بديل: ضغطة مطوّلة على أيقونة الملاحظات.',
+  facadeHowWeather:
+    'الطقس: مع قفل PIN اكتب الرمز في خانة البحث عن مدينة ثم أرسل. بديل لكل أنواع القفل: ضغطة مطوّلة على أيقونة الطقس.',
   facadeNeedsLock: 'فعّل قفل التطبيق أولًا',
   appIconUnsupported: 'هذه الميزة تحتاج النسخة الجديدة من التطبيق.',
   appIconDefault: 'الأصلي (My Reels)',
@@ -67,7 +79,8 @@ export const strings = {
   appIconChangedToast: 'تم تغيير الأيقونة، قد يتأخر ظهورها لحظات',
   appIconFailedToast: 'تعذّر تغيير الأيقونة',
   decoySection: 'الرمز الوهمي',
-  decoyNote: 'سر ثانٍ (من نفس نوع القفل: رمز أو كلمة سر أو نمط) يفتح التطبيق نفسه مع إخفاء كل ما هو خاص بالتطبيق (الفيديوهات الخاصة والمجلد الخفي والصور الخاصة)، والمحتوى العام يعمل عادي. والبصمة تفتح الوضع الوهمي عندما يكون موجودًا (الحقيقي بالسر الحقيقي فقط). هذه الصفحة لا تظهر إلا بالجلسة الحقيقية.',
+  decoyNote:
+    'سر ثانٍ (من نفس نوع القفل: رمز أو كلمة سر أو نمط) يفتح التطبيق نفسه مع إخفاء كل ما هو خاص بالتطبيق (الفيديوهات الخاصة والمجلد الخفي والصور الخاصة)، والمحتوى العام يعمل عادي. والبصمة تفتح الوضع الوهمي عندما يكون موجودًا (الحقيقي بالسر الحقيقي فقط). هذه الصفحة لا تظهر إلا بالجلسة الحقيقية.',
   decoyAdd: 'إضافة رمز وهمي',
   decoyChange: 'تغيير الرمز الوهمي',
   decoyRemove: 'إزالة الرمز الوهمي',
@@ -157,7 +170,12 @@ export const strings = {
   // · 3-10 → «3 فيديوهات» · 11+ → «11 فيديو». Consumed via pluralizeCount().
   videosCountForms: { one: 'فيديو واحد', two: 'فيديوهان', few: 'فيديوهات', many: 'فيديو' },
   imagesCountForms: { one: 'صورة واحدة', two: 'صورتان', few: 'صور', many: 'صورة' },
-  playsCountForms: { one: 'مرة تشغيل واحدة', two: 'مرتا تشغيل', few: 'مرات تشغيل', many: 'مرة تشغيل' },
+  playsCountForms: {
+    one: 'مرة تشغيل واحدة',
+    two: 'مرتا تشغيل',
+    few: 'مرات تشغيل',
+    many: 'مرة تشغيل',
+  },
   commentsCountForms: { one: 'ملاحظة واحدة', two: 'ملاحظتان', few: 'ملاحظات', many: 'ملاحظة' },
   unseenCount: 'غير مشاهد',
   // v6.6 — labels the folder card's unseen badge («447 جديد») so it can't
@@ -394,7 +412,8 @@ export const strings = {
   forgotPassword: 'نسيت كلمة السر؟',
   // L-07 — shown when a hidden-folder password is set while the biometric
   // unlock is OFF: the settings toggle is the recovery path if it is lost.
-  hiddenPwForgotHint: 'إن نسيتها لاحقًا يمكنك تفعيل «فتح المجلد الخفي بالبصمة» من الإعدادات لفتحه بالبصمة',
+  hiddenPwForgotHint:
+    'إن نسيتها لاحقًا يمكنك تفعيل «فتح المجلد الخفي بالبصمة» من الإعدادات لفتحه بالبصمة',
   // v6.0 — app-lock PIN (works with or without biometrics)
   appPinEnter: 'أدخل رمز القفل',
   appPinChange: 'تغيير رمز القفل',
@@ -418,7 +437,8 @@ export const strings = {
   lockMethodBiometric: 'بصمة',
   lockAddBiometric: 'إضافة البصمة',
   // A-27 — enable-time honesty: a forgotten secret with no biometric companion is unrecoverable (allowBackup=false).
-  lockNoRecoveryWarning: 'تنبيه مهم: لو نسيت طريقة القفل ولم تكن البصمة مفعّلة، لا توجد أي طريقة لاستعادة الدخول — سيتطلب الأمر حذف التطبيق وكل بياناته معه.',
+  lockNoRecoveryWarning:
+    'تنبيه مهم: لو نسيت طريقة القفل ولم تكن البصمة مفعّلة، لا توجد أي طريقة لاستعادة الدخول — سيتطلب الأمر حذف التطبيق وكل بياناته معه.',
   lockChangeSecret: 'تغيير السر',
   lockDisable: 'إيقاف القفل',
   lockEnabledToast: 'تم تفعيل قفل التطبيق',
@@ -466,7 +486,8 @@ export const strings = {
   // blank both weekly lists with no explanation (the empty state keyed to
   // allTime === 0 only). This says it plainly.
   statsWeeklyEmptyTitle: 'لا مشاهدات في آخر ٧ أيام',
-  statsWeeklyEmptyBody: 'إحصائياتك الكلية محفوظة أعلاه — شاهد فيديوهات خلال الأيام القادمة لتظهر القائمتان هنا',
+  statsWeeklyEmptyBody:
+    'إحصائياتك الكلية محفوظة أعلاه — شاهد فيديوهات خلال الأيام القادمة لتظهر القائمتان هنا',
   statsEmptyTitle: 'لا توجد بيانات بعد',
   statsEmptyBody: 'شاهد بعض الفيديوهات وستظهر إحصائياتك هنا خلال دقائق',
   confirm: 'تأكيد',
@@ -513,7 +534,8 @@ export const strings = {
 
   // App-only videos — «خاص بالتطبيق» (v2.6)
   makeAppOnly: 'خاص بالتطبيق',
-  madeAppOnlyToast: 'أصبح الفيديو خاصًا بالتطبيق — سيبقى في مجلده ويعمل في الريلز، ولن يظهر في معرض الهاتف أو أي تطبيق آخر',
+  madeAppOnlyToast:
+    'أصبح الفيديو خاصًا بالتطبيق — سيبقى في مجلده ويعمل في الريلز، ولن يظهر في معرض الهاتف أو أي تطبيق آخر',
   appOnlyFailedToast: 'تعذر جعل الفيديو خاصًا بالتطبيق',
   appOnlyDeniedToast: 'تم إلغاء العملية — لم يتغير شيء',
   backToLibrary: 'إرجاع إلى المكتبة',
@@ -564,7 +586,8 @@ export const strings = {
   deleteFromDevice: 'حذف من الجهاز',
   deleteFromDeviceTitle: 'حذف من الجهاز',
   dupTitle: 'كاشف التكرار',
-  dupNote: 'يقارن الحجم والمدة والدقة وبصمة جزء صغير من الملف (البداية والوسط والنهاية). الحذف يمر عبر سلة المحذوفات.',
+  dupNote:
+    'يقارن الحجم والمدة والدقة وبصمة جزء صغير من الملف (البداية والوسط والنهاية). الحذف يمر عبر سلة المحذوفات.',
   dupStart: 'ابدأ الفحص',
   dupRescan: 'فحص من جديد',
   dupStop: 'إيقاف',
@@ -579,7 +602,8 @@ export const strings = {
   dupDeleteTitle: 'حذف النسخ الزائدة؟',
   dupDeleteBody: 'سيُنقل %1 فيديو إلى سلة المحذوفات.',
   trashTitle: 'سلة المحذوفات',
-  trashNote: 'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
+  trashNote:
+    'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
   trashEmptyState: 'السلة فارغة',
   trashDaysLeft: 'متبقي %1 يوم',
   trashRestore: 'استرجاع',
@@ -597,7 +621,8 @@ export const strings = {
   spaceTop10: 'أكبر 10 فيديوهات',
   spaceMeasuring: 'جارٍ قياس الأحجام',
   deleteVideoConfirmTitle: 'حذف من الجهاز',
-  deleteVideoConfirmBody: 'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
+  deleteVideoConfirmBody:
+    'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
   deleteDoneToast: 'تم حذف الفيديو من الجهاز',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',

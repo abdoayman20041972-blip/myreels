@@ -7,7 +7,11 @@ export type WeatherCity = {
 };
 
 export type WeatherDay = { date: string; code: number; maxC: number; minC: number };
+export type WeatherHour = { time: string; tempC: number; code: number };
 export type WeatherData = {
+  /** Older cached forecasts lack these: the screen treats them as optional. */
+  isDay?: boolean;
+  hours?: WeatherHour[];
   tempC: number;
   feelsC: number;
   humidity: number;
@@ -48,7 +52,8 @@ export function forecastUrl(c: Pick<WeatherCity, 'latitude' | 'longitude'>): str
   return (
     'https://api.open-meteo.com/v1/forecast' +
     `?latitude=${c.latitude}&longitude=${c.longitude}` +
-    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m' +
+    '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,is_day' +
+    '&hourly=temperature_2m,weather_code' +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7'
   );
 }
@@ -63,6 +68,7 @@ export function parseForecast(json: unknown): WeatherData | null {
   const j = json as {
     current?: Record<string, unknown>;
     daily?: Record<string, unknown[]>;
+    hourly?: Record<string, unknown[]>;
   } | null;
   const cur = j?.current;
   const daily = j?.daily;
@@ -84,7 +90,20 @@ export function parseForecast(json: unknown): WeatherData | null {
       days.push({ date: d, code: dc, maxC: mx, minC: mn });
     }
   });
+  const hours: WeatherHour[] = [];
+  const ht = j?.hourly?.time;
+  if (Array.isArray(ht)) {
+    ht.forEach((t, i) => {
+      const tc = num(j?.hourly?.temperature_2m?.[i]);
+      const hc = num(j?.hourly?.weather_code?.[i]);
+      if (typeof t === 'string' && tc != null && hc != null) {
+        hours.push({ time: t, tempC: tc, code: hc });
+      }
+    });
+  }
   return {
+    isDay: num(cur.is_day) !== 0,
+    hours,
     tempC,
     feelsC: num(cur.apparent_temperature) ?? tempC,
     humidity: num(cur.relative_humidity_2m) ?? 0,
@@ -158,4 +177,35 @@ export const CACHE_TTL_MS = 15 * 60 * 1000;
 export function citySearchIsPasswordProbe(method: string | null, text: string): boolean {
   const t = text.trim();
   return method === 'password' && t.length >= 8 && t.length <= 64;
+}
+
+/** The next `count` hourly entries starting at the hour of `nowIso` (local
+ *  `YYYY-MM-DDTHH:mm` as Open-Meteo returns with timezone=auto). */
+export function upcomingHours(
+  hours: readonly WeatherHour[] | undefined,
+  nowIso: string,
+  count = 24,
+): WeatherHour[] {
+  if (!hours) {
+    return [];
+  }
+  const startHour = nowIso.slice(0, 13);
+  const i = hours.findIndex((h) => h.time.slice(0, 13) >= startHour);
+  return i < 0 ? [] : hours.slice(i, i + count);
+}
+
+export const MAX_SAVED_CITIES = 6;
+
+const sameCity = (a: WeatherCity, b: WeatherCity): boolean =>
+  a.latitude === b.latitude && a.longitude === b.longitude;
+
+/** Adds a city to the saved list (most recent first, no duplicates, capped). */
+export function addSavedCity(list: readonly WeatherCity[], city: WeatherCity): WeatherCity[] {
+  return [city, ...list.filter((c) => !sameCity(c, city))].slice(0, MAX_SAVED_CITIES);
+}
+
+/** Removes a city but never empties the list. */
+export function removeSavedCity(list: readonly WeatherCity[], city: WeatherCity): WeatherCity[] {
+  const next = list.filter((c) => !sameCity(c, city));
+  return next.length === 0 ? [...list] : next;
 }
