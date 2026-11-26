@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 
 /**
@@ -91,8 +92,16 @@ export async function getThumbnail(videoId: string, videoUri: string): Promise<s
     const dir = thumbsDir();
     const target = new File(dir, `${videoId}.jpg`);
     if (target.exists) {
+      // Encrypted videos land here too: the grid thumbnail was generated
+      // just BEFORE encryption (encryptVideoRow) and is served from cache.
       cachePut(videoId, target.uri);
       return target.uri;
+    }
+    if (videoUri.endsWith(ENCRYPTED_VIDEO_SUFFIX)) {
+      // Never run the thumbnailer on ciphertext: it cannot produce a frame
+      // (it always throws), and no plaintext frame of an encrypted video
+      // may be written here. A cache wipe simply means no thumbnail.
+      throw new Error('no thumbnail for an encrypted video (cache miss)');
     }
     try {
       const result = await VideoThumbnails.getThumbnailAsync(videoUri, {
