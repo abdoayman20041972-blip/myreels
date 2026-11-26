@@ -7,12 +7,12 @@ index 2d224bb..67bc83b 100644
        }.any { it }.not()
      } else {
 -      val permissions = arrayOf(READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE)
-+      // MyReels patch (upstream bug, expo-media-library 58.0.13): WRITE_EXTERNAL_STORAGE
-+      // is intentionally absent from this app's manifest (read-only media app, blocked
-+      // in app.json). The upstream check required BOTH read+write to be granted, so on
-+      // Android < 13 every getAlbumsAsync/getAssetsAsync threw
-+      // "Missing MEDIA_LIBRARY permissions" even though READ_EXTERNAL_STORAGE was
-+      // granted. Reading media only requires READ_EXTERNAL_STORAGE.
++      // MyReels patch (upstream bug, expo-media-library 58.0.13): the manifest DOES
++      // declare WRITE_EXTERNAL_STORAGE (maxSdk 32, added by the media-library plugin
++      // itself), but on Android < 13 the granular permission requester only ever asks
++      // for READ access, so WRITE stays denied and this upstream BOTH-read+write check
++      // made every getAlbumsAsync/getAssetsAsync throw "Missing MEDIA_LIBRARY
++      // permissions". Reading media only requires READ_EXTERNAL_STORAGE.
 +      val permissions = arrayOf(READ_EXTERNAL_STORAGE)
        appContext.permissions
          ?.hasGrantedPermissions(*permissions)
