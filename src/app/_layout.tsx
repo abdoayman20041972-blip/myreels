@@ -34,7 +34,7 @@ import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepHeldOriginals } from '@/services/originalHold';
-import { autoEncryptSweep, getAutoEncryptEnabled } from '@/services/videoEncryption';
+import { autoEncryptSweep, getAutoEncryptEnabled, purgeEncryptedThumbnails } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
@@ -210,6 +210,11 @@ export default function RootLayout() {
         // a 60 s grace window so in-flight writes are never touched.
         scheduleBootTask(16000, () => {
           void sweepOrphanPrivateFiles();
+        });
+        // No-plaintext-trace rule: drop cached thumbnails of encrypted rows
+        // (older builds generated one right before encrypting). Idempotent.
+        scheduleBootTask(17000, () => {
+          void purgeEncryptedThumbnails();
         });
       } catch (error) {
         if (__DEV__) {

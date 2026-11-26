@@ -3,10 +3,14 @@ import { Image, StyleSheet, View } from 'react-native';
 import { getThumbnail } from '@/services/thumbnails';
 import type { VideoRow } from '@/data/types';
 import { colors } from '@/ui/theme';
+import { EncryptedThumb } from '@/ui/EncryptedThumb';
 
 function Tile({ video }: { video: VideoRow }): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
   useEffect(() => {
+    if (video.is_encrypted === 1) {
+      return undefined; // encrypted rows show the lock placeholder, never a frame
+    }
     let alive = true;
     getThumbnail(video.id, video.uri)
       .then((u) => {
@@ -18,10 +22,14 @@ function Tile({ video }: { video: VideoRow }): React.JSX.Element {
     return () => {
       alive = false;
     };
-  }, [video.id, video.uri]);
+  }, [video.id, video.uri, video.is_encrypted]);
   return (
     <View style={styles.tile}>
-      {uri ? <Image source={{ uri }} style={styles.img} resizeMode="cover" /> : null}
+      {video.is_encrypted === 1 ? (
+        <EncryptedThumb />
+      ) : uri ? (
+        <Image source={{ uri }} style={styles.img} resizeMode="cover" />
+      ) : null}
     </View>
   );
 }

@@ -14,6 +14,7 @@ import { Icon } from '@/ui/Icon';
 import { useAccent, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
+import { EncryptedThumb } from '@/ui/EncryptedThumb';
 import { watchedFraction } from '@/domain/watchedProgress';
 import { useLibraryStore } from '@/state/libraryStore';
 import { formatClock } from '@/domain/seekGestures';
@@ -102,6 +103,9 @@ function ThumbCell({
   const accent = useAccent();
 
   useEffect(() => {
+    if (video.is_encrypted === 1) {
+      return undefined; // encrypted rows show the lock placeholder, never a frame
+    }
     let cancelled = false;
     setState({ uri: null, failed: false });
     getThumbnail(video.id, video.uri)
@@ -118,7 +122,7 @@ function ThumbCell({
     return () => {
       cancelled = true;
     };
-  }, [video.id, video.uri]);
+  }, [video.id, video.uri, video.is_encrypted]);
 
   const durationLabel = useMemo(() => formatClock(video.duration_ms), [video.duration_ms]);
 
@@ -139,7 +143,9 @@ function ThumbCell({
 
   return (
     <View style={styles.cell}>
-      {state.uri ? (
+      {video.is_encrypted === 1 ? (
+        <EncryptedThumb />
+      ) : state.uri ? (
         <Image source={{ uri: state.uri }} style={styles.thumb} resizeMode="cover" />
       ) : (
         <View style={styles.thumbPlaceholder}>

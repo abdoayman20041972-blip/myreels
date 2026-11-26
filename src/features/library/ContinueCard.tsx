@@ -4,6 +4,7 @@ import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
 import { getThumbnail } from '@/services/thumbnails';
+import { EncryptedThumb } from '@/ui/EncryptedThumb';
 import { displayVideoName } from '@/domain/displayName';
 import { startedFraction } from '@/domain/continueWatching';
 import type { VideoRow } from '@/data/types';
@@ -21,6 +22,9 @@ export function ContinueCard({
   const accent = useAccent();
   const [thumb, setThumb] = useState<string | null>(null);
   useEffect(() => {
+    if (video.is_encrypted === 1) {
+      return undefined; // encrypted rows show the lock placeholder, never a frame
+    }
     let alive = true;
     getThumbnail(video.id, video.uri)
       .then((u) => {
@@ -32,7 +36,7 @@ export function ContinueCard({
     return () => {
       alive = false;
     };
-  }, [video.id, video.uri]);
+  }, [video.id, video.uri, video.is_encrypted]);
   const fraction = startedFraction(video) ?? 0;
   return (
     <Pressable
@@ -42,7 +46,11 @@ export function ContinueCard({
       accessibilityLabel={`${strings.continueWatching}: ${displayVideoName(video.custom_name ?? video.filename)}`}
     >
       <View style={styles.thumbBox}>
-        {thumb ? <Image source={{ uri: thumb }} style={styles.thumb} resizeMode="cover" /> : null}
+        {video.is_encrypted === 1 ? (
+          <EncryptedThumb />
+        ) : thumb ? (
+          <Image source={{ uri: thumb }} style={styles.thumb} resizeMode="cover" />
+        ) : null}
       </View>
       <View style={styles.body}>
         <Text style={styles.kicker}>{strings.continueWatching}</Text>
