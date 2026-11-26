@@ -146,6 +146,40 @@ describe('encrypt / decrypt engine', () => {
   });
 });
 
+describe('decrypt pipeline', () => {
+  it('reads the next chunk while the current one is decrypted and written, order intact', async () => {
+    const plain = sample(CHUNK * 4 + 100);
+    const enc = await encrypt(plain);
+    const log: string[] = [];
+    const reader: ReadableBytes = {
+      size: enc.length,
+      read: async (o, l) => {
+        log.push(`read@${o}`);
+        return enc.slice(o, o + l);
+      },
+    };
+    const slow: ChunkCipher = {
+      seal: cipher.seal,
+      open: async (n, a, sealed) => {
+        log.push('open');
+        await new Promise((r) => setTimeout(r, 5));
+        return cipher.open(n, a, sealed);
+      },
+    };
+    const s = sink();
+    const progress: number[] = [];
+    await decryptStream(reader, slow, async (p) => s.w.append(p), {
+      onProgress: (d) => progress.push(d),
+    });
+    expect(s.out()).toEqual(plain);
+    // header read, chunk0 read, then chunk1 read BEFORE the first open
+    const firstOpen = log.indexOf('open');
+    expect(log.slice(0, firstOpen).filter((e) => e.startsWith('read@')).length).toBeGreaterThanOrEqual(3);
+    expect(progress[progress.length - 1]).toBe(plain.length);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+  });
+});
+
 describe('rules', () => {
   it('space check keeps a safety margin', () => {
     const MB = 1024 * 1024;

@@ -225,26 +225,61 @@ export async function decryptStream(
   const { raw, header } = await readEncryptedHeader(enc);
   const total = chunkCount(header.plainSize, header.chunkSize);
   let done = 0;
-  for (let i = 0; i < total; i += 1) {
-    checkCancel(options);
+  const readChunk = (i: number): Promise<Uint8Array> => {
     const plainLen = Math.min(header.chunkSize, header.plainSize - i * header.chunkSize);
-    const sealedLen = plainLen + GCM_TAG_BYTES;
     const offset = MRLV_HEADER_BYTES + i * (header.chunkSize + GCM_TAG_BYTES);
-    const sealed = await enc.read(offset, sealedLen);
-    if (sealed.length !== sealedLen) {
-      throw new Error('short read from encrypted video');
+    const p = enc.read(offset, plainLen + GCM_TAG_BYTES);
+    p.catch(() => {}); // a failure is surfaced where it is awaited
+    return p;
+  };
+  // Pipelined: while chunk i is decrypted, chunk i+1 is already being read
+  // and chunk i-1 is being written. Order is preserved (one read and one
+  // write in flight at a time), only the waiting overlaps.
+  let nextRead: Promise<Uint8Array> | null = total > 0 ? readChunk(0) : null;
+  let pendingSink: Promise<void> | null = null;
+  let pendingLen = 0;
+  const settleSink = async (): Promise<void> => {
+    if (pendingSink) {
+      const p = pendingSink;
+      pendingSink = null;
+      await p;
+      done += pendingLen;
+      options?.onProgress?.(done, header.plainSize);
     }
-    const plain = await cipher.open(
-      chunkNonce(header.noncePrefix, i),
-      chunkAad(raw, i === total - 1),
-      sealed,
-    );
-    if (plain.length !== plainLen) {
-      throw new Error('decrypted chunk has the wrong length');
+  };
+  try {
+    for (let i = 0; i < total; i += 1) {
+      checkCancel(options);
+      const plainLen = Math.min(header.chunkSize, header.plainSize - i * header.chunkSize);
+      const sealedLen = plainLen + GCM_TAG_BYTES;
+      const sealed = await (nextRead as Promise<Uint8Array>);
+      nextRead = i + 1 < total ? readChunk(i + 1) : null;
+      if (sealed.length !== sealedLen) {
+        throw new Error('short read from encrypted video');
+      }
+      const plain = await cipher.open(
+        chunkNonce(header.noncePrefix, i),
+        chunkAad(raw, i === total - 1),
+        sealed,
+      );
+      if (plain.length !== plainLen) {
+        throw new Error('decrypted chunk has the wrong length');
+      }
+      await settleSink();
+      pendingSink = sink(plain, i);
+      pendingSink.catch(() => {});
+      pendingLen = plain.length;
     }
-    await sink(plain, i);
-    done += plain.length;
-    options?.onProgress?.(done, header.plainSize);
+    await settleSink();
+  } finally {
+    // never leave a write running behind a failure/cancel (the caller closes
+    // the handles right after we return)
+    if (pendingSink) {
+      await (pendingSink as Promise<void>).catch(() => {});
+    }
+    if (nextRead) {
+      await (nextRead as Promise<Uint8Array>).catch(() => {});
+    }
   }
   return header.plainSize;
 }
