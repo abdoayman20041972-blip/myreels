@@ -44,6 +44,12 @@ afterAll(async () => {
 });
 
 describe('commentsRepo — real SQL', () => {
+  // Each test owns its rows, so the suite passes in any (random) order.
+  beforeEach(async () => {
+    await db.runAsync(`DELETE FROM comments`);
+    await db.runAsync(`UPDATE videos SET is_hidden = 0`);
+  });
+
   it('addComment mints ids, listForVideo returns oldest first', async () => {
     const first = await commentsRepo.addComment(db, 'v1', 'أول تعليق');
     const second = await commentsRepo.addComment(db, 'v1', 'ثاني تعليق');
@@ -72,6 +78,8 @@ describe('commentsRepo — real SQL', () => {
   });
 
   it('countsByVideo groups per video (0-comment videos absent)', async () => {
+    await commentsRepo.addComment(db, 'v1', 'a');
+    await commentsRepo.addComment(db, 'v2', 'b');
     const counts = await commentsRepo.countsByVideo(db);
     expect(counts.v1).toBeGreaterThanOrEqual(1);
     expect(counts.v2).toBeGreaterThanOrEqual(1);
@@ -79,6 +87,9 @@ describe('commentsRepo — real SQL', () => {
   });
 
   it('listAllWithVideo joins the video row and maps the flags', async () => {
+    await commentsRepo.addComment(db, 'v1', 'x');
+    await commentsRepo.addComment(db, 'v1', 'y');
+    await commentsRepo.addComment(db, 'v2', 'z');
     await db.runAsync(`UPDATE videos SET is_hidden = 1 WHERE id = 'v2'`);
     const all = await commentsRepo.listAllWithVideo(db);
 

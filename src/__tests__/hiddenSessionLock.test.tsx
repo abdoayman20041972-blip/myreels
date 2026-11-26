@@ -72,8 +72,8 @@ afterAll(() => {
   (AppState.addEventListener as jest.Mock).mockRestore();
 });
 
-function fireAppState(state: string): void {
-  act(() => {
+async function fireAppState(state: string): Promise<void> {
+  await act(async () => {
     mockAppStateHandlers.forEach((handler) => handler(state));
   });
 }
@@ -93,7 +93,7 @@ describe('H-11: the hidden session relocks on REAL backgrounding', () => {
     const screen = await render(<AppLockGate />);
     expect(useUiStore.getState().hiddenUnlocked).toBe(true);
 
-    fireAppState('background');
+    await fireAppState('background');
 
     expect(useUiStore.getState().hiddenUnlocked).toBe(false);
     await screen.unmount();
@@ -103,7 +103,7 @@ describe('H-11: the hidden session relocks on REAL backgrounding', () => {
     const screen = await render(<AppLockGate />);
     useUiStore.setState({ systemDialogActive: true } as never);
 
-    fireAppState('background');
+    await fireAppState('background');
 
     expect(useUiStore.getState().hiddenUnlocked).toBe(true);
     await screen.unmount();
@@ -113,7 +113,7 @@ describe('H-11: the hidden session relocks on REAL backgrounding', () => {
     const screen = await render(<AppLockGate />);
     useUiStore.setState({ lockSuppressedUntil: Date.now() + 2500 } as never);
 
-    fireAppState('background');
+    await fireAppState('background');
 
     expect(useUiStore.getState().hiddenUnlocked).toBe(true);
     await screen.unmount();

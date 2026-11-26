@@ -108,6 +108,7 @@ const repo = jest.requireMock('../data/videosRepo');
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (repo.convertToPrivate as jest.Mock).mockReset();
   (repo.getAllVideos as jest.Mock).mockResolvedValue([
     makeVideo({ id: 'h1', filename: 'h1.mp4', uri: 'file://h1.mp4' }),
     makeVideo({ id: 'h2', filename: 'h2.mp4', uri: 'file://h2.mp4' }),

@@ -152,8 +152,9 @@ describe('password lockout (super security)', () => {
   });
 
   it('remaining helper reports the lock across time', () => {
-    const until = t0 + 30_000;
-    expect(pwLockRemainingMs(until, t0)).toBe(30_000);
+    // A key no other test locks with (the monotonic map is module state).
+    const until = t0 + 30_000 + 4321;
+    expect(pwLockRemainingMs(until, t0)).toBe(30_000 + 4321);
     expect(pwLockRemainingMs(until, until + 5)).toBe(0);
   });
 });
