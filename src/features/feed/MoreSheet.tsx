@@ -11,6 +11,7 @@ import { videoDisplayDate } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
+import { useDecoyStore } from '@/state/decoyStore';
 import { formatBytes } from '@/domain/spaceAnalyzer';
 import { encryptedSizeFor } from '@/domain/videoCrypto';
 import { decryptVideoRow, encryptVideoRow } from '@/services/videoEncryption';
@@ -59,6 +60,9 @@ export function MoreSheet({
   onClose,
 }: MoreSheetProps): React.JSX.Element {
   const accent = useAccent();
+  // Decoy session: the hidden-folder and app-only rows must not EXIST (they
+  // would reveal the app's private-storage features to a shoulder-surfer).
+  const decoyActive = useDecoyStore((s) => s.active);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -206,18 +210,20 @@ export function MoreSheet({
           <Text style={styles.optionText}>{strings.renameVideo}</Text>
         </Pressable>
       )}
-      <Pressable
-        style={styles.option}
-        onPress={() => {
-          onToggleHidden();
-          onClose();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={isHidden ? strings.unhide : strings.moveToHidden}
-      >
-        <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
-        <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
-      </Pressable>
+      {decoyActive ? null : (
+        <Pressable
+          style={styles.option}
+          onPress={() => {
+            onToggleHidden();
+            onClose();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={isHidden ? strings.unhide : strings.moveToHidden}
+        >
+          <Icon name={isHidden ? 'lock-open-outline' : 'lock-closed-outline'} size={22} />
+          <Text style={styles.optionText}>{isHidden ? strings.unhide : strings.moveToHidden}</Text>
+        </Pressable>
+      )}
       {/* v6.5 — «إضافة إلى مجلد»: sits next to hide/delete, lists ONLY the
           folders the user created (+ a create-new row). */}
       <Pressable
@@ -231,7 +237,7 @@ export function MoreSheet({
         <Icon name="folder-open-outline" size={22} />
         <Text style={styles.optionText}>{strings.addToFolder}</Text>
       </Pressable>
-      {canMakeAppOnly ? (
+      {canMakeAppOnly && !decoyActive ? (
         <Pressable
           style={styles.option}
           onPress={() => {

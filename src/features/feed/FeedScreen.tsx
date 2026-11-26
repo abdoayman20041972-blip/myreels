@@ -690,7 +690,8 @@ function FeedScreenInner({
         }}
         onToggleHidden={() => {
           const v = sheetVideo;
-          if (!v) {
+          // The row is hidden in a decoy session; guard the action too.
+          if (!v || useDecoyStore.getState().active) {
             return;
           }
           const willHide = v.is_hidden === 0;
@@ -735,7 +736,8 @@ function FeedScreenInner({
         }}
         onMakeAppOnly={() => {
           const v = sheetVideo;
-          if (!v) {
+          // The row is hidden in a decoy session; guard the action too.
+          if (!v || useDecoyStore.getState().active) {
             return;
           }
           const id = v.id;

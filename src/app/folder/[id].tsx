@@ -20,6 +20,7 @@ import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
 import { PSEUDO_ENCRYPTED, useLibraryStore } from '@/state/libraryStore';
+import { useDecoyStore } from '@/state/decoyStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
@@ -312,6 +313,7 @@ export default function FolderDetailScreen() {
     ]);
   }, [selectedIds, selection, showToast]);
 
+  const decoyActive = useDecoyStore((s) => s.active);
   const selectionActions = useMemo<SelectionAction[]>(() => {
     // v2.6: one folder mixes gallery rows and app-only rows — offer each
     // action only while the batch can still use it. v3.0: O(batch) lookups
@@ -333,7 +335,7 @@ export default function FolderDetailScreen() {
       icon: 'folder-open-outline',
       onPress: () => setCreateFolderVisible(true),
     });
-    if (hasGalleryRow) {
+    if (hasGalleryRow && !decoyActive) {
       actions.push({
         key: 'appOnly',
         label: strings.bulkToAppOnly,
@@ -349,23 +351,24 @@ export default function FolderDetailScreen() {
         onPress: bulkRestore,
       });
     }
-    actions.push(
-      {
+    // A decoy session must not see (or run) the hidden-folder bulk action.
+    if (!decoyActive) {
+      actions.push({
         key: 'hidden',
         label: strings.bulkToHidden,
         icon: 'lock-closed-outline',
         onPress: bulkToHidden,
-      },
-      {
-        key: 'delete',
-        label: strings.bulkDelete,
-        icon: 'trash-outline',
-        destructive: true,
-        onPress: bulkDelete,
-      },
-    );
+      });
+    }
+    actions.push({
+      key: 'delete',
+      label: strings.bulkDelete,
+      icon: 'trash-outline',
+      destructive: true,
+      onPress: bulkDelete,
+    });
     return actions;
-  }, [selectedIds, videos, bulkMakeAppOnly, bulkRestore, bulkToHidden, bulkDelete]);
+  }, [selectedIds, videos, decoyActive, bulkMakeAppOnly, bulkRestore, bulkToHidden, bulkDelete]);
 
   // G-03 (phase-5 audit) — "everything selected" must respect the 20-cap:
   // the batch can never hold more than maxCount, so comparing against the
