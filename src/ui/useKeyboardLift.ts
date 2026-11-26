@@ -1,6 +1,9 @@
 import { useEffect, useState, type ComponentRef, type RefObject } from 'react';
 import { Keyboard, Platform, View } from 'react-native';
 
+/** Re-measure delays (ms) after the keyboard shows, while the window settles. */
+export const KEYBOARD_REMEASURE_MS = [80, 200, 400];
+
 /** The host instance type behind a <View> (RN 0.88: View is a function). */
 type ViewInstance = ComponentRef<typeof View>;
 
@@ -30,18 +33,48 @@ export function useKeyboardLift(
     }
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvt, (e) => {
+    let keyboardTop: number | null = null;
+    let keyboardHeight = 0;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const clearTimers = (): void => {
+      timers.forEach(clearTimeout);
+      timers = [];
+    };
+    // Measures the panel's wrapper against the keyboard's top edge NOW. The
+    // window may resize AFTER the show event (adjustResize in the main
+    // window), so one early measurement is either too big (a gap above the
+    // keyboard) or too small (the field under the keyboard). It is repeated
+    // while the keyboard settles, each run replacing the last.
+    const measure = (): void => {
+      if (keyboardTop == null) {
+        return;
+      }
+      const top = keyboardTop;
       const node = ref.current;
       if (!node) {
-        setOverlap(e.endCoordinates.height + extra);
+        setOverlap(keyboardHeight + extra);
         return;
       }
       node.measureInWindow((_x: number, y: number, _w: number, h: number) => {
-        setOverlap(Math.max(0, y + h - e.endCoordinates.screenY) + extra);
+        if (keyboardTop === top) {
+          setOverlap(Math.max(0, y + h - top) + extra);
+        }
       });
+    };
+    const show = Keyboard.addListener(showEvt, (e) => {
+      keyboardTop = e.endCoordinates.screenY;
+      keyboardHeight = e.endCoordinates.height;
+      clearTimers();
+      measure();
+      timers = KEYBOARD_REMEASURE_MS.map((ms) => setTimeout(measure, ms));
     });
-    const hide = Keyboard.addListener(hideEvt, () => setOverlap(0));
+    const hide = Keyboard.addListener(hideEvt, () => {
+      keyboardTop = null;
+      clearTimers();
+      setOverlap(0);
+    });
     return () => {
+      clearTimers();
       show.remove();
       hide.remove();
     };
