@@ -23,6 +23,7 @@ import {
 } from '../domain/vaultCrypto';
 import { vaultDirName, type VaultKind } from '../domain/mediaVault';
 import { appendErrorLog } from '../ui/errorLog';
+import { encryptedDataMayExist } from './encryptedDataProbe';
 
 /**
  * v4.2 — the ENCRYPTION service (device plumbing around domain/vaultCrypto).
@@ -44,6 +45,15 @@ import { appendErrorLog } from '../ui/errorLog';
  */
 
 const KEY_ALIAS = 'myreels.vault.master.v1';
+
+/** 8.0.0 — the master key cannot be read and replacing it would orphan
+ *  encrypted data. Retryable: nothing was changed. */
+export class KeyUnavailableError extends Error {
+  constructor() {
+    super('vault master key unavailable');
+    this.name = 'KeyUnavailableError';
+  }
+}
 
 let masterKeyCache: Uint8Array | null = null;
 
@@ -75,26 +85,28 @@ async function loadOrCreateMasterKey(): Promise<Uint8Array> {
     masterKeyCache = hexToBytes(stored);
     return masterKeyCache;
   }
-  // v5.7 — a PRESENT but wrong-length entry means the stored key is corrupt:
-  // overwriting it re-keys the vault (every existing ciphertext fails GCM
-  // auth from then on). Regeneration is still the only recoverable path
-  // forward, but the event is now on the diagnostic log so a bricked vault
-  // is attributable instead of mysterious.
-  if (stored) {
+  // 8.0.0 — NEVER replace the key while anything sealed with it may exist.
+  // A missing or corrupt Keystore entry used to be "fixed" by creating a new
+  // key, which made every encrypted video and photo permanently unopenable
+  // (and the stored value was overwritten, so a later Keystore recovery could
+  // not bring the old key back). Now the stored value is left alone and the
+  // caller gets a loud, retryable error. A key is created only when the
+  // device holds nothing encrypted (true first use).
+  if (await encryptedDataMayExist()) {
     appendErrorLog({
-      message: `[vaultCrypto] stored master key has wrong length (${stored.length} hex chars, expected ${
-        MASTER_KEY_BYTES * 2
-      }) — regenerating; existing encrypted entries will fail to decrypt`,
+      message: stored
+        ? `[vaultCrypto] stored master key has wrong length (${stored.length} hex chars) and encrypted data exists: NOT replacing it`
+        : '[vaultCrypto] master key not readable and encrypted data exists: NOT creating a new key',
       at: Date.now(),
     });
+    throw new KeyUnavailableError();
   }
-  if (!stored) {
-    appendErrorLog({
-      message:
-        '[vaultCrypto] no stored master key: creating a NEW one (anything sealed with an older key cannot be opened)',
-      at: Date.now(),
-    });
-  }
+  appendErrorLog({
+    message: stored
+      ? '[vaultCrypto] stored master key unusable and nothing encrypted exists: creating a new one'
+      : '[vaultCrypto] first use: creating the master key',
+    at: Date.now(),
+  });
   const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
   await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
   masterKeyCache = fresh;

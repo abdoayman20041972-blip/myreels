@@ -83,6 +83,12 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 
+// 8.0.0 — "does anything encrypted exist?" (guards master-key creation).
+// Default for tests: nothing does (true first use). The key tests override it.
+jest.mock('./src/services/encryptedDataProbe', () => ({
+  encryptedDataMayExist: jest.fn(async () => false),
+}));
+
 jest.mock('expo-screen-capture', () => ({
   preventScreenCaptureAsync: jest.fn(async () => undefined),
   allowScreenCaptureAsync: jest.fn(async () => undefined),
