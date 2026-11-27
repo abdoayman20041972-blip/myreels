@@ -56,12 +56,20 @@ export function useSheetSettle(ref: RefObject<ViewInstance | null>, enabled: boo
     };
     const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const show = Keyboard.addListener(showEvt, (e) => {
-      height = Math.max(0, e.endCoordinates.height);
-      screenY = e.endCoordinates.screenY ?? 0;
+    const begin = (kbHeight: number, kbScreenY: number): void => {
+      height = Math.max(0, kbHeight);
+      screenY = kbScreenY;
       clear();
       timers = SETTLE_CHECK_MS.map((ms) => setTimeout(check, ms));
+    };
+    const show = Keyboard.addListener(showEvt, (e) => {
+      begin(e.endCoordinates.height, e.endCoordinates.screenY ?? 0);
     });
+    // The keyboard may already be up when the sheet appears (no show event).
+    const open = Keyboard.metrics?.();
+    if (open && open.height > 0) {
+      begin(open.height, open.screenY ?? 0);
+    }
     const hide = Keyboard.addListener(hideEvt, () => {
       height = null;
       clear();
@@ -71,6 +79,9 @@ export function useSheetSettle(ref: RefObject<ViewInstance | null>, enabled: boo
       clear();
       show.remove();
       hide.remove();
+      // Closed sheet or disabled: the next opening starts from 0.
+      corrRef.current = 0;
+      setCorrection(0);
     };
   }, [ref, enabled]);
 
