@@ -4,7 +4,7 @@ import { runMigrations } from '../data/migrations';
 const mockDeleted: string[] = [];
 const mockFiles = new Set<string>();
 let mockDb: Awaited<ReturnType<typeof openTestDb>>;
-let mockResult: { ok: true } | { ok: false; reason: string } = { ok: true };
+let mockResult: { ok: true } | { ok: false; reason: string; message?: string } = { ok: true };
 let mockBeforeResult: (() => Promise<void>) | null = null;
 
 jest.mock('expo-file-system', () => ({
@@ -126,6 +126,17 @@ describe('encryptVideoRow no-loss scenarios', () => {
       expect(mockDeleted).toEqual([]);
     },
   );
+
+  it('G2e: a key-unavailable failure aborts and keeps the plaintext source and the row', async () => {
+    mockMakeThumb.mockClear();
+    mockResult = { ok: false, reason: 'error', message: 'vault master key unavailable' };
+    expect(await encryptVideoRow('v')).toBe('error');
+    const r = await getVideoById(mockDb, 'v');
+    expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
+    expect(mockDeleted).toEqual([]);
+    expect(mockHeld).toEqual([]); // the original is not even parked
+    expect(mockMakeThumb).not.toHaveBeenCalledWith('v', 'file:///p/a.mp4');
+  });
 
   it('row moved while encrypting: encrypted copy dropped, original kept', async () => {
     mockBeforeResult = async () => {
