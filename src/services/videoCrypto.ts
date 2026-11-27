@@ -249,6 +249,37 @@ export async function decryptVideoFile(
   }
 }
 
+/**
+ * 8.0.0 — proves an encrypted file opens (every GCM tag) AND equals the plain
+ * file byte for byte. Throws on ANY doubt (missing file, key problem, tag or
+ * content mismatch). Used before a parked original is deleted for good.
+ */
+export async function verifyEncryptedMatchesPlain(
+  encUri: string,
+  plainUri: string,
+  options?: EngineOptions,
+): Promise<void> {
+  const enc = new File(encUri);
+  const plain = new File(plainUri);
+  if (!enc.exists || !plain.exists) {
+    throw new Error('verification failed: a file is missing');
+  }
+  let a: ReturnType<typeof readerFor> | null = null;
+  let b: ReturnType<typeof readerFor> | null = null;
+  try {
+    a = readerFor(enc);
+    b = readerFor(plain);
+    await verifyAgainstSource(a.r, b.r, nativeCipher, options);
+  } finally {
+    try {
+      a?.close();
+      b?.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 // ── the ONE playback temp place ─────────────────────────────────────────────
 
 const PLAY_DIR_NAME = 'myreels-play';

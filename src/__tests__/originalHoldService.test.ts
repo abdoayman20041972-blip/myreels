@@ -2,7 +2,9 @@
 type FakeFile = { name: string; deleted: boolean; moved?: string };
 let mockFiles: FakeFile[] = [];
 let mockThrowOnDelete = new Set<string>();
-let mockRows = new Map<string, { id: string; storage: string; uri: string }>();
+let mockRows = new Map<string, { id: string; storage: string; uri: string; is_encrypted?: number }>();
+let mockVerify: jest.Mock = jest.fn();
+let mockAllCount = 1;
 let mockTrash: { video_id: string }[] | 'throw' = [];
 let mockExisting = new Set<string>();
 
@@ -55,6 +57,10 @@ jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({ __fake: tr
 jest.mock('../data/videosRepo', () => ({
   getVideoById: jest.fn(async (_db: unknown, id: string) => mockRows.get(id) ?? null),
   restoreRowFile: jest.fn(async () => undefined),
+  getAllVideos: jest.fn(async () => new Array(mockAllCount).fill({})),
+}));
+jest.mock('../services/videoCrypto', () => ({
+  verifyEncryptedMatchesPlain: (...a: unknown[]) => mockVerify(...a),
 }));
 jest.mock('../data/trashRepo', () => ({
   getTrashItems: jest.fn(async () => {
@@ -81,6 +87,8 @@ beforeEach(() => {
   mockRows = new Map();
   mockTrash = [];
   mockExisting = new Set();
+  mockVerify = jest.fn(async () => undefined);
+  mockAllCount = 1;
   (videosRepo.restoreRowFile as jest.Mock).mockClear();
 });
 
@@ -128,5 +136,53 @@ describe('sweepHeldOriginals and a user delete', () => {
     mockTrash = 'throw';
     expect(await sweepHeldOriginals()).toEqual({ restored: 0, deleted: 0 });
     expect(mockFiles[0].deleted).toBe(false);
+  });
+});
+
+describe('F3: a held file is deleted only when verified', () => {
+  const OLD = NOW - 8 * 24 * 60 * 60 * 1000;
+  const alive = (enc: number) => {
+    mockExisting.add('file:///doc/myreels-private/cur');
+    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/myreels-private/cur', is_encrypted: enc });
+  };
+  it('held plaintext + encrypted current verifying: deleted, verified encrypted-vs-plain', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    expect((await sweepHeldOriginals()).deleted).toBe(1);
+    expect(mockVerify).toHaveBeenCalledWith(
+      'file:///doc/myreels-private/cur',
+      expect.stringContaining('__a.mp4'),
+    );
+  });
+  it('held encrypted + plain current: verifies the held file as the encrypted side', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mrlv'), deleted: false }];
+    alive(0);
+    expect((await sweepHeldOriginals()).deleted).toBe(1);
+    expect(mockVerify).toHaveBeenCalledWith(
+      expect.stringContaining('__a.mrlv'),
+      'file:///doc/myreels-private/cur',
+    );
+  });
+  it('KEEPS the held file when verification fails (bad tag, wrong key, differs)', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    mockVerify = jest.fn(async () => {
+      throw new Error('verification failed');
+    });
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
+  });
+  it('KEEPS when held and current are the same kind (cannot be compared)', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(0);
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
+  it('KEEPS a parked orphan while the library has no rows', async () => {
+    mockFiles = [{ name: heldFileName('orphan', OLD, 'a.mrlv'), deleted: false }];
+    mockAllCount = 0;
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    mockAllCount = 2;
+    expect((await sweepHeldOriginals()).deleted).toBe(1);
   });
 });

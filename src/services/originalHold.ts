@@ -5,6 +5,7 @@ import * as trashRepo from '../data/trashRepo';
 import { decideHeld, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import { toError } from '../domain/toError';
+import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 
@@ -94,6 +95,44 @@ export function discardHeldFor(videoId: string): number {
   return removed;
 }
 
+type HeldParsed = { videoId: string; filename: string };
+
+async function safeToDiscard(
+  db: Awaited<ReturnType<typeof openDatabase>>,
+  held: File,
+  parsed: HeldParsed,
+  row: Awaited<ReturnType<typeof videosRepo.getVideoById>>,
+): Promise<boolean> {
+  try {
+    if (!row) {
+      // Nothing to compare with. A parked orphan is deleted only while the
+      // library has rows (an empty/reset database must never lead to it).
+      if (parsed.videoId !== 'orphan') {
+        return true; // the video was deleted from the library
+      }
+      return (await videosRepo.getAllVideos(db)).length > 0;
+    }
+    if (row.storage !== 'private') {
+      return false;
+    }
+    const heldIsEncrypted = parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX);
+    const rowIsEncrypted = row.is_encrypted === 1;
+    if (heldIsEncrypted === rowIsEncrypted) {
+      return false; // cannot be compared: keep
+    }
+    const encUri = heldIsEncrypted ? held.uri : row.uri;
+    const plainUri = heldIsEncrypted ? row.uri : held.uri;
+    await verifyEncryptedMatchesPlain(encUri, plainUri);
+    return true;
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] kept a held file, could not verify it: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return false;
+  }
+}
+
 /**
  * Boot sweep: delete held files only when their video's converted file is
  * alive and the retention passed; restore a held file whose converted file
@@ -140,6 +179,11 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
         trashed: trashedIds.has(parsed.videoId),
       });
       if (decision === 'delete') {
+        // 8.0.0 — fail safe: a held file is deleted only when the file that
+        // replaced it is PROVEN to hold the same video. Any doubt keeps it.
+        if (!(await safeToDiscard(db, item, parsed, row))) {
+          continue;
+        }
         item.delete();
         out.deleted += 1;
       } else if (decision === 'restore' && row) {
