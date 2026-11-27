@@ -52,14 +52,32 @@ export function stripUriLike(text: string): string {
   return text.replace(/(?:file|content):\/\/\S+/g, '[uri]');
 }
 
+// A media / vault file NAME may contain spaces ("secret holiday.mp4"), so the
+// name cannot be told apart from the words before it. Everything from the last
+// delimiter (: ; , = quotes, brackets, line start) up to 80 characters back is
+// removed with it: over-scrubbing a few words is the safe side. The quantifier
+// is bounded, so matching stays linear in the line length.
 const MEDIA_NAME =
-  /[^\s/\\'"()<>[\]]+\.(?:mp4|mkv|mov|webm|3gp|avi|jpe?g|png|webp|gif|heic|mrlc|mrlv)\b/gi;
-const DEVICE_PATH = /\/(?:data|storage|sdcard|mnt)\/[^\s'")\]]+/g;
+  /[^\n:;,=()"'<>[\]]{0,80}\.(?:mp4|mkv|mov|webm|3gp|avi|jpe?g|png|webp|gif|heic|mrlc|mrlv)\b/gi;
+// Device paths may contain spaces too: removed to the end of the line or the
+// next closing quote/bracket.
+const DEVICE_PATH = /\/(?:data|storage|sdcard|mnt)\/[^\n'")\]]*/g;
+const MAX_LINE_CHARS = 4000;
+const MAX_TOTAL_CHARS = 256 * 1024;
 
 /** 8.0.0 — the shareable log must not reveal what the user hides: besides
- *  URIs, absolute device paths and any media / vault file NAME are removed. */
+ *  URIs, absolute device paths and any media / vault file name are removed.
+ *  Input is length-capped first (per line and in total) so a hostile or huge
+ *  message cannot make the scrub slow. */
 export function scrubLogText(text: string): string {
-  return stripUriLike(text).replace(DEVICE_PATH, '[path]').replace(MEDIA_NAME, '[file]');
+  const capped = text.length > MAX_TOTAL_CHARS ? `${text.slice(0, MAX_TOTAL_CHARS)}\n…(cut)` : text;
+  return capped
+    .split('\n')
+    .map((line) => {
+      const l = line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}…(cut)` : line;
+      return stripUriLike(l).replace(DEVICE_PATH, '[path]').replace(MEDIA_NAME, '[file]');
+    })
+    .join('\n');
 }
 
 function scrubOptional(text: string | undefined): string | undefined {
@@ -69,14 +87,18 @@ function scrubOptional(text: string | undefined): string | undefined {
 /** Formats an error the same way it is stored, for on-screen display. */
 export function formatCapturedError(entry: StampedError): string {
   const when = new Date(entry.at).toISOString();
-  return [
-    `${when}`,
-    entry.message,
-    '--- stack ---',
-    truncate(entry.stack, 40),
-    '--- component stack ---',
-    truncate(entry.componentStack, 40),
-  ].join('\n');
+  // Scrubbed HERE so every sink (the file, the on-screen error boundary text,
+  // anything else that formats an entry) is covered.
+  return scrubLogText(
+    [
+      `${when}`,
+      entry.message,
+      '--- stack ---',
+      truncate(entry.stack, 40),
+      '--- component stack ---',
+      truncate(entry.componentStack, 40),
+    ].join('\n'),
+  );
 }
 
 /** v6.10.2 (S-11) — SERIALIZED WRITES: two errors firing in the same tick
@@ -141,8 +163,11 @@ export async function shareErrorLog(): Promise<ShareErrorLogResult> {
       return 'unavailable';
     }
     const file = logFile();
-    if (!file.exists) {
-      file.write(text);
+    // Older builds wrote unscrubbed entries: clean the file itself before it
+    // leaves the app.
+    const clean = scrubLogText(text);
+    if (!file.exists || clean !== text) {
+      file.write(clean);
     }
     await Sharing.shareAsync(file.uri, {
       mimeType: 'text/plain',

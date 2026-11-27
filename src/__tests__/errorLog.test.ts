@@ -4,6 +4,8 @@ import {
   appendErrorLog,
   shareErrorLog,
   stripUriLike,
+  scrubLogText,
+  formatCapturedError,
   waitForErrorLogWrites,
 } from '../ui/errorLog';
 
@@ -186,5 +188,40 @@ describe('appendErrorLog scrubbing (8.0.0 F7)', () => {
     appendErrorLog({ message: 'sweep step failed: db locked' });
     await waitForErrorLogWrites();
     expect(await fsMock.__readMockLog()).toContain('sweep step failed: db locked');
+  });
+
+  it('H1: names with spaces leak nothing, in the file and in the on-screen text', async () => {
+    const entry = {
+      message: 'player failed on secret holiday.mp4 and /storage/emulated/0/My Private Stuff/a b.mkv',
+      stack: 'at open (secret holiday trip.mov:1:1)',
+      componentStack: 'in Item (my vault clip 3.3gp)',
+      at: 1,
+    };
+    const screen = formatCapturedError(entry);
+    appendErrorLog(entry);
+    await waitForErrorLogWrites();
+    const log = await fsMock.__readMockLog();
+    for (const text of [screen, log]) {
+      for (const leak of ['holiday', 'secret', 'My Private', 'a b', 'vault clip']) {
+        expect(text).not.toContain(leak);
+      }
+    }
+  });
+
+  it('H1: an old unscrubbed log is cleaned before it is shared', async () => {
+    fsMock.__resetMockLog();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { File } = require('expo-file-system');
+    new File('x').write?.('old entry: opened secret holiday.mp4');
+    await shareErrorLog();
+    expect(await fsMock.__readMockLog()).not.toContain('holiday');
+  });
+
+  it('H2: a huge single token is handled quickly (bounded work, no backtracking blowup)', () => {
+    const start = Date.now();
+    const out = scrubLogText('a'.repeat(200_000) + ' b.mp4 ' + '/data/'.repeat(30_000));
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(out.length).toBeLessThan(300_000);
+    expect(out).not.toContain('b.mp4');
   });
 });
