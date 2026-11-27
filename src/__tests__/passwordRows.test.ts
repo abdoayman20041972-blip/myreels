@@ -25,6 +25,24 @@ jest.mock('../data/settingsRepo', () => ({
   }),
   SETTINGS_KEYS: {},
 }));
+let mockPepper: string | null = null;
+let mockPepperCalls = 0;
+let mockPepperGoneAfter = Infinity;
+jest.mock('../services/appPin', () => {
+  class PepperUnavailableError extends Error {
+    constructor() {
+      super('app lock pepper unavailable');
+      this.name = 'PepperUnavailableError';
+    }
+  }
+  return {
+    PepperUnavailableError,
+    getPepper: jest.fn(async () => {
+      mockPepperCalls += 1;
+      return mockPepperCalls > mockPepperGoneAfter ? null : mockPepper;
+    }),
+  };
+});
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 
 import { runKdf, hashPasswordLegacy } from '../services/hiddenFolder';
@@ -36,6 +54,7 @@ import {
   withPasswordRowLock,
 } from '../services/passwordRows';
 import { appendErrorLog } from '../ui/errorLog';
+import { PepperUnavailableError } from '../services/appPin';
 
 const SALT = 'abcdef0123456789abcdef0123456789';
 const KEY = 'test.pwHash';
@@ -45,6 +64,9 @@ const v2 = async (pw: string, rounds: number, salt = SALT) =>
 
 beforeEach(() => {
   mockDesired = 2000;
+  mockPepper = null;
+  mockPepperCalls = 0;
+  mockPepperGoneAfter = Infinity;
   mockStore.clear();
   mockFailWriteOf = null;
   mockCorruptReadOf = null;
@@ -181,6 +203,116 @@ describe('safe migration', () => {
     });
     expect(did).toBe(false);
     expect(mockStore.get(KEY)).toBe('something-else');
+  });
+});
+
+const PEPPER = 'ab'.repeat(32);
+const v3 = async (pw: string, rounds: number, pepper = PEPPER, salt = SALT) => {
+  const { hmac } = require('@noble/hashes/hmac.js');
+  const { sha256 } = require('@noble/hashes/sha2.js');
+  const out = await runKdf(pw, salt, rounds);
+  return `v3$${rounds}$${salt}$${hex(hmac(sha256, new TextEncoder().encode(pepper), out))}`;
+};
+
+describe('S1: Keystore-pepper (v3) rows', () => {
+  beforeEach(() => {
+    mockPepper = PEPPER;
+  });
+
+  it('a new row is v3 when the Keystore answers, and the pepper is not in it', async () => {
+    const row = await hashPasswordRow('secret123', SALT);
+    expect(row.hash).toBe(await v3('secret123', 2000));
+    expect(row.hash).not.toContain(PEPPER);
+    expect(row.hash).not.toBe(await v2('secret123', 2000)); // the pepper changes the digest
+    expect((await verifyPasswordRow('secret123', SALT, row.hash)).ok).toBe(true);
+    expect((await verifyPasswordRow('secret124', SALT, row.hash)).ok).toBe(false);
+  });
+
+  it('a new row falls back to v2 when the Keystore does not answer (never a lockout)', async () => {
+    mockPepper = null;
+    const row = await hashPasswordRow('secret123', SALT);
+    expect(row.hash).toBe(await v2('secret123', 2000));
+  });
+
+  it('a copied DB is useless: the same row with another pepper does not verify', async () => {
+    const hash = await v3('secret123', 2000);
+    mockPepper = 'cd'.repeat(32);
+    expect((await verifyPasswordRow('secret123', SALT, hash)).ok).toBe(false);
+  });
+
+  it('a v3 row with no pepper is "cannot say" (throws), never a wrong password', async () => {
+    const hash = await v3('secret123', 2000);
+    mockPepper = null;
+    await expect(verifyPasswordRow('secret123', SALT, hash)).rejects.toBeInstanceOf(PepperUnavailableError);
+    await expect(verifyPasswordRow('wrong-one', SALT, hash)).rejects.toBeInstanceOf(PepperUnavailableError);
+  });
+
+  it('a v2 row moves to v3 (same salt, same count when it is fine): proven, applied, old password still works', async () => {
+    const hash = await v2('right-pass', 2000);
+    const { did, applied } = await run('right-pass', hash);
+    expect(did).toBe(true);
+    expect(mockStore.get(KEY)).toBe(await v3('right-pass', 2000));
+    expect(applied).toEqual([await v3('right-pass', 2000)]);
+    expect((await verifyPasswordRow('right-pass', SALT, applied[0])).ok).toBe(true);
+    expect((await verifyPasswordRow('wrong-pass', SALT, applied[0])).ok).toBe(false);
+  });
+
+  it('a v2 row at a poor count moves to v3 at this phone\'s count', async () => {
+    const { did } = await run('right-pass', await v2('right-pass', 200));
+    expect(did).toBe(true);
+    expect(mockStore.get(KEY)).toBe(await v3('right-pass', 2000));
+  });
+
+  it('a legacy SHA-256 row moves straight to v3', async () => {
+    const { did } = await run('right-pass', await hashPasswordLegacy('right-pass', SALT));
+    expect(did).toBe(true);
+    expect(mockStore.get(KEY)).toBe(await v3('right-pass', 2000));
+  });
+
+  it('a v3 row at the right count is left alone; a v3 row at a poor count is re-counted as v3', async () => {
+    expect((await run('right-pass', await v3('right-pass', 2000))).did).toBe(false);
+    expect(mockWrites).toEqual([]);
+    const { did } = await run('right-pass', await v3('right-pass', 200));
+    expect(did).toBe(true);
+    expect(mockStore.get(KEY)).toBe(await v3('right-pass', 2000));
+  });
+
+  it('the Keystore does not answer at migration time: the v2 row stays, nothing is written', async () => {
+    const hash = await v2('right-pass', 2000);
+    mockStore.set(KEY, hash);
+    const result = await verifyPasswordRow('right-pass', SALT, hash); // pepper still there for the verify
+    mockPepper = null;
+    const did = await upgradeRowInBackground(result, 'right-pass', SALT, hash, {
+      key: KEY,
+      current: () => hash,
+      apply: () => undefined,
+    });
+    expect(did).toBe(false);
+    expect(mockStore.get(KEY)).toBe(hash);
+    expect(mockWrites).toEqual([]);
+  });
+
+  it('the pepper vanishes right after the new row was written: the proof fails and the v2 row is put back', async () => {
+    const hash = await v2('right-pass', 2000);
+    mockStore.set(KEY, hash);
+    const result = await verifyPasswordRow('right-pass', SALT, hash);
+    mockPepperCalls = 0;
+    mockPepperGoneAfter = 1; // the grind sees it (call 1); the proof step (call 2) does not
+    const did = await upgradeRowInBackground(result, 'right-pass', SALT, hash, {
+      key: KEY,
+      current: () => hash,
+      apply: () => undefined,
+    });
+    expect(did).toBe(false);
+    expect(mockStore.get(KEY)).toBe(hash); // restored, still valid
+    expect((await verifyPasswordRow('right-pass', SALT, mockStore.get(KEY) as string)).ok).toBe(true);
+  });
+
+  it('a wrong password never migrates a v2 row to v3', async () => {
+    const hash = await v2('right-pass', 2000);
+    const { did } = await run('wrong-pass', hash);
+    expect(did).toBe(false);
+    expect(mockStore.get(KEY)).toBe(hash);
   });
 });
 

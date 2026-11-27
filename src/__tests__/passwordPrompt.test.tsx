@@ -240,6 +240,34 @@ describe('H-16: a failing save/clear never freezes the sheet on busy', () => {
     } as never);
   });
 
+  it('S1: a key store that does not answer is an error, NOT a failed attempt toward the lockout', async () => {
+    const { PepperUnavailableError } = jest.requireActual('../services/appPin');
+    const register = jest.fn(() => ({ fails: 1, lockedUntil: 0 }));
+    const real = useSettingsStore.getState();
+    useSettingsStore.setState({
+      verifyHiddenPassword: jest.fn(async () => {
+        throw new PepperUnavailableError();
+      }),
+      registerHiddenPwFailure: register,
+    } as never);
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordPrompt visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.enterPassword, 'hidden123');
+    await act(async () => {
+      fireEvent(screen.getByPlaceholderText(strings.enterPassword), 'submitEditing');
+    });
+    expect(register).not.toHaveBeenCalled();
+    expect(screen.getByText(strings.appPinError)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.queryByText(strings.appPinChecking)).toBeNull();
+    useSettingsStore.setState({
+      verifyHiddenPassword: real.verifyHiddenPassword,
+      registerHiddenPwFailure: real.registerHiddenPwFailure,
+    } as never);
+  }, 20000);
+
   it('a setHiddenPassword rejection releases busy and shows an error', async () => {
     useSettingsStore.setState({
       setHiddenPassword: jest.fn(async () => {

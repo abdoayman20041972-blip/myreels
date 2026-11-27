@@ -10,6 +10,7 @@ import { HIDDEN_PW_MIN_LENGTH } from '@/services/hiddenFolder';
 import { pwLockRemainingMs } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
+import { PepperUnavailableError } from '@/services/appPin';
 import { colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
 
 /** What the prompt is being used for. */
@@ -121,6 +122,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
     // could leave the sheet frozen with a dead confirm button).
     let ok = false;
     let timedOut = false;
+    let unreadable = false;
     try {
       ok = await withVerifyTimeout(useSettingsStore.getState().verifyHiddenPassword(pw));
       if (!ok && pw.trim() !== pw) {
@@ -133,10 +135,16 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
         appendErrorLog({
           message: '[hiddenFolder] password verify watchdog fired (12s) — UI recovered',
         });
+      } else if (error instanceof PepperUnavailableError) {
+        unreadable = true; // the device key store did not answer: not a wrong password
       }
       ok = false;
     } finally {
       setBusy(false);
+    }
+    if (!ok && unreadable) {
+      showError(strings.appPinError); // never counted toward the lockout
+      return;
     }
     if (!ok) {
       // H-06 (تقرير المرحلة 6) — a TIMED-OUT verify counts as a failed

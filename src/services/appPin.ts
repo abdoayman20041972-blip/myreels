@@ -60,13 +60,17 @@ let pepperPromise: Promise<string | null> | null = null;
  */
 async function pin2RowExists(): Promise<boolean> {
   const db = await openDatabase();
+  // 8.0.0 — the password rows (hidden folder, app lock, decoy) can be
+  // pepper-bound too (v3$): a replacement pepper would lock those out as well.
   for (const key of [
     SETTINGS_KEYS.appLockPinHash,
     SETTINGS_KEYS.appLockPatternHash,
     SETTINGS_KEYS.decoyPinHash,
+    SETTINGS_KEYS.hiddenPwHash,
+    SETTINGS_KEYS.appLockPasswordHash,
   ]) {
     const value = await getSetting(db, key);
-    if (value && isPin2Row(value)) {
+    if (value && (isPin2Row(value) || value.startsWith('v3$'))) {
       return true;
     }
   }
@@ -113,7 +117,7 @@ async function loadOrCreatePepper(): Promise<string | null> {
 }
 
 /** The Keystore-held pepper (cached once found), or null when unavailable. */
-function getPepper(): Promise<string | null> {
+export function getPepper(): Promise<string | null> {
   if (!pepperPromise) {
     pepperPromise = loadOrCreatePepper().then((p) => {
       if (p === null) {

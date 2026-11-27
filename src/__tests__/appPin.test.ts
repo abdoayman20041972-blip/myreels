@@ -23,6 +23,8 @@ jest.mock('../data/settingsRepo', () => ({
     appLockPinHash: 'app_lock_pin_hash',
     appLockPatternHash: 'app_lock_pattern_hash',
     decoyPinHash: 'decoy_pin_hash',
+    hiddenPwHash: 'hidden_pw_hash',
+    appLockPasswordHash: 'app_lock_password_hash',
   },
   getSetting: jest.fn(async (_db: unknown, key: string) => mockSettings[key] ?? null),
 }));
@@ -164,6 +166,24 @@ describe('pin2$ Keystore-pepper rows', () => {
 
   it('8.0.0 F6: with no pin2$ row a first pepper is still created', async () => {
     mockSettings.app_lock_pin_hash = `pin1$aa$${'0'.repeat(64)}`;
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin2$')).toBe(true);
+    expect(store.size).toBe(1);
+  });
+
+  it('8.0.0 S1: a v3$ password row (hidden folder / app lock / decoy) blocks a replacement pepper too', async () => {
+    for (const key of ['hidden_pw_hash', 'app_lock_password_hash', 'decoy_pin_hash']) {
+      mockSettings = { [key]: 'v3$20000$aa$bb' };
+      store.clear();
+      resetPepperCacheForTests();
+      const { hash } = await hashAppPinAsync('1234');
+      expect(hash.startsWith('pin1$')).toBe(true); // fallback, no new pepper
+      expect(store.size).toBe(0);
+    }
+  });
+
+  it('8.0.0 S1: a v2$ password row alone does not block the first pepper', async () => {
+    mockSettings = { hidden_pw_hash: 'v2$20000$aa$bb', app_lock_password_hash: 'v2$20000$aa$bb' };
     const { hash } = await hashAppPinAsync('1234');
     expect(hash.startsWith('pin2$')).toBe(true);
     expect(store.size).toBe(1);

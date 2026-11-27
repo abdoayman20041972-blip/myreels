@@ -1,7 +1,10 @@
 import { openDatabase } from '../data/db';
 import { getSetting, setSetting } from '../data/settingsRepo';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { needsRehash } from '../domain/kdfPolicy';
 import { appendErrorLog } from '../ui/errorLog';
+import { getPepper, PepperUnavailableError } from './appPin';
 import { desiredIterations } from './kdfCost';
 import { constantTimeEqual, hashPasswordLegacy, newSalt, runKdf } from './hiddenFolder';
 
@@ -36,41 +39,69 @@ export type PasswordVerify = {
   rehashLater?: () => Promise<PasswordRow | null>;
 };
 
-/** Is `hash` a row this module can verify? */
-function parseV2(hash: string): { rounds: number; salt: string } | null {
+type ParsedRow = { kind: 'v2' | 'v3'; rounds: number; salt: string };
+
+/** Parses a v2/v3 row; null when it is malformed. Legacy rows are not v2/v3. */
+function parseRow(hash: string): ParsedRow | null {
   const parts = hash.split('$');
-  if (parts[0] !== 'v2' || parts.length !== 4) {
+  if ((parts[0] !== 'v2' && parts[0] !== 'v3') || parts.length !== 4) {
     return null;
   }
   const rounds = Number(parts[1]);
   if (!Number.isInteger(rounds) || rounds <= 0) {
     return null;
   }
-  return { rounds, salt: parts[2] };
+  return { kind: parts[0], rounds, salt: parts[2] };
 }
 
-/** The plain check of one row (no migration side effects). */
+/** v3 digest: HMAC-SHA256(key = the Keystore pepper, data = PBKDF2 output). */
+function pepperDigest(pepper: string, kdfOut: Uint8Array): string {
+  return toHex(hmac(sha256, new TextEncoder().encode(pepper), kdfOut));
+}
+
+/** The plain check of one row (no migration side effects). A v3 row whose
+ *  pepper cannot be read throws PepperUnavailableError: that is "cannot say",
+ *  never "wrong password". */
 async function checkRow(pw: string, salt: string, hash: string): Promise<boolean> {
-  const v2 = parseV2(hash);
-  if (hash.startsWith('v2$')) {
-    if (!v2) {
+  if (hash.startsWith('v2$') || hash.startsWith('v3$')) {
+    const row = parseRow(hash);
+    if (!row) {
       return false;
     }
-    const digest = await runKdf(pw, v2.salt, v2.rounds);
-    return constantTimeEqual(`v2$${v2.rounds}$${v2.salt}$${toHex(digest)}`, hash);
+    if (row.kind === 'v3') {
+      const pepper = await getPepper();
+      if (!pepper) {
+        throw new PepperUnavailableError();
+      }
+      const kdfOut = await runKdf(pw, row.salt, row.rounds);
+      return constantTimeEqual(
+        `v3$${row.rounds}$${row.salt}$${pepperDigest(pepper, kdfOut)}`,
+        hash,
+      );
+    }
+    const digest = await runKdf(pw, row.salt, row.rounds);
+    return constantTimeEqual(`v2$${row.rounds}$${row.salt}$${toHex(digest)}`, hash);
   }
   return constantTimeEqual(await hashPasswordLegacy(pw, salt), hash);
 }
 
-async function grindRow(pw: string, salt: string, rounds: number): Promise<PasswordRow> {
-  const digest = await runKdf(pw, salt, rounds);
-  return { salt, hash: `v2$${rounds}$${salt}$${toHex(digest)}` };
+/** Grinds a row: v3 (pepper-bound) when a pepper is given, else v2. */
+async function grindRow(
+  pw: string,
+  salt: string,
+  rounds: number,
+  pepper: string | null,
+): Promise<PasswordRow> {
+  const kdfOut = await runKdf(pw, salt, rounds);
+  return pepper
+    ? { salt, hash: `v3$${rounds}$${salt}$${pepperDigest(pepper, kdfOut)}` }
+    : { salt, hash: `v2$${rounds}$${salt}$${toHex(kdfOut)}` };
 }
 
-/** A NEW row (set / change flows) at this phone's round count. */
+/** A NEW row (set / change flows): pepper-bound when the Keystore answers. */
 export async function hashPasswordRow(pw: string, salt?: string): Promise<PasswordRow> {
   const s = salt ?? (await newSalt());
-  return grindRow(pw, s, await desiredIterations());
+  return grindRow(pw, s, await desiredIterations(), await getPepper());
 }
 
 /** Verifies against any row format. One grind at the row's own count. */
@@ -82,15 +113,31 @@ export async function verifyPasswordRow(
   if (!(await checkRow(pw, salt, hash))) {
     return { ok: false };
   }
-  const v2 = parseV2(hash);
+  const row = parseRow(hash);
   return {
     ok: true,
     rehashLater: async () => {
       const desired = await desiredIterations();
-      if (v2 && !needsRehash(v2.rounds, desired)) {
-        return null; // already fine
+      const pepper = await getPepper(); // null: the Keystore is not answering, stay as is
+      const rowSalt = row ? row.salt : salt;
+      if (row?.kind === 'v3') {
+        return needsRehash(row.rounds, desired) && pepper
+          ? grindRow(pw, rowSalt, desired, pepper)
+          : null;
       }
-      return grindRow(pw, v2 ? v2.salt : salt, desired);
+      // legacy or v2: move to v3 when the pepper is there; otherwise only fix the count
+      if (pepper) {
+        return grindRow(
+          pw,
+          rowSalt,
+          row && !needsRehash(row.rounds, desired) ? row.rounds : desired,
+          pepper,
+        );
+      }
+      if (row && !needsRehash(row.rounds, desired)) {
+        return null;
+      }
+      return grindRow(pw, rowSalt, desired, null);
     },
   };
 }
