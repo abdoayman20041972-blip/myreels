@@ -77,12 +77,8 @@ export function FolderCard({
   // v6.8.1 — the hidden variant is count-free (see header note).
   const showCount = variant !== 'hidden';
   const countLabel = showCount ? pluralizeCount(counts.total, forms) : '';
-  // v6.6 — the badge now SAYS what it counts («447 جديد»): two naked numbers
-  // (badge 447 vs «454 فيديو» below) read like a counting error, not as
-  // unseen-vs-total. The label disambiguates in one glance.
-  // Calm badge: a small plain number, never inside «المعجب بها».
-  const showBadge = counts.unseen > 0 && variant !== 'liked';
-  const unseenLabel = `${counts.unseen} ${strings.folderBadgeNew}`;
+  // One number only: the total in the subtitle. The unseen badge was a second,
+  // conflicting-looking count and is gone.
   return (
     <Pressable
       style={({ pressed }) => [
@@ -93,9 +89,7 @@ export function FolderCard({
       ]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}${showCount ? `: ${countLabel}` : ''}${
-        counts.unseen > 0 ? ` · ${unseenLabel}` : ''
-      }`}
+      accessibilityLabel={`${title}${showCount ? `: ${countLabel}` : ''}`}
     >
       {variant === 'folder' && previews ? <FolderCover previews={previews} /> : null}
       <View style={styles.topRow}>
@@ -108,11 +102,6 @@ export function FolderCard({
           tint={variant === 'hidden' ? colors.accent : tint}
           iconColor={variant === 'hidden' ? colors.onAccent : tint}
         />
-        {showBadge ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{counts.unseen}</Text>
-          </View>
-        ) : null}
       </View>
       <Text style={[styles.title, variant === 'hidden' && { color: colors.onInk }]} numberOfLines={1}>
         {title}
@@ -156,21 +145,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'flex-start',
-  },
-  badge: {
-    backgroundColor: colors.raised,
-    borderRadius: radius.pill,
-    minWidth: 24,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.xs,
-    includeFontPadding: false,
   },
   title: {
     color: colors.text,
