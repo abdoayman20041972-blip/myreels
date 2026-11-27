@@ -17,6 +17,9 @@ import {
 import { motionMs } from '@/ui/reduceMotion';
 
 const SCRUB_CARD_W = 64;
+/** How often the bar samples the clock while playing (the shared
+ *  timeUpdate event only fires every 0.5s — too coarse for a bar). */
+const PROGRESS_TICK_MS = 100;
 
 /**
  * Thin draggable progress bar (v2.1 redesign):
@@ -68,6 +71,24 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
     return () => sub.remove();
   }, [player]);
 
+  // The shared timeUpdate interval is 0.5s (VideoItem tunes it for the
+  // watch tracker, which likes a calm cadence). A thin bar stepping twice
+  // a second reads as broken ("the bar isn't smooth" — v7.3.2 field
+  // report), so while the player is PLAYING the bar samples the clock
+  // itself at 10 Hz. Paused players (every neighbor cell) cost nothing.
+  useEffect(() => {
+    if (!player) {
+      return;
+    }
+    const id = setInterval(() => {
+      const duration = player.duration;
+      if (player.playing && duration > 0) {
+        setProgress(Math.min(1, Math.max(0, player.currentTime / duration)));
+      }
+    }, PROGRESS_TICK_MS);
+    return () => clearInterval(id);
+  }, [player]);
+
   useEffect(() => {
     Animated.timing(height, {
       toValue: touching ? feedLayout.progressBarHeightActive : thickness,
@@ -84,15 +105,27 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
     .minDistance(0)
     .activeOffsetX([-10, 10])
     .failOffsetY([-12, 12])
-    .onBegin(() => setTouching(true))
+    .onBegin((event) => {
+      // Seed the drag from the touch point. Without this, shownFraction
+      // flips to the PREVIOUS drag's fraction (0 before the first drag)
+      // the moment the finger lands, and the bar + time card sit at the
+      // wrong position until the finger moves 10dp.
+      if (widthRef.current > 0) {
+        setDragFraction(fractionFromX(event.x, widthRef.current, PROGRESS_RTL));
+      }
+      setTouching(true);
+    })
     .onUpdate((event) => {
       if (widthRef.current <= 0) {
         return;
       }
       setDragFraction(fractionFromX(event.x, widthRef.current, PROGRESS_RTL));
     })
-    .onEnd((event) => {
-      if (widthRef.current > 0 && player) {
+    .onEnd((event, success) => {
+      // A FAILED end (vertical slip past failOffsetY, another handler
+      // stealing the touch) must NOT commit: the video used to jump to
+      // wherever the finger happened to be when the gesture broke.
+      if (success && widthRef.current > 0 && player) {
         const fraction = fractionFromX(event.x, widthRef.current, PROGRESS_RTL);
         const duration = player.duration;
         if (duration > 0) {
@@ -128,6 +161,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
       ) : null}
       <GestureDetector gesture={pan}>
         <Animated.View
+          testID="progress-hit-area"
           style={styles.hitArea}
           onLayout={(e) => {
             widthRef.current = e.nativeEvent.layout.width;

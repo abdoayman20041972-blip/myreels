@@ -4,6 +4,7 @@ import {
   SEEK_SPAN_MIN_MS,
   formatClock,
   formatSeekDelta,
+  formatSeekDeltaLabel,
   fractionFromX,
   holdRate,
   seekSpanMs,
@@ -165,5 +166,23 @@ describe('formatSeekDelta', () => {
     expect(formatSeekDelta(0)).toBe('0');
     expect(formatSeekDelta(400)).toBe('0');
     expect(formatSeekDelta(Number.NaN)).toBe('0');
+  });
+});
+
+describe('formatSeekDeltaLabel (v7.3.3 bidi fix)', () => {
+  it('pins the signed delta + Arabic unit LTR with a leading LRM', () => {
+    // The v7.3.2 field recording rendered this line as «ث 1+»: Android's
+    // bidi algorithm treats the Arabic unit as the strong character and
+    // flips the whole line. The leading LEFT-TO-RIGHT MARK keeps «+1 ث».
+    expect(formatSeekDeltaLabel(1_000, 'ث')).toBe('\u200E+1 ث');
+    expect(formatSeekDeltaLabel(-4_000, 'ث')).toBe('\u200E-4 ث');
+    expect(formatSeekDeltaLabel(0, 'ث')).toBe('\u200E0 ث');
+  });
+
+  it('starts with exactly one LRM before any digit or sign', () => {
+    const label = formatSeekDeltaLabel(30_000, 'ث');
+    expect(label.startsWith('\u200E')).toBe(true);
+    expect(label.indexOf('+')).toBe(1);
+    expect(label.endsWith(' ث')).toBe(true);
   });
 });

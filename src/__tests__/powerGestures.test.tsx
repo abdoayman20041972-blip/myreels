@@ -418,3 +418,20 @@ describe('edge drag sequencing (V-07 — stale reads and state resets)', () => {
     expect(setVolume).not.toHaveBeenCalled();
   });
 });
+
+describe('v7.3.3 polish', () => {
+  it('mirrors the 2x hold pill glyph for the pinned Arabic RTL UI', async () => {
+    const { utils } = await renderLayer();
+    await act(async () => {
+      useGestureOverlayStore.getState().setHold(2);
+    });
+    const tree = JSON.stringify(utils.toJSON());
+    // The pill wraps the (right-pointing) play-forward glyph in a scaleX:-1
+    // view — flipX would depend on the device locale, the app pins Arabic.
+    expect(tree).toContain('"scaleX":-1');
+    await act(async () => {
+      useGestureOverlayStore.getState().setHold(null);
+    });
+    expect(JSON.stringify(utils.toJSON())).not.toContain('"scaleX":-1');
+  });
+});

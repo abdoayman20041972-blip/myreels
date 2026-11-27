@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
-import { formatClock, formatSeekDelta } from '@/domain/seekGestures';
+import { formatClock, formatSeekDeltaLabel } from '@/domain/seekGestures';
 import { strings } from '@/ui/strings.ar';
 import { playerColors as colors, fonts, fontSizes, radius, spacing, absoluteFill } from '@/ui/theme';
 
@@ -12,6 +12,8 @@ import { playerColors as colors, fonts, fontSizes, radius, spacing, absoluteFill
  */
 export function SeekBubble(): React.JSX.Element | null {
   const seek = useGestureOverlayStore((s) => s.seek);
+  // The parent passes through when idle; the null check keeps the store
+  // subscription cheap instead of mounting an empty overlay.
   if (!seek) {
     return null;
   }
@@ -19,8 +21,10 @@ export function SeekBubble(): React.JSX.Element | null {
     <View style={styles.wrap} pointerEvents="none">
       <View style={styles.bubble}>
         <Text style={styles.target}>{formatClock(seek.targetMs)}</Text>
+        {/* One LRM-pinned string: separate children («+1» then «ث») let
+            Android's bidi reorder the line to «ث 1+». */}
         <Text style={styles.delta}>
-          {formatSeekDelta(seek.targetMs - seek.fromMs)} {strings.secondsShort}
+          {formatSeekDeltaLabel(seek.targetMs - seek.fromMs, strings.secondsShort)}
         </Text>
       </View>
     </View>
@@ -51,7 +55,7 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.title,
   },
   delta: {
-    direction: 'ltr', // signed number first, unit second — stable order
+    direction: 'ltr', // hint only — the LRM in the string does the real work
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,

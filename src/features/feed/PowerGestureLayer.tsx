@@ -90,7 +90,10 @@ const SEEK_FAIL_OFFSET_Y = 20;
 /** Live-scrub commit gates (media-delta AND wall-clock), as in v3.2. */
 const SEEK_COMMIT_DELTA_MS = 250;
 const SEEK_COMMIT_WALL_MIN_MS = 120;
-const SEEK_UPDATE_INTERVAL_MS = 80;
+/** Bubble refresh during a scrub: 40 ms (~25 Hz) — the old 80 ms made the
+ *  time readout visibly step while the finger moved. The store update only
+ *  re-renders the tiny SeekBubble leaf, so the faster cadence is free. */
+const SEEK_UPDATE_INTERVAL_MS = 40;
 
 /** v4.0 — the edge zones are a THIN strip now (see the header): 8% of the
  * width, never wider than 34 dp. Scrolling owns the rest of the screen. */
@@ -628,7 +631,13 @@ function HoldPill(): React.JSX.Element | null {
   return (
     <View style={holdStyles.wrap} pointerEvents="none">
       <View style={holdStyles.pill}>
-        <Icon name="play-forward" size={16} color={accent} />
+        {/* The app pins Arabic RTL: fast-forward reads toward the LEFT, so
+            the (authored right-pointing) glyph is mirrored. flipX would
+            depend on the device locale; the mirror is unconditional here,
+            exactly like PROGRESS_RTL. */}
+        <View style={holdStyles.mirrorRtl}>
+          <Icon name="play-forward" size={16} color={accent} />
+        </View>
         <Text style={holdStyles.text}>{hold}x</Text>
       </View>
     </View>
@@ -636,6 +645,9 @@ function HoldPill(): React.JSX.Element | null {
 }
 
 const holdStyles = StyleSheet.create({
+  mirrorRtl: {
+    transform: [{ scaleX: -1 }],
+  },
   wrap: {
     position: 'absolute',
     top: '18%',

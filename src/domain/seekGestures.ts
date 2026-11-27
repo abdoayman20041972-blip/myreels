@@ -123,3 +123,18 @@ export function formatSeekDelta(deltaMs: number): string {
   }
   return deltaMs > 0 ? `+${seconds}` : `-${seconds}`;
 }
+
+/**
+ * U+200E LEFT-TO-RIGHT MARK. The seek delta mixes a signed number with an
+ * Arabic unit ("+1 ث"). Android runs the Unicode bidi algorithm on the
+ * string CONTENT — the Text style `direction` never reaches it — and the
+ * Arabic letter is a strong RTL character, so the bare string renders as
+ * «ث 1+» (the "reversed label" from the v7.3.2 field recording). The mark
+ * pins the paragraph base direction to LTR, keeping «+1 ث».
+ */
+export const LRM = '\u200E';
+
+/** The seek bubble's delta line: signed seconds + Arabic unit, LTR-pinned. */
+export function formatSeekDeltaLabel(deltaMs: number, unit: string): string {
+  return `${LRM}${formatSeekDelta(deltaMs)} ${unit}`;
+}
