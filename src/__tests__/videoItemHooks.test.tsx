@@ -557,4 +557,32 @@ describe('8.0.0 phase 1: auto-advance with a sheet or dialog open (B1/B2)', () =
     expect(mockPlayer.muted).toBe(true);
     await utils.unmount();
   });
+
+  it('E3: a feed refocus re-applies the mute setting to the active item', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ muted: false });
+    const store = createFeedStore();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    await act(async () => {
+      store.getState().setScreenFocused(false);
+    });
+    mockPlayer.muted = true; // left over from a swipe
+    await act(async () => {
+      store.getState().setScreenFocused(true);
+    });
+    expect(mockPlayer.muted).toBe(false);
+    await utils.unmount();
+  });
 });

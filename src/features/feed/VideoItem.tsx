@@ -542,7 +542,9 @@ export const VideoItem = memo(function VideoItem({
     if (player && isActive) {
       player.muted = muted;
     }
-  }, [player, isActive, muted, video?.uri]);
+    // 8.0.0 — screenFocused: a feed refocus (tab switch and back) re-applies
+    // the setting too, so a swipe mute can never survive on the active item.
+  }, [player, isActive, muted, video?.uri, screenFocused]);
 
   // Keep awake while a video plays (plan 6.1).
   useEffect(() => {
