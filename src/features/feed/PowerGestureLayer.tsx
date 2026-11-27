@@ -230,6 +230,36 @@ export function PowerGestureLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndex, store]);
 
+  // 8.0.1 — turning the touch lock on mid-gesture must not leave a boost, a
+  // seek bubble, a frozen pager or an edge drag half-alive. RNGH finalizes a
+  // gesture that gets disabled, but this does not rely on it.
+  useEffect(() => {
+    if (!touchLocked) {
+      return;
+    }
+    if (holdBegunRef.current) {
+      const player = getActivePlayer();
+      if (player) {
+        player.playbackRate = activeEffectiveRate();
+      }
+    }
+    holdBegunRef.current = false;
+    holdActiveSv.value = false;
+    seekBegunRef.current = false;
+    seekActiveSv.value = false;
+    edgeModeRef.current = null;
+    edgeBegunRef.current = false;
+    edgeBaseValueRef.current = null;
+    edgeSeqRef.current += 1;
+    edgeFill.setValue(0);
+    setEdgeMode(null);
+    useGestureOverlayStore.getState().setHold(null);
+    useGestureOverlayStore.getState().setSeek(null);
+    store.getState().setScrollEnabled(true);
+    // Shared values and refs are write-only mutable boxes here (see above).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [touchLocked]);
+
   // ---- hold-to-boost ----
   const longPress = useMemo(
     () =>

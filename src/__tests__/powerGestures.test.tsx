@@ -445,3 +445,63 @@ describe('v7.3.3 polish', () => {
     void utils;
   });
 });
+
+describe('touch lock (8.0.1, tested by tests)', () => {
+  function gestures(): {
+    edge: { config: { enabled?: boolean } };
+    seek: { config: { enabled?: boolean } };
+    hold: { config: { enabled?: boolean }; handlers: Record<string, () => void> };
+  } {
+    const sim = asComposed(capturedGesture);
+    const [drags, hold] = sim.gestures as unknown[];
+    const [edge, seek] = asComposed(drags).gestures as unknown[];
+    return { edge, seek, hold } as never;
+  }
+
+  afterEach(async () => {
+    const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(false);
+    });
+  });
+
+  it('hold, seek and edge drag are enabled normally and disabled while locked', async () => {
+    const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
+    await renderLayer();
+    const open = gestures();
+    expect(open.hold.config.enabled).not.toBe(false);
+    expect(open.seek.config.enabled).not.toBe(false);
+    expect(open.edge.config.enabled).not.toBe(false);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    const locked = gestures();
+    expect(locked.hold.config.enabled).toBe(false);
+    expect(locked.seek.config.enabled).toBe(false);
+    expect(locked.edge.config.enabled).toBe(false);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(false);
+    });
+    expect(gestures().hold.config.enabled).not.toBe(false);
+  });
+
+  it('L3: locking in the middle of a hold clears the boost, the pill and the frozen pager', async () => {
+    const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
+    const { store, players } = await renderLayer();
+    const player = players.get(0) as unknown as { playbackRate: number; playing: boolean };
+    player.playing = true;
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
+    await act(async () => {
+      gestures().hold.handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().hold).not.toBeNull();
+    expect(store.getState().scrollEnabled).toBe(false);
+    expect(player.playbackRate).toBeGreaterThan(1);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(useGestureOverlayStore.getState().hold).toBeNull();
+    expect(store.getState().scrollEnabled).toBe(true);
+    expect(player.playbackRate).toBe(1);
+  });
+});
