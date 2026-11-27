@@ -51,7 +51,17 @@ export async function encryptedDataMayExist(): Promise<boolean> {
     const row = await db.getFirstAsync<{ n: number }>(
       'SELECT COUNT(*) AS n FROM videos WHERE is_encrypted = 1',
     );
-    return (row?.n ?? 0) > 0;
+    if ((row?.n ?? 0) > 0) {
+      return true;
+    }
+    // A trashed video whose library row is gone (or still encrypted): its file
+    // in myreels-trash is named by the display name, so only this row can say.
+    const trash = await db.getFirstAsync<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM trash_items t
+         LEFT JOIN videos v ON v.id = t.video_id
+        WHERE v.id IS NULL OR v.is_encrypted = 1`,
+    );
+    return (trash?.n ?? 0) > 0;
   } catch {
     return true; // cannot tell: assume yes
   }

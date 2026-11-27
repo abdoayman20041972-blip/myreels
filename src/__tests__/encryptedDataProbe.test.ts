@@ -1,6 +1,7 @@
 /** 8.0.0 Phase 2 (F1) — the probe behind the master-key guard fails SAFE. */
 const mockDirs = new Map<string, { exists: boolean; items: { uri: string }[] }>();
 let mockDbCount: number | 'throw' = 0;
+let mockTrashCount = 0;
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -29,9 +30,12 @@ jest.mock('expo-file-system', () => {
 });
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({
-    getFirstAsync: async () => {
+    getFirstAsync: async (sql: string) => {
       if (mockDbCount === 'throw') {
         throw new Error('db down');
+      }
+      if (sql.includes('trash_items')) {
+        return { n: mockTrashCount };
       }
       return { n: mockDbCount };
     },
@@ -44,6 +48,7 @@ const real = jest.requireActual('../services/encryptedDataProbe') as typeof impo
 beforeEach(() => {
   mockDirs.clear();
   mockDbCount = 0;
+  mockTrashCount = 0;
 });
 
 describe('encryptedDataMayExist', () => {
@@ -87,6 +92,14 @@ describe('encryptedDataMayExist', () => {
       mockDirs.set(dir, { exists: true, items: [{ uri: 'file:///x/plain.mp4' }] });
       await expect(real.encryptedDataMayExist()).resolves.toBe(false);
     }
+  });
+  it('R3: a trash row whose library row is gone (or still encrypted) counts: the trash file has no .mrlv name', async () => {
+    mockDirs.set('myreels-trash', { exists: true, items: [{ uri: 'file:///x/clip.mp4' }] });
+    mockDbCount = 0; // no encrypted library row anywhere
+    mockTrashCount = 1; // ...but a trash_items row has no videos row
+    await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+    mockTrashCount = 0;
+    await expect(real.encryptedDataMayExist()).resolves.toBe(false);
   });
   it('a trashed encrypted video (file named by its display name) is caught by its library row', async () => {
     mockDirs.set('myreels-trash', { exists: true, items: [{ uri: 'file:///x/clip.mp4' }] });
