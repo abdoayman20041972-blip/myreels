@@ -275,6 +275,7 @@ export const strings = {
   // Settings
   playbackSection: 'التشغيل',
   muteSetting: 'كتم الصوت',
+  startMutedSetting: 'يبدأ التطبيق صامتًا',
   muteBadgeMuted: 'مكتوم',
   muteBadgeSound: 'الصوت يعمل',
   hapticsSetting: 'الاهتزاز',

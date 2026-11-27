@@ -12,9 +12,8 @@ import { tints } from '@/ui/theme';
  * the LIVE value as a badge. v6.8.1 — the explanatory hints retired
  * settings-wide; the live value badges (مكتوم / 1x) stay.
  *
- * The mute row is a LIVE SESSION toggle (not a persisted preference): the
- * app always starts muted, the volume keys / this switch release the sound
- * once, and only a full app kill brings the silence back.
+ * The mute row is a LIVE SESSION toggle; «يبدأ التطبيق صامتًا» is the
+ * persisted launch preference (default ON) that seeds it at each cold start.
  */
 
 /** Speed options in ONE row (fixes the old wrapping layout). */
@@ -25,6 +24,8 @@ const SPEED_OPTIONS: readonly SegmentOption<number>[] = DEFAULT_SPEED_OPTIONS.ma
 
 export function PlaybackGroup(): React.JSX.Element {
   const muted = useSettingsStore((s) => s.muted);
+  const startMuted = useSettingsStore((s) => s.startMuted);
+  const setStartMuted = useSettingsStore((s) => s.setStartMuted);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const hideWatched = useSettingsStore((s) => s.hideWatched);
   const defaultSpeed = useSettingsStore((s) => s.defaultSpeed);
@@ -46,6 +47,15 @@ export function PlaybackGroup(): React.JSX.Element {
         variant="switch"
         value={muted}
         onValueChange={(next) => setMuted(next)}
+      />
+      <SettingRow
+        icon="volume-mute"
+        tint={tints.cyan}
+        label={strings.startMutedSetting}
+        valueText={startMuted ? strings.muteBadgeMuted : strings.muteBadgeSound}
+        variant="switch"
+        value={startMuted}
+        onValueChange={(next) => void setStartMuted(next)}
       />
       <SettingRow
         icon="pulse"

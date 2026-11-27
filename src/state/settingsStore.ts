@@ -136,6 +136,8 @@ type SettingsState = {
   /** The idle hashtag row (top names + recent searches) under the search. */
   searchHashtagsEnabled: boolean;
   /** The persisted recent-search list (newest first, capped). */
+  /** Persisted: start every app launch muted (default ON). */
+  startMuted: boolean;
   searchHistory: string[];
 
   // v2.1 — privacy & security
@@ -210,6 +212,8 @@ type SettingsState = {
   /** v3.1 — flips the SESSION mute state. Not persisted: a full app kill is
    *  the only thing that returns the app to its muted cold start. */
   setMuted: (muted: boolean) => void;
+  /** Persists the «start muted» preference (does not touch this session). */
+  setStartMuted: (on: boolean) => Promise<void>;
   setHapticsEnabled: (enabled: boolean) => Promise<void>;
   setDefaultSpeed: (rate: DefaultSpeed) => Promise<void>;
   setHideWatched: (hide: boolean) => Promise<void>;
@@ -330,6 +334,8 @@ function persistHiddenPwFailures(fails: number, lockUntil: number, level = 0): v
   })();
 }
 
+let muteSeeded = false;
+
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
   hydrated: false,
   // v3.1 — session mute: every cold start is silent until the user raises
@@ -376,6 +382,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   iconChipStyle: 'rounded', // v6.5 — the v6.2 rounded-square chip look
   searchSuggestionsEnabled: true, // v6.5 — live suggestions ON by default
   searchHashtagsEnabled: true, // v6.5 — the idle hashtag row ON by default
+  startMuted: true, // default ON: the app starts silent
   searchHistory: [], // v6.5 — persisted, capped at 8
   hiddenPwFails: 0,
   hiddenPwLevel: 0,
@@ -427,6 +434,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       appLockLockUntilRaw,
       hiddenPwFailsRaw,
       hiddenPwLockUntilRaw,
+      startMutedRaw,
     ] = await Promise.all([
       getSetting(db, SETTINGS_KEYS.hapticsEnabled),
       getSetting(db, SETTINGS_KEYS.defaultSpeed),
@@ -463,6 +471,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       getSetting(db, SETTINGS_KEYS.appLockLockUntil),
       getSetting(db, SETTINGS_KEYS.hiddenPwFails),
       getSetting(db, SETTINGS_KEYS.hiddenPwLockUntil),
+      getSetting(db, SETTINGS_KEYS.startMuted),
     ]);
 
     // ── v6.9 — the METHOD MODEL hydrate + legacy migration ──────────────────
@@ -606,13 +615,24 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       searchSuggestionsEnabled: searchSuggestionsRaw !== '0', // v6.5 — default ON
       searchHashtagsEnabled: searchHashtagsRaw !== '0', // v6.5 — default ON
       searchHistory: parseSearchHistory(searchHistoryRaw), // v6.5
+      startMuted: startMutedRaw !== '0', // default ON (an explicit '0' starts with sound)
+      // The session's sound state is seeded ONCE per process from the
+      // setting; a later reload must never re-mute (or un-mute) mid-session.
+      ...(muteSeeded ? {} : { muted: startMutedRaw !== '0' }),
     });
+    muteSeeded = true;
   },
 
   setMuted: (muted) => {
-    // v3.1 — session-only: no DB write. Survives navigation and backgrounding
-    // by design; a full process kill is the only reset.
+    // Session value: no DB write. Survives navigation and backgrounding by
+    // design; the next launch starts from the persisted `startMuted`.
     set({ muted });
+  },
+
+  setStartMuted: async (on) => {
+    set({ startMuted: on });
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.startMuted, on ? '1' : '0');
   },
 
   setHapticsEnabled: async (enabled) => {

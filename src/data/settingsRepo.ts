@@ -12,6 +12,8 @@ export const SETTINGS_KEYS = {
   hideWatched: 'hide_watched',
   // v2.1 (v3.1: `muted` / `mute_on_launch` removed — the mute state is a
   // session value now; leftover rows in old installs are simply ignored)
+  // v7.4.1 — launch preference: start every app launch muted (default ON)
+  startMuted: 'start_muted',
   appLockEnabled: 'app_lock_enabled',
   lockTimeoutSec: 'lock_timeout_sec',
   hiddenFolderVisible: 'hidden_folder_visible',
