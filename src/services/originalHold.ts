@@ -4,6 +4,7 @@ import * as videosRepo from '../data/videosRepo';
 import * as trashRepo from '../data/trashRepo';
 import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
+import { classifyHeld, isDeletable, type HeldState } from '../domain/heldReview';
 import { toError } from '../domain/toError';
 import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
@@ -307,4 +308,147 @@ export async function runHeldDiscards(): Promise<number> {
     discarding = false;
   }
   return deleted;
+}
+
+// ── 8.0.0: the user's own review / clean of the hold folder ────────────────
+
+export type HeldReviewEntry = {
+  /** The held file's uri (the key for delete). */
+  uri: string;
+  videoId: string;
+  /** Name of the held file as parked (sanitized original file name). */
+  filename: string;
+  heldAt: number;
+  sizeBytes: number;
+  state: HeldState;
+  /** The library video it belongs to, when there is one. */
+  videoName: string | null;
+};
+
+/** Lists the held files with what the user needs to judge each one. Reads
+ *  only (no verification, nothing is touched). Never throws; on any doubt
+ *  about the database or the trash it returns an empty list. */
+export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
+  const out: HeldReviewEntry[] = [];
+  try {
+    const dir = holdDir(false);
+    if (!dir) {
+      return out;
+    }
+    const db = await openDatabase();
+    const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+    for (const item of dir.list()) {
+      if (!(item instanceof File)) {
+        continue;
+      }
+      const parsed = parseHeldName(baseName(item.uri));
+      if (!parsed) {
+        continue; // unknown file: never shown, never touched
+      }
+      const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+      out.push({
+        uri: item.uri,
+        videoId: decodeHeldId(parsed.videoId),
+        filename: parsed.filename,
+        heldAt: parsed.heldAt,
+        sizeBytes: item.size ?? 0,
+        state: classifyHeld({
+          heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
+          row: row
+            ? {
+                storage: row.storage,
+                currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
+                rowEncrypted: row.is_encrypted === 1,
+                usesHeldFile: row.uri === item.uri,
+              }
+            : null,
+          trashed: trashedIds.has(parsed.videoId),
+        }),
+        videoName: row?.filename ?? null,
+      });
+    }
+    out.sort((a, b) => b.heldAt - a.heldAt);
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] review list failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return [];
+  }
+  return out;
+}
+
+export type HeldDeleteOutcome =
+  | 'deleted'
+  | 'kept-unverified' // could not PROVE the current file holds the same video
+  | 'kept-state' // not deletable (trash / only copy / in use / unverifiable)
+  | 'kept-confirm' // a no-video file without the strong confirmation
+  | 'busy'
+  | 'missing'
+  | 'error';
+
+/**
+ * Deletes ONE held file the user picked. Judges from FRESH state (the list
+ * the user saw may be old), and refuses anything that is not safe:
+ *  - the file must still be inside the hold folder and parse as a held name;
+ *  - 'replaced' is deleted only after verifyEncryptedMatchesPlain proves the
+ *    video's current file equals it (every GCM tag + byte for byte);
+ *  - 'no-video' only with `confirmedNoVideo` (the user's explicit extra yes);
+ *  - every other state is kept.
+ * Never throws.
+ */
+export async function deleteHeldForReview(
+  uri: string,
+  options: { confirmedNoVideo?: boolean } = {},
+): Promise<HeldDeleteOutcome> {
+  if (discarding) {
+    return 'busy'; // the background pass is running: one at a time
+  }
+  try {
+    const dir = holdDir(false);
+    if (!dir || !uri.startsWith(`${dir.uri}/`)) {
+      return 'missing';
+    }
+    const item = new File(uri);
+    if (!item.exists) {
+      return 'missing';
+    }
+    const parsed = parseHeldName(baseName(item.uri));
+    if (!parsed) {
+      return 'kept-state';
+    }
+    const db = await openDatabase();
+    const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+    const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+    const state = classifyHeld({
+      heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
+      row: row
+        ? {
+            storage: row.storage,
+            currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
+            rowEncrypted: row.is_encrypted === 1,
+            usesHeldFile: row.uri === item.uri,
+          }
+        : null,
+      trashed: trashedIds.has(parsed.videoId),
+    });
+    if (!isDeletable(state)) {
+      return 'kept-state';
+    }
+    if (state === 'no-video') {
+      if (!options.confirmedNoVideo) {
+        return 'kept-confirm';
+      }
+    } else if (!(await safeToDiscard(item, parsed, { noRow: 0 }, row))) {
+      return 'kept-unverified';
+    }
+    item.delete();
+    return 'deleted';
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] review delete failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return 'error';
+  }
 }
