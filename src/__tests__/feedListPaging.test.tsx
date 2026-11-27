@@ -164,6 +164,22 @@ describe('FeedList paging: refocus snap and one page per fling (item 7)', () => 
     await utils.unmount();
   });
 
+  it('a fling from the last video can reach the end card', async () => {
+    const { store, list, utils } = await setup();
+    await act(async () => {
+      store.getState().setActiveIndex(4);
+    });
+    spy.mockClear();
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(640 * 4));
+      list.props.onMomentumScrollEnd(ev(640 * 5));
+    });
+    // The end sentinel sits at index 5: it is not clamped back.
+    expect(spy).not.toHaveBeenCalled();
+    expect(store.getState().activeIndex).toBe(4);
+    await utils.unmount();
+  });
+
   it('a programmatic scroll (no drag) is never clamped', async () => {
     const { store, list, utils } = await setup();
     await act(async () => {
