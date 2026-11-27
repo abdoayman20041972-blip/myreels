@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -29,7 +29,7 @@ type Props = {
   onReveal?: () => void;
 };
 
-type Draft = { id: string; title: string; body: string; isNew: boolean; pinned: boolean };
+type Draft = { id: string; title: string; body: string; isNew: boolean };
 
 const UNDO_MS = 5000;
 
@@ -98,7 +98,6 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
           title: draft.title.trim(),
           body: draft.body,
           updatedAt: Date.now(),
-          ...(draft.pinned ? { pinned: true } : {}),
         }),
       );
     }
@@ -121,17 +120,7 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
     [notes, commit],
   );
 
-  const sections = useMemo(() => {
-    const shown = filterNotes(notes, query);
-    const pinned = shown.filter((n) => n.pinned === true);
-    const rest = shown.filter((n) => n.pinned !== true);
-    return [
-      ...(pinned.length > 0 ? [{ key: 'p', title: strings.facadeNotesPinned, data: pinned }] : []),
-      ...(rest.length > 0
-        ? [{ key: 'o', title: pinned.length > 0 ? strings.facadeNotesOthers : '', data: rest }]
-        : []),
-    ];
-  }, [notes, query]);
+  const shown = useMemo(() => filterNotes(notes, query), [notes, query]);
 
   if (draft) {
     return (
@@ -141,18 +130,6 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
             <Text style={styles.action}>{strings.facadeNotesSave}</Text>
           </Pressable>
           <View style={styles.barTools}>
-            <Pressable
-              onPress={() => setDraft({ ...draft, pinned: !draft.pinned })}
-              accessibilityRole="button"
-              accessibilityLabel={strings.facadeNotesPin}
-              hitSlop={10}
-            >
-              <Ionicons
-                name={draft.pinned ? 'pin' : 'pin-outline'}
-                size={22}
-                color={draft.pinned ? '#E0A100' : '#8A7A3F'}
-              />
-            </Pressable>
             {!draft.isNew ? (
               <Pressable
                 onPress={() => remove(draft.id)}
@@ -208,10 +185,9 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
           autoCapitalize="none"
         />
       </View>
-      <SectionList
-        sections={sections}
+      <FlatList
+        data={shown}
         keyExtractor={(n) => n.id}
-        stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}
         ListEmptyComponent={
@@ -222,9 +198,6 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
             </Text>
           </View>
         }
-        renderSectionHeader={({ section }) =>
-          section.title !== '' ? <Text style={styles.sectionTitle}>{section.title}</Text> : null
-        }
         renderItem={({ item }) => (
           <Pressable
             style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
@@ -234,7 +207,6 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
                 title: item.title,
                 body: item.body,
                 isNew: false,
-                pinned: item.pinned === true,
               })
             }
           >
@@ -267,7 +239,7 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
       <Pressable
         style={[styles.fab, { bottom: insets.bottom + 24 }]}
         onPress={() =>
-          setDraft({ id: `n${Date.now()}`, title: '', body: '', isNew: true, pinned: false })
+          setDraft({ id: `n${Date.now()}`, title: '', body: '', isNew: true })
         }
         accessibilityRole="button"
         accessibilityLabel={strings.facadeNotesNew}
