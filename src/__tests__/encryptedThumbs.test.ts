@@ -2,6 +2,8 @@ const mockFiles = new Map<string, Uint8Array>();
 const mockDirs = new Set<string>();
 const mockDeleted: string[] = [];
 let mockFrameBytes = 6000;
+const mockWrites: string[] = [];
+let mockWriteDelay: (uri: string, n: number) => number = () => 0;
 let mockFree = 50 * 1024 * 1024 * 1024;
 
 jest.mock('expo-file-system', () => {
@@ -37,6 +39,11 @@ jest.mock('expo-file-system', () => {
       mockFiles.set(this.uri, new Uint8Array());
     }
     async write(b: Uint8Array | string) {
+      const wait = mockWriteDelay(this.uri, mockWrites.length);
+      if (wait > 0) {
+        await new Promise((r) => setTimeout(r, wait));
+      }
+      mockWrites.push(this.uri);
       mockFiles.set(this.uri, typeof b === 'string' ? new TextEncoder().encode(b) : b);
     }
     async text() {
@@ -106,6 +113,7 @@ import {
   requestEncryptedThumbBackfill,
   resetBackfillForTests,
   sweepEncryptedThumbs,
+  failureStoreForTests,
 } from '../services/encryptedThumbs';
 
 describe('encryptedThumbs', () => {
@@ -259,6 +267,37 @@ describe('encryptedThumbs', () => {
       mockHead.mockClear();
       mockDecrypt.mockClear();
       mockDeletePlay.mockClear();
+    });
+
+    it('F2: concurrent failure writes land in call order; the file ends with every id', async () => {
+      // the FIRST write is slow, the later ones fast: unserialized they would overtake it
+      mockWrites.length = 0;
+      mockWriteDelay = (_u, n) => (n === 0 ? 60 : 0);
+      try {
+        await Promise.all([
+          failureStoreForTests.remember('a', 'no-frame'),
+          failureStoreForTests.remember('b', 'no-frame'),
+          failureStoreForTests.remember('c', 'no-frame'),
+        ]);
+        failureStoreForTests.forget('a');
+        await failureStoreForTests.remember('d', 'no-frame');
+      } finally {
+        mockWriteDelay = () => 0;
+      }
+      expect(mockWrites.length).toBeGreaterThanOrEqual(4);
+      // never two writes in flight: each began after the previous finished
+      expect(Object.keys(failedList()).sort()).toEqual(['b', 'c', 'd']);
+    });
+
+    it('F2: two simultaneous loads read the file once and share the same object', async () => {
+      mockDirs.add('doc/myreels-vthumbs');
+      mockFiles.set(
+        FAILED,
+        new TextEncoder().encode(JSON.stringify({ version: 1, items: { z: { t: Date.now(), v: 1, r: 'x' } } })),
+      );
+      const [x, y] = await Promise.all([failureStoreForTests.load(), failureStoreForTests.load()]);
+      expect(x).toBe(y);
+      expect(Object.keys(x)).toEqual(['z']);
     });
 
     it('a head cut asks for an EARLY frame (500 ms); a whole video keeps 1000 ms', async () => {

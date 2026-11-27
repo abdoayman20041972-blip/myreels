@@ -265,37 +265,49 @@ async function thumbFromTemp(id: string, uri: string, options?: ThumbOptions): P
 const FAILED_FILE = 'backfill-failed.json';
 let persisted: ThumbFailures | null = null;
 
-async function loadPersisted(): Promise<ThumbFailures> {
+let loading: Promise<ThumbFailures> | null = null;
+/** One write chain: every save runs after the previous one finished, and each
+ *  serializes the state AT ITS TURN, so the file always ends as the newest. */
+let writeChain: Promise<void> = Promise.resolve();
+
+function loadPersisted(): Promise<ThumbFailures> {
   if (persisted) {
-    return persisted;
+    return Promise.resolve(persisted);
   }
-  let items: ThumbFailures = {};
-  try {
-    const d = dirIfExists();
-    const f = d ? new File(d, FAILED_FILE) : null;
-    if (f?.exists) {
-      items = parseThumbFailures(await f.text());
+  loading ??= (async () => {
+    let items: ThumbFailures = {};
+    try {
+      const d = dirIfExists();
+      const f = d ? new File(d, FAILED_FILE) : null;
+      if (f?.exists) {
+        items = parseThumbFailures(await f.text());
+      }
+    } catch {
+      items = {};
     }
-  } catch {
-    items = {};
-  }
-  persisted = persisted ?? items;
-  return persisted;
+    persisted ??= items;
+    loading = null;
+    return persisted;
+  })();
+  return loading;
 }
 
-async function savePersisted(): Promise<void> {
-  if (!persisted) {
-    return;
-  }
-  try {
-    const f = new File(ensureDir(), FAILED_FILE);
-    if (!f.exists) {
-      f.create();
+function savePersisted(): Promise<void> {
+  writeChain = writeChain.then(async () => {
+    if (!persisted) {
+      return;
     }
-    await f.write(serializeThumbFailures(persisted));
-  } catch (error) {
-    logBackfill(`could not save the failure list: ${(error as Error).message}`);
-  }
+    try {
+      const f = new File(ensureDir(), FAILED_FILE);
+      if (!f.exists) {
+        f.create();
+      }
+      await f.write(serializeThumbFailures(persisted));
+    } catch (error) {
+      logBackfill(`could not save the failure list: ${(error as Error).message}`);
+    }
+  });
+  return writeChain;
 }
 
 async function rememberFailure(id: string, reason: string): Promise<void> {
@@ -453,7 +465,16 @@ export function resetBackfillForTests(): void {
   backfillFailed.clear();
   skipLogged.clear();
   persisted = null;
+  loading = null;
+  writeChain = Promise.resolve();
 }
+
+/** Test seam: the persisted-failure writers. */
+export const failureStoreForTests = {
+  remember: (id: string, reason: string): Promise<void> => rememberFailure(id, reason),
+  forget: (id: string): void => forgetFailure(id),
+  load: (): Promise<ThumbFailures> => loadPersisted(),
+};
 
 /** The decrypted frame as a memory data URI, or null when none exists. */
 export async function loadEncryptedThumb(videoId: string): Promise<string | null> {
