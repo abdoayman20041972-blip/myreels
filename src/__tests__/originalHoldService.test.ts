@@ -75,7 +75,19 @@ jest.mock('../state/libraryStore', () => ({
 }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 
-import { discardHeldFor, sweepHeldOriginals } from '../services/originalHold';
+import {
+  cancelHeldDiscards,
+  discardHeldFor,
+  runHeldDiscards,
+  sweepHeldOriginals as sweepRaw,
+} from '../services/originalHold';
+
+// The boot sweep only QUEUES deletions; tests drain the queue explicitly.
+async function sweepHeldOriginals(): Promise<{ restored: number; deleted: number }> {
+  const out = await sweepRaw({ autoDrain: false });
+  out.deleted += await runHeldDiscards();
+  return out;
+}
 import { heldFileName } from '../domain/originalHold';
 import * as videosRepo from '../data/videosRepo';
 
@@ -207,5 +219,38 @@ describe('F3: a held file is deleted only when verified', () => {
     mockTrash = []; // undo
     expect((await sweepHeldOriginals()).deleted).toBe(1);
     expect(mockVerify).toHaveBeenCalledTimes(1);
+  });
+
+  it('H5: the boot sweep itself deletes nothing and verifies nothing (deferred)', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    const out = await sweepRaw({ autoDrain: false });
+    expect(out.deleted).toBe(0);
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockFiles[0].deleted).toBe(false);
+    expect(await runHeldDiscards()).toBe(1);
+  });
+  it('H5: the deferred pass is single-flight and cancellable', async () => {
+    mockFiles = [
+      { name: heldFileName('v1', OLD, 'a.mp4'), deleted: false },
+      { name: heldFileName('v1', OLD + 1, 'b.mp4'), deleted: false },
+    ];
+    alive(1);
+    await sweepRaw({ autoDrain: false });
+    const first = runHeldDiscards();
+    expect(await runHeldDiscards()).toBe(0); // second concurrent call does nothing
+    cancelHeldDiscards();
+    const n = await first;
+    expect(n).toBeLessThanOrEqual(1);
+    expect(mockFiles.filter((f) => !f.deleted).length).toBeGreaterThanOrEqual(1); // stopped early, rest kept
+  });
+  it('H5: unverifiable held files stay in the hold folder', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    mockVerify = jest.fn(async () => {
+      throw new Error('key unavailable');
+    });
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
   });
 });

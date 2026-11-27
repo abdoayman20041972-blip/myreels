@@ -141,8 +141,11 @@ async function safeToDiscard(
  * alive and the retention passed; restore a held file whose converted file
  * vanished. Anything unreadable is kept. Returns the counts.
  */
-export async function sweepHeldOriginals(): Promise<{ restored: number; deleted: number }> {
+export async function sweepHeldOriginals(
+  options: { autoDrain?: boolean } = {},
+): Promise<{ restored: number; deleted: number }> {
   const out = { restored: 0, deleted: 0 };
+  const toDiscard: string[] = [];
   const dir = holdDir(false);
   if (!dir) {
     return out;
@@ -182,13 +185,10 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
         trashed: trashedIds.has(parsed.videoId),
       });
       if (decision === 'delete') {
-        // 8.0.0 — fail safe: a held file is deleted only when the file that
-        // replaced it is PROVEN to hold the same video. Any doubt keeps it.
-        if (!(await safeToDiscard(db, item, parsed, trashedIds, row))) {
-          continue;
-        }
-        item.delete();
-        out.deleted += 1;
+        // 8.0.0 — NOT verified or deleted here: reading two whole videos is
+        // far too heavy for the boot path. The file is queued and the
+        // deferred, one-at-a-time pass below decides (it keeps on any doubt).
+        toDiscard.push(item.uri);
       } else if (decision === 'restore' && row) {
         const target = new File(
           new Directory(Paths.document, 'myreels-private'),
@@ -213,5 +213,92 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
   if (out.restored > 0) {
     await useLibraryStore.getState().hydrate();
   }
+  if (toDiscard.length > 0) {
+    pendingDiscards = toDiscard;
+    if (options.autoDrain !== false) {
+      setTimeout(() => {
+        void runHeldDiscards();
+      }, DISCARD_START_DELAY_MS);
+    }
+  }
   return out;
+}
+
+const DISCARD_START_DELAY_MS = 45_000;
+const DISCARD_PAUSE_MS = 300;
+let pendingDiscards: string[] = [];
+let discarding = false;
+let discardCancelled = false;
+
+/** Stops the deferred pass after the item in flight (a later boot re-queues). */
+export function cancelHeldDiscards(): void {
+  discardCancelled = true;
+}
+
+/**
+ * 8.0.0 — the deferred pass: ONE held file at a time, each re-judged from
+ * fresh state and deleted only when the file that replaced it is PROVEN to
+ * hold the same video (every GCM tag + byte-for-byte). Anything unverifiable
+ * (key problem, mismatch, unreadable, same-kind pair, no row while the
+ * library is empty or the video is trashed) is KEPT and logged; it stays in
+ * the hold folder until a later pass can prove it. Returns how many were
+ * deleted.
+ */
+export async function runHeldDiscards(): Promise<number> {
+  if (discarding) {
+    return 0;
+  }
+  discarding = true;
+  discardCancelled = false;
+  const queue = pendingDiscards;
+  pendingDiscards = [];
+  let deleted = 0;
+  try {
+    const db = await openDatabase();
+    for (const uri of queue) {
+      if (discardCancelled) {
+        break;
+      }
+      try {
+        const item = new File(uri);
+        if (!item.exists) {
+          continue;
+        }
+        const parsed = parseHeldName(baseName(item.uri));
+        if (!parsed) {
+          continue;
+        }
+        const trashedIds = new Set(
+          (await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)),
+        );
+        const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+        const current =
+          row && row.storage === 'private' ? { currentFileExists: new File(row.uri).exists } : null;
+        const decision = decideHeld({
+          now: Date.now(),
+          heldAt: parsed.heldAt,
+          row: current,
+          trashed: trashedIds.has(parsed.videoId),
+        });
+        if (decision === 'delete' && (await safeToDiscard(db, item, parsed, trashedIds, row))) {
+          item.delete();
+          deleted += 1;
+        }
+      } catch (error) {
+        appendErrorLog({
+          message: `[originalHold] deferred discard step failed: ${toError(error).message}`,
+          at: Date.now(),
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, DISCARD_PAUSE_MS)); // never hog the thread
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] deferred discard pass failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+  } finally {
+    discarding = false;
+  }
+  return deleted;
 }
