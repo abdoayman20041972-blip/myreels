@@ -1,13 +1,6 @@
 import { appAlert } from '@/ui/appDialog';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
@@ -117,7 +110,7 @@ export function CommentsSheet({
     }
     setComments(rows);
     requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: false });
+      listRef.current?.scrollTo({ y: 0, animated: false });
     });
   }, [videoId]);
 
@@ -201,42 +194,10 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      keyboardLift
-      inline
-      keepVisibleRef={inputRowRef}
-    >
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline keepVisibleRef={inputRowRef}>
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>
-        <ScrollView ref={listRef} style={styles.list} keyboardShouldPersistTaps="handled">
-          {comments.length === 0 ? (
-            <Text style={styles.empty}>{strings.commentHint}</Text>
-          ) : (
-            comments.map((comment) => (
-              <Pressable
-                key={comment.id}
-                style={styles.commentRow}
-                onPress={() => {
-                  if (comment.position_ms != null && onSeek) {
-                    onSeek(comment.position_ms);
-                  }
-                }}
-                onLongPress={() => longPress(comment)}
-                delayLongPress={350}
-                accessibilityLabel={`${strings.comment}: ${comment.body.slice(0, 40)}`}
-              >
-                {comment.position_ms != null ? (
-                  <Text style={styles.timeChip}>{formatNoteTime(comment.position_ms)}</Text>
-                ) : null}
-                <Text style={styles.commentBody}>{comment.body}</Text>
-                <Text style={styles.commentDate}>{formatDateTimeArabic(comment.created_at)}</Text>
-              </Pressable>
-            ))
-          )}
-        </ScrollView>
         {editingId == null && nowMs != null ? (
           <Pressable
             onPress={() => setTimed((t) => !t)}
@@ -318,6 +279,32 @@ export function CommentsSheet({
             <Text style={styles.cancelEditText}>{strings.cancel}</Text>
           </Pressable>
         ) : null}
+        <ScrollView ref={listRef} style={styles.list} keyboardShouldPersistTaps="handled">
+          {comments.length === 0 ? (
+            <Text style={styles.empty}>{strings.commentHint}</Text>
+          ) : (
+            [...comments].reverse().map((comment) => (
+              <Pressable
+                key={comment.id}
+                style={styles.commentRow}
+                onPress={() => {
+                  if (comment.position_ms != null && onSeek) {
+                    onSeek(comment.position_ms);
+                  }
+                }}
+                onLongPress={() => longPress(comment)}
+                delayLongPress={350}
+                accessibilityLabel={`${strings.comment}: ${comment.body.slice(0, 40)}`}
+              >
+                {comment.position_ms != null ? (
+                  <Text style={styles.timeChip}>{formatNoteTime(comment.position_ms)}</Text>
+                ) : null}
+                <Text style={styles.commentBody}>{comment.body}</Text>
+                <Text style={styles.commentDate}>{formatDateTimeArabic(comment.created_at)}</Text>
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
       </View>
     </Sheet>
   );
@@ -340,7 +327,9 @@ const styles = StyleSheet.create({
     // v7.0.11 — one fixed size: the list used to shrink the instant the field
     // was focused (380 → 180), a layout change in the very frame the keyboard
     // was opening. Nothing resizes on focus any more.
-    maxHeight: 240,
+    // Fixed height (not maxHeight): the panel never grows as notes are
+    // added, so the input above it stays exactly where it is.
+    height: 240,
     paddingHorizontal: spacing.lg,
     flexGrow: 0,
   },

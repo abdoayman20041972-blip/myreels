@@ -433,7 +433,7 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <KeyboardProvider>
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
         <SafeAreaProvider>
           {/* v5.7 — the lock gate and the toast host sit ABOVE the error
             boundary: a render crash used to unmount them along with the
