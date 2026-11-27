@@ -163,12 +163,8 @@ function FeedScreenInner({
   }, []);
 
   const activeIndex = useFeedStore((s) => s.activeIndex);
-  // «إخفاء الواجهة» hides the controls for the video you are on only: paging
-  // to another video or leaving the feed brings them back (it used to stay
-  // hidden for every video until the faint restore button was found).
-  useEffect(() => {
-    useUiStore.getState().setCleanMode(false);
-  }, [activeIndex]);
+  // «إخفاء الواجهة» stays on across reels until tapped again (the eye
+  // button restores it); only leaving the feed resets it (below).
   useEffect(
     () => () => {
       useUiStore.getState().setCleanMode(false);
@@ -477,9 +473,11 @@ function FeedScreenInner({
   }, [videosRefreshAt, scope, doRefresh]);
 
   // Opening a sheet pauses the video; closing resumes only if it was playing.
+  // Only the NOTES sheet pauses; every other button leaves playback alone.
+  const pausingSheet = activeSheet === 'comments';
   useEffect(() => {
     const player = playersRef.current.get(activeIndex) ?? null;
-    if (activeSheet) {
+    if (pausingSheet) {
       wasPlayingBeforeSheetRef.current = player?.playing ?? false;
       player?.pause();
     } else {
@@ -496,7 +494,7 @@ function FeedScreenInner({
       }
       wasPlayingBeforeSheetRef.current = false;
     }
-  }, [activeSheet, activeIndex]);
+  }, [pausingSheet, activeIndex]);
 
   const sheetVideo = useLibraryStore((s) =>
     sheetVideoId ? (s.videos.get(sheetVideoId) ?? null) : null,

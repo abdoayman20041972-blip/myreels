@@ -248,7 +248,7 @@ export const VideoItem = memo(function VideoItem({
               isActiveItem: isActiveRef.current,
               screenFocused: feedStore.getState().screenFocused,
               locked: useLockStore.getState().locked,
-              sheetOpen: useUiStore.getState().activeSheet != null,
+              sheetOpen: useUiStore.getState().activeSheet === 'comments',
             })
           );
         })
@@ -393,7 +393,7 @@ export const VideoItem = memo(function VideoItem({
           isActiveItem: isActiveRef.current,
           screenFocused: feedStore.getState().screenFocused,
           locked: useLockStore.getState().locked,
-          sheetOpen: useUiStore.getState().activeSheet != null,
+          sheetOpen: useUiStore.getState().activeSheet === 'comments',
         })
       ) {
         player.pause();
@@ -505,8 +505,11 @@ export const VideoItem = memo(function VideoItem({
     } else {
       player.pause();
     }
+    // effectiveRate is deliberately NOT a dependency: a speed tap re-ran this
+    // effect and its play() call resumed a video the user had paused. The
+    // live-rate effect below applies speed changes without touching playback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive, locked, player, videoId, video?.uri, effectiveRate]);
+  }, [isActive, locked, player, videoId, video?.uri]);
 
   // Live updates: speed (per video or global default) + global mute (plan 5.8/5.9).
   // v6.0 — live loop updates: flipping auto-scroll mid-playback takes effect
