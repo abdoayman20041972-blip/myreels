@@ -3,6 +3,7 @@ import { toError } from '../domain/toError';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
+import { judgeCopy } from '../domain/copyIntegrity';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
 import { withSystemDialogGuard } from '../state/uiStore';
@@ -130,8 +131,8 @@ export function deletePrivateFile(uri: string): void {
  *  1. byte size identical to the source (a file copy is exact — truncation
  *     always changes the size), or
  *  2. probed duration within tolerance of the MediaStore duration.
- * When NOTHING can be verified (no source size AND probe failed) on a video
- * long enough to matter, the copy is rejected — the row stays a gallery row
+ * 8.0.0: when NOTHING can be verified (no source size AND no usable duration),
+ * whatever the video length, the copy is rejected — the row stays a gallery row
  * and nothing is lost.
  */
 async function verifyCopyIntegrity(
@@ -147,22 +148,15 @@ async function verifyCopyIntegrity(
   } catch {
     sourceBytes = null; // content:// or vanished — size unverifiable
   }
-  if (sourceBytes != null && sourceBytes > 0 && target.size !== sourceBytes) {
-    return { ok: false, reason: `size mismatch (copy ${target.size}, source ${sourceBytes})` };
-  }
   const expectedMs = Math.round((expectedDurationSec || 0) * 1000);
   const probeMs = await probeDurationMs(target.uri);
-  if (probeMs > 0 && expectedMs > 0) {
-    const tolerance = Math.max(2000, expectedMs * 0.1);
-    if (Math.abs(probeMs - expectedMs) > tolerance) {
-      return { ok: false, reason: `duration mismatch (copy ${probeMs}ms, source ${expectedMs}ms)` };
-    }
-    return { ok: true };
+  let copyBytes: number | null = null;
+  try {
+    copyBytes = target.size ?? null;
+  } catch {
+    copyBytes = null;
   }
-  if (probeMs === 0 && sourceBytes == null && expectedMs > 3000) {
-    return { ok: false, reason: 'unverifiable copy (no size, no duration)' };
-  }
-  return { ok: true };
+  return judgeCopy({ copyBytes, sourceBytes, probeMs, expectedMs });
 }
 
 /**
