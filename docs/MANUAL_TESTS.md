@@ -64,6 +64,15 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] Launcher icon is the previous icon (black tile, gradient R). If the old new-style icon still shows, reboot the launcher or reinstall.
 - [ ] Settings header colours: still pending his reference image.
 
+## 7c. 8.0.2 fixes (device only)
+
+- [ ] Notes (comments) sheet: open it, tap the field. The sheet sits directly on the keyboard, no strip of video between them. Close the keyboard and reopen it several times, also after rotating the phone.
+- [ ] Closed notes sheet: its bottom reaches the physical bottom of the screen, no black band under it. The tab bar is hidden while it is open and comes back after it closes.
+- [ ] Rename a folder, create a folder (name step) and rename a video: the field rises above the keyboard each time.
+- [ ] If you use a floating keyboard: the sheet stays fully visible, not pushed down.
+- [ ] Other sheets (speed, sort, add to folder, PIN, pattern, password): unchanged.
+- [ ] Settings header: no R mark, "My Reels" in white, the old violet, pink and amber colours; the pill, storage line and version chip are readable and nothing is clipped, also with a larger system font.
+
 ## 8. Release
 - [ ] GitHub release v8.0.0 still has the 8.0.0 APK (not replaced) and v8.0.1 points at the hardening-8 build commit with a matching SHA-256.
 - [ ] APK 8.0.1 (versionCode 110) installs over 8.0.0 without uninstalling (same signature).

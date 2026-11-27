@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.0.2 (versionCode 111)
+
+Keyboard gap and settings header. No change to the MRLV format, the master key, trash or key-mode code.
+- Keyboard (all sheets, one shared mechanism in Sheet): the notes sheet container ends above the screen bottom (the tab bar slot) while the keyboard lift was measured from the screen bottom, so about 125 dp was lifted twice. The sheet now measures the band under its container (dp, window coordinates), adds it to the keyboard offset (closed stays 0) and paints the band in the panel colour, so the sheet reaches the screen bottom. The value is held while the keyboard is up, a wild reading never replaces it, split-screen uses the window height, Modal sheets are not measured. The 40 dp settle step from 8.0.1 is removed.
+- The rename sheets (folder rename / new folder, the video rename field) now rise above the keyboard like the comments and password sheets.
+- A floating or zero-height keyboard (keyboard-controller 1.22.7 lacks library PR #1731) no longer pushes a sheet under the navigation bar.
+- Settings header: no R mark, the title "My Reels" is text only; the old violet, pink and amber gradient is back with white text; the "خزنتك محمية" pill and the storage line sit on dark glass for contrast; more space under the title; chip text can no longer clip (taller line boxes, one line, shrink to fit).
+
 ## 8.0.1 (versionCode 110)
 
 Fixes from device feedback on 8.0.0. No change to the MRLV format, the master key, trash or key-mode code.
