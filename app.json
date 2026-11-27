@@ -2,7 +2,7 @@
   "expo": {
     "name": "My Reels",
     "slug": "my-reels-",
-    "version": "7.4.1",
+    "version": "7.4.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "myreels",
@@ -14,7 +14,7 @@
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
-      "versionCode": 105,
+      "versionCode": 106,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_MEDIA_LOCATION",
