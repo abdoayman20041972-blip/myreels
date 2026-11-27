@@ -25,6 +25,7 @@ import {
 } from '../services/hiddenFolder';
 import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { PW_MAX_ATTEMPTS, nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
+import { isReservedLockSecret } from '../domain/facadeArm';
 import { isBiometricAvailable } from '../services/appLock';
 import { appendErrorLog } from '../ui/errorLog';
 import { isDecoySession } from './decoyStore';
@@ -1036,6 +1037,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // and the store floor disagreed with the security spec).
     if (trimmed.length < 8) {
       return false; // minimum length enforced here too, not only in the UI
+    }
+    // The facade arm text («123») is reserved: typing it inside a facade is
+    // step 1 of the lock-screen sequence, never an unlock. (Already
+    // impossible under the 8-char floor — kept explicit, see facadeArm.)
+    if (isReservedLockSecret(trimmed)) {
+      return false;
     }
     // Same salted PBKDF2 scheme as the hidden-folder password (v6.9 spec).
     const { salt, hash } = await hashPasswordAsync(trimmed);

@@ -460,6 +460,9 @@ export const strings = {
   // L-02 — the app-lock password floor is 8 chars; the hidden-folder
   // password keeps its own 4-char floor (strings.passwordTooShort).
   lockPasswordTooShort: 'كلمة السر 8 أحرف على الأقل',
+  // The facade arm text is reserved: «123» typed inside a notes/weather
+  // facade is step 1 of the hidden lock-screen sequence, never an unlock.
+  lockPasswordReservedFacade: 'كلمة السر دي محجوزة: 123 بتُستخدم لفتح شاشة القفل من الواجهة الوهمية، اختار كلمة سر غيرها',
   lockPasswordConfirmNew: 'أعد إدخال كلمة السر الجديدة',
   lockPasswordWrong: 'كلمة السر غير صحيحة',
   lockPasswordUnlock: 'فتح',

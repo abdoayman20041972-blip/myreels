@@ -18,6 +18,19 @@ export function isFacadeArmText(text: string): boolean {
   return text.trim() === FACADE_ARM_TEXT;
 }
 
+/**
+ * A lock secret that equals the facade arm text may NEVER be set: typing
+ * the secret inside a notes/weather facade is exactly step 1 of the arm
+ * sequence, so the facade would arm the hidden long press instead of
+ * unlocking (and the user locks themselves out of the direct entry).
+ * The length floors (password 8+, PIN exactly 4) already reject «123»
+ * implicitly — this guard keeps the reservation explicit so a future spec
+ * change cannot silently re-introduce the collision.
+ */
+export function isReservedLockSecret(secret: string): boolean {
+  return isFacadeArmText(secret);
+}
+
 /** The armed-until timestamp for an arm made at `now`. */
 export function facadeArmUntil(now: number): number {
   return now + FACADE_ARM_WINDOW_MS;

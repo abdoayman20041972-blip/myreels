@@ -4,6 +4,7 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
+import { isReservedLockSecret } from '@/domain/facadeArm';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
@@ -189,6 +190,13 @@ export function PasswordSheet({
   };
 
   const submitNew = () => {
+    // The facade arm text («123») is reserved: typed inside a facade it is
+    // step 1 of the lock-screen sequence, never an unlock — refusing it
+    // here beats locking the user out of the facade entry.
+    if (isReservedLockSecret(draft)) {
+      showError(strings.lockPasswordReservedFacade);
+      return;
+    }
     // L-02 — the app-lock password spec is 8+ chars (the OLD 4-char floor
     // let trivially brute-forceable passwords lock the app).
     if (draft.trim().length < 8) {
