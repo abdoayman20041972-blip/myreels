@@ -8,7 +8,9 @@ import { chooseIterations, KDF_MIN_ITERATIONS } from '../domain/kdfPolicy';
  * Any failure keeps the floor (20k), never anything heavier.
  */
 const PROBE_ROUNDS = 3_000;
-const PROBE_RUNS = 2;
+/** The FASTEST of several runs: a busy moment only slows runs down, so the
+ *  minimum is the closest to the phone's real speed. */
+const PROBE_RUNS = 5;
 
 let cached: Promise<number> | null = null;
 

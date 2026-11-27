@@ -25,7 +25,26 @@ describe('kdfCost', () => {
     expect(await desiredIterations()).toBe(20_000);
   });
   it('a slow probe stays at the floor', async () => {
-    pbkdf2Async.mockImplementation(() => new Promise((r) => setTimeout(() => r(new Uint8Array(32)), 250)));
+    pbkdf2Async.mockImplementation(
+      () => new Promise((r) => setTimeout(() => r(new Uint8Array(32)), 250)),
+    );
     expect(await desiredIterations()).toBe(20_000);
+  });
+  it('F2: takes the FASTEST of 5 runs, so one busy moment cannot lower the answer', async () => {
+    let n = 0;
+    pbkdf2Async.mockImplementation(() => {
+      n += 1;
+      const delay = n === 3 ? 1 : 300; // one quiet run among busy ones
+      return new Promise((r) => setTimeout(() => r(new Uint8Array(32)), delay));
+    });
+    const withQuiet = await desiredIterations();
+    expect(n).toBe(5);
+    resetKdfCostForTests();
+    pbkdf2Async.mockReset();
+    pbkdf2Async.mockImplementation(
+      () => new Promise((r) => setTimeout(() => r(new Uint8Array(32)), 300)),
+    );
+    const allBusy = await desiredIterations();
+    expect(withQuiet).toBeGreaterThan(allBusy);
   });
 });
