@@ -113,6 +113,39 @@ export const strings = {
   close: 'إغلاق',
   ok: 'حسناً',
 
+  // Held originals (8.0.0): the user's own review and clean
+  heldFilesRow: 'الملفات الأصلية المحفوظة',
+  heldFilesHint: 'راجعها قبل ما تمسح أي حاجة',
+  heldFilesTitle: 'الملفات الأصلية المحفوظة',
+  heldFilesIntro:
+    'لما فيديو بيتشفّر أو بيتفك تشفيره، الملف الأصلي بيتحفظ هنا كأمان. مفيش حاجة بتتمسح من غير ما تختار، وأي مسح بيتأكد الأول إن النسخة الحالية مطابقة.',
+  heldFilesEmpty: 'مفيش ملفات أصلية محفوظة',
+  heldFilesTotal: (count: number, size: string) => `${count} ملف · ${size}`,
+  heldStateReplaced: 'هيتمسح بعد التأكد إن النسخة الحالية مطابقة',
+  heldStateNoVideo: 'مفيش فيديو في المكتبة مرتبط بيه. ممكن يكون النسخة الوحيدة',
+  heldStateInTrash: 'الفيديو في سلة المحذوفات، وبيتمسح مع تفريغها',
+  heldStateOnlyCopy: 'النسخة الحالية مفقودة. ده الأصل الوحيد وهيترجع لوحده',
+  heldStateInUse: 'مستخدم دلوقتي',
+  heldStateUnverifiable: 'مش قادر أقارنه بالنسخة الحالية، فهيفضل محفوظ',
+  heldDelete: 'مسح',
+  heldDeleteAllSafe: (count: number) => `مسح المؤكَّد بس (${count})`,
+  heldDeleteTitle: 'مسح الملف الأصلي؟',
+  heldDeleteBody: (size: string) =>
+    `هيتأكد الأول إن النسخة الحالية مطابقة، وبعدين يمسح الأصل (${size}). المسح نهائي.`,
+  heldDeleteNoVideoTitle: 'مسح ملف ممكن يكون النسخة الوحيدة؟',
+  heldDeleteNoVideoBody: (size: string) =>
+    `مفيش فيديو في المكتبة بيستخدم الملف ده (${size}). لو مسحته مش هتقدر ترجّعه أبدًا. متأكد؟`,
+  heldDeleteAllTitle: 'مسح كل الأصول المؤكَّدة؟',
+  heldDeleteAllBody: (count: number, size: string) =>
+    `${count} ملف (${size}). كل واحد بيتأكد منه لوحده قبل المسح، واللي مش مطابق بيفضل محفوظ. المسح نهائي.`,
+  heldChecking: 'بيتأكد…',
+  heldDeletedToast: (deleted: number, kept: number) =>
+    kept > 0
+      ? `اتمسح ${deleted}، وفضل ${kept} محفوظ لأني مقدرتش أتأكد منه`
+      : `اتمسح ${deleted}`,
+  heldKeptToast: 'فضل محفوظ: مقدرتش أتأكد إن النسخة الحالية مطابقة',
+  heldBusyToast: 'فيه مراجعة شغالة في الخلفية. جرّب بعد شوية',
+
   // Feed
   endOfFeed: 'خلصت الفيديوهات الجديدة',
   startOver: 'ابدأ من جديد',

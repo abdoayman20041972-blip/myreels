@@ -422,6 +422,7 @@ export default function RootLayout() {
           {/* v3.5 — app-private vaults (الصور/الملفات الخاصة). */}
           <Stack.Screen name="vault/[kind]" />
           <Stack.Screen name="comments-history" />
+          <Stack.Screen name="held-files" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
         </Stack>
