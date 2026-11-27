@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { authenticateUser, isBiometricAvailable } from '@/services/appLock';
-import {
-  clearPrivacyUnlock,
-  markPrivacyUnlocked,
-  privacyUnlocked,
-} from '@/domain/privacyGate';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, spacing } from '@/ui/theme';
 
@@ -14,12 +9,10 @@ type GateState = 'checking' | 'ok' | 'blocked' | 'failed';
 /**
  * The whole Lock and Privacy tab sits behind a fresh fingerprint (no device
  * PIN fallback, no password). No enrolled biometrics = blocked with a clear
- * message (never an open door). Going to the background clears the pass.
+ * message (never an open door). Every entry asks again; going to the background closes the tab.
  */
 export function PrivacyBiometricGate({ children }: PropsWithChildren): React.JSX.Element {
-  const [state, setState] = useState<GateState>(() =>
-    privacyUnlocked(Date.now()) ? 'ok' : 'checking',
-  );
+  const [state, setState] = useState<GateState>('checking');
   const runId = useRef(0);
 
   const run = useCallback(async () => {
@@ -41,19 +34,13 @@ export function PrivacyBiometricGate({ children }: PropsWithChildren): React.JSX
     if (id !== runId.current) {
       return;
     }
-    if (next === 'ok') {
-      markPrivacyUnlocked(Date.now());
-    }
     setState(next);
   }, []);
 
   useEffect(() => {
-    if (!privacyUnlocked(Date.now())) {
-      void run();
-    }
+    void run(); // every entry asks for the fingerprint (no remembered pass)
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'background') {
-        clearPrivacyUnlock();
         setState((cur) => (cur === 'ok' ? 'failed' : cur));
       }
     });

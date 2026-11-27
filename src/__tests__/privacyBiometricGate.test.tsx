@@ -1,8 +1,7 @@
-import { Text } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState, Text } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { PrivacyBiometricGate } from '../features/security/PrivacyBiometricGate';
-import { clearPrivacyUnlock, markPrivacyUnlocked, privacyUnlocked, PRIVACY_UNLOCK_WINDOW_MS } from '../domain/privacyGate';
 
 const la = LocalAuthentication as unknown as {
   hasHardwareAsync: jest.Mock;
@@ -21,7 +20,6 @@ const body = (): React.JSX.Element => (
 
 beforeEach(async () => {
   await settle();
-  clearPrivacyUnlock();
   la.hasHardwareAsync.mockResolvedValue(true);
   la.isEnrolledAsync.mockResolvedValue(true);
   la.authenticateAsync.mockReset();
@@ -84,19 +82,29 @@ describe('privacy tab fingerprint gate', () => {
     expect(screen.queryByText('secret-body')).toBeNull();
   });
 
-  it('a recent pass skips the prompt; an expired one asks again', async () => {
-    markPrivacyUnlocked(Date.now());
+  it('every entry asks for the fingerprint again (no remembered pass)', async () => {
+    la.authenticateAsync.mockResolvedValue({ success: true });
+    const first = await render(body());
+    await waitFor(() => expect(screen.getByText('secret-body')).toBeTruthy());
+    first.unmount();
+    await settle();
     await render(body());
-    expect(screen.getByText('secret-body')).toBeTruthy();
-    expect(la.authenticateAsync).not.toHaveBeenCalled();
+    await waitFor(() => expect(la.authenticateAsync).toHaveBeenCalledTimes(2));
   });
 
-  it('the pass window is exactly 2 minutes', () => {
-    markPrivacyUnlocked(1000);
-    expect(privacyUnlocked(1000 + PRIVACY_UNLOCK_WINDOW_MS - 1)).toBe(true);
-    expect(privacyUnlocked(1000 + PRIVACY_UNLOCK_WINDOW_MS)).toBe(false);
-    expect(privacyUnlocked(999)).toBe(false);
-    clearPrivacyUnlock();
-    expect(privacyUnlocked(1001)).toBe(false);
+  it('going to the background closes an open tab', async () => {
+    la.authenticateAsync.mockResolvedValue({ success: true });
+    let cb: (s: string) => void = () => undefined;
+    const spy = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation(((_: string, f: (s: string) => void) => {
+        cb = f;
+        return { remove: () => undefined };
+      }) as never);
+    await render(body());
+    await waitFor(() => expect(screen.getByText('secret-body')).toBeTruthy());
+    await act(async () => cb('background'));
+    expect(screen.queryByText('secret-body')).toBeNull();
+    spy.mockRestore();
   });
 });
