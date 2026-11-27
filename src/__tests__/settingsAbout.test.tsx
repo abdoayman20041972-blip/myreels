@@ -204,4 +204,19 @@ describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () =>
     // the R mark image is gone from the hero
     expect(screen.queryByTestId('hero-mark')).toBeNull();
   });
+
+  it('pill sits further from the title and the version chip text fits its box', async () => {
+    const screen = await render(<SettingsTab />);
+    const pill = StyleSheet.flatten(screen.getByText(strings.vaultProtectedTitle).parent?.props.style);
+    expect(pill.marginTop).toBeGreaterThanOrEqual(14);
+    const chip = screen.getByTestId('hero-version-chip');
+    const chipStyle = StyleSheet.flatten(chip.props.style);
+    const text = chip.children.find((n) => typeof n !== 'string');
+    const textStyle = StyleSheet.flatten(
+      (text as unknown as { props: { style: object } }).props.style,
+    ) as { includeFontPadding?: boolean; lineHeight?: number; fontSize?: number };
+    expect(textStyle.includeFontPadding).toBe(false);
+    expect(textStyle.lineHeight ?? 0).toBeGreaterThanOrEqual(textStyle.fontSize ?? 99);
+    expect(chipStyle.paddingVertical).toBeGreaterThanOrEqual(5);
+  });
 });

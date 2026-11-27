@@ -337,13 +337,16 @@ const styles = StyleSheet.create({
     borderColor: overlay.glassBorder,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
-    paddingVertical: 4,
-    marginBottom: 8,
+    paddingVertical: 5,
+    // 8.0.2 — more air between the title and the pill.
+    marginTop: 14,
+    marginBottom: 12,
   },
   protectedChipText: {
     color: overlay.white,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
+    lineHeight: 16,
     includeFontPadding: false,
   },
   accentCard: {
@@ -368,13 +371,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: overlay.ringSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   versionChipText: {
     color: overlay.white,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    // 8.0.2 — explicit line box + no font padding: the digits can no longer
+    // overflow/clip at the bottom of the chip.
+    lineHeight: 16,
+    includeFontPadding: false,
   },
   // ── tile grid ──
   sectionTitle: {
