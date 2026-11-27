@@ -42,26 +42,55 @@ export function keepVisibleLift(
   return Math.max(0, currentLift + (rowBottom - (keyboardTop - margin)));
 }
 
-/** Largest settle correction (dp). A bigger "gap" is a coordinate mismatch, not a strip of video. */
-export const SETTLE_MAX = 120;
+/** A measured gap above this (dp) is bad data (coordinate mismatch), not a strip of video. */
+export const SETTLE_MAX_GAP = 40;
+/** Largest total correction (dp). */
+export const SETTLE_MAX = 40;
+
+export type SettleState = {
+  /** Extra lift (dp) applied now. */
+  correction: number;
+  /** The correction before the last step (to undo it). */
+  prev: number;
+  /** The gap measured at the last step, null before the first. */
+  lastGap: number | null;
+  /** True once a step proved useless: no more changes until the keyboard reopens. */
+  frozen: boolean;
+};
+
+export const SETTLE_INITIAL: SettleState = { correction: 0, prev: 0, lastGap: null, frozen: false };
 
 /**
- * 8.0.1 settle correction for the keyboard-controller sticky sheet. `current`
- * is the correction already applied (extra lift, dp). `panelBottom` is where
- * the panel really ends on screen, `keyboardTop` where the keyboard starts.
- * A positive gap (video visible between panel and keyboard) raises the lift.
- * The correction NEVER goes below 0: an overlap is left to the base lift, so
- * a wrong coordinate estimate can only leave a small gap, never push the
- * input under the keyboard. Gaps under 1 dp are ignored; clamped to SETTLE_MAX.
+ * 8.0.1 settle step for the keyboard-controller sticky sheet. The gap is
+ * measured WITH the current correction already applied (panel bottom is where
+ * the panel really is now), so adding it to the correction is idempotent for a
+ * real strip: the next check sees a gap near 0. A constant measurement bias
+ * would show the SAME gap again after a step: that step is undone and the
+ * correction freezes, so a bad coordinate system can cost at most one check.
+ * Rules: gaps under 1 dp are stable; an overlap (negative gap) or a gap above
+ * SETTLE_MAX_GAP is ignored (never lowers, never trusts a wild reading), so
+ * the input can never be pushed under the keyboard by this code.
  */
-export function settleCorrectionFor(
-  current: number,
+export function settleStepFor(
+  state: SettleState,
   panelBottom: number,
   keyboardTop: number,
-): number {
-  const gap = keyboardTop - panelBottom;
-  if (!Number.isFinite(gap) || Math.abs(gap) < 1) {
-    return current;
+): SettleState {
+  if (state.frozen) {
+    return state;
   }
-  return Math.max(0, Math.min(SETTLE_MAX, current + gap));
+  const gap = keyboardTop - panelBottom;
+  if (!Number.isFinite(gap) || gap < 1 || gap > SETTLE_MAX_GAP) {
+    return state;
+  }
+  const stepApplied = state.correction > state.prev;
+  if (stepApplied && state.lastGap != null && gap >= state.lastGap - 1) {
+    return { correction: state.prev, prev: state.prev, lastGap: gap, frozen: true };
+  }
+  return {
+    correction: Math.min(SETTLE_MAX, state.correction + gap),
+    prev: state.correction,
+    lastGap: gap,
+    frozen: false,
+  };
 }

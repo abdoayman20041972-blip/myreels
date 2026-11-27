@@ -1,7 +1,12 @@
 import { Dimensions, Keyboard, Text } from 'react-native';
 import { act, render, renderHook } from '@testing-library/react-native';
 import { Sheet } from '../ui/Sheet';
-import { settleCorrectionFor, SETTLE_MAX } from '../domain/keyboardLift';
+import {
+  SETTLE_INITIAL,
+  SETTLE_MAX,
+  SETTLE_MAX_GAP,
+  settleStepFor,
+} from '../domain/keyboardLift';
 import { SETTLE_CHECK_MS, useSheetSettle } from '../ui/useSheetSettle';
 
 jest.mock('react-native-gesture-handler', () => {
@@ -19,19 +24,35 @@ jest.mock('react-native-keyboard-controller', () => {
   };
 });
 
-describe('settleCorrectionFor (tested by tests)', () => {
-  it('raises the lift by the gap above the keyboard', () => {
-    expect(settleCorrectionFor(0, 1140, 1200)).toBe(60);
+describe('settleStepFor (tested by tests)', () => {
+  it('raises the correction by a real gap above the keyboard, then is stable at gap 0', () => {
+    const one = settleStepFor(SETTLE_INITIAL, 1170, 1200);
+    expect(one.correction).toBe(30);
+    // the panel moved: the next measurement (correction applied) shows no gap
+    expect(settleStepFor(one, 1200, 1200)).toBe(one);
+    expect(settleStepFor(one, 1199.5, 1200)).toBe(one);
   });
-  it('trims a previous correction when the panel overlaps, but never goes below 0', () => {
-    expect(settleCorrectionFor(60, 1210, 1200)).toBe(50);
-    expect(settleCorrectionFor(0, 1300, 1200)).toBe(0);
+  it('is idempotent: re-measuring with the correction applied never adds it twice', () => {
+    let st = settleStepFor(SETTLE_INITIAL, 1170, 1200); // gap 30 -> 30
+    st = settleStepFor(st, 1190, 1200); // gap shrank to 10 -> 40 total
+    expect(st.correction).toBe(40);
+    expect(st.frozen).toBe(false);
   });
-  it('is stable inside 1 dp and clamped', () => {
-    expect(settleCorrectionFor(7, 1199.5, 1200)).toBe(7);
-    expect(settleCorrectionFor(0, 0, 5000)).toBe(SETTLE_MAX);
-    expect(settleCorrectionFor(0, 5000, 0)).toBe(0);
-    expect(settleCorrectionFor(3, Number.NaN, 10)).toBe(3);
+  it('never lowers: an overlap or a NaN reading is ignored, correction stays', () => {
+    expect(settleStepFor(SETTLE_INITIAL, 1300, 1200)).toBe(SETTLE_INITIAL);
+    expect(settleStepFor(SETTLE_INITIAL, Number.NaN, 1200)).toBe(SETTLE_INITIAL);
+  });
+  it('a gap above the bound is bad data and ignored', () => {
+    expect(settleStepFor(SETTLE_INITIAL, 0, 5000)).toBe(SETTLE_INITIAL);
+    expect(settleStepFor(SETTLE_INITIAL, 1200 - SETTLE_MAX_GAP - 1, 1200)).toBe(SETTLE_INITIAL);
+    expect(settleStepFor(SETTLE_INITIAL, 1200 - SETTLE_MAX_GAP, 1200).correction).toBe(SETTLE_MAX_GAP);
+  });
+  it('a constant measurement bias: the second step is undone and the correction freezes at 0', () => {
+    let st = settleStepFor(SETTLE_INITIAL, 1175, 1200); // bias reads 25
+    expect(st.correction).toBe(25);
+    st = settleStepFor(st, 1175, 1200); // same gap although the panel "moved": bias
+    expect(st).toEqual({ correction: 0, prev: 0, lastGap: 25, frozen: true });
+    expect(settleStepFor(st, 1175, 1200)).toBe(st);
   });
 });
 
@@ -58,7 +79,7 @@ describe('useSheetSettle (tested by tests; the real gap needs his device)', () =
     jest.useFakeTimers();
     const screenH = Dimensions.get('screen').height;
     const kbTop = screenH - 300;
-    let bottom = kbTop - 60; // 60 dp of video showing above the keyboard
+    let bottom = kbTop - 30; // 30 dp of video showing above the keyboard
     const { handlers, ref } = setup(() => bottom);
     const { result } = await renderHook(() => useSheetSettle(ref as never, true));
     expect(result.current).toBe(0);
@@ -68,12 +89,12 @@ describe('useSheetSettle (tested by tests; the real gap needs his device)', () =
     await act(async () => {
       jest.advanceTimersByTime(SETTLE_CHECK_MS[0] + 5);
     });
-    expect(result.current).toBe(60);
+    expect(result.current).toBe(30);
     bottom = kbTop; // the correction moved the panel flush: stable
     await act(async () => {
       jest.advanceTimersByTime(2000);
     });
-    expect(result.current).toBe(60);
+    expect(result.current).toBe(30);
     await act(async () => {
       (handlers.keyboardDidHide ?? handlers.keyboardWillHide)({});
     });
@@ -145,23 +166,41 @@ describe('useSheetSettle robustness (M2, L1, L2)', () => {
     jest.useRealTimers();
   });
 
-  it('a huge bogus gap is clamped, not applied', async () => {
+  it('a huge bogus gap is ignored (correction stays 0)', async () => {
     jest.useFakeTimers();
     const kbTop = Dimensions.get('screen').height - 300;
     const { handlers, ref } = mk(() => kbTop - 900);
     const { result } = await renderHook(() => useSheetSettle(ref as never, true));
     await act(async () => {
       show(handlers, kbTop, 300);
-      jest.advanceTimersByTime(400);
+      jest.advanceTimersByTime(2000);
     });
-    expect(result.current).toBe(SETTLE_MAX);
+    expect(result.current).toBe(0);
+    jest.useRealTimers();
+  });
+
+  it('S1: a constant measurement bias costs at most one check, then reverts to 0 and stays', async () => {
+    jest.useFakeTimers();
+    const kbTop = Dimensions.get('screen').height - 300;
+    // the panel always "measures" 25 dp short, however far it was lifted
+    const { handlers, ref } = mk(() => kbTop - 25);
+    const { result } = await renderHook(() => useSheetSettle(ref as never, true));
+    await act(async () => {
+      show(handlers, kbTop, 300);
+      jest.advanceTimersByTime(SETTLE_CHECK_MS[0] + 5);
+    });
+    expect(result.current).toBe(25);
+    await act(async () => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(result.current).toBe(0);
     jest.useRealTimers();
   });
 
   it('L1: a closed (disabled) sheet drops the correction, a reopened one starts at 0', async () => {
     jest.useFakeTimers();
     const kbTop = Dimensions.get('screen').height - 300;
-    const { handlers, ref } = mk(() => kbTop - 50);
+    const { handlers, ref } = mk(() => kbTop - 35);
     const { result, rerender } = await renderHook(
       (p: { on: boolean }) => useSheetSettle(ref as never, p.on),
       { initialProps: { on: true } },
@@ -170,7 +209,7 @@ describe('useSheetSettle robustness (M2, L1, L2)', () => {
       show(handlers, kbTop, 300);
       jest.advanceTimersByTime(400);
     });
-    expect(result.current).toBe(50);
+    expect(result.current).toBe(35);
     await rerender({ on: false });
     expect(result.current).toBe(0);
     await rerender({ on: true });
