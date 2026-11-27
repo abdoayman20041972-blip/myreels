@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
 import { PROGRESS_RTL, fractionFromX, formatClock } from '@/domain/seekGestures';
@@ -58,7 +58,13 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   const [barWidth, setBarWidth] = useState(0);
   const thickness = useSettingsStore((s) => s.progressThickness);
   const accent = useAccent();
-  const height = useRef(new Animated.Value(feedLayout.progressBarHeight)).current;
+  // ONE 0..1 driver for the whole seek look (thickness, track color, knob,
+  // time card): everything eases in and out together instead of popping.
+  const mode = useRef(new Animated.Value(0)).current;
+  // The fill / knob / card position: an Animated value written straight from
+  // the gesture callbacks, so a drag moves the visuals without waiting for a
+  // React render (React state only feeds the time label).
+  const frac = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!player) {
@@ -98,20 +104,62 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   const active = touching || swiping;
 
   useEffect(() => {
-    Animated.timing(height, {
-      toValue: active ? feedLayout.progressBarHeightActive : thickness,
-      duration: motionMs(120),
+    Animated.timing(mode, {
+      toValue: active ? 1 : 0,
+      duration: motionMs(active ? 160 : 220),
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
-  }, [active, thickness, height]);
+  }, [active, mode]);
+  const height = mode.interpolate({
+    inputRange: [0, 1],
+    outputRange: [thickness, feedLayout.progressBarHeightActive],
+  });
+  const knobScale = mode.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] });
 
   const durationMs = (player?.duration ?? 0) * 1000 || fallbackDurationMs;
   const swipeFraction =
     swipeTargetMs !== null && durationMs > 0 ? Math.min(1, Math.max(0, swipeTargetMs / durationMs)) : 0;
+  // Carry the swipe target into `progress` while swiping (render-phase, like
+  // the player reset above): when the swipe ends the bar already sits AT the
+  // landing point. Without this it snapped back to the pre-swipe position
+  // until the next player time event (up to 0.5s, never while paused) and
+  // then jumped forward — the bar «cutting out» after a swipe-seek.
+  if (swiping && progress !== swipeFraction) {
+    setProgress(swipeFraction);
+  }
   const shownFraction = touching ? dragFraction : swiping ? swipeFraction : progress;
-  // Physical x (from the LEFT) of the fill's leading edge; the bar fills from
-  // the right, so the edge sits at (1 - fraction) of the width.
-  const edgeX = (PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth;
+  // Visuals follow `frac`: the finger exactly for a bar drag; a short linear
+  // glide between the ~25 Hz swipe updates; the player clock otherwise.
+  useEffect(() => {
+    if (touching) {
+      return;
+    }
+    if (swiping) {
+      Animated.timing(frac, {
+        toValue: swipeFraction,
+        duration: 60,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }).start();
+    } else {
+      frac.stopAnimation();
+      frac.setValue(progress);
+    }
+  }, [touching, swiping, swipeFraction, progress, frac]);
+  const fillWidth = frac.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
+  const edgeFrom = (v: number): number => Math.min(Math.max(v, 0), Math.max(barWidth, 1));
+  // Physical left of a box of width `w` centred on the fill's leading edge
+  // (the bar fills from the right: edge at (1 - fraction) of the width).
+  const centredLeft = (w: number): Animated.AnimatedInterpolation<number> => {
+    const eps = Math.min(0.49, w / 2 / Math.max(barWidth, 1));
+    const hi = edgeFrom(barWidth) - w;
+    return frac.interpolate({
+      inputRange: [0, eps, 1 - eps, 1],
+      outputRange: [hi, hi, 0, 0],
+      extrapolate: 'clamp',
+    });
+  };
 
   const pan = Gesture.Pan()
     .runOnJS(true)
@@ -124,7 +172,10 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
       // the moment the finger lands, and the bar + time card sit at the
       // wrong position until the finger moves 10dp.
       if (widthRef.current > 0) {
-        setDragFraction(fractionFromX(event.x, widthRef.current, PROGRESS_RTL));
+        const f = fractionFromX(event.x, widthRef.current, PROGRESS_RTL);
+        frac.stopAnimation();
+        frac.setValue(f);
+        setDragFraction(f);
       }
       setTouching(true);
     })
@@ -132,7 +183,9 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
       if (widthRef.current <= 0) {
         return;
       }
-      setDragFraction(fractionFromX(event.x, widthRef.current, PROGRESS_RTL));
+      const f = fractionFromX(event.x, widthRef.current, PROGRESS_RTL);
+      frac.setValue(f);
+      setDragFraction(f);
     })
     .onEnd((event, success) => {
       // A FAILED end (vertical slip past failOffsetY, another handler
@@ -156,18 +209,19 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
   return (
     <View style={styles.wrapper}>
       {/* While dragging, a white card floats above the finger with the time. */}
-      {touching && barWidth > 0 ? (
-        <View
+      {barWidth > 0 ? (
+        <Animated.View
           style={[
             styles.scrubCard,
             {
-              left: Math.min(Math.max(edgeX - SCRUB_CARD_W / 2, 0), barWidth - SCRUB_CARD_W),
+              opacity: mode,
+              left: centredLeft(SCRUB_CARD_W),
             },
           ]}
           pointerEvents="none"
         >
           <Text style={styles.scrubText}>{formatClock(shownFraction * durationMs)}</Text>
-        </View>
+        </Animated.View>
       ) : null}
       <GestureDetector gesture={pan}>
         <Animated.View
@@ -179,21 +233,26 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
           }}
         >
           <Animated.View style={[styles.track, { height }]}>
-            <View
+            <Animated.View
               testID="progress-fill"
               style={[
                 styles.fill,
-                { width: `${Math.round(shownFraction * 1000) / 10}%`, backgroundColor: accent },
+                { width: fillWidth, backgroundColor: accent },
               ]}
             />
           </Animated.View>
-          {active && barWidth > 0 ? (
-            <View
+          {barWidth > 0 ? (
+            <Animated.View
               testID="progress-knob"
               pointerEvents="none"
               style={[
                 styles.knob,
-                { left: Math.min(Math.max(edgeX - KNOB / 2, 0), barWidth - KNOB), backgroundColor: accent },
+                {
+                  left: centredLeft(KNOB),
+                  backgroundColor: accent,
+                  opacity: mode,
+                  transform: [{ scale: knobScale }],
+                },
               ]}
             />
           ) : null}

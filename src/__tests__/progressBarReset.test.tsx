@@ -27,11 +27,7 @@ it('a replaced player starts the bar at 0, not at the old fill', async () => {
   const b = fake(100);
   const screen = await render(<ProgressBar player={a as unknown as VideoPlayer} fallbackDurationMs={100000} />);
   await act(async () => a.emit(50));
-  expect(screen.getByTestId('progress-fill').props.style).toEqual(
-    expect.arrayContaining([expect.objectContaining({ width: '50%' })]),
-  );
+  expect(screen.getByTestId('progress-fill').props.style).toEqual(expect.objectContaining({ width: '50%' }));
   await screen.rerender(<ProgressBar player={b as unknown as VideoPlayer} fallbackDurationMs={100000} />);
-  expect(screen.getByTestId('progress-fill').props.style).toEqual(
-    expect.arrayContaining([expect.objectContaining({ width: '0%' })]),
-  );
+  expect(screen.getByTestId('progress-fill').props.style).toEqual(expect.objectContaining({ width: '0%' }));
 });

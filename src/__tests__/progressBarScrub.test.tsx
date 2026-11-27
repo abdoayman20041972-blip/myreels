@@ -47,8 +47,8 @@ function fake(duration: number) {
 }
 
 function fillWidth(screen: Awaited<ReturnType<typeof render>>): string {
-  const style = screen.getByTestId('progress-fill').props.style as { width: string }[];
-  return style.find((s) => typeof s?.width === 'string')!.width;
+  const w = (screen.getByTestId('progress-fill').props.style as { width: string }).width;
+  return `${Math.round(parseFloat(w) * 10) / 10}%`;
 }
 
 async function renderBar(width = 400) {
@@ -127,10 +127,7 @@ it('samples the clock at 10 Hz while playing (the 0.5s event is too coarse)', as
 });
 
 function leftOf(screen: Awaited<ReturnType<typeof render>>, id: string): number {
-  const flat = ([] as Record<string, unknown>[]).concat(
-    ...[screen.getByTestId(id).props.style].flat(5).map((s) => s as Record<string, unknown>),
-  );
-  return flat.find((s) => s && typeof s.left === 'number')!.left as number;
+  return (screen.getByTestId(id).props.style as { left: number }).left;
 }
 
 it('the knob sits at the fill edge: finger left = forward = knob left (no mirror)', async () => {
@@ -146,9 +143,12 @@ it('a swipe-seek preview drives the bar (fill + knob) like a bar drag', async ()
   const { useGestureOverlayStore } = require('../state/gestureOverlayStore');
   const { screen } = await renderBar(400);
   await act(async () => useGestureOverlayStore.getState().setSeek({ fromMs: 25_000, targetMs: 60_000 }));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 150)); // the fill glides to the target
+  });
   expect(fillWidth(screen)).toBe('60%');
   expect(screen.getByTestId('progress-knob')).toBeTruthy();
   await act(async () => useGestureOverlayStore.getState().setSeek(null));
-  expect(fillWidth(screen)).toBe('25%');
-  expect(screen.queryByTestId('progress-knob')).toBeNull();
+  // the bar stays at the landing point (no snap back to the pre-swipe 25%)
+  expect(fillWidth(screen)).toBe('60%');
 });

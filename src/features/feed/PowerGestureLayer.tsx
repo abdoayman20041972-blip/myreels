@@ -90,10 +90,10 @@ const SEEK_FAIL_OFFSET_Y = 20;
 /** Live-scrub commit gates (media-delta AND wall-clock), as in v3.2. */
 const SEEK_COMMIT_DELTA_MS = 250;
 const SEEK_COMMIT_WALL_MIN_MS = 120;
-/** Bubble refresh during a scrub: 40 ms (~25 Hz) — the old 80 ms made the
+/** Bubble + bar refresh during a scrub: 16 ms (~60 Hz; was 40 ms). The bar glides between updates. (old note: 40 ms (~25 Hz) — the old 80 ms made the
  *  time readout visibly step while the finger moved. The store update only
  *  re-renders the tiny SeekBubble leaf, so the faster cadence is free. */
-const SEEK_UPDATE_INTERVAL_MS = 40;
+const SEEK_UPDATE_INTERVAL_MS = 16;
 
 /** v4.0 — the edge zones are a THIN strip now (see the header): 8% of the
  * width, never wider than 34 dp. Scrolling owns the rest of the screen. */
