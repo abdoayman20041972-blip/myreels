@@ -719,6 +719,8 @@ export const VideoItem = memo(function VideoItem({
       ui.setShareBusy(false);
       if (outcome === 'error') {
         ui.showToast(strings.shareFailedToast);
+      } else if (outcome === 'no-space') {
+        ui.showToast(strings.shareNoSpaceToast);
       }
     });
   }, [video]);

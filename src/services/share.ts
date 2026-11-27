@@ -28,7 +28,7 @@ function mimeForFilename(filename: string): string {
   return MIME_BY_EXT[ext] ?? 'video/*';
 }
 
-type ShareOutcome = 'ok' | 'unavailable' | 'error';
+type ShareOutcome = 'ok' | 'unavailable' | 'error' | 'no-space';
 
 type ShareOptions = {
   /** Title shown in the system share sheet (UI string owned by the caller). */
@@ -56,7 +56,7 @@ export async function shareVideoFile(
     if (video.is_encrypted === 1) {
       const plain = await materializePlain(video);
       if (!plain.ok) {
-        return 'error';
+        return plain.reason === 'no-space' ? 'no-space' : 'error';
       }
       localUri = plain.uri;
       releasePlain = plain.release;

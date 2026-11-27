@@ -143,6 +143,7 @@ export const strings = {
   infoDate: 'التاريخ',
   markedUnseenToast: 'تم تعليم الفيديو كغير مشاهدة',
   shareFailedToast: 'تعذرت المشاركة',
+  shareNoSpaceToast: 'المساحة الفاضية مش كفاية لمشاركة الفيديو ده. فضّي مساحة وجرّب تاني',
 
   // Empty states
   emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',

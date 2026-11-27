@@ -525,7 +525,10 @@ export async function materializePlain(row: {
   }
   const result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
   if (!result.ok) {
-    cleanPlaybackTemp();
+    // A failed decrypt already removed its own `.part` (decryptVideoFile) and
+    // never created the target, so there is nothing to clean. The old blanket
+    // cleanPlaybackTemp() here also deleted the `.part` of a prefetch or a
+    // thumbnail head decrypt running at the same time (a silent failure).
     return result;
   }
   return { ok: true, uri: result.uri, release: () => deletePlaybackFile(result.uri) };
