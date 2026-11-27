@@ -52,6 +52,20 @@ export function stripUriLike(text: string): string {
   return text.replace(/(?:file|content):\/\/\S+/g, '[uri]');
 }
 
+const MEDIA_NAME =
+  /[^\s/\\'"()<>[\]]+\.(?:mp4|mkv|mov|webm|3gp|avi|jpe?g|png|webp|gif|heic|mrlc|mrlv)\b/gi;
+const DEVICE_PATH = /\/(?:data|storage|sdcard|mnt)\/[^\s'")\]]+/g;
+
+/** 8.0.0 — the shareable log must not reveal what the user hides: besides
+ *  URIs, absolute device paths and any media / vault file NAME are removed. */
+export function scrubLogText(text: string): string {
+  return stripUriLike(text).replace(DEVICE_PATH, '[path]').replace(MEDIA_NAME, '[file]');
+}
+
+function scrubOptional(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : scrubLogText(text);
+}
+
 /** Formats an error the same way it is stored, for on-screen display. */
 export function formatCapturedError(entry: StampedError): string {
   const when = new Date(entry.at).toISOString();
@@ -78,7 +92,13 @@ export function appendErrorLog(entry: CapturedError): void {
       const previous = file.exists ? await file.text() : '';
       // v6.4 — stamp HERE (callers may be React components whose
       // render scope must stay pure).
-      const stamped: StampedError = { ...entry, at: Date.now() };
+      const stamped: StampedError = {
+        ...entry,
+        message: scrubLogText(entry.message),
+        stack: scrubOptional(entry.stack),
+        componentStack: scrubOptional(entry.componentStack),
+        at: Date.now(),
+      };
       let next = `${previous}\n=====\n${formatCapturedError(stamped)}\n`;
       if (next.length > MAX_LOG_CHARS) {
         next = next.slice(next.length - MAX_LOG_CHARS);

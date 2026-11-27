@@ -161,3 +161,30 @@ describe('stripUriLike (L4 — no vault/private paths in the shareable log)', ()
     expect(stripUriLike('player: decoder init failed')).toBe('player: decoder init failed');
   });
 });
+
+describe('appendErrorLog scrubbing (8.0.0 F7)', () => {
+  beforeEach(() => {
+    fsMock.__resetMockLog();
+  });
+
+  it('removes URIs, device paths and media/vault file names from message, stack and component stack', async () => {
+    appendErrorLog({
+      message: 'open failed for secret holiday.mp4 at /data/user/0/app/files/myreels-vault/ab12.mrlv',
+      stack: 'Error: x\n at read (file:///data/user/0/app/files/a.mrlc:1:2)\n at y (index.android.bundle:10:5)',
+      componentStack: 'in Player (IMG_0001.JPG)',
+    });
+    await waitForErrorLogWrites();
+    const log = await fsMock.__readMockLog();
+    for (const leak of ['holiday', 'ab12', 'a.mrlc', 'IMG_0001', '/data/user', 'myreels-vault']) {
+      expect(log).not.toContain(leak);
+    }
+    expect(log).toContain('index.android.bundle:10:5'); // code locations stay useful
+    expect(log).toContain('[file]');
+  });
+
+  it('leaves ordinary messages alone', async () => {
+    appendErrorLog({ message: 'sweep step failed: db locked' });
+    await waitForErrorLogWrites();
+    expect(await fsMock.__readMockLog()).toContain('sweep step failed: db locked');
+  });
+});
