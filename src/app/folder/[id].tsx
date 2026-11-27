@@ -9,7 +9,6 @@ import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
 import { openDatabase } from '@/data/db';
 import { getWatchTotals } from '@/data/videosRepo';
 import { ensureVideoSizes } from '@/services/videoSizes';
-import { FolderCover } from '@/features/folders/FolderCover';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
@@ -506,12 +505,6 @@ export default function FolderDetailScreen() {
         </View>
       )}
 
-      {!selection.active && folderVideos.length > 0 ? (
-        <View style={styles.coverWrap}>
-          <FolderCover previews={folderVideos.slice(0, 3)} height={132} />
-        </View>
-      ) : null}
-
       {!selection.active ? (
         <View style={styles.filterRow}>
           {(
@@ -692,10 +685,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-  },
-  coverWrap: {
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.sm,
   },
   sortChip: {
     flexDirection: 'row',
