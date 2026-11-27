@@ -26,7 +26,7 @@ function Tile({ video }: { video: VideoRow }): React.JSX.Element {
   return (
     <View style={styles.tile}>
       {video.is_encrypted === 1 ? (
-        <EncryptedThumb />
+        <EncryptedThumb videoId={video.id} />
       ) : uri ? (
         <Image source={{ uri }} style={styles.img} resizeMode="cover" />
       ) : null}

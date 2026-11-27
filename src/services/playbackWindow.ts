@@ -1,5 +1,6 @@
 import { toError } from '@/domain/toError';
 import { useLockStore } from '@/state/lockStore';
+import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
 import {
@@ -133,6 +134,11 @@ function start(e: Entry): void {
       e.uri = res.uri;
       e.status = 'ready';
       publish(e);
+      // Already-encrypted videos get their (encrypted) thumbnail the first
+      // time their temp copy exists; the copy is deleted as usual.
+      if (!hasEncryptedThumb(e.id)) {
+        void makeEncryptedThumb(e.id, res.uri);
+      }
     } else {
       appendErrorLog({
         message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(e.encUri)}`,

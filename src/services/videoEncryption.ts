@@ -14,6 +14,7 @@ import { useLibraryStore } from '../state/libraryStore';
 import { deletePrivateFile } from './privateStore';
 import { holdFile } from './originalHold';
 import { dropThumbnail } from './thumbnails';
+import { dropEncryptedThumb, makeEncryptedThumb, sweepEncryptedThumbs } from './encryptedThumbs';
 import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
 
 /**
@@ -116,6 +117,10 @@ export async function encryptVideoRow(
     // encryption (older builds generated one right before encrypting; the
     // grid now shows the lock placeholder for encrypted rows).
     dropThumbnail(id);
+    // A thumbnail stored ENCRYPTED (memory-only when shown) so folders still
+    // show a frame; the plain original is still here until holdFile below.
+    // Best effort: a failure just leaves the lock placeholder.
+    await makeEncryptedThumb(id, oldUri);
     // LAST: only after the row points at the encrypted file. The original is
     // PARKED in the hold folder (never deleted here); if parking fails it
     // simply stays where it is (the orphan sweep also parks, never deletes).
@@ -180,6 +185,7 @@ export async function decryptVideoRow(
       videos.set(id, { ...current, uri: dst, is_encrypted: 0 });
       useLibraryStore.setState({ videos });
     }
+    dropEncryptedThumb(id); // plain again: the normal thumbnail path takes over
     holdFile(oldUri, id); // parked, not deleted
     return 'ok';
   } catch (error) {
@@ -274,11 +280,17 @@ export async function purgeEncryptedThumbnails(): Promise<number> {
     const db = await openDatabase();
     const rows = await videosRepo.getAllVideos(db);
     let purged = 0;
+    const encryptedIds = new Set<string>();
     for (const row of rows) {
-      if (row.is_encrypted === 1 && dropThumbnail(row.id)) {
-        purged += 1;
+      if (row.is_encrypted === 1) {
+        encryptedIds.add(row.id);
+        if (dropThumbnail(row.id)) {
+          purged += 1;
+        }
       }
     }
+    // encrypted thumbs of videos that are gone or were decrypted back
+    sweepEncryptedThumbs(encryptedIds);
     return purged;
   } catch (error) {
     const err = toError(error);

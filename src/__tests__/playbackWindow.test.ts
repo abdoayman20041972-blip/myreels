@@ -11,6 +11,10 @@ let mockWipe: (() => void) | undefined;
 let mockSeq = 0;
 
 jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }));
+jest.mock('../services/encryptedThumbs', () => ({
+  hasEncryptedThumb: () => true,
+  makeEncryptedThumb: jest.fn(async () => true),
+}));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: (_enc: string, id: string, opts: Deferred['opts']) =>

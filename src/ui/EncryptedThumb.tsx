@@ -1,13 +1,18 @@
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { colors } from '@/ui/theme';
+import { useEncryptedThumb } from '@/services/encryptedThumbs';
 
 /**
- * Placeholder for encrypted videos wherever a thumbnail would show. No
- * plaintext frame of an encrypted video is ever kept, so this lock tile is
- * what the grid, folder covers and the continue-watching card render.
+ * Thumbnail slot of an ENCRYPTED video. The frame is stored encrypted and
+ * decrypted into memory only (services/encryptedThumbs); until one exists
+ * (or after a lock wipe) the lock tile shows.
  */
-export function EncryptedThumb(): React.JSX.Element {
+export function EncryptedThumb({ videoId }: { videoId: string }): React.JSX.Element {
+  const uri = useEncryptedThumb(videoId, true);
+  if (uri) {
+    return <Image source={{ uri }} style={styles.img} resizeMode="cover" />;
+  }
   return (
     <View style={styles.box}>
       <Icon name="lock-closed" size={22} color={colors.textSecondary} />
@@ -22,5 +27,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.elevated,
+  },
+  img: {
+    width: '100%',
+    height: '100%',
   },
 });

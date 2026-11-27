@@ -19,6 +19,14 @@ jest.mock('expo-file-system', () => ({
     }
   },
 }));
+const mockMakeThumb = jest.fn(async (_id: string, _uri: string) => true);
+const mockDropEncThumb = jest.fn();
+const mockSweepEncThumbs = jest.fn((_ids: ReadonlySet<string>) => 0);
+jest.mock('../services/encryptedThumbs', () => ({
+  makeEncryptedThumb: (id: string, uri: string) => mockMakeThumb(id, uri),
+  dropEncryptedThumb: (id: string) => mockDropEncThumb(id),
+  sweepEncryptedThumbs: (ids: ReadonlySet<string>) => mockSweepEncThumbs(ids),
+}));
 jest.mock('../data/db', () => ({ openDatabase: async () => mockDb }));
 const mockDropThumbnail = jest.fn((_id: string) => true);
 jest.mock('../services/thumbnails', () => ({
@@ -89,6 +97,8 @@ describe('encryptVideoRow no-loss scenarios', () => {
     // no-plaintext-trace: encrypting drops the grid thumbnail (and no new
     // one is generated — the pre-encrypt getThumbnail call is gone)
     expect(mockDropThumbnail).toHaveBeenCalledWith('v');
+    // an ENCRYPTED thumbnail is made from the still-plain original
+    expect(mockMakeThumb).toHaveBeenCalledWith('v', 'file:///p/a.mp4');
   });
 
   it('purgeEncryptedThumbnails drops cached thumbs of encrypted rows only', async () => {

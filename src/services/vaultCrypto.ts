@@ -308,8 +308,17 @@ export function evictDecryptedUri(uri: string): void {
 }
 
 /** v5.5 — drops every decrypted uri (lock teardown / diagnostics). */
+const decryptedClearListeners = new Set<() => void>();
+/** Other in-memory plaintext caches (encrypted video thumbs) join the wipe. */
+export function onDecryptedCacheClear(cb: () => void): void {
+  decryptedClearListeners.add(cb);
+}
+
 export function clearDecryptedUriCache(): void {
   decryptedUriCache.clear();
+  for (const cb of [...decryptedClearListeners]) {
+    cb();
+  }
   // v6.2 — engaging the lock also wipes the on-disk display cache.
   purgeViewerDisplayCache();
 }
