@@ -5,7 +5,7 @@ import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { hapticLight } from '@/ui/haptics';
-import { playerColors as colors, fonts, fontSizes, overlay, spacing } from '@/ui/theme';
+import { playerColors as colors, fonts, feedLayout, fontSizes, overlay, spacing } from '@/ui/theme';
 
 /**
  * Touch lock (prompt 2.2): a small floating button. Pressing it locks the
@@ -49,7 +49,7 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
           onStartShouldSetResponder={() => true}
         />
       ) : null}
-      <View style={[styles.wrap, { top: insets.top + spacing.lg }]} pointerEvents="box-none">
+      <View style={[styles.wrap, { top: insets.top + spacing.lg + feedLayout.topControlsDrop }]} pointerEvents="box-none">
         {locked ? (
           <Pressable
             style={styles.button}
@@ -89,7 +89,7 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    // Physical top-LEFT: the mute button owns the physical top-right, and
+    // Physical top-RIGHT: the mute button owns the physical top-left, and
     // `start` resolves to the right edge under RTL (the lock covered it), and
     // a plain `left` is ALSO flipped to the right by React Native's RTL
     // left/right swap. So: a full-width row (symmetric, swap-proof) with
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: spacing.lg,
     direction: 'ltr',
-    alignItems: 'flex-start',
+    alignItems: 'flex-end',
     gap: spacing.sm,
   },
   button: {

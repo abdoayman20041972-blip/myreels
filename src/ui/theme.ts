@@ -274,6 +274,10 @@ export const feedLayout = {
    *  end edge is the physical LEFT, so a SMALLER inset moves it toward the
    *  edge (the rejected pass raised it 12 → 20, toward the center). */
   actionsEndInset: 8,
+  /** v7.4 — extra top offset (dp) for the mute and touch-lock buttons, which
+   *  swap sides (mute physical LEFT, lock physical RIGHT) and drop a little
+   *  («تنزيل زر كتم وفتح الصوت أسفل قليلا وزر اللوك نفس الكلام وتبديل مكانهم»). */
+  topControlsDrop: 12,
 } as const;
 
 /** Signature color presets — the ONLY values accentColor may take. */

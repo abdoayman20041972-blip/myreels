@@ -2,19 +2,23 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { playerColors as colors, overlay, spacing } from '@/ui/theme';
+import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme';
 
 /**
  * Top bar (v2.1 redesign): ONLY the speed chip (when ≠ 1x) and the mute
- * button, as 40dp translucent circles/pills at the physical top-RIGHT of the
+ * button, as 40dp translucent circles/pills at the physical top-LEFT of the
  * feed item. The folder name moved to the bottom info block (VideoInfo).
  *
  * v6.7 — STATUS-BAR CLEARANCE: the old insets.top + 8 left the mute chip
  * glued to the system status bar on notch devices; the gap is now a full
  * 16dp so the control reads as floating below the bar, not touching it.
  *
- * `direction: 'ltr'` + `justifyContent: 'flex-end'` pins the controls to the
- * physical right edge even under the RTL locale.
+ * v7.4 — user ask: the mute button and the touch-lock button SWAP sides
+ * (mute to the physical left, lock to the right) and both drop a little
+ * (feedLayout.topControlsDrop).
+ *
+ * `direction: 'ltr'` + `justifyContent: 'flex-start'` pins the controls to the
+ * physical left edge even under the RTL locale.
  */
 type TopBarProps = {
   muted: boolean;
@@ -28,7 +32,7 @@ export function TopBar({
   const insets = useSafeAreaInsets();
   return (
     <View
-      style={[styles.row, { paddingTop: insets.top + spacing.lg }]}
+      style={[styles.row, { paddingTop: insets.top + spacing.lg + feedLayout.topControlsDrop }]}
       pointerEvents="box-none"
     >
       <View style={styles.actions} pointerEvents="box-none">
@@ -52,10 +56,10 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    direction: 'ltr', // physical top-right regardless of the RTL locale
+    direction: 'ltr', // physical top-left regardless of the RTL locale
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
   },
