@@ -43,6 +43,10 @@ import { newWindowOwner, setWindow } from '@/services/playbackWindow';
  */
 const END_SENTINEL = '__end_of_feed__';
 
+/** 8.0.0 — how long after a drag ends (with no momentum starting) the swipe
+ * mute is undone anyway. */
+const SWIPE_MUTE_GUARD_MS = 400;
+
 // PlayerRegistry lives in ./types (type-only consumers must not import the
 // list module); re-exported here for the existing call sites.
 export type { PlayerRegistry } from './types';
@@ -154,6 +158,27 @@ export function FeedList({
   // Page the current drag started on (null for programmatic scrolls, which
   // are never clamped). One page per swipe: a hard fling may not pass it.
   const dragStartRef = useRef<number | null>(null);
+  // 8.0.0 — swipe mute. The player muted at drag start, and the timer that
+  // restores it when a drag ends WITHOUT a momentum phase (a slow release, a
+  // pull-to-refresh at the top, a drag the system cancels).
+  const swipeMutedRef = useRef<{ muted: boolean } | null>(null);
+  const swipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSwipeTimer = useCallback(() => {
+    if (swipeTimerRef.current != null) {
+      clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = null;
+    }
+  }, []);
+  const restoreSwipeMute = useCallback(() => {
+    clearSwipeTimer();
+    const p = swipeMutedRef.current;
+    swipeMutedRef.current = null;
+    if (p) {
+      p.muted = useSettingsStore.getState().muted;
+    }
+  }, [clearSwipeTimer]);
+  useEffect(() => restoreSwipeMute, [restoreSwipeMute]);
+
   const onScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (itemHeight > 0) {
@@ -161,30 +186,36 @@ export function FeedList({
         dragStartRef.current = page;
         // 8.0.0 — silence the outgoing video the moment the swipe starts (a
         // Bluetooth headset adds 250-480ms, so waiting for the page to settle
-        // let it play on). The mute is undone when the drag settles.
+        // let it play on). Undone when the drag settles (see below).
+        clearSwipeTimer();
         const outgoing = players.get(page);
         if (outgoing) {
           outgoing.muted = true;
+          swipeMutedRef.current = outgoing;
         }
       }
     },
-    [itemHeight, players],
+    [itemHeight, players, clearSwipeTimer],
   );
 
-  // 8.0.0 — a drag that ends exactly on a page boundary gets no momentum
-  // event: undo the swipe mute right away (the player is the one that stays).
+  // A page-aligned drag end gets no momentum event: undo the mute now. Any
+  // other drag end waits briefly for momentum to begin; if none does, the
+  // timer restores the mute (stuck-mute guard).
   const onScrollEndDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = event.nativeEvent.contentOffset.y;
-      if (isPageAligned(y, itemHeight)) {
-        const kept = players.get(Math.round(y / itemHeight));
-        if (kept) {
-          kept.muted = useSettingsStore.getState().muted;
-        }
+      if (isPageAligned(event.nativeEvent.contentOffset.y, itemHeight)) {
+        restoreSwipeMute();
+        return;
       }
+      clearSwipeTimer();
+      swipeTimerRef.current = setTimeout(restoreSwipeMute, SWIPE_MUTE_GUARD_MS);
     },
-    [itemHeight, players],
+    [itemHeight, restoreSwipeMute, clearSwipeTimer],
   );
+
+  const onMomentumScrollBegin = useCallback(() => {
+    clearSwipeTimer();
+  }, [clearSwipeTimer]);
 
   const onMomentumScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -192,10 +223,17 @@ export function FeedList({
         return;
       }
       let index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
-      // 8.0.0 — undo the swipe mute on the page that stays (a new active
-      // video re-applies the setting itself; this covers swiping back to the
-      // same page).
+      // 8.0.0 — undo the swipe mute. A newly active video re-applies the
+      // setting itself on activation; this covers swiping back to the same
+      // page. The outgoing player stays paused, and is re-set when reactivated.
       const settled = players.get(index);
+      if (swipeMutedRef.current && swipeMutedRef.current !== settled) {
+        // The page changed: leave the outgoing player muted (it is about to
+        // be paused; activation re-applies the setting if it comes back).
+        clearSwipeTimer();
+        swipeMutedRef.current = null;
+      }
+      restoreSwipeMute();
       if (settled) {
         settled.muted = useSettingsStore.getState().muted;
       }
@@ -212,7 +250,7 @@ export function FeedList({
       const maxVideoIndex = Math.max(0, queue.length - 1);
       store.getState().setActiveIndex(Math.min(index, maxVideoIndex));
     },
-    [itemHeight, players, queue.length, store],
+    [itemHeight, players, queue.length, store, restoreSwipeMute, clearSwipeTimer],
   );
 
   // Come back to the feed (tab refocus) or a new page height: snap to the
@@ -325,6 +363,7 @@ export function FeedList({
             }
             onScrollBeginDrag={onScrollBeginDrag}
             onScrollEndDrag={onScrollEndDrag}
+            onMomentumScrollBegin={onMomentumScrollBegin}
             onMomentumScrollEnd={onMomentumScrollEnd}
             initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
             style={{ backgroundColor: '#000000' }}

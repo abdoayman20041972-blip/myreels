@@ -269,6 +269,85 @@ describe('8.0.0 phase 1: swipe audio overlap', () => {
     await utils.unmount();
   });
 
+  it('stuck-mute guard: an unaligned release with no momentum restores after a short wait', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    expect(p0.muted).toBe(true);
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('pull-to-refresh at the top (negative offset, no momentum) is not left muted', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(-70));
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('momentum that starts after the release cancels the guard; momentum end restores', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const p1 = { muted: true };
+    const { list, utils } = await setup2(new Map([[0, p0], [1, p1]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+      list.props.onMomentumScrollBegin();
+      jest.advanceTimersByTime(2000);
+    });
+    expect(p0.muted).toBe(true); // still scrolling: the outgoing video stays silent
+    await act(async () => {
+      list.props.onMomentumScrollEnd(ev(640));
+    });
+    expect(p1.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('a new drag during momentum keeps the outgoing video muted and then restores correctly', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onMomentumScrollBegin();
+      list.props.onScrollBeginDrag(ev(300));
+      list.props.onMomentumScrollEnd(ev(0));
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+  });
+
+  it('unmounting mid-drag restores the mute', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+    });
+    await utils.unmount();
+    expect(p0.muted).toBe(false);
+  });
+
   it('a user who muted globally stays muted after the swipe', async () => {
     useSettingsStore.setState({ muted: true } as never);
     const p0 = { muted: true };
