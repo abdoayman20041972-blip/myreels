@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { hapticLight } from '@/ui/haptics';
-import { playerColors as colors, fonts, feedLayout, fontSizes, overlay, spacing } from '@/ui/theme';
+import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme';
 
 /**
  * Touch lock (prompt 2.2): a small floating button. Pressing it locks the
@@ -76,11 +76,6 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
             <Icon name="lock-open-outline" size={20} color={colors.text} />
           </Pressable>
         )}
-        {locked ? (
-          <View style={styles.hintBox}>
-            <Text style={styles.hint}>{strings.touchLockedHint}</Text>
-          </View>
-        ) : null}
       </View>
     </>
   );
@@ -110,15 +105,5 @@ const styles = StyleSheet.create({
     borderColor: overlay.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  hintBox: { width: 110, gap: 4 },
-  hint: {
-    color: colors.text,
-    fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
-    includeFontPadding: false,
-    textShadowColor: overlay.shadowText,
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
   },
 });

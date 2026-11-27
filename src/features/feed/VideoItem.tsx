@@ -117,7 +117,9 @@ export const VideoItem = memo(function VideoItem({
   const pipEnabled = useSettingsStore((s) => s.pipEnabled);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
-  const cleanMode = useUiStore((s) => s.cleanMode);
+  // The touch-locked screen is as clean as clean mode: only the lock button
+  // stays, nothing else shows through under the touch-swallowing layer.
+  const cleanMode = useUiStore((s) => s.cleanMode || s.touchLocked);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
