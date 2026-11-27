@@ -300,6 +300,18 @@ describe('encryptedThumbs', () => {
       expect(Object.keys(x)).toEqual(['z']);
     });
 
+    it('F3: the boot sweep keeps backfill-failed.json and thumbs of kept videos, removes only orphan thumbs', () => {
+      mockDirs.add('doc/myreels-vthumbs');
+      mockFiles.set(FAILED, new TextEncoder().encode('{"version":1,"items":{}}'));
+      mockFiles.set('doc/myreels-vthumbs/keep.thumb.mrlc', new Uint8Array([1]));
+      mockFiles.set('doc/myreels-vthumbs/gone.thumb.mrlc', new Uint8Array([1]));
+      const removed = sweepEncryptedThumbs(new Set(['keep']));
+      expect(removed).toBe(1);
+      expect(mockFiles.has(FAILED)).toBe(true);
+      expect(mockFiles.has('doc/myreels-vthumbs/keep.thumb.mrlc')).toBe(true);
+      expect(mockFiles.has('doc/myreels-vthumbs/gone.thumb.mrlc')).toBe(false);
+    });
+
     it('a head cut asks for an EARLY frame (500 ms); a whole video keeps 1000 ms', async () => {
       requestEncryptedThumbBackfill('h1', 'file:///enc/h1.mrl');
       await waitIdle(() => hasEncryptedThumb('h1'));
