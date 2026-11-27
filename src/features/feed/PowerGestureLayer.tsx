@@ -631,13 +631,10 @@ function HoldPill(): React.JSX.Element | null {
   return (
     <View style={holdStyles.wrap} pointerEvents="none">
       <View style={holdStyles.pill}>
-        {/* The app pins Arabic RTL: fast-forward reads toward the LEFT, so
-            the (authored right-pointing) glyph is mirrored. flipX would
-            depend on the device locale; the mirror is unconditional here,
-            exactly like PROGRESS_RTL. */}
-        <View style={holdStyles.mirrorRtl}>
-          <Icon name="play-forward" size={16} color={accent} />
-        </View>
+        {/* Fast-forward reads toward the LEFT under RTL: Icon's flipX mirrors
+            the (authored right-pointing) glyph only when I18nManager.isRTL
+            actually holds, so an LTR locale keeps the original glyph. */}
+        <Icon name="play-forward" size={16} color={accent} flipX />
         <Text style={holdStyles.text}>{hold}x</Text>
       </View>
     </View>
@@ -645,9 +642,6 @@ function HoldPill(): React.JSX.Element | null {
 }
 
 const holdStyles = StyleSheet.create({
-  mirrorRtl: {
-    transform: [{ scaleX: -1 }],
-  },
   wrap: {
     position: 'absolute',
     top: '18%',

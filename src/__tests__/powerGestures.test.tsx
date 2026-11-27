@@ -51,7 +51,13 @@ jest.mock('../ui/haptics', () => ({
   hapticSelect: jest.fn(),
   hapticSuccess: jest.fn(),
 }));
-jest.mock('../ui/Icon', () => ({ Icon: () => null }));
+const mockIconProps: { name?: string; flipX?: boolean }[] = [];
+jest.mock('../ui/Icon', () => ({
+  Icon: (props: unknown) => {
+    mockIconProps.push(props as { name?: string; flipX?: boolean });
+    return null;
+  },
+}));
 
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({ __fake: true })),
@@ -420,18 +426,22 @@ describe('edge drag sequencing (V-07 — stale reads and state resets)', () => {
 });
 
 describe('v7.3.3 polish', () => {
-  it('mirrors the 2x hold pill glyph for the pinned Arabic RTL UI', async () => {
+  it('passes flipX to the 2x hold pill glyph (Icon mirrors it only under RTL)', async () => {
+    mockIconProps.length = 0;
     const { utils } = await renderLayer();
+    mockIconProps.length = 0;
     await act(async () => {
       useGestureOverlayStore.getState().setHold(2);
     });
-    const tree = JSON.stringify(utils.toJSON());
-    // The pill wraps the (right-pointing) play-forward glyph in a scaleX:-1
-    // view — flipX would depend on the device locale, the app pins Arabic.
-    expect(tree).toContain('"scaleX":-1');
+    const forward = mockIconProps.filter((p) => p.name === 'play-forward');
+    expect(forward.length).toBeGreaterThan(0);
+    expect(forward.every((p) => p.flipX === true)).toBe(true);
     await act(async () => {
       useGestureOverlayStore.getState().setHold(null);
     });
-    expect(JSON.stringify(utils.toJSON())).not.toContain('"scaleX":-1');
+    mockIconProps.length = 0;
+    await act(async () => {});
+    expect(mockIconProps.filter((p) => p.name === 'play-forward')).toHaveLength(0);
+    void utils;
   });
 });

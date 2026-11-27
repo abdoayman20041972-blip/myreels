@@ -31,19 +31,20 @@ const COUNTER_THRESHOLD = MAX_COMMENT_LENGTH - 200;
  * Comments sheet (plan 5.7): list oldest-first with Arabic dates, add / edit /
  * delete (confirm), 2000-char limit, input stays visible with the keyboard.
  *
- * v7.0.6 — the panel rides just above the keyboard via Sheet's keyboardLift
- * (an exact translate by the keyboard extent; see useKeyboardHeight). The
- * old measured-overlap lift (useKeyboardLift, v6.8.2) always came out as 0
- * inside the sheet's Dialog — RN 0.88 derives screenY from the activity's
- * visible frame, which does not shrink for a keyboard owned by the dialog.
+ * v7.3.3 — the panel rides the keyboard via Sheet's keyboardLift, which is
+ * react-native-keyboard-controller's KeyboardStickyView now: it follows the
+ * REAL keyboard animation frame by frame (native insets), also inside a
+ * Modal's own window. (Replaces the v7.0.6 exact-translate lift, which had
+ * replaced the v6.8.2 measured-overlap lift that always came out as 0
+ * inside the sheet's Dialog.)
  *
  * v6.8.2 — the input-area repair pack:
  *  - the field and the send button share ONE 48dp height (44 vs 48 before);
  *  - the field's padding is symmetric (it had top-only padding, so the text
  *    hugged the bottom border);
- *  - the whole PANEL translates up by the keyboard overlap (Sheet offset)
- *    instead of growing inner padding — the old growth pushed the input row
- *    past the modal's maxHeight on short screens and it disappeared;
+ *  - the panel MOVES with the keyboard (the Sheet lift above) instead of
+ *    growing inner padding — the old growth pushed the input row past the
+ *    modal's maxHeight on short screens and it disappeared;
  *  - the send glyph flips horizontally under RTL (paper plane points INTO
  *    the reading direction) and rides the shared <IconChip>;
  *  - a character counter fades in at 1800/2000;

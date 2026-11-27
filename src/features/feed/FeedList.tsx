@@ -170,7 +170,7 @@ export function FeedList({
       const start = dragStartRef.current;
       dragStartRef.current = null;
       if (start != null) {
-        const clamped = clampPageIndex(start, index, queue.length);
+        const clamped = clampPageIndex(start, index, queue.length - 1);
         if (clamped !== index) {
           // A fling carried it past the neighbouring page: bring it back.
           index = clamped;

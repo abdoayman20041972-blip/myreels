@@ -48,7 +48,7 @@ import { IconChip } from '@/ui/IconChip';
 import { useAccent, accentInk } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
-import { colors, fonts, fontSizes, radius, softShadow, spacing, withAlpha } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
 
 /**
  * Folders screen (plan 6.3): grid of folder cards, first two pseudo-folders

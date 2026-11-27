@@ -163,7 +163,6 @@ export const strings = {
   hiddenEncryptedCaption: 'محمي بكلمة سر',
   welcomeKicker: 'مرحبًا بك',
   continueWatching: 'أكمل المشاهدة',
-  a11yOpenVault: 'فتح خزنة الصور',
   videosCount: 'فيديو',
   // v6.5.3 — قواعد العدد والتمييز: counted-noun forms for every live count
   // (folder cards, vault cards, stats, sheets). 1 → «فيديو واحد» · 2 → «فيديوهان»
@@ -178,9 +177,6 @@ export const strings = {
   },
   commentsCountForms: { one: 'ملاحظة واحدة', two: 'ملاحظتان', few: 'ملاحظات', many: 'ملاحظة' },
   unseenCount: 'غير مشاهد',
-  // v6.6 — labels the folder card's unseen badge («447 جديد») so it can't
-  // be read as a second, conflicting count next to the total below it.
-  folderBadgeNew: 'جديد',
   rescan: 'إعادة فحص المعرض',
   rescaning: 'جارٍ فحص المعرض…',
   emptyLibrary: 'لا توجد فيديوهات في المكتبة',
