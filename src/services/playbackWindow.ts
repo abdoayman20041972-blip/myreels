@@ -57,10 +57,18 @@ type Entry = {
   lost?: boolean;
   detail?: string;
   failure?: PlayFailure;
+  /** When the current video began waiting for a cancelled prefetch to wind down. */
+  waitSince?: number;
+  waitTimer?: ReturnType<typeof setTimeout>;
   /** Settles when the running decrypt has fully wound down (its .part gone). */
   finished?: Promise<void>;
   snap: WindowSnap;
 };
+
+/** Longest the current video waits for a cancelled prefetch to delete its
+ *  `.part` before it starts anyway (a decrypt that never settles must not
+ *  block playback). */
+export const WIND_DOWN_MAX_MS = 3000;
 
 const IDLE: WindowSnap = { uri: null, phase: 'idle', progress: 0 };
 
@@ -99,7 +107,16 @@ function publish(e: Entry): void {
   notify(e.id);
 }
 
+function clearWait(e: Entry): void {
+  e.waitSince = undefined;
+  if (e.waitTimer) {
+    clearTimeout(e.waitTimer);
+    e.waitTimer = undefined;
+  }
+}
+
 function teardown(e: Entry): void {
+  clearWait(e);
   if (e.run) {
     e.run.cancelled = true;
   }
@@ -336,9 +353,25 @@ function pump(): void {
             (x) => x.status === 'running' && !demands.has(x.id),
           );
           if (winding) {
-            continue;
+            const now = Date.now();
+            e.waitSince ??= now;
+            const waited = now - e.waitSince;
+            if (waited < WIND_DOWN_MAX_MS) {
+              if (!e.waitTimer) {
+                e.waitTimer = setTimeout(() => {
+                  e.waitTimer = undefined;
+                  pump();
+                }, WIND_DOWN_MAX_MS - waited + 5);
+              }
+              continue;
+            }
+            appendErrorLog({
+              message: `[playback] cancelled prefetch did not wind down within ${WIND_DOWN_MAX_MS} ms; starting the current video anyway`,
+              at: Date.now(),
+            });
           }
         }
+        clearWait(e);
         start(e);
       }
     }

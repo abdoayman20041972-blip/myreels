@@ -20,6 +20,7 @@ jest.mock('../services/encryptedThumbs', () => ({
   makeEncryptedThumb: jest.fn(async () => true),
 }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+import { appendErrorLog as appErrorLog } from '../ui/errorLog';
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: (_enc: string, id: string, opts: Deferred['opts']) =>
     new Promise((resolve, reject) => {
@@ -273,6 +274,53 @@ describe('playbackWindow', () => {
       await finish(mockCalls[1]);
       expect(getWindowSnapshot('c').phase).toBe('ready');
       release();
+    });
+
+    it('the wait for a cancelled prefetch is bounded: it starts anyway after 3 s and logs', async () => {
+      jest.useFakeTimers();
+      try {
+        mockSizes.set('enc://c', 500 * MIB);
+        const owner = newWindowOwner();
+        setWindow(owner, [it3('b')]);
+        const prefetchB = mockCalls[0]; // never settles in this test
+        mockFree = 400 * MIB;
+        const release = demand('c', 'enc://c');
+        setWindow(owner, [it3('c'), it3('b')]);
+        expect(prefetchB.opts.shouldCancel?.()).toBe(true);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b']); // waiting
+        jest.advanceTimersByTime(2900);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b']); // still waiting
+        jest.advanceTimersByTime(200);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']); // gave up waiting
+        const logs = (appErrorLog as jest.Mock).mock.calls.map((x) => x[0].message as string);
+        expect(logs.some((m) => m.includes('did not wind down'))).toBe(true);
+        release();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('a prefetch that settles in time clears the wait timer (no later double start)', async () => {
+      jest.useFakeTimers();
+      try {
+        mockSizes.set('enc://c', 500 * MIB);
+        const owner = newWindowOwner();
+        setWindow(owner, [it3('b')]);
+        const prefetchB = mockCalls[0];
+        mockFree = 400 * MIB;
+        const release = demand('c', 'enc://c');
+        setWindow(owner, [it3('c'), it3('b')]);
+        mockFree = 2000 * MIB;
+        prefetchB.resolve({ ok: false, reason: 'cancelled' });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+        jest.advanceTimersByTime(5000);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+        release();
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('swipe: the incoming video that failed for room is retried when the outgoing demand ends', async () => {
