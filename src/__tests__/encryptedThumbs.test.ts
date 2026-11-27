@@ -1,6 +1,8 @@
 const mockFiles = new Map<string, Uint8Array>();
 const mockDirs = new Set<string>();
 const mockDeleted: string[] = [];
+let mockFrameBytes = 6000;
+let mockFree = 50 * 1024 * 1024 * 1024;
 
 jest.mock('expo-file-system', () => {
   class Directory {
@@ -34,8 +36,11 @@ jest.mock('expo-file-system', () => {
     create() {
       mockFiles.set(this.uri, new Uint8Array());
     }
-    async write(b: Uint8Array) {
-      mockFiles.set(this.uri, b);
+    async write(b: Uint8Array | string) {
+      mockFiles.set(this.uri, typeof b === 'string' ? new TextEncoder().encode(b) : b);
+    }
+    async text() {
+      return new TextDecoder().decode(mockFiles.get(this.uri) ?? new Uint8Array());
     }
     async bytes() {
       return mockFiles.get(this.uri) ?? new Uint8Array();
@@ -59,7 +64,7 @@ jest.mock('expo-video-thumbnails', () => ({
 }));
 jest.mock('expo-image-manipulator', () => ({
   manipulateAsync: jest.fn(async () => {
-    mockFiles.set('tmp/small.jpg', new Uint8Array([9, 8, 7]));
+    mockFiles.set('tmp/small.jpg', new Uint8Array(mockFrameBytes).fill(9));
     return { uri: 'tmp/small.jpg' };
   }),
   SaveFormat: { JPEG: 'jpeg' },
@@ -87,6 +92,7 @@ jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: (enc: string, id: string) => mockDecrypt(enc, id),
   decryptVideoHeadForPlayback: (enc: string, id: string) => mockHead(enc, id),
   fileBytes: () => mockSize,
+  freeDiskBytes: () => mockFree,
   deletePlaybackFile: (u: string) => mockDeletePlay(u),
 }));
 
@@ -172,6 +178,8 @@ describe('encryptedThumbs', () => {
     mockDeletePlay.mockClear();
     (appendErrorLog as jest.Mock).mockClear();
     mockSize = 10 * 1024 * 1024;
+    mockFrameBytes = 6000;
+    mockFree = 50 * 1024 * 1024 * 1024;
   });
 
   it('backfill: a head-only temp gives the frame, no full decrypt, temp deleted', async () => {
@@ -232,5 +240,122 @@ describe('encryptedThumbs', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(mockDecrypt).not.toHaveBeenCalled();
     expect(mockDeletePlay).toHaveBeenCalledWith('cache/w1-head.mp4');
+  });
+
+  describe('round 2: valid head frames, free-space reserve, persisted failures', () => {
+    const FAILED = 'doc/myreels-vthumbs/backfill-failed.json';
+    const MIB = 1024 * 1024;
+    const failedList = (): Record<string, { t: number; v: number; r: string }> =>
+      JSON.parse(new TextDecoder().decode(mockFiles.get(FAILED) ?? new TextEncoder().encode('{"items":{}}')))
+        .items;
+
+    beforeEach(async () => {
+      // let the previous test's worker loop (400 ms breathing pause) finish
+      await new Promise((r) => setTimeout(r, 450));
+      resetBackfillForTests();
+      mockFiles.clear();
+      mockDirs.clear();
+      thumbs.mockClear();
+      mockHead.mockClear();
+      mockDecrypt.mockClear();
+      mockDeletePlay.mockClear();
+    });
+
+    it('a head cut asks for an EARLY frame (500 ms); a whole video keeps 1000 ms', async () => {
+      requestEncryptedThumbBackfill('h1', 'file:///enc/h1.mrl');
+      await waitIdle(() => hasEncryptedThumb('h1'));
+      expect(thumbs.mock.calls[0][1]).toMatchObject({ time: 500 });
+      resetBackfillForTests();
+      mockHead.mockResolvedValueOnce({ ok: true, uri: 'cache/h2-head.mp4', complete: true });
+      requestEncryptedThumbBackfill('h2', 'file:///enc/h2.mrl');
+      await waitIdle(() => hasEncryptedThumb('h2'));
+      expect(thumbs.mock.calls[1][1]).toMatchObject({ time: 1000 });
+    });
+
+    it('a blank/partial head frame is NEVER stored; a small video falls back to the full copy', async () => {
+      mockFrameBytes = 300; // grey/green/black frames compress to almost nothing
+      mockSize = 50 * MIB;
+      requestEncryptedThumbBackfill('g1', 'file:///enc/g1.mrl');
+      await waitIdle(() => mockDecrypt.mock.calls.length > 0 && hasEncryptedThumb('g1'));
+      expect(mockDecrypt).toHaveBeenCalledTimes(1); // the rule's size-capped fallback
+      // the head result was thrown away before anything was written for it
+      const logs = (appendErrorLog as jest.Mock).mock.calls.map((c) => c[0].message as string);
+      expect(logs.some((m) => m.includes('g1') && m.includes('blank or partial'))).toBe(true);
+      expect(mockDeletePlay).toHaveBeenCalledWith('cache/g1-head.mp4');
+    });
+
+    it('a blank head frame of a LARGE video: no thumb at all, remembered across launches', async () => {
+      mockFrameBytes = 300;
+      mockSize = 900 * MIB;
+      requestEncryptedThumbBackfill('g2', 'file:///enc/g2.mrl');
+      await waitIdle(() => 'g2' in failedList());
+      expect(hasEncryptedThumb('g2')).toBe(false);
+      expect(mockDecrypt).not.toHaveBeenCalled();
+      expect(failedList().g2).toMatchObject({ r: 'too-large', v: 1 });
+      // next launch (memory reset, files stay): not decrypted again
+      resetBackfillForTests();
+      mockHead.mockClear();
+      requestEncryptedThumbBackfill('g2', 'file:///enc/g2.mrl');
+      await new Promise((r) => setTimeout(r, 100));
+      expect(mockHead).not.toHaveBeenCalled();
+    });
+
+    it('a persisted failure from an older algorithm version or long ago is retried', async () => {
+      mockDirs.add('doc/myreels-vthumbs');
+      const old = { items: { v1: { t: Date.now(), v: 0, r: 'no-frame' }, v2: { t: 1, v: 1, r: 'no-frame' } } };
+      mockFiles.set(FAILED, new TextEncoder().encode(JSON.stringify(old)));
+      requestEncryptedThumbBackfill('v1', 'file:///enc/v1.mrl');
+      await waitIdle(() => hasEncryptedThumb('v1'));
+      expect(hasEncryptedThumb('v1')).toBe(true);
+      requestEncryptedThumbBackfill('v2', 'file:///enc/v2.mrl');
+      await waitIdle(() => hasEncryptedThumb('v2'));
+      expect(hasEncryptedThumb('v2')).toBe(true);
+      // success clears the entries
+      await waitIdle(() => !('v1' in failedList()) && !('v2' in failedList()));
+      expect(failedList().v1).toBeUndefined();
+      expect(failedList().v2).toBeUndefined();
+    });
+
+    it('transient failures (head decrypt error, no room) are not persisted', async () => {
+      mockHead.mockResolvedValueOnce({ ok: false, reason: 'key-unavailable' } as never);
+      requestEncryptedThumbBackfill('t1', 'file:///enc/t1.mrl');
+      await waitIdle(() => mockHead.mock.calls.length > 0);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(mockFiles.has(FAILED)).toBe(false);
+      mockFree = 200 * MIB; // below the reserve once the head is counted
+      resetBackfillForTests();
+      mockHead.mockClear();
+      requestEncryptedThumbBackfill('t2', 'file:///enc/t2.mrl');
+      await new Promise((r) => setTimeout(r, 100));
+      expect(mockHead).not.toHaveBeenCalled(); // skipped: the current video comes first
+      expect(mockFiles.has(FAILED)).toBe(false);
+      // room comes back: it is tried (not remembered as a failure)
+      mockFree = 50 * 1024 * MIB;
+      requestEncryptedThumbBackfill('t2', 'file:///enc/t2.mrl');
+      await waitIdle(() => hasEncryptedThumb('t2'));
+      expect(hasEncryptedThumb('t2')).toBe(true);
+    });
+
+    it('the full-decrypt fallback also keeps the reserve (no full copy on a nearly full disk)', async () => {
+      mockFrameBytes = 300;
+      mockSize = 100 * MIB;
+      mockFree = 300 * MIB; // head fits (300-8 >= 256) but a full 100 MiB copy would not
+      requestEncryptedThumbBackfill('f1', 'file:///enc/f1.mrl');
+      await waitIdle(() => mockHead.mock.calls.length > 0);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(mockDecrypt).not.toHaveBeenCalled();
+      expect(hasEncryptedThumb('f1')).toBe(false);
+      expect(mockFiles.has(FAILED)).toBe(false); // not a "no frame" verdict
+    });
+
+    it('dropping a video forgets its failure entry', async () => {
+      mockFrameBytes = 300;
+      mockSize = 900 * MIB;
+      requestEncryptedThumbBackfill('d1', 'file:///enc/d1.mrl');
+      await waitIdle(() => 'd1' in failedList());
+      dropEncryptedThumb('d1');
+      await waitIdle(() => !('d1' in failedList()));
+      expect(failedList().d1).toBeUndefined();
+    });
   });
 });
