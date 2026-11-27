@@ -249,7 +249,7 @@ export function SideActions({
 const styles = StyleSheet.create({
   column: {
     position: 'absolute',
-    end: spacing.md,
+    end: feedLayout.actionsEndInset,
     gap: 14, // overridden inline by the 6-button variant (v6.8)
     alignItems: 'center',
     width: feedLayout.actionsWidth,

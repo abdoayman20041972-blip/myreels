@@ -260,7 +260,7 @@ export const feedLayout = {
    *  v6.8 — 20 → 30: the progress bar moved down (its wrap now clears the
    *  docked tab bar by 14dp), so the chips + filename need the same lift to
    *  keep a comfortable band between the caption block and the bar. */
-  infoBottomInset: 30,
+  infoBottomInset: 20,
   /** v2.1: width of the side action column (labels need room). */
   actionsWidth: 64,
   /** v2.2: label box width — wider than the 64dp column so long labels
@@ -269,6 +269,13 @@ export const feedLayout = {
   /** v2.2: the folder chip has 4dp vertical padding — the rail's last label
    *  baseline meets the chip TEXT when shifted up by this fudge. */
   chipBaselineFudge: 4,
+  /** Extra top offset (dp) for the mute and touch-lock buttons, which swap
+   *  sides: mute on the physical left, lock on the right. */
+  topControlsDrop: 12,
+  /** Side action column's gap from the end edge (dp). */
+  actionsEndInset: 20,
+  /** The folder chip text and the video name share ONE type style. */
+  infoTextSize: 12,
 } as const;
 
 /** Signature color presets — the ONLY values accentColor may take. */

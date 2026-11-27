@@ -5,7 +5,6 @@ import { displayVideoName } from '@/domain/displayName';
 import {
   playerColors as colors,
   fonts,
-  fontSizes,
   radius,
   spacing,
   feedLayout,
@@ -168,7 +167,7 @@ const styles = StyleSheet.create({
   folderText: {
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: fontSizes.xs,
+    fontSize: feedLayout.infoTextSize,
     flexShrink: 1,
     includeFontPadding: false,
   },
@@ -178,7 +177,7 @@ const styles = StyleSheet.create({
     // the old 15px bold headline; this finishes the demotion).
     color: 'rgba(255,255,255,0.88)',
     fontFamily: fonts.semiBold,
-    fontSize: 12,
+    fontSize: feedLayout.infoTextSize,
     includeFontPadding: false,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
