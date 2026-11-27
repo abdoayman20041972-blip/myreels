@@ -5,6 +5,8 @@ let mockThrowOnDelete = new Set<string>();
 let mockRows = new Map<string, { id: string; storage: string; uri: string; is_encrypted?: number }>();
 let mockVerify: jest.Mock = jest.fn();
 let mockAllCount = 1;
+let mockAllThrowAt = 0;
+let mockAllCalls = 0;
 let mockTrash: { video_id: string }[] | 'throw' = [];
 let mockExisting = new Set<string>();
 
@@ -61,7 +63,12 @@ jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({ __fake: tr
 jest.mock('../data/videosRepo', () => ({
   getVideoById: jest.fn(async (_db: unknown, id: string) => mockRows.get(id) ?? null),
   restoreRowFile: jest.fn(async () => undefined),
-  getAllVideos: jest.fn(async () => new Array(mockAllCount).fill({})),
+  getAllVideos: jest.fn(async () => {
+    if (mockAllThrowAt > 0 && ++mockAllCalls >= mockAllThrowAt) {
+      throw new Error('db gone');
+    }
+    return new Array(mockAllCount).fill({});
+  }),
 }));
 jest.mock('../services/videoCrypto', () => ({
   verifyEncryptedMatchesPlain: (...a: unknown[]) => mockVerify(...a),
@@ -108,6 +115,8 @@ beforeEach(() => {
   mockVerify = jest.fn(async () => undefined);
   mockDecoy = false;
   mockAllCount = 1;
+  mockAllThrowAt = 0;
+  mockAllCalls = 0;
 });
 
 describe('listHeldForReview', () => {
@@ -358,5 +367,32 @@ describe('state changes during the proof, the busy flag and the uri check', () =
     }
     expect(alive(f)).toBe(true);
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+});
+
+describe('review gaps: decoy flip and a failing re-judge', () => {
+  const setup = (): FakeFile => {
+    const f = held('v1', 'a.mp4');
+    mockFiles = [f];
+    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
+    mockExisting.add('file:///doc/p/a.mrlv');
+    return f;
+  };
+
+  it('the session flips to decoy WHILE the proof runs: the file is kept', async () => {
+    const f = setup();
+    mockVerify = jest.fn(async () => {
+      mockDecoy = true;
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+  });
+
+  it('getAllVideos fails in the re-judge (2nd call): error, the file is kept', async () => {
+    const f = setup();
+    mockAllThrowAt = 2; // 1st call = first judgement, 2nd = the re-judge
+    expect(await deleteHeldForReview(uriOf(f))).toBe('error');
+    expect(alive(f)).toBe(true);
+    expect(mockVerify).toHaveBeenCalledTimes(1); // the proof ran, then the re-judge failed
   });
 });

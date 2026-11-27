@@ -504,6 +504,9 @@ export async function deleteHeldForReview(
       await trashedHeldIds(db),
       (await videosRepo.getAllVideos(db)).length > 0,
     );
+    if (isDecoySession()) {
+      return 'kept-state'; // the session flipped during the proof
+    }
     if (again.state !== state || again.row?.uri !== first.row?.uri || again.row?.is_encrypted !== first.row?.is_encrypted) {
       return 'kept-state';
     }
