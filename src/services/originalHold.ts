@@ -100,6 +100,7 @@ type HeldParsed = { videoId: string; filename: string };
 async function safeToDiscard(
   held: File,
   parsed: HeldParsed,
+  stats: { noRow: number },
   row: Awaited<ReturnType<typeof videosRepo.getVideoById>>,
 ): Promise<boolean> {
   try {
@@ -107,10 +108,7 @@ async function safeToDiscard(
       // Nothing to verify it against, so it is NEVER deleted here (an empty or
       // reset library, a purged-trash leftover and a parked orphan all look
       // the same). The trash purge (discardHeldFor) is the only delete path.
-      appendErrorLog({
-        message: '[originalHold] kept a held file that has no library row (nothing to verify it against)',
-        at: Date.now(),
-      });
+      stats.noRow += 1; // one summary line per pass, written by the caller
       return false;
     }
     if (row.storage !== 'private') {
@@ -135,9 +133,12 @@ async function safeToDiscard(
 }
 
 /**
- * Boot sweep: delete held files only when their video's converted file is
- * alive and the retention passed; restore a held file whose converted file
- * vanished. Anything unreadable is kept. Returns the counts.
+ * Boot sweep: restore a held file whose converted file vanished (never for a
+ * trashed video). A held file whose converted file is alive and whose
+ * retention passed is only QUEUED here; the deferred runHeldDiscards deletes
+ * it after verifying it. Held files with no library row (parked orphans,
+ * leftovers) are never deleted by the sweep, only by the trash purge.
+ * Anything unreadable is kept. Returns the counts (deleted is always 0 here).
  */
 export async function sweepHeldOriginals(
   options: { autoDrain?: boolean } = {},
@@ -251,6 +252,7 @@ export async function runHeldDiscards(): Promise<number> {
   const queue = pendingDiscards;
   pendingDiscards = [];
   let deleted = 0;
+  const stats = { noRow: 0 };
   try {
     const db = await openDatabase();
     for (const uri of queue) {
@@ -278,7 +280,7 @@ export async function runHeldDiscards(): Promise<number> {
           row: current,
           trashed: trashedIds.has(parsed.videoId),
         });
-        if (decision === 'delete' && (await safeToDiscard(item, parsed, row))) {
+        if (decision === 'delete' && (await safeToDiscard(item, parsed, stats, row))) {
           item.delete();
           deleted += 1;
         }
@@ -289,6 +291,12 @@ export async function runHeldDiscards(): Promise<number> {
         });
       }
       await new Promise((resolve) => setTimeout(resolve, DISCARD_PAUSE_MS)); // never hog the thread
+    }
+    if (stats.noRow > 0) {
+      appendErrorLog({
+        message: `[originalHold] kept ${stats.noRow} held file(s) with no library row (nothing to verify them against)`,
+        at: Date.now(),
+      });
     }
   } catch (error) {
     appendErrorLog({

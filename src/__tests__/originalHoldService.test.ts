@@ -266,4 +266,18 @@ describe('F3: a held file is deleted only when verified', () => {
     await sweepRaw({ autoDrain: false });
     expect(await runHeldDiscards()).toBe(1);
   });
+
+  it('K2: ONE summary line per pass for kept row-less held files', async () => {
+    const { appendErrorLog } = jest.requireMock('../ui/errorLog') as { appendErrorLog: jest.Mock };
+    appendErrorLog.mockClear();
+    mockFiles = [
+      { name: heldFileName('g1', OLD, 'a.mrlv'), deleted: false },
+      { name: heldFileName('g2', OLD, 'b.mrlv'), deleted: false },
+      { name: heldFileName('orphan', OLD, 'c.mrlv'), deleted: false },
+    ];
+    await sweepHeldOriginals();
+    const lines = appendErrorLog.mock.calls.filter((c) => String(c[0].message).includes('no library row'));
+    expect(lines.length).toBe(1);
+    expect(lines[0][0].message).toContain('kept 3 held file(s)');
+  });
 });
