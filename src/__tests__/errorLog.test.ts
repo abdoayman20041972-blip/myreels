@@ -224,4 +224,29 @@ describe('appendErrorLog scrubbing (8.0.0 F7)', () => {
     expect(out.length).toBeLessThan(300_000);
     expect(out).not.toContain('b.mp4');
   });
+
+  it('H2: many near-matches under the per-line cap are scanned in bounded time WITHOUT truncation', () => {
+    const line = 'x.mp4x '.repeat(0) + 'ab.mp '.repeat(660); // 3960 chars, 660 near-misses (".mp" without a "4")
+    expect(line.length).toBeLessThan(4000);
+    const input = Array.from({ length: 60 }, () => line).join('\n');
+    const start = Date.now();
+    const out = scrubLogText(input);
+    expect(Date.now() - start).toBeLessThan(1500);
+    expect(out).toBe(input); // nothing matched, nothing cut: the whole input was really scanned
+    // and a real match at the very end of a long, near-miss-filled line is still found
+    expect(scrubLogText(`${line}end holiday.mp4`)).not.toContain('holiday');
+  });
+
+  it('the share-time rewrite is serialized with appends: no entry is lost', async () => {
+    fsMock.__resetMockLog();
+    appendErrorLog({ message: 'entry one' });
+    const sharing = shareErrorLog(); // queued behind entry one
+    appendErrorLog({ message: 'entry two: secret holiday.mp4' }); // queued behind the rewrite
+    await sharing;
+    await waitForErrorLogWrites();
+    const log = await fsMock.__readMockLog();
+    expect(log).toContain('entry one');
+    expect(log).toContain('entry two');
+    expect(log).not.toContain('holiday');
+  });
 });

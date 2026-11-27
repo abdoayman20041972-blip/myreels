@@ -138,13 +138,28 @@ export function waitForErrorLogWrites(): Promise<void> {
   return writeQueue;
 }
 
-async function readErrorLog(): Promise<string> {
-  try {
-    const file = logFile();
-    return file.exists ? await file.text() : '';
-  } catch {
-    return '';
-  }
+/** Reads the log, scrubs it (older builds wrote unscrubbed entries) and writes
+ *  it back when that changed anything. Queued behind every pending append, and
+ *  later appends queue behind it, so the rewrite can never erase an entry. */
+function cleanLogSerialized(): Promise<string> {
+  const task = writeQueue.then(async () => {
+    try {
+      const file = logFile();
+      const text = file.exists ? await file.text() : '';
+      const clean = scrubLogText(text);
+      if (clean !== text) {
+        file.write(clean);
+      }
+      return clean;
+    } catch {
+      return '';
+    }
+  });
+  writeQueue = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
 }
 
 /** v6.10.2 (S-11) — the share outcome, SPLIT so the caller stops telling
@@ -155,7 +170,7 @@ type ShareErrorLogResult = 'shared' | 'empty' | 'unavailable';
 /** Shares the log file through the system share sheet (text/plain). */
 export async function shareErrorLog(): Promise<ShareErrorLogResult> {
   try {
-    const text = await readErrorLog();
+    const text = await cleanLogSerialized();
     if (!text) {
       return 'empty';
     }
@@ -163,11 +178,8 @@ export async function shareErrorLog(): Promise<ShareErrorLogResult> {
       return 'unavailable';
     }
     const file = logFile();
-    // Older builds wrote unscrubbed entries: clean the file itself before it
-    // leaves the app.
-    const clean = scrubLogText(text);
-    if (!file.exists || clean !== text) {
-      file.write(clean);
+    if (!file.exists) {
+      file.write(text);
     }
     await Sharing.shareAsync(file.uri, {
       mimeType: 'text/plain',
