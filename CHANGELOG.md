@@ -1,0 +1,38 @@
+# Changelog
+
+## 8.0.0 (versionCode 109)
+
+Hardening release. No change to the MRLV encryption format, the master key, trash or key-mode code. Files made by older versions stay readable.
+
+### Safety of stored files
+- The app never creates a replacement master key while encrypted data may exist; it fails loudly with a retry instead.
+- The held-originals sweep verifies a parked original before deleting it and keeps it on any doubt. A row-less or unverifiable file is never deleted.
+- The orphan sweep parks nothing on an empty library, when most files look orphaned, or when a listing fails. It has a per-run cap.
+- A private copy is accepted only with a positive integrity signal.
+- The Keystore pepper is never regenerated while any pin2$ or v3$ row exists.
+- Deleted videos stay deleted: parked originals are discarded after the delete commits and on trash purge.
+- Held originals are discarded 24 h after the proof (was 7 days). Unproven ones are never deleted.
+
+### Held files screen (Settings > Data)
+- Review every held original with its state (replaced, no video, in trash, only copy, in use, unverifiable).
+- Delete one only after a fresh-state check and proof. "Delete confirmed only" removes just the verified ones. The decoy session cannot open it.
+
+### Passwords (hidden folder, app lock, decoy)
+- The PBKDF2 round count is measured on the phone (floor 20k, cap 600k, 800 ms budget, best of 5 probe runs). A noisy probe never weakens a stored row.
+- New password rows (v3) are bound to a Keystore pepper (HMAC over the PBKDF2 output): a copied database cannot be guessed offline.
+- Old rows (legacy SHA-256, v2) keep working. After a correct entry they are rewritten in the background: write, read back, verify, and only then used. A failed write restores the old row (one retry); the new row is kept only if it proves the same password.
+- If the Keystore cannot be read, the lock screen and the sheets say "تعذر قراءة مفتاح الأمان من الجهاز، حاول تاني بعد قليل". It is never counted as a wrong attempt.
+- Decoy rows and the dummy check copy the real row's cost, so unlock time does not reveal a decoy.
+- There is no reset-vault button, by decision.
+
+### Playback and thumbnails
+- Size-aware playback window (per-video cap, total cap, free-space reserve).
+- Readable error cards for no space and key unavailable. A failed temp decrypt no longer wipes other temps.
+- Thumbnail backfill decrypts only the head of the video. Blank or partial frames are rejected.
+- Error log scrubs device paths and media/vault file names.
+
+### Known limits
+- Native streaming playback is not part of 8.0.0 (docs/FUTURE-streaming-playback.md).
+- A thumbnail frame in the cache may stay until the cache is cleared if the app is killed mid-job.
+- A decoy password row is re-counted at the decoy's next unlock after the real row changes.
+- If a rollback write fails and the new row is not proven, the retry state is kept in memory only (it is logged as CRITICAL).
