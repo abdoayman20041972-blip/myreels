@@ -165,6 +165,7 @@ describe('guards on direct row readers', () => {
     expect(callers).toEqual([
       'data/videosRepo.ts',
       'services/mediaSync.ts',
+      'services/originalHold.ts',
       'services/privateFileSweep.ts',
       'services/vaultMigration.ts',
       'services/videoEncryption.ts',

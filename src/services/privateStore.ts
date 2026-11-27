@@ -142,9 +142,8 @@ async function verifyCopyIntegrity(
 ): Promise<{ ok: boolean; reason?: string }> {
   let sourceBytes: number | null = null;
   try {
-    if (source.startsWith('file:')) {
-      sourceBytes = new File(source).size;
-    }
+    // content:// is tried too: the File API can often size a provider uri.
+    sourceBytes = new File(source).size;
   } catch {
     sourceBytes = null; // content:// or vanished — size unverifiable
   }
