@@ -138,3 +138,45 @@ export const LRM = '\u200E';
 export function formatSeekDeltaLabel(deltaMs: number, unit: string): string {
   return `${LRM}${formatSeekDelta(deltaMs)} ${unit}`;
 }
+
+/**
+ * Drag-scrub smoothing. The live frame preview used to commit only every
+ * 250 ms of media AND 120 ms of wall clock, so the picture stepped instead
+ * of following the finger. The player now runs in scrubbing mode (the native
+ * player drops stale seeks itself), so commits can be dense: a media step of
+ * ~0.2% of the duration (30..120 ms) and 33 ms (~30 Hz) of wall clock.
+ */
+export function scrubCommitDeltaMs(durationMs: number): number {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    return 120;
+  }
+  return Math.min(120, Math.max(30, durationMs * 0.002));
+}
+export const SCRUB_COMMIT_WALL_MIN_MS = 33;
+
+/** Fraction of the gap to the finger covered per update (0..1). */
+export const SCRUB_SMOOTHING = 0.6;
+
+/**
+ * Eases the scrub position toward the finger so the readout and picture
+ * glide. Snaps (no easing) when closer than `snapMs`, so it always settles
+ * exactly on the finger's target and never lags at the end.
+ */
+export function smoothScrubMs(prevMs: number, rawMs: number, snapMs: number = 20): number {
+  if (!Number.isFinite(rawMs)) {
+    return Number.isFinite(prevMs) ? prevMs : 0;
+  }
+  if (!Number.isFinite(prevMs) || Math.abs(rawMs - prevMs) <= snapMs) {
+    return rawMs;
+  }
+  return prevMs + (rawMs - prevMs) * SCRUB_SMOOTHING;
+}
+
+/** Seek tolerance (s) while dragging: a keyframe-near frame is fine for the
+ *  preview and decodes much faster; release seeks exactly. */
+export function scrubToleranceSec(durationMs: number): number {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    return 0.5;
+  }
+  return Math.min(2, Math.max(0.25, durationMs / 1000 / 60));
+}

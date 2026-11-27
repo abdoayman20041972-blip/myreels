@@ -9,7 +9,16 @@ import {
   getSystemBrightnessAsync,
   setBrightnessAsync,
 } from 'expo-brightness';
-import { SEEK_RTL, holdRate, seekSpanMs, seekTargetMs } from '@/domain/seekGestures';
+import {
+  SCRUB_COMMIT_WALL_MIN_MS,
+  SEEK_RTL,
+  holdRate,
+  scrubCommitDeltaMs,
+  scrubToleranceSec,
+  seekSpanMs,
+  seekTargetMs,
+  smoothScrubMs,
+} from '@/domain/seekGestures';
 import { canBeginHoldBoost, canBeginSeekDrag, isCurrentEdgeRead } from '@/domain/gestureGates';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
@@ -87,9 +96,6 @@ const HOLD_MAX_DISTANCE = 60;
 
 const SEEK_ACTIVATE_OFFSET_X = 15;
 const SEEK_FAIL_OFFSET_Y = 20;
-/** Live-scrub commit gates (media-delta AND wall-clock), as in v3.2. */
-const SEEK_COMMIT_DELTA_MS = 250;
-const SEEK_COMMIT_WALL_MIN_MS = 120;
 /** Bubble + bar refresh during a scrub: 16 ms (~60 Hz; was 40 ms). The bar glides between updates. (old note: 40 ms (~25 Hz) — the old 80 ms made the
  *  time readout visibly step while the finger moved. The store update only
  *  re-renders the tiny SeekBubble leaf, so the faster cadence is free. */
@@ -179,6 +185,7 @@ export function PowerGestureLayer({
   const seekLastCommitMsRef = useRef(0);
   const seekLastCommitWallMsRef = useRef(0);
   const seekLastTargetRef = useRef(0);
+  const seekLastRawRef = useRef(0);
   const seekLastUpdateWallMsRef = useRef(0);
 
   const edgeModeRef = useRef<EdgeMode | null>(null);
@@ -310,11 +317,19 @@ export function PowerGestureLayer({
           seekDurationMsRef.current = durationMs;
           seekSpanRef.current = span;
           seekLastTargetRef.current = seekStartMsRef.current;
+          seekLastRawRef.current = seekStartMsRef.current;
           seekLastCommitMsRef.current = seekStartMsRef.current;
           seekLastCommitWallMsRef.current = nowMs();
           seekLastUpdateWallMsRef.current = 0;
           seekWasPlayingRef.current = player.playing;
-          player.pause(); // scrubbing is not watching — the tracker sees no time
+          player.pause();
+          // Scrubbing mode + a loose tolerance: the native player drops stale
+          // seeks and lands on a near frame fast. Release seeks exactly.
+          player.seekTolerance = {
+            toleranceBefore: scrubToleranceSec(durationMs),
+            toleranceAfter: scrubToleranceSec(durationMs),
+          };
+          player.scrubbingModeOptions = { scrubbingModeEnabled: true }; // scrubbing is not watching — the tracker sees no time
           store.getState().setScrollEnabled(false); // a diagonal drag must not flip the video
           useGestureOverlayStore.getState().setSeek({
             fromMs: seekStartMsRef.current,
@@ -329,7 +344,7 @@ export function PowerGestureLayer({
           if (!player) {
             return;
           }
-          const target = seekTargetMs(
+          const raw = seekTargetMs(
             seekStartMsRef.current,
             event.translationX,
             containerSize.width,
@@ -337,6 +352,8 @@ export function PowerGestureLayer({
             seekSpanRef.current,
             SEEK_RTL,
           );
+          seekLastRawRef.current = raw; // release lands on the finger, not the eased value
+          const target = smoothScrubMs(seekLastTargetRef.current, raw);
           const changed = target !== seekLastTargetRef.current;
           seekLastTargetRef.current = target;
           const now = nowMs();
@@ -348,8 +365,9 @@ export function PowerGestureLayer({
             }
           }
           if (
-            Math.abs(target - seekLastCommitMsRef.current) >= SEEK_COMMIT_DELTA_MS &&
-            now - seekLastCommitWallMsRef.current >= SEEK_COMMIT_WALL_MIN_MS
+            Math.abs(target - seekLastCommitMsRef.current) >=
+              scrubCommitDeltaMs(seekDurationMsRef.current) &&
+            now - seekLastCommitWallMsRef.current >= SCRUB_COMMIT_WALL_MIN_MS
           ) {
             seekLastCommitMsRef.current = target;
             seekLastCommitWallMsRef.current = now;
@@ -364,7 +382,9 @@ export function PowerGestureLayer({
           seekActiveSv.value = false;
           const player = getActivePlayer();
           if (player) {
-            player.currentTime = seekLastTargetRef.current / 1000;
+            player.scrubbingModeOptions = { scrubbingModeEnabled: false };
+            player.seekTolerance = { toleranceBefore: 0, toleranceAfter: 0 };
+            player.currentTime = seekLastRawRef.current / 1000;
             if (seekWasPlayingRef.current) {
               void player.play();
             }
