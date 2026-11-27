@@ -1,0 +1,189 @@
+import { render, act } from '@testing-library/react-native';
+import { FlatList } from 'react-native';
+import { FeedList } from '../features/feed/FeedList';
+import { createFeedStore, FeedStoreContext } from '../state/feedStore';
+import { useLibraryStore } from '../state/libraryStore';
+import type { VideoRow } from '../data/types';
+
+/**
+ * v6.10.x (تقرير المرحلة 4، V-04) — queue-shrink scroll sync.
+ *
+ * The report's reproduction: delete/hide the LAST video of the queue while
+ * it is the active one. removeFromQueue clamps activeIndex back, but the
+ * pager stayed at the old offset — which the shifted END_SENTINEL now
+ * occupies — so the EndOfFeedCard covered the screen while the PREVIOUS
+ * video played audibly behind it.
+ *
+ * The fix: a FeedList effect re-syncs scrollToOffset to the (clamped)
+ * activeIndex whenever the queue shrinks. These tests render the REAL
+ * FeedList (VideoItem + PowerGestureLayer stubbed — their behavior is
+ * covered by their own suites) and spy on FlatList.scrollToOffset.
+ */
+
+jest.mock('../data/db', () => ({
+  openDatabase: jest.fn(async () => ({ __fake: true })),
+}));
+
+// The power layer is a passthrough here: its gesture gates have their own
+// suite (powerGestures.test.tsx).
+jest.mock('../features/feed/PowerGestureLayer', () => ({
+  PowerGestureLayer: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+jest.mock('../features/feed/VideoItem', () => ({
+  VideoItem: ({ videoId }: { videoId: string }) => {
+    const RN = jest.requireActual('react-native');
+    return <RN.View testID={`item-${videoId}`} />;
+  },
+}));
+
+jest.mock('../features/feed/EndOfFeedCard', () => {
+  const RN = jest.requireActual('react-native');
+  return {
+    EndOfFeedCard: () => <RN.View testID="end-card" />,
+    EmptyScopeCard: () => <RN.View />,
+  };
+});
+
+// RNGH's LegacyFlatList wraps RN's FlatList with ref delegation; swapping in
+// the plain RN component lets the test spy on the prototype method the
+// wrapper forwards to. (Required INSIDE the factory: jest hoists mocks.)
+jest.mock('react-native-gesture-handler', () => {
+  const actual = jest.requireActual('react-native-gesture-handler');
+  const RN = jest.requireActual('react-native');
+  return {
+    ...actual,
+    LegacyFlatList: RN.FlatList,
+  };
+});
+
+function makeVideo(id: string): VideoRow {
+  return {
+    id,
+    uri: `file:///mock/${id}.mp4`,
+    filename: `${id}.mp4`,
+    folder_id: 'f1',
+    storage: 'gallery' as const,
+    duration_ms: 60_000,
+    width: 1080,
+    height: 1920,
+    file_created_at: 1_000,
+    file_modified_at: null,
+    added_to_library_at: 1_000,
+    is_missing: 0,
+    is_hidden: 0,
+    is_private: 0,
+    watched_ms: 0,
+    is_seen: 0,
+    seen_at: null,
+    liked: 0,
+    liked_at: null,
+    playback_rate: 1,
+    playback_rate_custom: 0,
+    category: null,
+    custom_name: null,
+  };
+}
+
+describe('FeedList paging: refocus snap and one page per fling (item 7)', () => {
+  let spy: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    spy = jest.spyOn(
+      FlatList.prototype as unknown as {
+        scrollToOffset: (opts: { offset: number; animated?: boolean }) => void;
+      },
+      'scrollToOffset',
+    );
+    useLibraryStore.setState({
+      hydrated: true,
+      videos: new Map(
+        ['v1', 'v2', 'v3', 'v4', 'v5'].map((id) => [id, makeVideo(id)]),
+      ) as unknown as ReturnType<typeof useLibraryStore.getState>['videos'],
+      folders: new Map(),
+      commentCounts: {},
+      lastSyncAt: null,
+      syncing: false,
+      syncProgress: null,
+    });
+  });
+  afterEach(() => spy.mockRestore());
+
+  async function setup() {
+    const store = createFeedStore();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1', 'v2', 'v3', 'v4', 'v5'] });
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <FeedList
+          emptyMessage=""
+          onBack={null}
+          players={new Map()}
+          registerPlayer={jest.fn()}
+          refreshing={false}
+          onRefresh={jest.fn()}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    const root = utils.getByTestId('feed-list-root');
+    await act(async () => {
+      root.props.onLayout({ nativeEvent: { layout: { width: 360, height: 640 } } });
+    });
+    const list = utils.root!.queryAll((n) => typeof n.props?.onMomentumScrollEnd === 'function')[0];
+    return { store, utils, list };
+  }
+
+  const ev = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } });
+
+  it('uses interval momentum off so a fling cannot skip pages', async () => {
+    const { list, utils } = await setup();
+    expect(list.props.disableIntervalMomentum).toBe(true);
+    await utils.unmount();
+  });
+
+  it('a fling that lands 3 pages away is pulled back to one page', async () => {
+    const { store, list, utils } = await setup();
+    spy.mockClear();
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onMomentumScrollEnd(ev(640 * 3));
+    });
+    expect(store.getState().activeIndex).toBe(1);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ offset: 640 }));
+    await utils.unmount();
+  });
+
+  it('a normal one-page swipe is left alone', async () => {
+    const { store, list, utils } = await setup();
+    spy.mockClear();
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onMomentumScrollEnd(ev(640));
+    });
+    expect(store.getState().activeIndex).toBe(1);
+    expect(spy).not.toHaveBeenCalled();
+    await utils.unmount();
+  });
+
+  it('a programmatic scroll (no drag) is never clamped', async () => {
+    const { store, list, utils } = await setup();
+    await act(async () => {
+      list.props.onMomentumScrollEnd(ev(640 * 3));
+    });
+    expect(store.getState().activeIndex).toBe(3);
+    await utils.unmount();
+  });
+
+  it('refocusing the tab snaps the pager to the active page', async () => {
+    const { store, utils } = await setup();
+    await act(async () => {
+      store.getState().setActiveIndex(2);
+      store.getState().setScreenFocused(false);
+    });
+    spy.mockClear();
+    await act(async () => {
+      store.getState().setScreenFocused(true);
+    });
+    expect(spy).toHaveBeenCalledWith({ offset: 640 * 2, animated: false });
+    await utils.unmount();
+  });
+});

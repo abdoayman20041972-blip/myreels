@@ -5,6 +5,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { clampPageIndex } from '@/domain/pagerClamp';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { GestureType } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
@@ -148,17 +149,51 @@ export function FeedList({
     [foldersMap, videosMap],
   );
 
+  // Page the current drag started on (null for programmatic scrolls, which
+  // are never clamped). One page per swipe: a hard fling may not pass it.
+  const dragStartRef = useRef<number | null>(null);
+  const onScrollBeginDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (itemHeight > 0) {
+        dragStartRef.current = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+      }
+    },
+    [itemHeight],
+  );
+
   const onMomentumScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (itemHeight <= 0) {
         return;
       }
-      const index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+      let index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+      const start = dragStartRef.current;
+      dragStartRef.current = null;
+      if (start != null) {
+        const clamped = clampPageIndex(start, index, queue.length);
+        if (clamped !== index) {
+          // A fling carried it past the neighbouring page: bring it back.
+          index = clamped;
+          listRef.current?.scrollToOffset({ offset: clamped * itemHeight, animated: true });
+        }
+      }
       const maxVideoIndex = Math.max(0, queue.length - 1);
       store.getState().setActiveIndex(Math.min(index, maxVideoIndex));
     },
     [itemHeight, queue.length, store],
   );
+
+  // Come back to the feed (tab refocus) or a new page height: snap to the
+  // active page. The list can be left mid-scroll while its tab is detached
+  // (no momentum-end ever fires), and a changed height strands the old
+  // offset between two pages.
+  useEffect(() => {
+    if (itemHeight > 0 && screenFocused && queue.length > 0) {
+      const target = Math.min(store.getState().activeIndex, queue.length - 1);
+      listRef.current?.scrollToOffset({ offset: target * itemHeight, animated: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenFocused, itemHeight]);
 
   const handleSkip = useCallback(() => {
     const next = Math.min(store.getState().activeIndex + 1, Math.max(0, queue.length - 1));
@@ -239,6 +274,7 @@ export function FeedList({
             snapToInterval={itemHeight}
             snapToAlignment="start"
             decelerationRate="fast"
+            disableIntervalMomentum
             initialNumToRender={1}
             maxToRenderPerBatch={2}
             windowSize={feedLayout.maxMountedPlayers}
@@ -255,6 +291,7 @@ export function FeedList({
                 progressViewOffset={12}
               />
             }
+            onScrollBeginDrag={onScrollBeginDrag}
             onMomentumScrollEnd={onMomentumScrollEnd}
             initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
             style={{ backgroundColor: '#000000' }}
