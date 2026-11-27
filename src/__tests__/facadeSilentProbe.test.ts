@@ -32,6 +32,7 @@ beforeEach(() => {
   };
   useLockStore.getState().setLocked(true);
   useFacadeStore.getState().engage('weather');
+  useFacadeStore.getState().armKey(Date.now()); // the 123 key
 });
 
 describe('weather password probe', () => {

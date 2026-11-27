@@ -11,7 +11,8 @@ import {
   upsertNote,
   type FacadeNote,
 } from '@/domain/facadeNotes';
-import { facadeArmUntil, isFacadeArmText, isFacadeArmed } from '@/domain/facadeArm';
+import { isFacadeArmText } from '@/domain/facadeArm';
+import { consumeFacadeKey, useFacadeStore } from '@/state/facadeStore';
 import { noteSecretCandidate, type FacadeLockMethod } from '@/domain/facadeSecret';
 import { loadFacadeNotes, saveFacadeNotes } from '@/services/facadeNotesStore';
 import { absoluteFill } from '@/ui/theme';
@@ -40,12 +41,10 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
   const [query, setQuery] = useState('');
   const [now] = useState(() => Date.now());
   const [undo, setUndo] = useState<FacadeNote | null>(null);
-  // Lock-screen entry: step 1 (123 saved in a note) arms it, step 2 is the
-  // long press on the notes icon. A ref: nothing visible changes.
-  const armedUntilRef = useRef(0);
+  // The 123 key (a new note titled 123, saved) gates both the typed secret
+  // and the long press on the notes icon. Nothing visible changes.
   const revealIfArmed = useCallback(() => {
-    if (isFacadeArmed(armedUntilRef.current, Date.now())) {
-      armedUntilRef.current = 0;
+    if (consumeFacadeKey()) {
       onReveal?.();
     }
   }, [onReveal]);
@@ -69,19 +68,19 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
     if (!draft) {
       return;
     }
-    // Step 1 of the lock-screen entry: a NEW note holding only the arm text
-    // (title or body). Arms locally and is discarded: no note is kept.
-    if (
-      draft.isNew &&
-      ((isFacadeArmText(draft.title) && draft.body.trim() === '') ||
-        (isFacadeArmText(draft.body) && draft.title.trim() === ''))
-    ) {
-      armedUntilRef.current = facadeArmUntil(Date.now());
+    // The key: a NEW note whose TITLE is exactly the arm text and whose body
+    // is empty. Arms locally and is discarded: no note is kept.
+    if (draft.isNew && isFacadeArmText(draft.title) && draft.body.trim() === '') {
+      useFacadeStore.getState().armKey(Date.now());
       setDraft(null);
       return;
     }
-    armedUntilRef.current = 0;
+    // Any other save: secret-shaped titles spend the key in tryFacadeSecret
+    // (below); everything else cancels a pending key.
     const candidate = draft.isNew ? noteSecretCandidate(lockMethod, draft.title, draft.body) : null;
+    if (candidate == null) {
+      useFacadeStore.getState().clearKey();
+    }
     if (candidate != null && onTrySecret) {
       const opened = await onTrySecret(candidate);
       if (opened) {

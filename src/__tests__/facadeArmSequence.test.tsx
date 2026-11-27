@@ -5,6 +5,7 @@ import { WeatherFacade } from '../features/facade/WeatherFacade';
 import { searchCities } from '../services/facadeWeather';
 import { saveFacadeNotes } from '../services/facadeNotesStore';
 import { strings } from '../ui/strings.ar';
+import { useFacadeStore } from '../state/facadeStore';
 import {
   FACADE_ARM_WINDOW_MS,
   facadeArmUntil,
@@ -35,6 +36,8 @@ jest.mock('@expo/vector-icons/Ionicons', () => ({ __esModule: true, default: () 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+
+beforeEach(() => useFacadeStore.getState().clearKey());
 
 describe('arm rules', () => {
   it('window and text', () => {
@@ -100,11 +103,11 @@ describe('notes facade lock-screen entry', () => {
     expect(onReveal).not.toHaveBeenCalled();
   });
 
-  it('123 saved in a note keeps no note, then long press reveals', async () => {
+  it('123 saved as a TITLE keeps no note, then long press reveals', async () => {
     const onReveal = jest.fn();
     await render(<NotesFacade lockMethod="pin" onReveal={onReveal} />);
     await openNewNote();
-    await fireEvent.changeText(screen.getByPlaceholderText(strings.facadeNotesBodyHint), '123');
+    await fireEvent.changeText(screen.getByPlaceholderText(strings.facadeNotesTitleHint), '123');
     await fireEvent.press(screen.getByText(strings.facadeNotesSave));
     expect(saveFacadeNotes).not.toHaveBeenCalled();
     await fireEvent(screen.getByRole('image'), 'longPress');
@@ -120,7 +123,7 @@ describe('calculator facade lock-screen entry', () => {
     await fireEvent(screen.getByLabelText('='), 'longPress');
   };
   const enter = async (): Promise<void> => {
-    for (const k of ['1', '3', '×', '1', '2', '=']) {
+    for (const k of ['1', '2', '3', '=']) {
       await tap(k);
     }
   };
@@ -133,23 +136,24 @@ describe('calculator facade lock-screen entry', () => {
     expect(onSecret).not.toHaveBeenCalled();
   });
 
-  it('13 x 12, = once, then long press on = reveals', async () => {
+  it('123, = once, then long press on = reveals', async () => {
     const onSecret = jest.fn();
     await render(<CalculatorFacade onSecret={onSecret} />);
     await enter();
-    expect(screen.getByText('156')).toBeTruthy();
+    expect(screen.getByText('123')).toBeTruthy();
     await longEq();
     expect(onSecret).toHaveBeenCalledTimes(1);
   });
 
-  it('any key between = and the long press cancels it; so does 12 x 13', async () => {
+  it('other expressions (12 x 13, 1234) never arm', async () => {
     const onSecret = jest.fn();
     await render(<CalculatorFacade onSecret={onSecret} />);
-    await enter();
-    await tap('5');
+    for (const k of ['1', '2', '×', '1', '3', '=']) {
+      await tap(k);
+    }
     await longEq();
     await tap('C');
-    for (const k of ['1', '2', '×', '1', '3', '=']) {
+    for (const k of ['1', '2', '3', '4', '=']) {
       await tap(k);
     }
     await longEq();

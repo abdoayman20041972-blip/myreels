@@ -2,15 +2,16 @@ import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { absoluteFill } from '@/ui/theme';
-import { calcArmStep, facadeArmUntil, isFacadeArmed } from '@/domain/facadeArm';
+import { calcArmStep } from '@/domain/facadeArm';
+import { consumeFacadeKey, useFacadeStore } from '@/state/facadeStore';
 import { CALC_INITIAL, pinCandidate, pressCalc, type CalcKey } from '@/domain/facadeCalc';
 
 /**
  * Disguise: a plain working calculator. The ONLY non-calculator behavior is
- * hidden: a four-digit entry followed by "=" is offered to `onPinCandidate`
- * (it resolves true when it opened the real app, in which case nothing else
- * happens); and the lock-screen entry `onSecret` is a sequence: 13 × 12, "="
- * pressed once (an ordinary result, 156), then a long press on "=".
+ * hidden: the key is the keys 1 2 3 and "=" (an ordinary result, 123). Only
+ * after the key: a four-digit entry followed by "=" is offered to
+ * `onPinCandidate` (it resolves true when it opened the real app), or a long
+ * press on "=" calls `onSecret` (the real lock screen).
  */
 type Props = {
   onPinCandidate?: (pin: string) => Promise<boolean>;
@@ -55,13 +56,14 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
   const [state, setState] = useState(CALC_INITIAL);
   // Lock-screen entry bookkeeping (refs: nothing visible changes).
   const seqRef = useRef('');
-  const armedUntilRef = useRef(0);
 
   const press = useCallback(
     (key: CalcKey) => {
       const step = calcArmStep(seqRef.current, key);
       seqRef.current = step.seq;
-      armedUntilRef.current = step.armed ? facadeArmUntil(Date.now()) : 0;
+      if (step.armed) {
+        useFacadeStore.getState().armKey(Date.now());
+      }
       if (key === '=') {
         const candidate = pinCandidate(state);
         if (candidate != null && onPinCandidate) {
@@ -102,8 +104,7 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
                 onLongPress={
                   b.key === '='
                     ? () => {
-                        if (isFacadeArmed(armedUntilRef.current, Date.now())) {
-                          armedUntilRef.current = 0;
+                        if (consumeFacadeKey()) {
                           onSecret?.();
                         }
                       }

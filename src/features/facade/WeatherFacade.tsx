@@ -34,7 +34,8 @@ import {
   saveWeatherCache,
   searchCities,
 } from '@/services/facadeWeather';
-import { facadeArmUntil, isFacadeArmText, isFacadeArmed } from '@/domain/facadeArm';
+import { isFacadeArmText } from '@/domain/facadeArm';
+import { consumeFacadeKey, facadeKeyArmed, useFacadeStore } from '@/state/facadeStore';
 import { weatherGradient } from './weatherTheme';
 import { absoluteFill } from '@/ui/theme';
 import { strings } from '@/ui/strings.ar';
@@ -48,6 +49,8 @@ import { strings } from '@/ui/strings.ar';
 type Props = {
   lockMethod: string | null;
   onTrySecret?: (text: string, opts?: { countFailure?: boolean }) => Promise<boolean>;
+  /** Side-effect-free "is this the lock secret?" (swallows it when unarmed). */
+  onProbeSecret?: (text: string) => Promise<boolean>;
   onReveal?: () => void;
 };
 
@@ -59,7 +62,12 @@ function zone(): string | null {
   }
 }
 
-export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): React.JSX.Element {
+export function WeatherFacade({
+  lockMethod,
+  onTrySecret,
+  onProbeSecret,
+  onReveal,
+}: Props): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const [city, setCity] = useState<WeatherCity>(DEFAULT_CITY);
   const [data, setData] = useState<WeatherData | null>(null);
@@ -78,12 +86,10 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
     const p2 = (n: number): string => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:00`;
   });
-  // Lock-screen entry: step 1 (arm text submitted) sets this; step 2 (long
-  // press on the icon) needs it. Kept in a ref: nothing visible changes.
-  const armedUntilRef = useRef(0);
+  // The 123 key (shared facade state) gates both the typed secret and the
+  // hidden long press on the icon. Nothing visible changes.
   const revealIfArmed = useCallback(() => {
-    if (isFacadeArmed(armedUntilRef.current, Date.now())) {
-      armedUntilRef.current = 0;
+    if (consumeFacadeKey()) {
       onReveal?.();
     }
   }, [onReveal]);
@@ -135,9 +141,14 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
 
   const submit = useCallback(async () => {
     const text = query.trim();
-    // Any submit other than the arm text cancels a pending arm.
-    if (!isFacadeArmText(text)) {
-      armedUntilRef.current = 0;
+    // A plain search (not the key, not shaped like a secret) cancels a
+    // pending key. Secret-shaped entries spend it in tryFacadeSecret.
+    if (
+      !isFacadeArmText(text) &&
+      !citySearchIsSecretShaped(lockMethod, text) &&
+      !citySearchIsPasswordProbe(lockMethod, text)
+    ) {
+      useFacadeStore.getState().clearKey();
     }
     searchSeqRef.current += 1; // a pending live search must not overwrite this submit
     if (text.length < 2) {
@@ -146,7 +157,7 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
     if (isFacadeArmText(text)) {
       // Step 1 of the lock-screen entry: swallowed locally. It looks like an
       // ordinary search with no match, and nothing is sent anywhere.
-      armedUntilRef.current = facadeArmUntil(Date.now());
+      useFacadeStore.getState().armKey(Date.now());
       setQuery('');
       setResults([]);
       setNoResults(true);
@@ -160,10 +171,19 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
       return;
     }
     if (citySearchIsPasswordProbe(lockMethod, text) && onTrySecret) {
-      // Silent local check first: a match unlocks (real or decoy) and the
-      // text never reaches the network; a mismatch is an ordinary search.
-      if (await onTrySecret(text, { countFailure: false })) {
+      // Silent local check first: with the key armed a match unlocks (real
+      // or decoy); without it a match is swallowed like a search with no
+      // result. Either way the text never reaches the network. A mismatch is
+      // an ordinary search.
+      if (facadeKeyArmed()) {
+        if (await onTrySecret(text, { countFailure: false })) {
+          setQuery('');
+          return;
+        }
+      } else if (onProbeSecret && (await onProbeSecret(text))) {
         setQuery('');
+        setResults([]);
+        setNoResults(true);
         return;
       }
     }

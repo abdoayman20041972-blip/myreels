@@ -32,6 +32,7 @@ beforeEach(() => {
   };
   useLockStore.getState().setLocked(true);
   useFacadeStore.getState().engage('calculator');
+  useFacadeStore.getState().armKey(Date.now()); // the 123 key
 });
 
 describe('tryFacadeSecret', () => {

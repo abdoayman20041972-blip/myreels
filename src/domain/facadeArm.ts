@@ -41,8 +41,8 @@ export function isFacadeArmed(armedUntil: number, now: number): boolean {
   return armedUntil > now;
 }
 
-/** Calculator facade step 1: the keys 1 3 × 1 2 then "=" (pressed once). */
-export const FACADE_CALC_ARM_KEYS = '13*12';
+/** Calculator facade key: the keys 1 2 3 then "=" (pressed once). */
+export const FACADE_CALC_ARM_KEYS = '123';
 
 /** Tracks the calculator keys since the last clear or "=". Returns the next
  *  sequence and whether this "=" completed the arm expression. */

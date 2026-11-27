@@ -1,7 +1,7 @@
 import { secretCandidate } from '../domain/facadeSecret';
 import { pwLockRemainingFromNow } from '../domain/vaultCrypto';
 import { withVerifyTimeout } from '../domain/verifyWatchdog';
-import { useFacadeStore } from '../state/facadeStore';
+import { consumeFacadeKey, useFacadeStore } from '../state/facadeStore';
 import { useLockStore } from '../state/lockStore';
 import { useSettingsStore } from '../state/settingsStore';
 import { appendErrorLog } from '../ui/errorLog';
@@ -31,6 +31,11 @@ export async function tryFacadeSecret(
   if (pwLockRemainingFromNow(settings.appLockLockUntil) > 0) {
     return false;
   }
+  // The 123 key must be armed, and it is spent by this try (one try per key,
+  // right or wrong). Unarmed: a silent no-op, nothing verified or counted.
+  if (!consumeFacadeKey()) {
+    return false;
+  }
   try {
     const decision =
       method === 'pin'
@@ -57,6 +62,31 @@ export async function tryFacadeSecret(
   } catch (error) {
     // Unverifiable is not a wrong attempt: log it, count nothing.
     appendErrorLog({ message: `[facade] ${toError(error).message}`, at: Date.now() });
+    return false;
+  }
+}
+
+/**
+ * Side-effect-free check: would this typed text be the lock secret? Used by
+ * the weather box so a real password typed WITHOUT the key is swallowed
+ * locally instead of being sent to the city search. Never opens anything,
+ * never counts a failure, never spends the key. False during a cooldown or
+ * when it cannot verify.
+ */
+export async function facadeSecretMatches(text: string): Promise<boolean> {
+  const settings = useSettingsStore.getState();
+  const method = settings.appLockMethod;
+  const secret = secretCandidate(method, text);
+  if (secret == null || pwLockRemainingFromNow(settings.appLockLockUntil) > 0) {
+    return false;
+  }
+  try {
+    const decision =
+      method === 'pin'
+        ? await evaluatePinUnlock(secret, settings.verifyAppLockPin, withVerifyTimeout)
+        : await evaluatePasswordUnlock(secret, settings.verifyAppLockPassword, withVerifyTimeout);
+    return decision !== 'fail';
+  } catch {
     return false;
   }
 }

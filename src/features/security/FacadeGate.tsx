@@ -7,7 +7,7 @@ import { isLockSuppressed } from '@/domain/lockLogic';
 import { shouldEngageFacade } from '@/domain/facadeLaunch';
 import { getAppIcon } from '@/services/appIcon';
 import { authBusy } from '@/services/appLock';
-import { tryFacadeSecret } from '@/services/facadeUnlock';
+import { facadeSecretMatches, tryFacadeSecret } from '@/services/facadeUnlock';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
 import { useFacadeStore } from '@/state/facadeStore';
 import { useLockStore } from '@/state/lockStore';
@@ -89,7 +89,12 @@ export function FacadeGate(): React.JSX.Element | null {
     case 'notes':
       return <NotesFacade lockMethod={method} onTrySecret={tryFacadeSecret} onReveal={reveal} />;
     case 'weather':
-      return <WeatherFacade lockMethod={method} onTrySecret={tryFacadeSecret} onReveal={reveal} />;
+      return <WeatherFacade
+          lockMethod={method}
+          onTrySecret={tryFacadeSecret}
+          onProbeSecret={facadeSecretMatches}
+          onReveal={reveal}
+        />;
     default:
       return null;
   }
