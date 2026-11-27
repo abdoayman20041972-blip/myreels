@@ -82,6 +82,11 @@ jest.mock('../services/trash', () => ({
   undoTrashItem: (...a: unknown[]) => mockUndoTrash(...a),
 }));
 
+const mockDiscardHeld = jest.fn();
+jest.mock('../services/originalHold', () => ({
+  discardHeldFor: (...a: unknown[]) => mockDiscardHeld(...a),
+}));
+
 jest.mock('../ui/errorLog', () => ({
   appendErrorLog: jest.fn(),
 }));
@@ -117,6 +122,7 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     mockTrashGallery.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
     mockTrashPrivate.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
     mockUndoTrash.mockReset().mockResolvedValue(undefined);
+    mockDiscardHeld.mockReset();
   });
 
   it('returns error and deletes NO file when the mark-missing transaction fails', async () => {
@@ -211,5 +217,46 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     expect(outcome).toBe('ok');
     expect(deleteFromGallery).toHaveBeenCalledWith(['g1']);
   });
-});
 
+  it('F2: parked originals are discarded only AFTER the commit, and never when the commit fails', async () => {
+    mockLibraryVideos.set('p1', makeVideo({ id: 'p1', uri: 'file:///sandbox/p1.mp4', storage: 'private' }));
+    const order: string[] = [];
+    mockDiscardHeld.mockImplementation(() => order.push('discard'));
+    (openDatabase as unknown as jest.Mock).mockResolvedValue({
+      __fake: true,
+      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
+        await body();
+        order.push('tx-commit');
+      }),
+    });
+    mockMarkVideosMissing.mockImplementation(() => order.push('library-hidden'));
+    await deleteVideosFromDevice(['p1']);
+    expect(order).toEqual(['tx-commit', 'library-hidden', 'discard']);
+    expect(mockDiscardHeld).toHaveBeenCalledWith('p1');
+
+    mockDiscardHeld.mockClear();
+    mockLibraryVideos.set('p2', makeVideo({ id: 'p2', uri: 'file:///sandbox/p2.mp4', storage: 'private' }));
+    (openDatabase as unknown as jest.Mock).mockResolvedValue({
+      __fake: true,
+      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
+        await body();
+        throw new Error('disk I/O error');
+      }),
+    });
+    expect(await deleteVideosFromDevice(['p2'])).toBe('error');
+    expect(mockDiscardHeld).not.toHaveBeenCalled();
+  });
+
+  it('F2: a trash move that failed leaves the video (and its parked original) alone', async () => {
+    mockLibraryVideos.set('p3', makeVideo({ id: 'p3', uri: 'file:///sandbox/p3.mp4', storage: 'private' }));
+    mockTrashPrivate.mockRejectedValue(new Error('move failed'));
+    (openDatabase as unknown as jest.Mock).mockResolvedValue({
+      __fake: true,
+      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
+        await body();
+      }),
+    });
+    await deleteVideosFromDevice(['p3']);
+    expect(mockDiscardHeld).not.toHaveBeenCalled();
+  });
+});

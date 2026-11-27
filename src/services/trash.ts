@@ -13,6 +13,7 @@ import {
 } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 import { dropEncryptedThumb } from './encryptedThumbs';
+import { discardHeldFor } from './originalHold';
 
 /**
  * Prompt 3 — the in-app trash (7 days).
@@ -151,6 +152,9 @@ export async function deleteForever(item: TrashItem): Promise<void> {
   // The stored encrypted thumbnail dies with the file (no restore path past
   // this point — a leftover frame would be a still of a purged video).
   dropEncryptedThumb(item.video_id);
+  // 8.0.0 — and any parked original of it (see videoDelete): a purged video
+  // must not be restorable by the hold sweep afterwards.
+  discardHeldFor(item.video_id);
 }
 
 /** Empties the whole trash. Returns how many were removed. */

@@ -1,7 +1,8 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
-import { decideHeld, heldFileName, parseHeldName } from '../domain/originalHold';
+import * as trashRepo from '../data/trashRepo';
+import { decideHeld, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import { toError } from '../domain/toError';
 import { appendErrorLog } from '../ui/errorLog';
@@ -53,6 +54,47 @@ export function holdFile(uri: string, videoId: string): string | null {
 }
 
 /**
+ * 8.0.0 — the user DELETED this video: its parked originals go too. Without
+ * this the sweep saw "row exists, current file gone" and restored the parked
+ * plaintext, bringing a deleted video back. Call only AFTER the delete has
+ * committed. Never throws; returns how many held files were removed.
+ */
+export function discardHeldFor(videoId: string): number {
+  let removed = 0;
+  try {
+    const dir = holdDir(false);
+    if (!dir) {
+      return 0;
+    }
+    const wanted = heldIdFor(videoId);
+    for (const item of dir.list()) {
+      if (!(item instanceof File)) {
+        continue;
+      }
+      const parsed = parseHeldName(baseName(item.uri));
+      if (!parsed || parsed.videoId !== wanted) {
+        continue;
+      }
+      try {
+        item.delete();
+        removed += 1;
+      } catch (error) {
+        appendErrorLog({
+          message: `[originalHold] could not discard a held file of a deleted video: ${toError(error).message}`,
+          at: Date.now(),
+        });
+      }
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] discard failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+  }
+  return removed;
+}
+
+/**
  * Boot sweep: delete held files only when their video's converted file is
  * alive and the retention passed; restore a held file whose converted file
  * vanished. Anything unreadable is kept. Returns the counts.
@@ -69,6 +111,14 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
   } catch {
     return out; // no database answer = keep everything
   }
+  // 8.0.0 — videos the user deleted (they sit in the trash): never restored.
+  // If the trash cannot be read, nothing is restored or deleted at all.
+  let trashedIds: Set<string>;
+  try {
+    trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+  } catch {
+    return out;
+  }
   for (const item of dir.list()) {
     if (!(item instanceof File)) {
       continue;
@@ -83,7 +133,12 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
       if (row && row.storage === 'private') {
         current = { currentFileExists: new File(row.uri).exists };
       }
-      const decision = decideHeld({ now: Date.now(), heldAt: parsed.heldAt, row: current });
+      const decision = decideHeld({
+        now: Date.now(),
+        heldAt: parsed.heldAt,
+        row: current,
+        trashed: trashedIds.has(parsed.videoId),
+      });
       if (decision === 'delete') {
         item.delete();
         out.deleted += 1;

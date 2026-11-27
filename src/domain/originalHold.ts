@@ -11,8 +11,13 @@ const SEP = '__';
 
 export type HeldName = { videoId: string; heldAt: number; filename: string };
 
+/** The id as it appears inside a held file name. */
+export function heldIdFor(videoId: string): string {
+  return videoId.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
 export function heldFileName(videoId: string, heldAt: number, filename: string): string {
-  const safeId = videoId.replace(/[^A-Za-z0-9-]/g, '-');
+  const safeId = heldIdFor(videoId);
   const safeName = filename.replace(/[^A-Za-z0-9._-]/g, '_');
   return `${safeId}${SEP}${heldAt}${SEP}${safeName}`;
 }
@@ -32,9 +37,15 @@ export function decideHeld(input: {
   heldAt: number;
   /** The library row of the held file's video, or null when none exists. */
   row: { currentFileExists: boolean } | null;
+  /** 8.0.0 — the video sits in the in-app trash (the user deleted it). A
+   *  missing current file is then NOT a loss: never bring it back. */
+  trashed?: boolean;
   retentionMs?: number;
 }): HoldDecision {
   const retention = input.retentionMs ?? HOLD_RETENTION_MS;
+  if (input.trashed) {
+    return 'keep'; // discarded by the delete / trash purge, never restored
+  }
   if (input.row && !input.row.currentFileExists) {
     return 'restore'; // the converted file is gone: the held one is all that is left
   }

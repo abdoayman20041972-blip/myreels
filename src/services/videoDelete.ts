@@ -7,6 +7,7 @@ import { hasVideoPermission } from './permissions';
 import { deleteFromGallery } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 import { dropEncryptedThumb } from './encryptedThumbs';
+import { discardHeldFor } from './originalHold';
 import type { TrashItem } from '../domain/trash';
 import { trashGalleryVideo, trashPrivateVideo, undoTrashItem } from './trash';
 
@@ -205,6 +206,14 @@ export async function deleteVideosFromDevice(
   // video. (A trash RESTORE regenerates the thumb on first playback.)
   for (const id of missingIds) {
     dropEncryptedThumb(id);
+  }
+  // 8.0.0 — AFTER the commit: the parked plaintext/encrypted originals of a
+  // deleted video go too, or the hold sweep would restore it ("deleted
+  // videos coming back within 7 days"). A failure here is logged and
+  // retried by the trash purge; the sweep also refuses to restore any video
+  // that sits in the trash.
+  for (const id of movedPrivateIds) {
+    discardHeldFor(id);
   }
   if (leakedAssetIds.length > 0 || privateIds.length > 0) {
     await removeGalleryLeaks(db, {
