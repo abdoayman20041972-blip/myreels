@@ -14,7 +14,7 @@ import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
-import { useSheetSettle } from './useSheetSettle';
+import { useFloatingKeyboard, useSheetGap } from './useSheetGap';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
@@ -81,8 +81,9 @@ export function Sheet({
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const panelRef = useRef<ComponentRef<typeof View>>(null);
-  const settle = useSheetSettle(panelRef, keyboardLift && visible);
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
+  const gapBelow = useSheetGap(inline ? wrapRef : rootRef, (keyboardLift || inline) && visible);
+  const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   useEffect(() => {
     if (!visible) {
       return;
@@ -114,7 +115,6 @@ export function Sheet({
 
   const panel = (
     <View
-      ref={panelRef}
       collapsable={false}
       testID="sheet-panel"
       style={[
@@ -124,6 +124,15 @@ export function Sheet({
       ]}
     >
       {body}
+      {gapBelow > 0 ? (
+        // 8.0.2: the container stops above the docked tab-bar slot; paint that
+        // band with the panel colour so the sheet reaches the screen bottom.
+        <View
+          pointerEvents="none"
+          testID="sheet-bottom-fill"
+          style={[styles.bottomFill, { height: gapBelow }]}
+        />
+      ) : null}
     </View>
   );
   // v7.3.3 — keyboard lift by react-native-keyboard-controller: the panel
@@ -133,7 +142,7 @@ export function Sheet({
   // keyboard inside a Modal's own window. The opened offset lets the content
   // sit KEYBOARD_PADDING above the keyboard instead of 24 + inset.
   const lifted = keyboardLift ? (
-    <KeyboardStickyView offset={{ closed: 0, opened: 24 + bottomInset - KEYBOARD_PADDING - settle }}>
+    <KeyboardStickyView offset={{ closed: 0, opened: floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow }}>
       {panel}
     </KeyboardStickyView>
   ) : (
@@ -167,7 +176,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root style={styles.root}>
+      <Root ref={rootRef as never} style={styles.root} collapsable={false}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system
@@ -213,6 +222,13 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  bottomFill: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    backgroundColor: colors.surface,
   },
   scrollBody: {
     flexGrow: 0,

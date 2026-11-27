@@ -48,3 +48,25 @@ describe('keepVisibleLift (v7.2.1)', () => {
     expect(keepVisibleLift(0, 500, 1200, 12)).toBe(0);
   });
 });
+
+describe('sheetGapFor (8.0.2, tested by tests)', () => {
+  const { sheetGapFor } = require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('is 0 when the container reaches the screen bottom', () => {
+    expect(sheetGapFor(1280, 0, 1280)).toBe(0);
+    expect(sheetGapFor(1280, 100, 1180)).toBe(0);
+  });
+  it('is the band between the container bottom and the screen bottom', () => {
+    expect(sheetGapFor(1280, 0, 1155)).toBe(125);
+    expect(sheetGapFor(1280, 40, 1000.4)).toBe(240);
+  });
+  it('ignores wild readings: overlap, NaN, zero height, huge gaps', () => {
+    expect(sheetGapFor(1280, 0, 1400)).toBe(0);
+    expect(sheetGapFor(1280, Number.NaN, 1000)).toBe(0);
+    expect(sheetGapFor(1280, 0, 0)).toBe(0);
+    expect(sheetGapFor(1280, 0, 300)).toBe(0);
+    expect(sheetGapFor(0, 0, 100)).toBe(0);
+  });
+  it('the offset cancels exactly the double lift (keyboardLiftFor)', () => {
+    expect(keyboardLiftFor(320, 125, 0) + 125).toBe(320);
+  });
+});

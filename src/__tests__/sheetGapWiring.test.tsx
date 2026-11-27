@@ -1,0 +1,80 @@
+import { Text } from 'react-native';
+import { render } from '@testing-library/react-native';
+import { Sheet, KEYBOARD_PADDING } from '../ui/Sheet';
+
+let mockGap = 0;
+let mockFloating = false;
+jest.mock('../ui/useSheetGap', () => ({ useSheetGap: () => mockGap, useFloatingKeyboard: () => mockFloating }));
+const mockSticky: { offset?: { closed?: number; opened?: number } }[] = [];
+jest.mock('react-native-keyboard-controller', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    KeyboardStickyView: (props: { children: React.ReactNode; offset?: object }) => {
+      mockSticky.push(props as never);
+      return <View testID="keyboard-sticky">{props.children}</View>;
+    },
+  };
+});
+
+beforeEach(() => {
+  mockSticky.length = 0;
+  mockFloating = false;
+});
+
+describe('Sheet + measured band (8.0.2, tested by tests)', () => {
+  it('gap 0: offset unchanged, no fill (container reaches the screen bottom)', async () => {
+    mockGap = 0;
+    const screen = await render(
+      <Sheet visible onClose={() => {}} keyboardLift inline>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(mockSticky[0]?.offset?.opened).toBe(24 - KEYBOARD_PADDING);
+    expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
+  });
+
+  it('gap 125: the band is added to the offset (cancels the double lift) and painted', async () => {
+    mockGap = 125;
+    const screen = await render(
+      <Sheet visible onClose={() => {}} keyboardLift inline>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(mockSticky[0]?.offset?.opened).toBe(24 - KEYBOARD_PADDING + 125);
+    expect(mockSticky[0]?.offset?.closed).toBe(0);
+    const fill = screen.getByTestId('sheet-bottom-fill');
+    expect(fill.props.pointerEvents).toBe('none');
+  });
+
+  it('Modal sheets use the same mechanism', async () => {
+    mockGap = 30;
+    await render(
+      <Sheet visible onClose={() => {}} keyboardLift>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(mockSticky[0]?.offset?.opened).toBe(24 - KEYBOARD_PADDING + 30);
+  });
+
+  it('sheets without keyboardLift keep their position (band still painted)', async () => {
+    mockGap = 125;
+    const screen = await render(
+      <Sheet visible onClose={() => {}}>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(screen.queryByTestId('keyboard-sticky')).toBeNull();
+  });
+
+  it('floating / zero-height keyboard (library PR #1731 not in 1.22.7): opened = 0, closed = 0', async () => {
+    mockGap = 125;
+    mockFloating = true;
+    await render(
+      <Sheet visible onClose={() => {}} keyboardLift inline>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(mockSticky[0]?.offset?.opened).toBe(0);
+    expect(mockSticky[0]?.offset?.closed).toBe(0);
+  });
+});

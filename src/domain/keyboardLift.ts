@@ -42,55 +42,23 @@ export function keepVisibleLift(
   return Math.max(0, currentLift + (rowBottom - (keyboardTop - margin)));
 }
 
-/** A measured gap above this (dp) is bad data (coordinate mismatch), not a strip of video. */
-export const SETTLE_MAX_GAP = 40;
-/** Largest total correction (dp). */
-export const SETTLE_MAX = 40;
-
-export type SettleState = {
-  /** Extra lift (dp) applied now. */
-  correction: number;
-  /** The correction before the last step (to undo it). */
-  prev: number;
-  /** The gap measured at the last step, null before the first. */
-  lastGap: number | null;
-  /** True once a step proved useless: no more changes until the keyboard reopens. */
-  frozen: boolean;
-};
-
-export const SETTLE_INITIAL: SettleState = { correction: 0, prev: 0, lastGap: null, frozen: false };
+/** Largest gap (share of the screen height) trusted as a real docked slot (tab bar etc.). */
+export const SHEET_GAP_MAX_RATIO = 0.25;
 
 /**
- * 8.0.1 settle step for the keyboard-controller sticky sheet. The gap is
- * measured WITH the current correction already applied (panel bottom is where
- * the panel really is now), so adding it to the correction is idempotent for a
- * real strip: the next check sees a gap near 0. A constant measurement bias
- * would show the SAME gap again after a step: that step is undone and the
- * correction freezes, so a bad coordinate system can cost at most one check.
- * Rules: gaps under 1 dp are stable; an overlap (negative gap) or a gap above
- * SETTLE_MAX_GAP is ignored (never lowers, never trusts a wild reading), so
- * the input can never be pushed under the keyboard by this code.
+ * 8.0.2: distance (dp) from the bottom of a sheet's container to the physical
+ * screen bottom, from a window measurement. 0 when the container reaches the
+ * screen bottom (Modal windows), negative/NaN/overflow readings give 0 (a
+ * wild reading may never cancel the lift and hide the field), and anything
+ * above a quarter of the screen is treated as bad data too.
  */
-export function settleStepFor(
-  state: SettleState,
-  panelBottom: number,
-  keyboardTop: number,
-): SettleState {
-  if (state.frozen) {
-    return state;
+export function sheetGapFor(screenHeight: number, y: number, height: number): number {
+  if (![screenHeight, y, height].every(Number.isFinite) || screenHeight <= 0 || height <= 0) {
+    return 0;
   }
-  const gap = keyboardTop - panelBottom;
-  if (!Number.isFinite(gap) || gap < 1 || gap > SETTLE_MAX_GAP) {
-    return state;
+  const gap = screenHeight - (y + height);
+  if (gap < 1 || gap > screenHeight * SHEET_GAP_MAX_RATIO) {
+    return 0;
   }
-  const stepApplied = state.correction > state.prev;
-  if (stepApplied && state.lastGap != null && gap >= state.lastGap - 1) {
-    return { correction: state.prev, prev: state.prev, lastGap: gap, frozen: true };
-  }
-  return {
-    correction: Math.min(SETTLE_MAX, state.correction + gap),
-    prev: state.correction,
-    lastGap: gap,
-    frozen: false,
-  };
+  return Math.round(gap);
 }

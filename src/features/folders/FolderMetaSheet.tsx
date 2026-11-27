@@ -132,7 +132,7 @@ export function FolderMetaSheet({
   onClose: () => void;
 }): React.JSX.Element | null {
   return (
-    <Sheet visible={visible} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} keyboardLift>
       <SheetHandle />
       <Text style={styles.title}>{title}</Text>
       {/* key: each OPEN re-seeds the form from the CURRENT props (a fresh
