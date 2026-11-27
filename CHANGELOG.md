@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.0.1 (versionCode 110)
+
+Fixes from device feedback on 8.0.0. No change to the MRLV format, the master key, trash or key-mode code.
+- Notes sheet: a measured settle correction closes any strip of video between the sheet and the keyboard (bounded to 40 dp, never lowers the sheet, undoes itself under a constant measurement bias).
+- Mute button: flips the player first and reads the live store value, so mute and unmute are immediate, also on a fast second tap. Wider hit area.
+- Touch lock: it no longer hides the controls and no longer uses a full-screen layer. While locked the pager, every gesture and every button are off, except the hide button and the lock button. The app lock coming up ends the touch lock. Locking in the middle of a hold, seek or edge drag cleans that gesture up.
+- App icon: back to the previous icon (black tile, pink to orange R). In-app header colours are unchanged (waiting for a reference).
+
 ## 8.0.0 (versionCode 109)
 
 Hardening release. The MRLV encryption FORMAT is unchanged and files made by older versions stay readable. The master key, trash and key-mode code are not changed. videoCrypto.ts did change (head-only decrypt for thumbnails) without touching the format.

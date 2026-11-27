@@ -1,4 +1,4 @@
-# 8.0.0 manual device tests
+# 8.0.0 / 8.0.1 manual device tests
 
 Everything below is covered by jest where logic is concerned. These checks need a real phone (real Keystore, real PBKDF2 speed, real files). Install over the old version first (same signature, no data loss).
 
@@ -55,6 +55,15 @@ Everything below is covered by jest where logic is concerned. These checks need 
 ## 7. Error log
 - [ ] Settings > share the error log: no file paths or media/vault file names inside.
 
+## 7b. 8.0.1 fixes (device only)
+- [ ] Notes sheet: open a video's notes, tap the input. The sheet sits flush on the keyboard, no strip of video between them (try twice, also after closing and reopening the sheet).
+- [ ] Mute button (top-left): one tap mutes at once, the second tap unmutes at once, also two fast taps in a row.
+- [ ] Lock button: while locked the feed does not scroll, taps, double tap, pinch, long press and edge drags do nothing, and like, notes, speed, share, more and mute do nothing. The hide button still works. Hide everything while locked: the lock button and the restore (eye) button stay; unlock works. The back key does nothing while locked.
+- [ ] Lock, then background the app until the app lock shows: after unlocking, the feed is not touch-locked.
+- [ ] Lock in the middle of holding for 2x speed or scrubbing: the speed goes back to normal and the video plays on.
+- [ ] Launcher icon is the previous icon (black tile, gradient R). If the old new-style icon still shows, reboot the launcher or reinstall.
+- [ ] Settings header colours: still pending his reference image.
+
 ## 8. Release
-- [ ] GitHub release v8.0.0 points at the hardening-8 build commit and its SHA-256 matches the downloaded APK.
-- [ ] APK installs over 7.5.1 without uninstalling (same signature).
+- [ ] GitHub release v8.0.0 still has the 8.0.0 APK (not replaced) and v8.0.1 points at the hardening-8 build commit with a matching SHA-256.
+- [ ] APK 8.0.1 (versionCode 110) installs over 8.0.0 without uninstalling (same signature).
