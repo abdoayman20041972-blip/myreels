@@ -3,6 +3,8 @@ import { VideoItem } from '../features/feed/VideoItem';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
 import { useLibraryStore } from '../state/libraryStore';
 import { useSettingsStore } from '../state/settingsStore';
+import { useUiStore } from '../state/uiStore';
+import { appAlert, resetDialogsForTest } from '../ui/appDialog';
 import type { VideoRow } from '../data/types';
 import type { VideoPlayer } from 'expo-video';
 
@@ -450,6 +452,109 @@ describe('VideoItem scrim gating (V-10 — no bare gradient)', () => {
       </FeedStoreContext.Provider>,
     );
     expect(utils.queryByText('bottom-scrim-marker')).not.toBeNull();
+    await utils.unmount();
+  });
+});
+
+describe('8.0.0 phase 1: auto-advance with a sheet or dialog open (B1/B2)', () => {
+  async function mountActive(onSkip: () => void) {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ autoScrollEnabled: true });
+    const store = createFeedStore();
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={onSkip}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    await act(async () => {
+      mockPlayer.emit('statusChange', { status: 'readyToPlay' });
+    });
+    return utils;
+  }
+
+  afterEach(() => {
+    useUiStore.getState().closeSheet();
+    resetDialogsForTest();
+  });
+
+  it.each(['more', 'comments', 'speed'] as const)(
+    'does not skip at the end while the %s sheet is open, nor after it closes',
+    async (sheet) => {
+      const onSkip = jest.fn();
+      const utils = await mountActive(onSkip);
+      await act(async () => {
+        useUiStore.getState().openSheet(sheet, 'v1');
+      });
+      await act(async () => {
+        mockPlayer.emit('timeUpdate', { currentTime: 59.8 });
+      });
+      expect(onSkip).not.toHaveBeenCalled();
+      await act(async () => {
+        useUiStore.getState().closeSheet();
+      });
+      // A stray tick after closing must not skip either (latch stays closed).
+      await act(async () => {
+        mockPlayer.emit('timeUpdate', { currentTime: 59.9 });
+      });
+      expect(onSkip).not.toHaveBeenCalled();
+      // A replay re-arms it: the next real end advances once.
+      await act(async () => {
+        mockPlayer.emit('timeUpdate', { currentTime: 3 });
+      });
+      await act(async () => {
+        mockPlayer.emit('timeUpdate', { currentTime: 59.8 });
+      });
+      expect(onSkip).toHaveBeenCalledTimes(1);
+      await utils.unmount();
+    },
+  );
+
+  it('does not skip while an in-app dialog is showing', async () => {
+    const onSkip = jest.fn();
+    const utils = await mountActive(onSkip);
+    appAlert('t', 'm');
+    await act(async () => {
+      mockPlayer.emit('timeUpdate', { currentTime: 59.8 });
+    });
+    expect(onSkip).not.toHaveBeenCalled();
+    await utils.unmount();
+  });
+
+  it('A1: the mute follows the setting whenever an item becomes active, by any route', async () => {
+    setLibraryVideos([makeVideo('v1')]);
+    useSettingsStore.setState({ muted: false });
+    const store = createFeedStore();
+    const el = (active: boolean) => (
+      <FeedStoreContext.Provider value={store}>
+        <VideoItem
+          videoId="v1"
+          isActive={active}
+          itemHeight={640}
+          sourceLabel={null}
+          onSkip={() => {}}
+          registerPlayer={() => {}}
+          index={0}
+        />
+      </FeedStoreContext.Provider>
+    );
+    const utils = await render(el(false));
+    mockPlayer.muted = true; // left muted by a swipe that never restored it
+    await utils.rerender(el(true));
+    expect(mockPlayer.muted).toBe(false);
+    // and a globally muted user stays muted
+    useSettingsStore.setState({ muted: true });
+    await utils.rerender(el(false));
+    mockPlayer.muted = false;
+    await utils.rerender(el(true));
+    expect(mockPlayer.muted).toBe(true);
     await utils.unmount();
   });
 });

@@ -43,11 +43,3 @@ describe('autoAdvance (v6.0 — auto-scroll policy)', () => {
     expect(shouldResetAdvanceLatch(999, 0)).toBe(true);
   });
 });
-
-describe('8.0.0 phase 1: auto-scroll with a sheet open', () => {
-  it('a blocked advance (sheet or dialog open) never fires, even at the end', () => {
-    expect(shouldAutoAdvance(true, true, false, 30, 30, true)).toBe(false);
-    expect(shouldAutoAdvance(true, true, false, 30, 30, false)).toBe(true);
-    expect(shouldAutoAdvance(true, true, false, 30, 30)).toBe(true);
-  });
-});

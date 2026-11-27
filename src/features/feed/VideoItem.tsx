@@ -49,6 +49,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { currentDialog } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
 import { hapticLight } from '@/ui/haptics';
@@ -417,18 +418,23 @@ export const VideoItem = memo(function VideoItem({
       if (!readyRef.current) {
         return;
       }
-      if (
-        shouldAutoAdvance(
-          useSettingsStore.getState().autoScrollEnabled,
-          isActiveRef.current,
-          advanceFiredRef.current,
-          currentTime,
-          duration,
-          useUiStore.getState().activeSheet !== null,
-        )
-      ) {
+      const endReached = shouldAutoAdvance(
+        useSettingsStore.getState().autoScrollEnabled,
+        isActiveRef.current,
+        advanceFiredRef.current,
+        currentTime,
+        duration,
+      );
+      if (endReached) {
+        // 8.0.0 — a sheet (menu, notes, speed) or an in-app dialog is open:
+        // the video stays parked at its end. The latch is CLOSED, so closing
+        // the sheet does not make a stray tick skip the feed; a replay (a
+        // backward seek) re-arms it as usual.
+        const blocked = useUiStore.getState().activeSheet !== null || currentDialog() !== null;
         advanceFiredRef.current = true;
-        onSkipRef.current();
+        if (!blocked) {
+          onSkipRef.current();
+        }
       }
     });
     return () => {
