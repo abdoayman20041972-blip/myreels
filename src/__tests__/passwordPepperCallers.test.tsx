@@ -263,7 +263,12 @@ describe('lock re-entry: every locked writer together finishes (no deadlock)', (
       clearDecoyPin(),
       s.disableAppLock(),
     ]);
-    const timeout = new Promise<string>((r) => setTimeout(() => r('deadlock'), 20_000));
-    await expect(Promise.race([all.then(() => 'done'), timeout])).resolves.toBe('done');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<string>((r) => {
+      timer = setTimeout(() => r('deadlock'), 20_000);
+    });
+    const outcome = await Promise.race([all.then(() => 'done'), timeout]);
+    clearTimeout(timer);
+    expect(outcome).toBe('done');
   }, 30_000);
 });
