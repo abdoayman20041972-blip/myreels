@@ -89,12 +89,11 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    // Physical top-RIGHT: the mute button owns the physical top-left, and
-    // `start` resolves to the right edge under RTL (the lock covered it), and
-    // a plain `left` is ALSO flipped to the right by React Native's RTL
-    // left/right swap. So: a full-width row (symmetric, swap-proof) with
-    // direction 'ltr', and the button aligned to the start of that LTR row,
-    // exactly how TopBar pins the mute button to the physical right.
+    // Physical top-RIGHT: TopBar pins the mute button to the physical left.
+    // `start`/`end` and a plain `left`/`right` are flipped by React Native
+    // under RTL, so this is a full-width row (symmetric, swap-proof) with
+    // direction 'ltr' whose items align to its END (the physical right),
+    // the mirror of how TopBar pins the mute button with flex-start.
     left: 0,
     right: 0,
     paddingHorizontal: spacing.lg,
