@@ -12,7 +12,8 @@ import type { VideoRow } from '../data/types';
  */
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 jest.mock('../ui/Sheet', () => ({
-  Sheet: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Sheet: ({ children, visible }: { children: React.ReactNode; visible: boolean }) =>
+    visible ? <>{children}</> : null,
   SheetHandle: () => null,
 }));
 jest.mock('../ui/useAccent', () => ({
@@ -50,10 +51,10 @@ const galleryVideo: VideoRow = {
 
 const noop = (): void => {};
 
-function sheet(video: VideoRow) {
+function sheet(video: VideoRow, visible = true) {
   return (
     <MoreSheet
-      visible
+      visible={visible}
       video={video}
       folderName="f"
       onMarkUnseen={noop}
@@ -93,5 +94,23 @@ describe('MoreSheet rename draft', () => {
     });
     await utils.rerender(sheet({ ...galleryVideo, id: 'v2', filename: 'v2.mp4' }));
     expect(utils.queryByDisplayValue('draft')).toBeNull();
+  });
+
+  it('close then reopen reseeds from the row and leaves rename mode (C2)', async () => {
+    const utils = await render(sheet(galleryVideo));
+    await act(async () => {
+      fireEvent.press(utils.getByLabelText(strings.renameVideo));
+    });
+    await act(async () => {
+      fireEvent.changeText(utils.getByDisplayValue('v1.mp4'), 'abandoned');
+    });
+    await utils.rerender(sheet(galleryVideo, false));
+    await utils.rerender(sheet(galleryVideo, true));
+    expect(utils.queryByDisplayValue('abandoned')).toBeNull();
+    // back in the menu: pressing rename again shows the file's own name
+    await act(async () => {
+      fireEvent.press(utils.getByLabelText(strings.renameVideo));
+    });
+    expect(utils.getByDisplayValue('v1.mp4')).toBeTruthy();
   });
 });
