@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   RefreshControl,
@@ -68,6 +69,9 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<WeatherCity[]>([]);
   const [noResults, setNoResults] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
+  const searchSeqRef = useRef(0);
   const [saved, setSaved] = useState<WeatherCity[]>([]);
   const [nowIso] = useState(() => {
     const d = new Date();
@@ -96,9 +100,11 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
       setData(cached.data);
       setUpdatedAt(cached.fetchedAt);
       if (!force && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+        setLoading(false);
         return;
       }
     }
+    setLoading(true);
     try {
       const fresh = await fetchForecast(c);
       if (cityRef.current === c) {
@@ -109,6 +115,10 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
       saveWeatherCache({ city: c, fetchedAt: Date.now(), data: fresh });
     } catch {
       setOffline(true);
+    } finally {
+      if (cityRef.current === c) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -129,6 +139,7 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
     if (!isFacadeArmText(text)) {
       armedUntilRef.current = 0;
     }
+    searchSeqRef.current += 1; // a pending live search must not overwrite this submit
     if (text.length < 2) {
       return;
     }
@@ -166,7 +177,58 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
     }
   }, [query, lockMethod, onTrySecret]);
 
+  // Search-as-you-type. It NEVER runs for text that could be (part of) a lock
+  // secret: digit-only text (a PIN being typed), anything with a password
+  // lock (a prefix of the password must not reach the network), or the arm
+  // text. Enter still submits as before.
+  const liveOk = (text: string): boolean =>
+    lockMethod !== 'password' &&
+    text.length >= 2 &&
+    !/^[0-9\s]+$/.test(text) &&
+    !isFacadeArmText(text) &&
+    !citySearchIsSecretShaped(lockMethod, text);
+  const onQueryChange = (t: string): void => {
+    setQuery(t);
+    setNoResults(false);
+    searchSeqRef.current += 1;
+    const seq = searchSeqRef.current;
+    const text = t.trim();
+    if (!liveOk(text)) {
+      setSearching(false);
+      if (text.length < 2) {
+        setResults([]);
+      }
+      return;
+    }
+    setSearching(true);
+    setTimeout(() => {
+      if (searchSeqRef.current !== seq) {
+        return;
+      }
+      void searchCities(text)
+        .then((found) => {
+          if (searchSeqRef.current === seq) {
+            setResults(found);
+            setNoResults(found.length === 0);
+            setOffline(false);
+          }
+        })
+        .catch(() => {
+          if (searchSeqRef.current === seq) {
+            setOffline(true);
+          }
+        })
+        .finally(() => {
+          if (searchSeqRef.current === seq) {
+            setSearching(false);
+          }
+        });
+    }, 450);
+  };
+
   const pick = (c: WeatherCity): void => {
+    searchSeqRef.current += 1;
+    setSearching(false);
     setCity(c);
     const next = addSavedCity(saved, c);
     setSaved(next);
@@ -224,10 +286,7 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
           <Ionicons name="search" size={18} color="#DCE8F5" />
           <TextInput
             value={query}
-            onChangeText={(t) => {
-              setQuery(t);
-              setNoResults(false);
-            }}
+            onChangeText={onQueryChange}
             onSubmitEditing={() => void submit()}
             placeholder={strings.facadeWeatherSearch}
             placeholderTextColor="#C3D4E6"
@@ -236,6 +295,7 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
             autoCorrect={false}
           />
         </View>
+        {searching ? <ActivityIndicator color="#DCE8F5" style={styles.searching} /> : null}
         {results.map((c) => (
           <Pressable
             key={`${c.latitude},${c.longitude}`}
@@ -275,6 +335,11 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
         {/* The secret long press (1.5 s) lives on the big weather icon. It is
             ALWAYS drawn: before a forecast exists (offline, first load) a
             plain cloud stands in, so the way in never disappears. */}
+        {!(data && now) && loading && !offline ? (
+          <View style={styles.loadingBox} testID="weather-loading">
+            <ActivityIndicator color="#FFFFFF" size="large" />
+          </View>
+        ) : null}
         {!(data && now) ? (
           <View style={styles.now}>
             <Pressable
@@ -377,6 +442,8 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
 }
 
 const styles = StyleSheet.create({
+  searching: { marginTop: 10 },
+  loadingBox: { height: 120, alignItems: 'center', justifyContent: 'center' },
   root: { ...absoluteFill, paddingHorizontal: 18 },
   searchRow: {
     flexDirection: 'row',
