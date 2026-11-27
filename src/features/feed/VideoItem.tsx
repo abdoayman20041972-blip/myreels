@@ -424,6 +424,7 @@ export const VideoItem = memo(function VideoItem({
           advanceFiredRef.current,
           currentTime,
           duration,
+          useUiStore.getState().activeSheet !== null,
         )
       ) {
         advanceFiredRef.current = true;

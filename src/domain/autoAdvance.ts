@@ -17,8 +17,10 @@ export function shouldAutoAdvance(
   alreadyFired: boolean,
   currentTimeS: number,
   durationS: number,
+  /** 8.0.0 — a sheet or dialog is open: never move the feed under it. */
+  blocked = false,
 ): boolean {
-  if (!enabled || !isActive || alreadyFired) {
+  if (!enabled || !isActive || alreadyFired || blocked) {
     return false;
   }
   if (!(durationS > 0) || !(currentTimeS > 0)) {
