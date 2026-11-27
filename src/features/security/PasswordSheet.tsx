@@ -166,9 +166,7 @@ export function PasswordSheet({
           return;
         }
       } else {
-        const ok = await withVerifyTimeout(
-          useSettingsStore.getState().verifyAppLockPassword(draft),
-        );
+        const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPassword(draft));
         if (!ok) {
           const next = useSettingsStore.getState().registerAppLockFailure();
           if (next.lockedUntil > 0) {

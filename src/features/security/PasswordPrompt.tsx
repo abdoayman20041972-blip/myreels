@@ -45,12 +45,7 @@ const MIN_LENGTH = HIDDEN_PW_MIN_LENGTH;
  * v6.2 — the APP-LOCK PIN flows moved to the custom-keypad PinPadSheet
  * (this prompt is now hidden-folder-only, so the app-target code is gone).
  */
-export function PasswordPrompt({
-  visible,
-  mode,
-  onClose,
-  onDone,
-}: PasswordPromptProps): React.JSX.Element {
+export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromptProps): React.JSX.Element {
   const accent = useAccent();
   const hiddenBiometricUnlock = useSettingsStore((s) => s.hiddenBiometricUnlock);
   const maxLength = 32;
@@ -262,8 +257,7 @@ export function PasswordPrompt({
 
   const isEntry = step === 'entry';
   // H-18 — raw lengths gate the submit button (spaces count as content).
-  const canSubmit =
-    !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
+  const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
     <Sheet visible={visible} onClose={onClose} keyboardLift>
@@ -341,10 +335,15 @@ export function PasswordPrompt({
           ) : null}
           {/* v6.4 — a VISIBLE busy label: the verify used to disable the
               inputs with no feedback, which read as a frozen sheet. */}
-          {busy ? <Text style={styles.busyLabel}>{strings.appPinChecking}</Text> : null}
+          {busy ? (
+            <Text style={styles.busyLabel}>{strings.appPinChecking}</Text>
+          ) : null}
           {locked && isEntry ? (
             <Text style={[styles.error, { color: accent }]}>
-              {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
+              {strings.pwLockoutShort.replace(
+                '%1',
+                String(Math.ceil(lockRemainingMs / 1000)),
+              )}
             </Text>
           ) : null}
         </Animated.View>
@@ -353,11 +352,7 @@ export function PasswordPrompt({
             <Text style={styles.secondaryText}>{strings.cancel}</Text>
           </Pressable>
           <Pressable
-            style={[
-              styles.primaryButton,
-              !canSubmit && styles.disabled,
-              { backgroundColor: canSubmit ? accent : colors.disabled },
-            ]}
+            style={[styles.primaryButton, !canSubmit && styles.disabled, { backgroundColor: canSubmit ? accent : colors.disabled }]}
             onPress={() => void (isEntry ? submitEntry() : submitNew())}
             disabled={!canSubmit || busy}
             accessibilityLabel={strings.confirm}
