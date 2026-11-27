@@ -15,15 +15,20 @@
 
 export type VaultKind = 'images';
 
-/** Every vault kind (keep in step with VaultKind: the key-safety probe walks this list). */
-export const VAULT_KINDS: readonly VaultKind[] = ['images'];
+/** Directory name per kind. A Record keyed by VaultKind: adding a kind to the
+ *  type fails to compile until it is listed here, and the key-safety probe
+ *  walks VAULT_KINDS, so it can never miss a new vault folder. */
+const VAULT_DIR_BY_KIND: Record<VaultKind, string> = {
+  images: 'myreels-vault-images',
+};
+
+export const VAULT_KINDS = Object.keys(VAULT_DIR_BY_KIND) as VaultKind[];
 
 /** Directory names under the app sandbox (Paths.document). Deliberately NOT
  * part of PrivateArea in privateStore.ts: the v3.3 orphan sweep iterates the
  * video areas only, and these vaults keep no DB rows by design. */
 export function vaultDirName(kind: VaultKind): string {
-  void kind;
-  return 'myreels-vault-images';
+  return VAULT_DIR_BY_KIND[kind];
 }
 
 /** Validates the /vault/[kind] route parameter (unknown -> null). */
