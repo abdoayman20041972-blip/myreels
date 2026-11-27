@@ -163,6 +163,69 @@ describe('playbackWindow', () => {
     release();
   });
 
+  describe('demanded video that does not fit', () => {
+    const MIB = 1024 * 1024;
+
+    it('no-space is surfaced with the needed and free sizes', async () => {
+      const release = demand('a', 'enc://a');
+      mockCalls[0].resolve({
+        ok: false,
+        reason: 'no-space',
+        neededBytes: 900 * MIB,
+        freeBytes: 100 * MIB,
+      });
+      await flush();
+      const snap = getWindowSnapshot('a');
+      expect(snap.phase).toBe('error');
+      expect(snap.failure).toEqual({
+        kind: 'no-space',
+        neededBytes: 900 * MIB,
+        freeBytes: 100 * MIB,
+      });
+      release();
+    });
+
+    it('a key problem is surfaced as its own failure', async () => {
+      const release = demand('a', 'enc://a');
+      mockCalls[0].resolve({ ok: false, reason: 'key-unavailable', message: 'x' });
+      await flush();
+      expect(getWindowSnapshot('a').failure).toEqual({ kind: 'key-unavailable' });
+      release();
+    });
+
+    it('prefetched copies are released when the current video needs the room', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]); // a and b ready, nobody demanded
+      const uriA = getWindowSnapshot('a').uri;
+      const uriB = getWindowSnapshot('b').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB; // c needs 500 + 64: does not fit
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      expect(mockDeleted).toEqual(expect.arrayContaining([uriA, uriB]));
+      expect(mockCalls[mockCalls.length - 1].id).toBe('c');
+      expect(getWindowSnapshot('a').uri).toBeNull();
+      release();
+    });
+
+    it('the current video\'s own copy is never evicted', async () => {
+      const release = demand('a', 'enc://a');
+      await finish(mockCalls[0]);
+      const uriA = getWindowSnapshot('a').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      const releaseC = demand('c', 'enc://c');
+      expect(mockDeleted).not.toContain(uriA);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
+      releaseC();
+      release();
+    });
+  });
+
   describe('size-aware budget', () => {
     const MIB = 1024 * 1024;
 

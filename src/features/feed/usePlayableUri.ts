@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { VideoRow } from '@/data/types';
-import { demand, getWindowSnapshot, subscribeWindow } from '@/services/playbackWindow';
+import {
+  demand,
+  getWindowSnapshot,
+  subscribeWindow,
+  type PlayFailure,
+} from '@/services/playbackWindow';
 
 type PlayablePhase = 'plain' | 'idle' | 'decrypting' | 'ready' | 'error';
 
@@ -14,6 +19,8 @@ type Playable = {
   lost?: boolean;
   /** Error only: the short technical reason, shown on the error card. */
   detail?: string;
+  /** Error only: a specific readable cause (no space, key unavailable). */
+  failure?: PlayFailure;
   /** Re-demand the decrypt after an error (a failed entry resets and runs
    *  again); a no-op for plain rows and non-error phases. */
   retry: () => void;

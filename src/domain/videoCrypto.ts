@@ -31,7 +31,7 @@ export const GCM_TAG_BYTES = 16;
 /** Extension of an encrypted video file. */
 export const ENCRYPTED_VIDEO_SUFFIX = '.mrlv';
 /** Free space that must remain after the operation, besides the file itself. */
-const SPACE_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
+export const SPACE_SAFETY_MARGIN_BYTES = 64 * 1024 * 1024;
 
 /** Auto-encrypt limit choices (bytes); default 250 MB. */
 export const ENCRYPT_LIMIT_CHOICES_BYTES = [

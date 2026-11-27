@@ -1,5 +1,6 @@
 import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
+import { hasEnoughSpace } from '@/domain/videoCrypto';
 import { useLockStore } from '@/state/lockStore';
 import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
@@ -32,7 +33,13 @@ export type WindowSnap = {
   progress: number;
   lost?: boolean;
   detail?: string;
+  /** Error only: a readable cause for the UI (see features/feed/playFailureText). */
+  failure?: PlayFailure;
 };
+
+export type PlayFailure =
+  | { kind: 'no-space'; neededBytes: number; freeBytes: number }
+  | { kind: 'key-unavailable' };
 
 type Item = { id: string; encUri: string };
 type Run = { cancelled: boolean };
@@ -48,6 +55,7 @@ type Entry = {
   skipLogged?: boolean;
   lost?: boolean;
   detail?: string;
+  failure?: PlayFailure;
   snap: WindowSnap;
 };
 
@@ -71,7 +79,14 @@ function publish(e: Entry): void {
   if (e.status === 'ready') {
     snap = { uri: e.uri, phase: 'ready', progress: 1 };
   } else if (e.status === 'error') {
-    snap = { uri: null, phase: 'error', progress: 0, lost: e.lost, detail: e.detail };
+    snap = {
+      uri: null,
+      phase: 'error',
+      progress: 0,
+      lost: e.lost,
+      detail: e.detail,
+      failure: e.failure,
+    };
   } else if (e.status === 'running' || demanded) {
     snap = { uri: null, phase: 'decrypting', progress: e.progress };
   } else {
@@ -115,6 +130,7 @@ function start(e: Entry): void {
   e.progress = 0;
   const size = fileBytes(e.encUri);
   e.bytes = Number.isFinite(size) ? size : 0;
+  e.failure = undefined;
   publish(e);
   void decryptVideoForPlayback(e.encUri, e.id, {
     shouldCancel: () => run.cancelled,
@@ -155,6 +171,16 @@ function start(e: Entry): void {
       e.status = 'error';
       e.lost = !privateFileExists(e.encUri);
       e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
+      e.failure =
+        res.reason === 'no-space'
+          ? {
+              kind: 'no-space',
+              neededBytes: res.neededBytes ?? e.bytes,
+              freeBytes: res.freeBytes ?? Number.NaN,
+            }
+          : res.reason === 'key-unavailable'
+            ? { kind: 'key-unavailable' }
+            : undefined;
       publish(e);
     }
     pump();
@@ -183,6 +209,21 @@ function start(e: Entry): void {
     }
     pump();
   });
+}
+
+/** Deletes the READY copies of videos nobody is watching (they decrypt again
+ *  later, budget permitting). Never touches the demanded video's copy. */
+function evictPrefetched(): void {
+  for (const e of entries.values()) {
+    if (e.status === 'ready' && !demands.has(e.id)) {
+      if (e.uri) {
+        deletePlaybackFile(e.uri);
+      }
+      e.uri = null;
+      e.status = 'queued';
+      publish(e);
+    }
+  }
 }
 
 function dropAll(): void {
@@ -246,6 +287,13 @@ function pump(): void {
     for (const w of want) {
       const e = entries.get(w.id);
       if (e && demands.has(w.id) && e.status === 'queued') {
+        // The current video outranks the prefetched neighbours: when it does
+        // not fit the free space, their decrypted copies are released first.
+        const size = fileBytes(e.encUri);
+        const free = freeDiskBytes();
+        if (Number.isFinite(size) && Number.isFinite(free) && !hasEnoughSpace(free, size)) {
+          evictPrefetched();
+        }
         start(e);
       }
     }

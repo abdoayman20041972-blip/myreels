@@ -8,6 +8,7 @@ import {
   decryptStream,
   encryptStream,
   encryptedSizeFor,
+  SPACE_SAFETY_MARGIN_BYTES,
   hasEnoughSpace,
   verifyAgainstSource,
   type ChunkCipher,
@@ -33,8 +34,17 @@ import { appendErrorLog } from '../ui/errorLog';
  *  - on ANY failure the `.part` file is deleted.
  */
 
-type VideoCryptoResult =
-  { ok: true } | { ok: false; reason: 'no-space' | 'cancelled' | 'error'; message?: string };
+export type VideoCryptoResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: 'no-space' | 'cancelled' | 'error' | 'key-unavailable';
+      message?: string;
+      /** no-space only: bytes the copy needs free (size + safety margin) and
+       *  the free space that was read. */
+      neededBytes?: number;
+      freeBytes?: number;
+    };
 
 let keyPromise: Promise<AESEncryptionKey> | null = null;
 function getKey(): Promise<AESEncryptionKey> {
@@ -131,6 +141,12 @@ function fail(error: unknown, where: string): VideoCryptoResult {
     return { ok: false, reason: 'cancelled' };
   }
   const err = toError(error);
+  if (where === 'decrypt' && err.name === 'KeyUnavailableError') {
+    // 8.0.0 — the vault key cannot be read right now: nothing is wrong with
+    // the file, so say so (retryable) instead of a generic failure.
+    appendErrorLog({ message: `[videoCrypto] ${where}: key unavailable`, at: Date.now() });
+    return { ok: false, reason: 'key-unavailable', message: err.message };
+  }
   appendErrorLog({
     message: `[videoCrypto] ${where}: ${err.message}`,
     stack: err.stack,
@@ -232,7 +248,16 @@ export async function decryptVideoFile(
     // refuse playback; only a KNOWN shortage does.
     const free = freeBytes();
     if (Number.isFinite(free) && !hasEnoughSpace(free, encSize)) {
-      return { ok: false, reason: 'no-space' };
+      appendErrorLog({
+        message: `[videoCrypto] decrypt refused: no space (needs ${encSize + SPACE_SAFETY_MARGIN_BYTES}, free ${free})`,
+        at: Date.now(),
+      });
+      return {
+        ok: false,
+        reason: 'no-space',
+        neededBytes: encSize + SPACE_SAFETY_MARGIN_BYTES,
+        freeBytes: free,
+      };
     }
     removeQuietly(part);
     reader = readerFor(enc);
