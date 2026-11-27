@@ -39,8 +39,7 @@ export type WindowSnap = {
 };
 
 export type PlayFailure =
-  | { kind: 'no-space'; neededBytes: number; freeBytes: number }
-  | { kind: 'key-unavailable' };
+  { kind: 'no-space'; neededBytes: number; freeBytes: number } | { kind: 'key-unavailable' };
 
 type Item = { id: string; encUri: string };
 type Run = { cancelled: boolean };
@@ -160,75 +159,77 @@ function start(e: Entry): void {
         publish(e);
       }
     },
-  }).then((res) => {
-    const alive = entries.get(e.id) === e && e.run === run;
-    if (res.ok && (!alive || run.cancelled)) {
-      deletePlaybackFile(res.uri);
-    }
-    if (!alive) {
-      pump();
-      return;
-    }
-    e.run = null;
-    if (run.cancelled || (!res.ok && res.reason === 'cancelled')) {
-      e.status = 'queued'; // preempted by the current video: retried later
-      publish(e);
-    } else if (res.ok) {
-      markPlaybackInUse(res.uri);
-      e.uri = res.uri;
-      e.status = 'ready';
-      publish(e);
-      // Already-encrypted videos get their (encrypted) thumbnail the first
-      // time their temp copy exists; the copy is deleted as usual.
-      if (!hasEncryptedThumb(e.id)) {
-        void makeEncryptedThumb(e.id, res.uri);
+  })
+    .then((res) => {
+      const alive = entries.get(e.id) === e && e.run === run;
+      if (res.ok && (!alive || run.cancelled)) {
+        deletePlaybackFile(res.uri);
       }
-    } else {
-      appendErrorLog({
-        message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(e.encUri)}`,
-        at: Date.now(),
-      });
-      e.status = 'error';
-      e.lost = !privateFileExists(e.encUri);
-      e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
-      e.failure =
-        res.reason === 'no-space'
-          ? {
-              kind: 'no-space',
-              neededBytes: res.neededBytes ?? e.bytes,
-              freeBytes: res.freeBytes ?? Number.NaN,
-            }
-          : res.reason === 'key-unavailable'
-            ? { kind: 'key-unavailable' }
-            : undefined;
-      publish(e);
-    }
-    pump();
-  }).catch((error: unknown) => {
-    // The engine returns failures instead of throwing, but a synchronous
-    // throw (cache-dir creation, File constructor) or a regression must not
-    // wedge the window: without this catch the entry stayed 'running'
-    // forever and pump() refused to start anything else all session.
-    const err = toError(error);
-    appendErrorLog({
-      message: `[playback] decrypt threw: ${err.message}`,
-      stack: err.stack,
-      at: Date.now(),
-    });
-    const alive = entries.get(e.id) === e && e.run === run;
-    if (alive) {
+      if (!alive) {
+        pump();
+        return;
+      }
       e.run = null;
-      if (run.cancelled) {
-        e.status = 'queued';
+      if (run.cancelled || (!res.ok && res.reason === 'cancelled')) {
+        e.status = 'queued'; // preempted by the current video: retried later
+        publish(e);
+      } else if (res.ok) {
+        markPlaybackInUse(res.uri);
+        e.uri = res.uri;
+        e.status = 'ready';
+        publish(e);
+        // Already-encrypted videos get their (encrypted) thumbnail the first
+        // time their temp copy exists; the copy is deleted as usual.
+        if (!hasEncryptedThumb(e.id)) {
+          void makeEncryptedThumb(e.id, res.uri);
+        }
       } else {
+        appendErrorLog({
+          message: `[playback] decrypt failed: reason=${res.reason} message=${res.message ?? '-'} exists=${privateFileExists(e.encUri)}`,
+          at: Date.now(),
+        });
         e.status = 'error';
         e.lost = !privateFileExists(e.encUri);
-        e.detail = `decrypt threw: ${err.message}`;
+        e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
+        e.failure =
+          res.reason === 'no-space'
+            ? {
+                kind: 'no-space',
+                neededBytes: res.neededBytes ?? e.bytes,
+                freeBytes: res.freeBytes ?? Number.NaN,
+              }
+            : res.reason === 'key-unavailable'
+              ? { kind: 'key-unavailable' }
+              : undefined;
+        publish(e);
       }
-      publish(e);
-    }
-    pump();
-  });
+      pump();
+    })
+    .catch((error: unknown) => {
+      // The engine returns failures instead of throwing, but a synchronous
+      // throw (cache-dir creation, File constructor) or a regression must not
+      // wedge the window: without this catch the entry stayed 'running'
+      // forever and pump() refused to start anything else all session.
+      const err = toError(error);
+      appendErrorLog({
+        message: `[playback] decrypt threw: ${err.message}`,
+        stack: err.stack,
+        at: Date.now(),
+      });
+      const alive = entries.get(e.id) === e && e.run === run;
+      if (alive) {
+        e.run = null;
+        if (run.cancelled) {
+          e.status = 'queued';
+        } else {
+          e.status = 'error';
+          e.lost = !privateFileExists(e.encUri);
+          e.detail = `decrypt threw: ${err.message}`;
+        }
+        publish(e);
+      }
+      pump();
+    });
   e.finished = job.then(
     () => undefined,
     () => undefined,
@@ -358,10 +359,13 @@ function pump(): void {
             const waited = now - e.waitSince;
             if (waited < WIND_DOWN_MAX_MS) {
               if (!e.waitTimer) {
-                e.waitTimer = setTimeout(() => {
-                  e.waitTimer = undefined;
-                  pump();
-                }, WIND_DOWN_MAX_MS - waited + 5);
+                e.waitTimer = setTimeout(
+                  () => {
+                    e.waitTimer = undefined;
+                    pump();
+                  },
+                  WIND_DOWN_MAX_MS - waited + 5,
+                );
               }
               continue;
             }

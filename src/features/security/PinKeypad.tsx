@@ -61,11 +61,7 @@ export function PinKeypad({
         accessibilityLabel={strings.appPinUnlock}
         accessibilityRole="button"
       >
-        <Icon
-          name="checkmark"
-          size={26}
-          color={canConfirm ? colors.onInk : colors.textSecondary}
-        />
+        <Icon name="checkmark" size={26} color={canConfirm ? colors.onInk : colors.textSecondary} />
       </Pressable>
       <Pressable
         style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}

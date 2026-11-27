@@ -259,7 +259,7 @@ describe('H-16: a failing save/clear never freezes the sheet on busy', () => {
       fireEvent(screen.getByPlaceholderText(strings.enterPassword), 'submitEditing');
     });
     expect(register).not.toHaveBeenCalled();
-    expect(screen.getByText(strings.appPinError)).toBeTruthy();
+    expect(screen.getByText(strings.keystoreUnreadable)).toBeTruthy();
     expect(onDone).not.toHaveBeenCalled();
     expect(screen.queryByText(strings.appPinChecking)).toBeNull();
     useSettingsStore.setState({

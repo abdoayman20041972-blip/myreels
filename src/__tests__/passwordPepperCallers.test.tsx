@@ -48,6 +48,7 @@ jest.mock('../ui/errorLog', () => ({
 }));
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 
+import { PasswordSheet } from '../features/security/PasswordSheet';
 import { AppLockGate } from '../features/security/AppLockGate';
 import { useLockStore } from '../state/lockStore';
 import { useFacadeStore } from '../state/facadeStore';
@@ -122,7 +123,8 @@ describe('F1: pepper unavailable, per caller (never a counted attempt)', () => {
     expect(failSpy).not.toHaveBeenCalled();
     expect(useSettingsStore.getState().appLockFails).toBe(0);
     expect(useLockStore.getState().locked).toBe(true);
-    expect(screen.queryByText(new RegExp(strings.lockPasswordWrong))).not.toBeNull();
+    expect(screen.queryByText(new RegExp(strings.keystoreUnreadable))).not.toBeNull();
+    expect(screen.queryByText(new RegExp(strings.lockPasswordWrong))).toBeNull();
     // after the error animation timer the field is cleared and usable
     await act(async () => {
       await new Promise((r) => setTimeout(r, 800));
@@ -271,4 +273,77 @@ describe('lock re-entry: every locked writer together finishes (no deadlock)', (
     clearTimeout(timer);
     expect(outcome).toBe('done');
   }, 30_000);
+});
+
+const typeInto = async (screen: Awaited<ReturnType<typeof render>>, ph: string, text: string) => {
+  const input = screen.getByPlaceholderText(ph);
+  await act(async () => {
+    input.props.onChangeText?.(text);
+  });
+};
+
+describe('N3: PasswordSheet with the pepper unavailable', () => {
+  it('verify mode: the kind message, nothing counted, busy released', async () => {
+    mockPepper = null;
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordSheet visible mode="verify" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.lockPasswordEnter, PW);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(screen.queryByText(new RegExp(strings.keystoreUnreadable))).not.toBeNull();
+    expect(failSpy).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.queryByText(strings.appPinChecking)).toBeNull();
+  }, 20000);
+
+  it('decoy set flow: setDecoySecret throws PepperUnavailableError -> message, nothing saved', async () => {
+    const onDone = jest.fn();
+    const screen = await render(
+      <PasswordSheet visible mode="set" target="decoy" onClose={jest.fn()} onDone={onDone} />,
+    );
+    await typeInto(screen, strings.lockPasswordSetNew, DECOY);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await typeInto(screen, strings.lockPasswordConfirmNew, DECOY);
+    mockPepper = null; // the Keystore goes away right before the save
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.confirm));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(screen.queryByText(new RegExp(strings.keystoreUnreadable))).not.toBeNull();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(mockStore.get(SETTINGS_KEYS.decoyPinHash)).toBeUndefined();
+    expect(screen.queryByText(strings.appPinChecking)).toBeNull();
+  }, 20000);
+});
+
+describe('N2: the decoy row follows the real row count', () => {
+  it('after the real row is re-counted, the next decoy unlock re-counts the decoy row to match', async () => {
+    const verifyReal = async (p: string) => p === PW;
+    await setDecoySecret('password', DECOY, { lockMethod: 'password', verifyReal });
+    const before = rowInfo(mockStore.get(SETTINGS_KEYS.decoyPinHash) as string);
+    const newReal = `v3$${before!.rounds + 3000}$${'ab'.repeat(16)}$${'00'.repeat(32)}`;
+    mockStore.set(SETTINGS_KEYS.appLockPasswordHash, newReal);
+    await expect(verifyDecoySecret('password', DECOY)).resolves.toBe(true);
+    for (let i = 0; i < 40; i += 1) {
+      if (rowInfo(mockStore.get(SETTINGS_KEYS.decoyPinHash) as string)!.rounds !== before!.rounds) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(rowInfo(mockStore.get(SETTINGS_KEYS.decoyPinHash) as string)).toEqual({
+      kind: 'v3',
+      rounds: before!.rounds + 3000,
+    });
+    await expect(verifyDecoySecret('password', DECOY)).resolves.toBe(true); // still the same secret
+  }, 30000);
 });

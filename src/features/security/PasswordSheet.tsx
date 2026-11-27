@@ -11,6 +11,7 @@ import { appendErrorLog } from '@/ui/errorLog';
 import { hapticError, hapticSuccess } from '@/ui/haptics';
 import { saveOwnDecoySecret, verifyOwnDecoySecret } from '@/services/decoySelf';
 import { setDecoySecret, verifyDecoySecret } from '@/services/decoyPin';
+import { PepperUnavailableError } from '@/services/appPin';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha, accentInk } from '@/ui/useAccent';
 import { brandViolet, colors, fonts, fontSizes, radius, spacing } from '@/ui/theme';
@@ -165,7 +166,9 @@ export function PasswordSheet({
           return;
         }
       } else {
-        const ok = await withVerifyTimeout(useSettingsStore.getState().verifyAppLockPassword(draft));
+        const ok = await withVerifyTimeout(
+          useSettingsStore.getState().verifyAppLockPassword(draft),
+        );
         if (!ok) {
           const next = useSettingsStore.getState().registerAppLockFailure();
           if (next.lockedUntil > 0) {
@@ -188,6 +191,8 @@ export function PasswordSheet({
       if (err instanceof VerifyTimeoutError) {
         appendErrorLog({ message: '[appLock] password verify watchdog fired (12s)' });
         showError(strings.appPinSlow);
+      } else if (err instanceof PepperUnavailableError) {
+        showError(strings.keystoreUnreadable); // never counted, nothing saved
       } else {
         showError(strings.appPinError);
       }
@@ -282,6 +287,8 @@ export function PasswordSheet({
       if (err instanceof VerifyTimeoutError) {
         appendErrorLog({ message: '[appLock] password set watchdog fired (12s)' });
         showError(strings.appPinSlow);
+      } else if (err instanceof PepperUnavailableError) {
+        showError(strings.keystoreUnreadable); // never counted, nothing saved
       } else {
         showError(strings.appPinError);
       }

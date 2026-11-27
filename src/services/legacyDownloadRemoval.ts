@@ -31,9 +31,7 @@ export async function purgeLegacyDownloads(): Promise<number> {
   let removed = 0;
   try {
     const db = await openDatabase();
-    const result = await db.runAsync(
-      `DELETE FROM videos WHERE uri LIKE '%/myreels-downloads/%'`,
-    );
+    const result = await db.runAsync(`DELETE FROM videos WHERE uri LIKE '%/myreels-downloads/%'`);
     removed += result.changes;
     // The pseudo-folder row only dies when NOTHING references it anymore
     // (FK ON: deleting it under a surviving moved-out row would crash the

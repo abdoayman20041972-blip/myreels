@@ -460,6 +460,7 @@ export const strings = {
   appPinCheckingSecs: 'جارٍ التحقق… (%1ث)',
   appPinSlow: 'استغرق التحقق وقتًا أطول من المتوقع — حاول مرة أخرى',
   appPinError: 'تعذّر التحقق، حاول مرة أخرى',
+  keystoreUnreadable: 'تعذر قراءة مفتاح الأمان من الجهاز، حاول تاني بعد قليل',
   appPinConfirmNew: 'أعد إدخال الرمز الجديد',
   appPinSetNew: 'أدخل الرمز الجديد (4 أرقام)',
   // v6.9 — the app lock's METHOD MODEL (pin / password / pattern / biometric

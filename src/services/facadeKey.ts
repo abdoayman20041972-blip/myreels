@@ -61,7 +61,11 @@ export async function setFacadeKey(candidate: string): Promise<SetKeyResult> {
   try {
     const settings = useSettingsStore.getState();
     if (settings.appLockMethod === 'password') {
-      const decision = await evaluatePasswordUnlock(t, settings.verifyAppLockPassword, withVerifyTimeout);
+      const decision = await evaluatePasswordUnlock(
+        t,
+        settings.verifyAppLockPassword,
+        withVerifyTimeout,
+      );
       if (decision !== 'fail') {
         return 'secret';
       }

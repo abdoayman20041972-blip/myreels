@@ -4,17 +4,8 @@ import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Image } from 'react-native';
 import { sanitizeFilename } from '../domain/filename';
-import {
-  sortVaultEntries,
-  vaultDirName,
-  type VaultKind,
-} from '../domain/mediaVault';
-import {
-  displayNameOf,
-  isEncryptedName,
-  isThumbName,
-  thumbNameOf,
-} from '../domain/vaultCrypto';
+import { sortVaultEntries, vaultDirName, type VaultKind } from '../domain/mediaVault';
+import { displayNameOf, isEncryptedName, isThumbName, thumbNameOf } from '../domain/vaultCrypto';
 import {
   deleteTempFile,
   decryptToTempFile,
@@ -364,9 +355,8 @@ export async function importPhotosToVault(
     // v3.6 — copy straight from the pick's OWN uris (content first, then the
     // DATA-column file path). No getAssetInfoAsync anywhere: it is the call
     // that failed for every photo on the reporting device.
-    const sources = pick.fileUri && pick.fileUri !== pick.uri
-      ? [pick.uri, pick.fileUri]
-      : [pick.uri];
+    const sources =
+      pick.fileUri && pick.fileUri !== pick.uri ? [pick.uri, pick.fileUri] : [pick.uri];
     const preferred = pick.filename ?? `photo-${pick.id}.jpg`;
     let done = false;
     for (const source of sources) {

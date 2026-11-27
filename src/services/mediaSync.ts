@@ -60,10 +60,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSyncFinishedAt = 0;
 let mediaChangePending = false;
 
-function assetToScanInput(
-  asset: MediaLibrary.Asset,
-  folderId: string,
-): VideoScanInput {
+function assetToScanInput(asset: MediaLibrary.Asset, folderId: string): VideoScanInput {
   return {
     id: asset.id,
     uri: asset.uri,
