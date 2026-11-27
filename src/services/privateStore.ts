@@ -3,6 +3,7 @@ import { toError } from '../domain/toError';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
+import { privateAreaDirName, type PrivateArea } from '../domain/privateAreas';
 import { judgeCopy } from '../domain/copyIntegrity';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
@@ -24,22 +25,11 @@ import { withSystemDialogGuard } from '../state/uiStore';
  * orchestration lives in libraryStore / vaultMigration.
  */
 
-export type PrivateArea = 'downloads' | 'vault' | 'private' | 'trash';
+export type { PrivateArea };
 
 const MIN_VIDEO_BYTES = 1024;
 
-function areaDirName(area: PrivateArea): string {
-  if (area === 'vault') {
-    return 'myreels-vault';
-  }
-  if (area === 'private') {
-    return 'myreels-private';
-  }
-  if (area === 'trash') {
-    return 'myreels-trash';
-  }
-  return 'myreels-downloads';
-}
+const areaDirName = privateAreaDirName;
 
 /** The (created-on-demand) private directory for an area. */
 function privateDir(area: PrivateArea): Directory {

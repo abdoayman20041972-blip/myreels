@@ -15,6 +15,9 @@
 
 export type VaultKind = 'images';
 
+/** Every vault kind (keep in step with VaultKind: the key-safety probe walks this list). */
+export const VAULT_KINDS: readonly VaultKind[] = ['images'];
+
 /** Directory names under the app sandbox (Paths.document). Deliberately NOT
  * part of PrivateArea in privateStore.ts: the v3.3 orphan sweep iterates the
  * video areas only, and these vaults keep no DB rows by design. */

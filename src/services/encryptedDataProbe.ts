@@ -1,5 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
+import { PRIVATE_AREAS, privateAreaDirName } from '../domain/privateAreas';
+import { VAULT_KINDS, vaultDirName } from '../domain/mediaVault';
 import { ENCRYPTED_SUFFIX } from '../domain/vaultCrypto';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 
@@ -13,22 +15,18 @@ import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
  * every encrypted file.
  */
 
-/** Folders that can hold encrypted files (flat listing). */
-const FILE_DIRS = [
-  'myreels-vault-images',
-  'myreels-vault',
-  'myreels-private',
-  'myreels-downloads',
-  'myreels-trash',
+/** Folders that can hold encrypted files (flat listing): EVERY vault kind and
+ *  EVERY private area, derived from their own definitions so a new one cannot
+ *  be forgotten, plus the hold folder. */
+export const PROBE_DIRS: readonly string[] = [
+  ...VAULT_KINDS.map(vaultDirName),
+  ...PRIVATE_AREAS.map(privateAreaDirName),
   'myreels-hold',
-] as const;
-
-/** Encrypted thumbnails: every file in there is sealed. */
-const THUMB_DIR = 'myreels-vthumbs';
+];
 
 export async function encryptedDataMayExist(): Promise<boolean> {
   try {
-    for (const name of FILE_DIRS) {
+    for (const name of PROBE_DIRS) {
       const dir = new Directory(Paths.document, name);
       if (!dir.exists) {
         continue;
@@ -42,10 +40,13 @@ export async function encryptedDataMayExist(): Promise<boolean> {
         }
       }
     }
-    const thumbs = new Directory(Paths.document, THUMB_DIR);
-    if (thumbs.exists && thumbs.list().length > 0) {
-      return true;
-    }
+    // Encrypted thumbnails (myreels-vthumbs) are NOT counted on their own: a
+    // stray one with no encrypted video would block new encryption forever.
+    // A thumb that belongs to a live encrypted video is covered by that
+    // video's row; photo thumbs (.thumb.mrlc) sit in the vault folder above.
+    // Trashed encrypted videos keep their library row (is_encrypted = 1), so
+    // the row count below covers them even though the trash file is named by
+    // the row's display name.
     const db = await openDatabase();
     const row = await db.getFirstAsync<{ n: number }>(
       'SELECT COUNT(*) AS n FROM videos WHERE is_encrypted = 1',

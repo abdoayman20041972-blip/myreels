@@ -58,8 +58,39 @@ describe('encryptedDataMayExist', () => {
     mockDirs.set('myreels-vault-images', { exists: true, items: [{ uri: 'file:///x/a.jpg.mrlc' }] });
     await expect(real.encryptedDataMayExist()).resolves.toBe(true);
   });
-  it('true when only an encrypted thumbnail is left', async () => {
-    mockDirs.set('myreels-vthumbs', { exists: true, items: [{ uri: 'file:///x/t' }] });
+  it('G2d: a stray video thumbnail alone (no encrypted video) does NOT block new encryption', async () => {
+    mockDirs.set('myreels-vthumbs', { exists: true, items: [{ uri: 'file:///x/t.thumb.mrlc' }] });
+    await expect(real.encryptedDataMayExist()).resolves.toBe(false);
+  });
+  it('G2c: every probed directory (all vault kinds, all private areas, hold) is checked', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { VAULT_KINDS } = require('../domain/mediaVault');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PRIVATE_AREAS } = require('../domain/privateAreas');
+    expect(real.PROBE_DIRS).toEqual(
+      expect.arrayContaining([
+        'myreels-vault-images',
+        'myreels-vault',
+        'myreels-private',
+        'myreels-downloads',
+        'myreels-trash',
+        'myreels-hold',
+      ]),
+    );
+    expect(real.PROBE_DIRS.length).toBe(VAULT_KINDS.length + PRIVATE_AREAS.length + 1);
+    for (const dir of real.PROBE_DIRS) {
+      mockDirs.clear();
+      mockDirs.set(dir, { exists: true, items: [{ uri: 'file:///x/a.mrlv' }] });
+      await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+      mockDirs.set(dir, { exists: true, items: [{ uri: 'file:///x/a.mrlc' }] });
+      await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+      mockDirs.set(dir, { exists: true, items: [{ uri: 'file:///x/plain.mp4' }] });
+      await expect(real.encryptedDataMayExist()).resolves.toBe(false);
+    }
+  });
+  it('a trashed encrypted video (file named by its display name) is caught by its library row', async () => {
+    mockDirs.set('myreels-trash', { exists: true, items: [{ uri: 'file:///x/clip.mp4' }] });
+    mockDbCount = 1; // the row stays is_encrypted = 1 while trashed
     await expect(real.encryptedDataMayExist()).resolves.toBe(true);
   });
   it('true when a DB row says encrypted', async () => {
