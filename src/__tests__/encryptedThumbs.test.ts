@@ -76,12 +76,22 @@ jest.mock('../services/vaultCrypto', () => ({
 }));
 const mockDecrypt = jest.fn(async (_enc: string, id: string) => ({ ok: true as const, uri: `cache/${id}.mp4` }));
 const mockDeletePlay = jest.fn();
+const mockHead = jest.fn(async (_enc: string, id: string) => ({
+  ok: true as const,
+  uri: `cache/${id}-head.mp4`,
+  complete: false,
+}));
+let mockSize = 10 * 1024 * 1024;
 jest.mock('../services/videoCrypto', () => ({
   onForceWipe: () => () => undefined,
   decryptVideoForPlayback: (enc: string, id: string) => mockDecrypt(enc, id),
+  decryptVideoHeadForPlayback: (enc: string, id: string) => mockHead(enc, id),
+  fileBytes: () => mockSize,
   deletePlaybackFile: (u: string) => mockDeletePlay(u),
 }));
 
+import * as VideoThumbnails from 'expo-video-thumbnails';
+import { appendErrorLog } from '../ui/errorLog';
 import {
   dropEncryptedThumb,
   hasEncryptedThumb,
@@ -148,20 +158,79 @@ describe('encryptedThumbs', () => {
     expect(after?.startsWith('data:image/jpeg;base64,')).toBe(true);
   });
 
-  it('backfill: an old encrypted video with no thumb gets one (decrypt temp, frame, encrypt, delete temp)', async () => {
-    resetBackfillForTests();
-    mockDecrypt.mockClear();
-    mockDeletePlay.mockClear();
-    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl');
-    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl'); // dedup
-    for (let i = 0; i < 20 && !hasEncryptedThumb('old1'); i += 1) {
+  const waitIdle = async (cond: () => boolean): Promise<void> => {
+    for (let i = 0; i < 40 && !cond(); i += 1) {
       await new Promise((r) => setTimeout(r, 20));
     }
-    expect(hasEncryptedThumb('old1')).toBe(true);
-    expect(mockDecrypt).toHaveBeenCalledTimes(1);
-    expect(mockDeletePlay).toHaveBeenCalledWith('cache/old1.mp4');
-    // already has one: no new decrypt
+  };
+  const thumbs = VideoThumbnails.getThumbnailAsync as jest.Mock;
+
+  beforeEach(() => {
+    resetBackfillForTests();
+    mockDecrypt.mockClear();
+    mockHead.mockClear();
+    mockDeletePlay.mockClear();
+    (appendErrorLog as jest.Mock).mockClear();
+    mockSize = 10 * 1024 * 1024;
+  });
+
+  it('backfill: a head-only temp gives the frame, no full decrypt, temp deleted', async () => {
     requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl');
+    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl'); // dedup
+    await waitIdle(() => hasEncryptedThumb('old1'));
+    expect(hasEncryptedThumb('old1')).toBe(true);
+    expect(mockHead).toHaveBeenCalledTimes(1);
+    expect(mockDecrypt).not.toHaveBeenCalled();
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/old1-head.mp4');
+    // already has one: nothing runs
+    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl');
+    expect(mockHead).toHaveBeenCalledTimes(1);
+  });
+
+  it('backfill: no frame from the head -> full decrypt only for a small video', async () => {
+    thumbs.mockRejectedValueOnce(new Error('no frame in the head'));
+    mockSize = 100 * 1024 * 1024;
+    requestEncryptedThumbBackfill('mid1', 'file:///enc/mid1.mrl');
+    await waitIdle(() => hasEncryptedThumb('mid1'));
+    expect(hasEncryptedThumb('mid1')).toBe(true);
     expect(mockDecrypt).toHaveBeenCalledTimes(1);
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/mid1-head.mp4');
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/mid1.mp4');
+  });
+
+  it('backfill: no frame from the head and a LARGE video -> placeholder kept, logged, no full decrypt', async () => {
+    thumbs.mockRejectedValueOnce(new Error('no frame in the head'));
+    mockSize = 900 * 1024 * 1024;
+    requestEncryptedThumbBackfill('big1', 'file:///enc/big1.mrl');
+    await waitIdle(() => mockDeletePlay.mock.calls.length > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(hasEncryptedThumb('big1')).toBe(false);
+    expect(mockDecrypt).not.toHaveBeenCalled();
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/big1-head.mp4');
+    const logs = (appendErrorLog as jest.Mock).mock.calls.map((c) => c[0].message as string);
+    expect(logs.some((m) => m.includes('big1') && m.includes('too large'))).toBe(true);
+    // failed once = not retried in a loop
+    requestEncryptedThumbBackfill('big1', 'file:///enc/big1.mrl');
+    expect(mockHead).toHaveBeenCalledTimes(1);
+  });
+
+  it('backfill: a head decrypt failure is logged with its reason and remembered', async () => {
+    mockHead.mockResolvedValueOnce({ ok: false, reason: 'no-space' } as never);
+    requestEncryptedThumbBackfill('ns1', 'file:///enc/ns1.mrl');
+    await waitIdle(() => (appendErrorLog as jest.Mock).mock.calls.length > 0);
+    const logs = (appendErrorLog as jest.Mock).mock.calls.map((c) => c[0].message as string);
+    expect(logs.some((m) => m.includes('ns1') && m.includes('no-space'))).toBe(true);
+    expect(hasEncryptedThumb('ns1')).toBe(false);
+    expect(mockDecrypt).not.toHaveBeenCalled();
+  });
+
+  it('backfill: a head that is already the whole video does not retry a full decrypt', async () => {
+    mockHead.mockResolvedValueOnce({ ok: true, uri: 'cache/w1-head.mp4', complete: true });
+    thumbs.mockRejectedValueOnce(new Error('unreadable'));
+    requestEncryptedThumbBackfill('w1', 'file:///enc/w1.mrl');
+    await waitIdle(() => mockDeletePlay.mock.calls.length > 0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockDecrypt).not.toHaveBeenCalled();
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/w1-head.mp4');
   });
 });

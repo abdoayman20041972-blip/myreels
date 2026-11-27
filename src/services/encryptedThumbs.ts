@@ -7,7 +7,13 @@ import { bytesToBase64 } from '../domain/vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLockStore } from '../state/lockStore';
 import { decryptBytes, encryptBytes, onDecryptedCacheClear } from './vaultCrypto';
-import { decryptVideoForPlayback, deletePlaybackFile, onForceWipe } from './videoCrypto';
+import {
+  decryptVideoForPlayback,
+  decryptVideoHeadForPlayback,
+  deletePlaybackFile,
+  fileBytes,
+  onForceWipe,
+} from './videoCrypto';
 
 /**
  * Thumbnails of ENCRYPTED videos.
@@ -193,6 +199,69 @@ const backfillQueue = new Map<string, string>();
 const backfillFailed = new Set<string>();
 let backfillRunning = false;
 
+/** First bytes decrypted for a backfill frame (moov is at the front of
+ *  faststart files; one frame at 1 s needs a few MiB at most). */
+export const BACKFILL_HEAD_BYTES = 8 * 1024 * 1024;
+/** Only a video up to this size may fall back to a FULL decrypt for its frame. */
+export const BACKFILL_FULL_FALLBACK_BYTES = 150 * 1024 * 1024;
+
+function logBackfill(message: string): void {
+  appendErrorLog({ message: `[encryptedThumbs] backfill ${message}`, at: Date.now() });
+}
+
+/** Cuts a frame from a temp copy and ALWAYS deletes that copy. */
+async function thumbFromTemp(id: string, uri: string): Promise<boolean> {
+  try {
+    return await makeEncryptedThumb(id, uri);
+  } finally {
+    deletePlaybackFile(uri);
+  }
+}
+
+/**
+ * One backfill: head-only decrypt first (cheap, a few MiB written); when the
+ * frame cannot be cut from it (e.g. the index is at the end of the file) a
+ * full decrypt is tried ONLY for videos up to BACKFILL_FULL_FALLBACK_BYTES.
+ * Anything else keeps the lock placeholder and logs why. Every temp is
+ * deleted on every path.
+ */
+async function backfillOne(id: string, encUri: string): Promise<'done' | 'failed' | 'cancelled'> {
+  const shouldCancel = (): boolean => useLockStore.getState().locked;
+  const head = await decryptVideoHeadForPlayback(encUri, id, BACKFILL_HEAD_BYTES, { shouldCancel });
+  if (!head.ok) {
+    if (head.reason === 'cancelled') {
+      return 'cancelled';
+    }
+    logBackfill(`${id}: head decrypt failed (${head.reason}${head.message ? `: ${head.message}` : ''})`);
+    return 'failed';
+  }
+  if (await thumbFromTemp(id, head.uri)) {
+    return 'done';
+  }
+  if (head.complete) {
+    logBackfill(`${id}: no frame could be cut from the whole video`);
+    return 'failed';
+  }
+  const size = fileBytes(encUri);
+  if (!Number.isFinite(size) || size > BACKFILL_FULL_FALLBACK_BYTES) {
+    logBackfill(`${id}: no frame from the head and the video is too large (${size} B) for a full decrypt; keeping the placeholder`);
+    return 'failed';
+  }
+  const full = await decryptVideoForPlayback(encUri, id, { shouldCancel });
+  if (!full.ok) {
+    if (full.reason === 'cancelled') {
+      return 'cancelled';
+    }
+    logBackfill(`${id}: full decrypt failed (${full.reason}${full.message ? `: ${full.message}` : ''})`);
+    return 'failed';
+  }
+  if (await thumbFromTemp(id, full.uri)) {
+    return 'done';
+  }
+  logBackfill(`${id}: no frame could be cut from the full copy`);
+  return 'failed';
+}
+
 async function runBackfill(): Promise<void> {
   if (backfillRunning) {
     return;
@@ -209,21 +278,9 @@ async function runBackfill(): Promise<void> {
       if (hasEncryptedThumb(id)) {
         continue;
       }
-      const res = await decryptVideoForPlayback(encUri, id, {
-        shouldCancel: () => useLockStore.getState().locked,
-      });
-      if (!res.ok) {
-        if (res.reason !== 'cancelled') {
-          backfillFailed.add(id);
-        }
-        continue;
-      }
-      try {
-        if (!(await makeEncryptedThumb(id, res.uri))) {
-          backfillFailed.add(id);
-        }
-      } finally {
-        deletePlaybackFile(res.uri);
+      const outcome = await backfillOne(id, encUri);
+      if (outcome === 'failed') {
+        backfillFailed.add(id);
       }
       // Breathe between videos so playback and scrolling stay smooth.
       await new Promise((r) => setTimeout(r, 400));

@@ -5,6 +5,7 @@ import { toError } from '../domain/toError';
 import {
   EngineAborted,
   GCM_TAG_BYTES,
+  decryptHeadStream,
   decryptStream,
   encryptStream,
   encryptedSizeFor,
@@ -136,7 +137,7 @@ export function fileBytes(uri: string): number {
   }
 }
 
-function fail(error: unknown, where: string): VideoCryptoResult {
+function fail(error: unknown, where: string): Exclude<VideoCryptoResult, { ok: true }> {
   if (error instanceof EngineAborted) {
     return { ok: false, reason: 'cancelled' };
   }
@@ -359,6 +360,76 @@ export async function decryptVideoForPlayback(
   const target = new File(playDir(), `${safeId}-${playSeq}.mp4`);
   const result = await decryptVideoFile(encUri, target.uri, options);
   return result.ok ? { ok: true, uri: target.uri } : result;
+}
+
+/**
+ * 8.0.0 — a playback temp holding only the FIRST `maxBytes` of the decrypted
+ * video (whole chunks), for cutting one thumbnail frame without decrypting
+ * (and writing) the entire file. `complete` is true when the file was smaller
+ * than the head, i.e. the temp is the full video. Same temp place, same
+ * `.part` + rename, same cleanup on every failure as a full decrypt; the
+ * caller deletes the returned file (the boot sweep catches an app kill).
+ */
+export async function decryptVideoHeadForPlayback(
+  encUri: string,
+  videoId: string,
+  maxBytes: number,
+  options?: EngineOptions,
+): Promise<
+  { ok: true; uri: string; complete: boolean } | Exclude<VideoCryptoResult, { ok: true }>
+> {
+  const safeId = videoId.replace(/[^A-Za-z0-9_-]/g, '_');
+  playSeq += 1;
+  let reader: ReturnType<typeof readerFor> | null = null;
+  let writer: ReturnType<typeof writerFor> | null = null;
+  let part: File | null = null;
+  let moved = false;
+  try {
+    const target = new File(playDir(), `${safeId}-head-${playSeq}.mp4`);
+    part = new File(`${target.uri}.part`);
+    const enc = new File(encUri);
+    const encSize = enc.size ?? 0;
+    const need = Math.min(maxBytes, encSize);
+    const free = freeBytes();
+    if (Number.isFinite(free) && !hasEnoughSpace(free, need)) {
+      return {
+        ok: false,
+        reason: 'no-space',
+        neededBytes: need + SPACE_SAFETY_MARGIN_BYTES,
+        freeBytes: free,
+      };
+    }
+    removeQuietly(part);
+    reader = readerFor(enc);
+    writer = writerFor(part);
+    const w = writer.w;
+    const written = await decryptHeadStream(reader.r, nativeCipher, (p) => w.append(p), maxBytes, options);
+    writer.close();
+    writer = null;
+    // plain size is encSize minus header and tags; "complete" = no more chunks
+    const complete = encSize <= encryptedSizeFor(written);
+    reader.close();
+    reader = null;
+    removeQuietly(target);
+    await part.move(target);
+    moved = true; // move() repoints `part` at the target
+    if (!target.exists) {
+      return { ok: false, reason: 'error', message: 'head file missing after rename' };
+    }
+    return { ok: true, uri: target.uri, complete };
+  } catch (error) {
+    return fail(error, 'decrypt');
+  } finally {
+    try {
+      reader?.close();
+      writer?.close();
+    } catch {
+      // ignore
+    }
+    if (!moved && part) {
+      removeQuietly(part);
+    }
+  }
 }
 
 /**

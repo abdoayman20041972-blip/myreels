@@ -4,6 +4,7 @@ import {
   MRLV_HEADER_BYTES,
   buildHeader,
   chunkCount,
+  decryptHeadStream,
   decryptStream,
   encryptStream,
   encryptedSizeFor,
@@ -191,5 +192,83 @@ describe('rules', () => {
     expect(shouldAutoEncrypt(100, 250)).toBe(true);
     expect(shouldAutoEncrypt(251, 250)).toBe(false);
     expect(shouldAutoEncrypt(null, 250)).toBe(false);
+  });
+});
+
+describe('decryptHeadStream (8.0.0 head-only decrypt)', () => {
+  async function head(enc: Uint8Array, maxBytes: number, reads?: number[]): Promise<Uint8Array> {
+    const s = sink();
+    const src = readable(enc);
+    const counted: ReadableBytes = {
+      size: src.size,
+      read: async (o, l) => {
+        reads?.push(o);
+        return src.read(o, l);
+      },
+    };
+    await decryptHeadStream(counted, cipher, async (p) => s.w.append(p), maxBytes);
+    return s.out();
+  }
+
+  it('returns exactly the first whole chunks, equal to the plain prefix', async () => {
+    const plain = sample(10 * CHUNK + 100);
+    const enc = await encrypt(plain);
+    const out = await head(enc, 3 * CHUNK);
+    expect(out).toEqual(plain.slice(0, 3 * CHUNK));
+    // a partial chunk request rounds UP to whole chunks
+    expect(await head(enc, 2 * CHUNK + 1)).toEqual(plain.slice(0, 3 * CHUNK));
+    // always at least one chunk
+    expect(await head(enc, 1)).toEqual(plain.slice(0, CHUNK));
+  });
+
+  it('reads only the header and the head chunks', async () => {
+    const enc = await encrypt(sample(10 * CHUNK));
+    const reads: number[] = [];
+    await head(enc, 2 * CHUNK, reads);
+    const chunkOffsets = reads.filter((o) => o >= MRLV_HEADER_BYTES);
+    expect(chunkOffsets).toEqual([
+      MRLV_HEADER_BYTES,
+      MRLV_HEADER_BYTES + (CHUNK + 16),
+    ]);
+  });
+
+  it('a head covering the whole file equals the full plaintext (last-chunk flag honoured)', async () => {
+    const plain = sample(3 * CHUNK + 5);
+    const enc = await encrypt(plain);
+    expect(await head(enc, 100 * CHUNK)).toEqual(plain);
+  });
+
+  it('is the same bytes a full decrypt produces for those chunks', async () => {
+    const plain = sample(6 * CHUNK);
+    const enc = await encrypt(plain);
+    const full = await decrypt(enc);
+    expect(await head(enc, 4 * CHUNK)).toEqual(full.slice(0, 4 * CHUNK));
+  });
+
+  it('still rejects a truncated file and a tampered head chunk', async () => {
+    const enc = await encrypt(sample(5 * CHUNK));
+    await expect(head(enc.slice(0, enc.length - 10), 2 * CHUNK)).rejects.toThrow(/truncated/);
+    const bad = enc.slice();
+    bad[MRLV_HEADER_BYTES + 3] ^= 1;
+    await expect(head(bad, 2 * CHUNK)).rejects.toThrow();
+  });
+
+  it('does not verify chunks past the head (documented: preview only)', async () => {
+    const enc = await encrypt(sample(5 * CHUNK));
+    const bad = enc.slice();
+    bad[MRLV_HEADER_BYTES + 4 * (CHUNK + 16) + 3] ^= 1; // last chunk
+    await expect(head(bad, 2 * CHUNK)).resolves.toHaveLength(2 * CHUNK);
+    await expect(decrypt(bad)).rejects.toThrow(); // a full decrypt still catches it
+  });
+
+  it('honours cancel between chunks', async () => {
+    const enc = await encrypt(sample(5 * CHUNK));
+    let calls = 0;
+    const s = sink();
+    await expect(
+      decryptHeadStream(readable(enc), cipher, async (p) => s.w.append(p), 5 * CHUNK, {
+        shouldCancel: () => (calls += 1) > 2,
+      }),
+    ).rejects.toBeInstanceOf(EngineAborted);
   });
 });

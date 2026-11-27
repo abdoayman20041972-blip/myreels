@@ -279,6 +279,48 @@ export async function decryptStream(
   return header.plainSize;
 }
 
+/**
+ * 8.0.0 — decrypts only the FIRST chunks (at least one, enough to cover
+ * `maxPlainBytes`) and hands them to `sink`; returns the plain bytes handed
+ * over. Reads the header and checks the total size exactly like a full
+ * decrypt, opens each chunk with the SAME nonce and AAD (only the final chunk
+ * carries the "last" flag), so it needs no format change and writes nothing
+ * itself. Chunks past the head are not read, so they are NOT verified: use it
+ * only for best-effort previews (thumbnails), never for integrity or export.
+ */
+export async function decryptHeadStream(
+  enc: ReadableBytes,
+  cipher: ChunkCipher,
+  sink: (plain: Uint8Array, index: number) => Promise<void>,
+  maxPlainBytes: number,
+  options?: EngineOptions,
+): Promise<number> {
+  const { raw, header } = await readEncryptedHeader(enc);
+  const total = chunkCount(header.plainSize, header.chunkSize);
+  const wanted = Math.min(total, Math.max(1, Math.ceil(maxPlainBytes / header.chunkSize)));
+  let written = 0;
+  for (let i = 0; i < wanted; i += 1) {
+    checkCancel(options);
+    const plainLen = Math.min(header.chunkSize, header.plainSize - i * header.chunkSize);
+    const offset = MRLV_HEADER_BYTES + i * (header.chunkSize + GCM_TAG_BYTES);
+    const sealed = await enc.read(offset, plainLen + GCM_TAG_BYTES);
+    if (sealed.length !== plainLen + GCM_TAG_BYTES) {
+      throw new Error('short read from encrypted video');
+    }
+    const plain = await cipher.open(
+      chunkNonce(header.noncePrefix, i),
+      chunkAad(raw, i === total - 1),
+      sealed,
+    );
+    if (plain.length !== plainLen) {
+      throw new Error('decrypted chunk has the wrong length');
+    }
+    await sink(plain, i);
+    written += plain.length;
+  }
+  return written;
+}
+
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) {
     return false;
