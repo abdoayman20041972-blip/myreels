@@ -2,7 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as trashRepo from '../data/trashRepo';
-import { decideHeld, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
+import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import { toError } from '../domain/toError';
 import { verifyEncryptedMatchesPlain } from './videoCrypto';
@@ -170,7 +170,7 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
       if (!parsed) {
         continue; // unknown file: never touched
       }
-      const row = await videosRepo.getVideoById(db, parsed.videoId);
+      const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
       let current: { currentFileExists: boolean } | null = null;
       if (row && row.storage === 'private') {
         current = { currentFileExists: new File(row.uri).exists };

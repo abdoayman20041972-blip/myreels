@@ -4,7 +4,7 @@ describe('held original naming', () => {
   it('round-trips the video id, time and file name', () => {
     const n = heldFileName('v-abc_1', 1760000000000, 'clip one.mp4');
     expect(parseHeldName(n)).toEqual({
-      videoId: 'v-abc-1',
+      videoId: 'v-abc~5f~1',
       heldAt: 1760000000000,
       filename: 'clip_one.mp4',
     });
@@ -41,5 +41,22 @@ describe('8.0.0 F2: a trashed (user-deleted) video is never restored', () => {
   });
   it('heldIdFor matches the id inside a held name', () => {
     expect(parseHeldName(heldFileName('a_b c', 1760000000000, 'x.mp4'))?.videoId).toBe(heldIdFor('a_b c'));
+  });
+});
+
+describe('heldIdFor is non-lossy (R2 H7)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { heldIdFor, decodeHeldId, heldFileName, parseHeldName } = require('../domain/originalHold');
+  it('different ids never share a held id and decode back', () => {
+    const ids = ['a.b', 'a-b', 'a_b', 'a__b', 'a/b', 'a:b', 'é', 'orphan'];
+    const enc: string[] = ids.map(heldIdFor);
+    expect(new Set(enc).size).toBe(ids.length);
+    ids.forEach((id, i) => expect(decodeHeldId(enc[i])).toBe(id));
+    expect(enc.some((e) => e.includes('__'))).toBe(false);
+  });
+  it('a name built from an awkward id parses back to the same id', () => {
+    const n = heldFileName('a__b.c', 1700000000000, 'x.mp4');
+    const p = parseHeldName(n);
+    expect(decodeHeldId(p.videoId)).toBe('a__b.c');
   });
 });

@@ -13,7 +13,16 @@ export type HeldName = { videoId: string; heldAt: number; filename: string };
 
 /** The id as it appears inside a held file name. */
 export function heldIdFor(videoId: string): string {
-  return videoId.replace(/[^A-Za-z0-9-]/g, '-');
+  // Non-lossy (8.0.0): every other character becomes ~<hex code point>~, so two
+  // different ids can never share a held name and no "__" can appear in it.
+  return Array.from(videoId)
+    .map((ch) => (/[A-Za-z0-9-]/.test(ch) ? ch : `~${ch.codePointAt(0)!.toString(16)}~`))
+    .join('');
+}
+
+/** The original id behind a held-name id (old-format names decode to themselves). */
+export function decodeHeldId(heldId: string): string {
+  return heldId.replace(/~([0-9a-f]+)~/g, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)));
 }
 
 export function heldFileName(videoId: string, heldAt: number, filename: string): string {
