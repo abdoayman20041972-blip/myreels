@@ -8,7 +8,12 @@ import {
   type DecoySetupCheck,
 } from '../domain/decoy';
 import { hashAppPinAsync, verifyAppPinAsync } from './appPin';
-import { hashPasswordAsync, verifyPasswordAsync } from './hiddenFolder';
+import {
+  hashPasswordRow,
+  upgradeRowInBackground,
+  verifyPasswordRow,
+  withPasswordRowLock,
+} from './passwordRows';
 
 /**
  * Prompt 5 — storage of the decoy secret (PIN, pattern or password). Same row
@@ -46,13 +51,13 @@ export async function verifyDecoySecret(kind: DecoyKind, secret: string): Promis
     return false;
   }
   if (kind === 'password') {
-    const r = await verifyPasswordAsync(secret.trim(), row.salt, row.hash);
+    const r = await verifyPasswordRow(secret.trim(), row.salt, row.hash);
     if (r.ok) {
-      const rehash = r.upgrade ?? r.downgrade;
-      if (rehash) {
-        const db = await openDatabase();
-        await setSetting(db, SETTINGS_KEYS.decoyPinHash, rehash.hash);
-      }
+      void upgradeRowInBackground(r, secret.trim(), row.salt, row.hash, {
+        key: SETTINGS_KEYS.decoyPinHash,
+        current: async () => (await readRow())?.hash ?? null,
+        apply: () => undefined, // the decoy row is read from the DB each time
+      });
     }
     return r.ok;
   }
@@ -71,7 +76,7 @@ const dummyRows: Partial<Record<DecoyKind, Promise<DummyRow>>> = {};
 function dummyRow(kind: DecoyKind): Promise<DummyRow> {
   let row = dummyRows[kind];
   if (!row) {
-    row = kind === 'password' ? hashPasswordAsync('dummy-password-work') : hashAppPinAsync('0000');
+    row = kind === 'password' ? hashPasswordRow('dummy-password-work') : hashAppPinAsync('0000');
     dummyRows[kind] = row;
   }
   return row;
@@ -96,7 +101,7 @@ export function resetDecoyDummiesForTests(): void {
 export async function dummyDecoyWork(kind: DecoyKind, secret: string): Promise<void> {
   const { salt, hash } = await dummyRow(kind);
   if (kind === 'password') {
-    await verifyPasswordAsync(secret.trim(), salt, hash);
+    await verifyPasswordRow(secret.trim(), salt, hash);
     return;
   }
   await verifyAppPinAsync(secret.trim(), salt, hash);
@@ -124,11 +129,13 @@ export async function setDecoySecret(
     return check;
   }
   const { salt, hash } =
-    kind === 'password' ? await hashPasswordAsync(trimmed) : await hashAppPinAsync(trimmed);
-  const db = await openDatabase();
-  await setSetting(db, SETTINGS_KEYS.decoyPinSalt, salt);
-  await setSetting(db, SETTINGS_KEYS.decoyPinHash, hash);
-  await setSetting(db, SETTINGS_KEYS.decoyKind, kind);
+    kind === 'password' ? await hashPasswordRow(trimmed) : await hashAppPinAsync(trimmed);
+  await withPasswordRowLock(async () => {
+    const db = await openDatabase();
+    await setSetting(db, SETTINGS_KEYS.decoyPinSalt, salt);
+    await setSetting(db, SETTINGS_KEYS.decoyPinHash, hash);
+    await setSetting(db, SETTINGS_KEYS.decoyKind, kind);
+  });
   return 'ok';
 }
 
@@ -158,8 +165,10 @@ export async function setDecoyPin(
 }
 
 export async function clearDecoyPin(): Promise<void> {
-  const db = await openDatabase();
-  await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
-  await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
-  await deleteSetting(db, SETTINGS_KEYS.decoyKind);
+  await withPasswordRowLock(async () => {
+    const db = await openDatabase();
+    await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
+    await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
+    await deleteSetting(db, SETTINGS_KEYS.decoyKind);
+  });
 }

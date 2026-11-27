@@ -19,11 +19,13 @@ import {
 } from '../domain/iconStyle';
 import { normalizeSearchText } from '../domain/search';
 import { ACCENT_PRESETS } from '../ui/theme';
+import { HIDDEN_PW_MIN_LENGTH } from '../services/hiddenFolder';
 import {
-  HIDDEN_PW_MIN_LENGTH,
-  hashPasswordAsync,
-  verifyPasswordAsync,
-} from '../services/hiddenFolder';
+  hashPasswordRow,
+  upgradeRowInBackground,
+  verifyPasswordRow,
+  withPasswordRowLock,
+} from '../services/passwordRows';
 import { hashAppPinAsync, verifyAppPinAsync } from '../services/appPin';
 import { PW_MAX_ATTEMPTS, nextPwLockoutState, type PwLockoutState } from '../domain/vaultCrypto';
 import { isReservedLockSecret } from '../domain/facadeArm';
@@ -808,22 +810,38 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
     // v6.2 — chunked KDF: the set/change flow no longer freezes the UI for
     // the whole 100k rounds.
-    const { salt, hash } = await hashPasswordAsync(pw);
-    set({ hiddenPwSalt: salt, hiddenPwHash: hash, hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
-    // A NEW password starts with a clean slate: a persisted cooldown of the
-    // old secret must not block the first verify of the new one.
-    persistHiddenPwFailures(0, 0);
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
-    await setSetting(db, SETTINGS_KEYS.hiddenPwHash, hash);
+    const { salt, hash } = await hashPasswordRow(pw);
+    await withPasswordRowLock(async () => {
+      set({
+        hiddenPwSalt: salt,
+        hiddenPwHash: hash,
+        hiddenPwFails: 0,
+        hiddenPwLockUntil: 0,
+        hiddenPwLevel: 0,
+      });
+      // A NEW password starts with a clean slate: a persisted cooldown of the
+      // old secret must not block the first verify of the new one.
+      persistHiddenPwFailures(0, 0);
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.hiddenPwSalt, salt);
+      await setSetting(db, SETTINGS_KEYS.hiddenPwHash, hash);
+    });
   },
 
   clearHiddenPassword: async () => {
-    set({ hiddenPwSalt: null, hiddenPwHash: null, hiddenPwFails: 0, hiddenPwLockUntil: 0, hiddenPwLevel: 0 });
-    persistHiddenPwFailures(0, 0);
-    const db = await openDatabase();
-    await deleteSetting(db, SETTINGS_KEYS.hiddenPwSalt);
-    await deleteSetting(db, SETTINGS_KEYS.hiddenPwHash);
+    await withPasswordRowLock(async () => {
+      set({
+        hiddenPwSalt: null,
+        hiddenPwHash: null,
+        hiddenPwFails: 0,
+        hiddenPwLockUntil: 0,
+        hiddenPwLevel: 0,
+      });
+      persistHiddenPwFailures(0, 0);
+      const db = await openDatabase();
+      await deleteSetting(db, SETTINGS_KEYS.hiddenPwSalt);
+      await deleteSetting(db, SETTINGS_KEYS.hiddenPwHash);
+    });
   },
 
   verifyHiddenPassword: async (pw) => {
@@ -831,20 +849,18 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (hiddenPwSalt == null || hiddenPwHash == null) {
       return false;
     }
-    const result = await verifyPasswordAsync(pw, hiddenPwSalt, hiddenPwHash);
+    const result = await verifyPasswordRow(pw, hiddenPwSalt, hiddenPwHash);
     if (!result.ok) {
       return false;
     }
-    // v4.2 — a legacy (single SHA-256) row that just verified is transparently
-    // hardened to PBKDF2 with the SAME salt — no user action needed.
-    // v6.4 — a v2 row ground at the OLD 100k count is likewise re-hashed at
-    // today's 20k: the very next verify is ~5× faster on weak phones.
-    const rehash = result.upgrade ?? result.downgrade;
-    if (rehash) {
-      set({ hiddenPwHash: rehash.hash });
-      const db = await openDatabase();
-      await setSetting(db, SETTINGS_KEYS.hiddenPwHash, rehash.hash);
-    }
+    // A legacy row, or a count far from what this phone can afford, is
+    // re-hashed in the BACKGROUND after this success: written, read back and
+    // proven before the old row goes (services/passwordRows).
+    void upgradeRowInBackground(result, pw, hiddenPwSalt, hiddenPwHash, {
+      key: SETTINGS_KEYS.hiddenPwHash,
+      current: () => get().hiddenPwHash,
+      apply: (row) => set({ hiddenPwHash: row.hash }),
+    });
     return true;
   },
 
@@ -971,70 +987,72 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     persistAppLockFailures(0, 0);
   },
 
-  disableAppLock: async () => {
-    set({
-      appLockEnabled: false,
-      appLockMethod: null,
-      appLockBiometricAlso: false,
-      appLockPinSalt: null,
-      appLockPinHash: null,
-      appLockPasswordSalt: null,
-      appLockPasswordHash: null,
-      appLockPatternSalt: null,
-      appLockPatternHash: null,
-      appLockFails: 0,
-      appLockLevel: 0,
-      appLockLockUntil: 0,
-    });
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.appLockEnabled, '0');
-    await deleteSetting(db, SETTINGS_KEYS.appLockMethod);
-    await deleteSetting(db, SETTINGS_KEYS.appLockBiometricAlso);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPasswordSalt);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPasswordHash);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPatternSalt);
-    await deleteSetting(db, SETTINGS_KEYS.appLockPatternHash);
-    // prompt 5 — the decoy PIN lives and dies with the PIN lock
-    await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
-    await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
-    await deleteSetting(db, SETTINGS_KEYS.decoyKind);
-    // L-08 — the lockout rows follow the lock: a fresh enable starts clean.
-    await deleteSetting(db, SETTINGS_KEYS.appLockFails);
-    await deleteSetting(db, SETTINGS_KEYS.appLockLockUntil);
-  },
-
-  purgeInactiveAppLockSecrets: async () => {
-    const { appLockMethod } = get();
-    const wipe: Partial<SettingsState> = {};
-    if (appLockMethod !== 'pin') {
-      wipe.appLockPinSalt = null;
-      wipe.appLockPinHash = null;
-    }
-    if (appLockMethod !== 'password') {
-      wipe.appLockPasswordSalt = null;
-      wipe.appLockPasswordHash = null;
-    }
-    if (appLockMethod !== 'pattern') {
-      wipe.appLockPatternSalt = null;
-      wipe.appLockPatternHash = null;
-    }
-    set(wipe);
-    const db = await openDatabase();
-    if (appLockMethod !== 'pin') {
+  disableAppLock: () =>
+    withPasswordRowLock(async () => {
+      set({
+        appLockEnabled: false,
+        appLockMethod: null,
+        appLockBiometricAlso: false,
+        appLockPinSalt: null,
+        appLockPinHash: null,
+        appLockPasswordSalt: null,
+        appLockPasswordHash: null,
+        appLockPatternSalt: null,
+        appLockPatternHash: null,
+        appLockFails: 0,
+        appLockLevel: 0,
+        appLockLockUntil: 0,
+      });
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockEnabled, '0');
+      await deleteSetting(db, SETTINGS_KEYS.appLockMethod);
+      await deleteSetting(db, SETTINGS_KEYS.appLockBiometricAlso);
       await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
       await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
-    }
-    if (appLockMethod !== 'password') {
       await deleteSetting(db, SETTINGS_KEYS.appLockPasswordSalt);
       await deleteSetting(db, SETTINGS_KEYS.appLockPasswordHash);
-    }
-    if (appLockMethod !== 'pattern') {
       await deleteSetting(db, SETTINGS_KEYS.appLockPatternSalt);
       await deleteSetting(db, SETTINGS_KEYS.appLockPatternHash);
-    }
-  },
+      // prompt 5 — the decoy PIN lives and dies with the PIN lock
+      await deleteSetting(db, SETTINGS_KEYS.decoyPinSalt);
+      await deleteSetting(db, SETTINGS_KEYS.decoyPinHash);
+      await deleteSetting(db, SETTINGS_KEYS.decoyKind);
+      // L-08 — the lockout rows follow the lock: a fresh enable starts clean.
+      await deleteSetting(db, SETTINGS_KEYS.appLockFails);
+      await deleteSetting(db, SETTINGS_KEYS.appLockLockUntil);
+    }),
+
+  purgeInactiveAppLockSecrets: () =>
+    withPasswordRowLock(async () => {
+      const { appLockMethod } = get();
+      const wipe: Partial<SettingsState> = {};
+      if (appLockMethod !== 'pin') {
+        wipe.appLockPinSalt = null;
+        wipe.appLockPinHash = null;
+      }
+      if (appLockMethod !== 'password') {
+        wipe.appLockPasswordSalt = null;
+        wipe.appLockPasswordHash = null;
+      }
+      if (appLockMethod !== 'pattern') {
+        wipe.appLockPatternSalt = null;
+        wipe.appLockPatternHash = null;
+      }
+      set(wipe);
+      const db = await openDatabase();
+      if (appLockMethod !== 'pin') {
+        await deleteSetting(db, SETTINGS_KEYS.appLockPinSalt);
+        await deleteSetting(db, SETTINGS_KEYS.appLockPinHash);
+      }
+      if (appLockMethod !== 'password') {
+        await deleteSetting(db, SETTINGS_KEYS.appLockPasswordSalt);
+        await deleteSetting(db, SETTINGS_KEYS.appLockPasswordHash);
+      }
+      if (appLockMethod !== 'pattern') {
+        await deleteSetting(db, SETTINGS_KEYS.appLockPatternSalt);
+        await deleteSetting(db, SETTINGS_KEYS.appLockPatternHash);
+      }
+    }),
 
   setAppLockBiometricAlso: async (on) => {
     const { appLockMethod } = get();
@@ -1071,18 +1089,20 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       return false;
     }
     // Same salted PBKDF2 scheme as the hidden-folder password (v6.9 spec).
-    const { salt, hash } = await hashPasswordAsync(trimmed);
-    set({
-      appLockPasswordSalt: salt,
-      appLockPasswordHash: hash,
-      appLockFails: 0,
-      appLockLevel: 0,
-      appLockLockUntil: 0,
+    const { salt, hash } = await hashPasswordRow(trimmed);
+    await withPasswordRowLock(async () => {
+      set({
+        appLockPasswordSalt: salt,
+        appLockPasswordHash: hash,
+        appLockFails: 0,
+        appLockLevel: 0,
+        appLockLockUntil: 0,
+      });
+      persistAppLockFailures(0, 0); // L-08 — the reset rides the write too
+      const db = await openDatabase();
+      await setSetting(db, SETTINGS_KEYS.appLockPasswordSalt, salt);
+      await setSetting(db, SETTINGS_KEYS.appLockPasswordHash, hash);
     });
-    persistAppLockFailures(0, 0); // L-08 — the reset rides the write too
-    const db = await openDatabase();
-    await setSetting(db, SETTINGS_KEYS.appLockPasswordSalt, salt);
-    await setSetting(db, SETTINGS_KEYS.appLockPasswordHash, hash);
     return true;
   },
 
@@ -1091,18 +1111,15 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (appLockPasswordSalt == null || appLockPasswordHash == null) {
       return false;
     }
-    const result = await verifyPasswordAsync(pw, appLockPasswordSalt, appLockPasswordHash);
+    const result = await verifyPasswordRow(pw, appLockPasswordSalt, appLockPasswordHash);
     if (!result.ok) {
       return false;
     }
-    // Keep the stored row at today's work factor (same policy as the hidden
-    // password: legacy upgrades / heavy-row downgrades persist transparently).
-    const rehash = result.upgrade ?? result.downgrade;
-    if (rehash) {
-      set({ appLockPasswordHash: rehash.hash });
-      const db = await openDatabase();
-      await setSetting(db, SETTINGS_KEYS.appLockPasswordHash, rehash.hash);
-    }
+    void upgradeRowInBackground(result, pw, appLockPasswordSalt, appLockPasswordHash, {
+      key: SETTINGS_KEYS.appLockPasswordHash,
+      current: () => get().appLockPasswordHash,
+      apply: (row) => set({ appLockPasswordHash: row.hash }),
+    });
     return true;
   },
 
