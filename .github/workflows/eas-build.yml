@@ -140,6 +140,7 @@ jobs:
             gh release upload "v${version}" "$apk" --clobber --repo "${{ github.repository }}"
           else
             gh release create "v${version}" "$apk" \
+              --target "$GITHUB_SHA" \
               --title "MyReels v${version}" \
               --notes "Automated build of ${GITHUB_SHA:0:7}.
 
