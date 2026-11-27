@@ -6,6 +6,7 @@ import { useVaultStore } from '@/state/vaultStore';
 import { migrateVaultToEncrypted } from '@/services/vaultCrypto';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { DecoyPinSection } from '@/features/settings/DecoyPinSection';
+import { FacadeKeySection } from '@/features/settings/FacadeKeySection';
 import { AppIconSection } from '@/features/settings/AppIconSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
@@ -658,6 +659,8 @@ export function PrivacyGroup(): React.JSX.Element {
       <DecoyPinSection />
 
       <AppIconSection />
+
+      <FacadeKeySection />
 
       {/* Hidden-folder gate prompt (open via useHiddenAccess). */}
       {hiddenPrompt}

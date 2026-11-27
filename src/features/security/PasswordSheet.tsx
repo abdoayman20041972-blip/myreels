@@ -4,6 +4,7 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
+import { isFacadeKey } from '@/services/facadeKey';
 import { isReservedLockSecret } from '@/domain/facadeArm';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
@@ -152,6 +153,12 @@ export function PasswordSheet({
     setBusy(true);
     setMessage(strings.appPinChecking);
     try {
+      // The facade entry key (digits, 3 to 8) can never double as a secret.
+      if (await isFacadeKey(newPw)) {
+        showError(strings.lockPasswordReservedFacade);
+        setStep('new');
+        return;
+      }
       if (target === 'decoy-self') {
         if (!(await withVerifyTimeout(verifyOwnDecoySecret('password', draft)))) {
           showError(strings.lockPasswordWrong);

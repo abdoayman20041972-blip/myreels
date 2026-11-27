@@ -8,6 +8,7 @@ import { AppearanceGroup } from '@/features/settings/groups/AppearanceGroup';
 import { GesturesGroup } from '@/features/settings/groups/GesturesGroup';
 import { DecoyPrivacyGroup } from '@/features/settings/groups/DecoyPrivacyGroup';
 import { useDecoyStore } from '@/state/decoyStore';
+import { PrivacyBiometricGate } from '@/features/security/PrivacyBiometricGate';
 import { PrivacyGroup } from '@/features/settings/groups/PrivacyGroup';
 import { LibraryGroup } from '@/features/settings/groups/LibraryGroup';
 import { DataGroup } from '@/features/settings/groups/DataGroup';
@@ -42,7 +43,9 @@ function PrivacyRoute(): React.JSX.Element {
     <DecoyPrivacyGroup />
   ) : (
     <DecoyGuard>
-      <PrivacyGroup />
+      <PrivacyBiometricGate>
+        <PrivacyGroup />
+      </PrivacyBiometricGate>
     </DecoyGuard>
   );
 }

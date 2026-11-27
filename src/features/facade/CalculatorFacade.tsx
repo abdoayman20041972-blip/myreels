@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { absoluteFill } from '@/ui/theme';
 import { calcArmStep } from '@/domain/facadeArm';
 import { consumeFacadeKey, useFacadeStore } from '@/state/facadeStore';
+import { isFacadeKey } from '@/services/facadeKey';
 import { CALC_INITIAL, pinCandidate, pressCalc, type CalcKey } from '@/domain/facadeCalc';
 
 /**
@@ -61,8 +62,14 @@ export function CalculatorFacade({ onPinCandidate, onSecret }: Props): React.JSX
     (key: CalcKey) => {
       const step = calcArmStep(seqRef.current, key);
       seqRef.current = step.seq;
-      if (step.armed) {
-        useFacadeStore.getState().armKey(Date.now());
+      if (step.candidate != null) {
+        // The entry key (default 123) then "=": checked against the stored
+        // key; an ordinary result either way.
+        void isFacadeKey(step.candidate).then((ok) => {
+          if (ok) {
+            useFacadeStore.getState().armKey(Date.now());
+          }
+        });
       }
       if (key === '=') {
         const candidate = pinCandidate(state);

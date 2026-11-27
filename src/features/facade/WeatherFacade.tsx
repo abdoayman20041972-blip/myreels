@@ -35,6 +35,7 @@ import {
   searchCities,
 } from '@/services/facadeWeather';
 import { isFacadeArmText } from '@/domain/facadeArm';
+import { isFacadeKey } from '@/services/facadeKey';
 import { consumeFacadeKey, facadeKeyArmed, useFacadeStore } from '@/state/facadeStore';
 import { weatherGradient } from './weatherTheme';
 import { absoluteFill } from '@/ui/theme';
@@ -141,20 +142,21 @@ export function WeatherFacade({
 
   const submit = useCallback(async () => {
     const text = query.trim();
+    searchSeqRef.current += 1; // a pending live search must not overwrite this submit
+    const isKey = text.length >= 3 && (await isFacadeKey(text));
     // A plain search (not the key, not shaped like a secret) cancels a
     // pending key. Secret-shaped entries spend it in tryFacadeSecret.
     if (
-      !isFacadeArmText(text) &&
+      !isKey &&
       !citySearchIsSecretShaped(lockMethod, text) &&
       !citySearchIsPasswordProbe(lockMethod, text)
     ) {
       useFacadeStore.getState().clearKey();
     }
-    searchSeqRef.current += 1; // a pending live search must not overwrite this submit
     if (text.length < 2) {
       return;
     }
-    if (isFacadeArmText(text)) {
+    if (isKey) {
       // Step 1 of the lock-screen entry: swallowed locally. It looks like an
       // ordinary search with no match, and nothing is sent anywhere.
       useFacadeStore.getState().armKey(Date.now());
@@ -195,7 +197,7 @@ export function WeatherFacade({
     } catch {
       setOffline(true);
     }
-  }, [query, lockMethod, onTrySecret]);
+  }, [query, lockMethod, onTrySecret, onProbeSecret]);
 
   // Search-as-you-type. It NEVER runs for text that could be (part of) a lock
   // secret: digit-only text (a PIN being typed), anything with a password

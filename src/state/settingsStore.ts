@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isFacadeKey } from '../services/facadeKey';
 import { openDatabase } from '../data/db';
 import { SETTINGS_KEYS, deleteSetting, getSetting, setSetting } from '../data/settingsRepo';
 import {
@@ -1062,6 +1063,11 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     // step 1 of the lock-screen sequence, never an unlock. (Already
     // impossible under the 8-char floor — kept explicit, see facadeArm.)
     if (isReservedLockSecret(trimmed)) {
+      return false;
+    }
+    // The facade entry key (customizable digits, 3 to 8) may never double as
+    // the lock password: typed in a facade it would arm instead of unlock.
+    if (await isFacadeKey(trimmed)) {
       return false;
     }
     // Same salted PBKDF2 scheme as the hidden-folder password (v6.9 spec).

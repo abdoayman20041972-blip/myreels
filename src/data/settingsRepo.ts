@@ -6,6 +6,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 export const SETTINGS_KEYS = {
   // Disguise facade (calculator/notes/weather) shown when the icon is disguised. Default OFF.
   facadeEnabled: 'facade_enabled',
+  // The facade entry key (digits, salted SHA-256 row). Absent = the default 123.
+  facadeKey: 'facade_key',
   lastSyncAt: 'last_sync_at',
   hapticsEnabled: 'haptics_enabled',
   defaultSpeed: 'default_speed',

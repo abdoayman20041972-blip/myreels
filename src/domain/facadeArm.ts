@@ -45,13 +45,17 @@ export function isFacadeArmed(armedUntil: number, now: number): boolean {
 export const FACADE_CALC_ARM_KEYS = '123';
 
 /** Tracks the calculator keys since the last clear or "=". Returns the next
- *  sequence and whether this "=" completed the arm expression. */
-export function calcArmStep(seq: string, key: string): { seq: string; armed: boolean } {
+ *  sequence and, when this key is "=", the digits typed before it (the key
+ *  candidate, checked against the stored entry key by the caller). */
+export function calcArmStep(
+  seq: string,
+  key: string,
+): { seq: string; candidate: string | null } {
   if (key === '=') {
-    return { seq: '', armed: seq === FACADE_CALC_ARM_KEYS };
+    return { seq: '', candidate: /^[0-9]{3,8}$/.test(seq) ? seq : null };
   }
   if (key === 'C') {
-    return { seq: '', armed: false };
+    return { seq: '', candidate: null };
   }
-  return { seq: seq + key, armed: false };
+  return { seq: seq + key, candidate: null };
 }

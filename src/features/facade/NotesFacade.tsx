@@ -11,7 +11,7 @@ import {
   upsertNote,
   type FacadeNote,
 } from '@/domain/facadeNotes';
-import { isFacadeArmText } from '@/domain/facadeArm';
+import { isFacadeKey } from '@/services/facadeKey';
 import { consumeFacadeKey, useFacadeStore } from '@/state/facadeStore';
 import { noteSecretCandidate, type FacadeLockMethod } from '@/domain/facadeSecret';
 import { loadFacadeNotes, saveFacadeNotes } from '@/services/facadeNotesStore';
@@ -68,9 +68,9 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
     if (!draft) {
       return;
     }
-    // The key: a NEW note whose TITLE is exactly the arm text and whose body
+    // The key: a NEW note whose TITLE is exactly the entry key (default 123) and whose body
     // is empty. Arms locally and is discarded: no note is kept.
-    if (draft.isNew && isFacadeArmText(draft.title) && draft.body.trim() === '') {
+    if (draft.isNew && draft.body.trim() === '' && (await isFacadeKey(draft.title))) {
       useFacadeStore.getState().armKey(Date.now());
       setDraft(null);
       return;
