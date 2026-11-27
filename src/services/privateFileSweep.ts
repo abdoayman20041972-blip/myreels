@@ -84,9 +84,7 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
     }
   }
   if (listFailed) {
-    logSkipOnce(
-      '[privateFileSweep] skipped: a folder could not be listed, so the picture is incomplete',
-    );
+    logSkipOnce('[privateFileSweep] skipped: a folder could not be listed, so the picture is incomplete');
     return 0;
   }
   if (!orphanSweepIsSafe({ rowCount, listedCount, orphanCount: orphans.length })) {

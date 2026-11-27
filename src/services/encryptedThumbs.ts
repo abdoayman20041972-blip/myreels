@@ -337,9 +337,7 @@ const skipLogged = new Set<string>();
  *  backfill can never starve the video being played. Unknown free = no room. */
 function hasRoomFor(bytes: number): boolean {
   const free = freeDiskBytes();
-  return (
-    Number.isFinite(free) && Number.isFinite(bytes) && free - bytes >= PREFETCH_FREE_RESERVE_BYTES
-  );
+  return Number.isFinite(free) && Number.isFinite(bytes) && free - bytes >= PREFETCH_FREE_RESERVE_BYTES;
 }
 
 /**

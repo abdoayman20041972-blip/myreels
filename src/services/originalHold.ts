@@ -2,13 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as trashRepo from '../data/trashRepo';
-import {
-  decideHeld,
-  decodeHeldId,
-  heldFileName,
-  heldIdFor,
-  parseHeldName,
-} from '../domain/originalHold';
+import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import { classifyHeld, isDeletable, type HeldState } from '../domain/heldReview';
 import { toError } from '../domain/toError';
@@ -319,10 +313,7 @@ export async function runHeldDiscards(): Promise<number> {
 
 // ── 8.0.0: the user's own review / clean of the hold folder ────────────────
 
-type ReviewJudgement = {
-  state: HeldState;
-  row: Awaited<ReturnType<typeof videosRepo.getVideoById>>;
-};
+type ReviewJudgement = { state: HeldState; row: Awaited<ReturnType<typeof videosRepo.getVideoById>> };
 
 /** Judges one held file from FRESH database and disk state. 'no-video' is
  *  only believed when the library itself looks healthy: an empty videos table
@@ -516,11 +507,7 @@ export async function deleteHeldForReview(
     if (isDecoySession()) {
       return 'kept-state'; // the session flipped during the proof
     }
-    if (
-      again.state !== state ||
-      again.row?.uri !== first.row?.uri ||
-      again.row?.is_encrypted !== first.row?.is_encrypted
-    ) {
+    if (again.state !== state || again.row?.uri !== first.row?.uri || again.row?.is_encrypted !== first.row?.is_encrypted) {
       return 'kept-state';
     }
     if (!item.exists) {

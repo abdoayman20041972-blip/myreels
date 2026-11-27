@@ -403,13 +403,7 @@ export async function decryptVideoHeadForPlayback(
     reader = readerFor(enc);
     writer = writerFor(part);
     const w = writer.w;
-    const written = await decryptHeadStream(
-      reader.r,
-      nativeCipher,
-      (p) => w.append(p),
-      maxBytes,
-      options,
-    );
+    const written = await decryptHeadStream(reader.r, nativeCipher, (p) => w.append(p), maxBytes, options);
     writer.close();
     writer = null;
     // plain size is encSize minus header and tags; "complete" = no more chunks
@@ -459,7 +453,11 @@ export function cleanPlaybackTemp(keepUri?: string | null, force = false): numbe
       return 0;
     }
     for (const item of dir.list()) {
-      if (item instanceof File && item.uri !== keepUri && (force || !inUseUris.has(item.uri))) {
+      if (
+        item instanceof File &&
+        item.uri !== keepUri &&
+        (force || !inUseUris.has(item.uri))
+      ) {
         // A deleted temp must never leave its in-use marker behind: a stale
         // marker would protect a DIFFERENT file that later reuses the name.
         inUseUris.delete(item.uri);

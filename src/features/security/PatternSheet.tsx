@@ -191,9 +191,7 @@ export function PatternSheet({
     setBusy(true);
     try {
       if (target === 'decoy-self') {
-        const res = await withVerifyTimeout(
-          saveOwnDecoySecret('pattern', encodePattern(newPattern)),
-        );
+        const res = await withVerifyTimeout(saveOwnDecoySecret('pattern', encodePattern(newPattern)));
         if (res === 'ok') {
           hapticSuccess();
           onDone({ ok: true, biometricAlso: false });

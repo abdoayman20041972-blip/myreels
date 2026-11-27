@@ -94,7 +94,11 @@ export function hashPasswordV2(pw: string, salt: string, iterations = PBKDF2_ITE
  * its old PBKDF2 work factor and must be ground once before it upgrades to
  * the instant pin1$ scheme).
  */
-export function runKdf(pw: string, salt: string, iterations: number): Promise<Uint8Array> {
+export function runKdf(
+  pw: string,
+  salt: string,
+  iterations: number,
+): Promise<Uint8Array> {
   return pbkdf2Async(sha256, pw, salt, {
     c: iterations,
     dkLen: 32,

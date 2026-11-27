@@ -237,12 +237,7 @@ export function PatternGrid({
       if (disabled) {
         return;
       }
-      feed(
-        e.nativeEvent.pageX,
-        e.nativeEvent.pageY,
-        e.nativeEvent.locationX,
-        e.nativeEvent.locationY,
-      );
+      feed(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.locationX, e.nativeEvent.locationY);
     },
     [disabled, feed],
   );
@@ -252,12 +247,7 @@ export function PatternGrid({
       if (disabled) {
         return;
       }
-      feed(
-        e.nativeEvent.pageX,
-        e.nativeEvent.pageY,
-        e.nativeEvent.locationX,
-        e.nativeEvent.locationY,
-      );
+      feed(e.nativeEvent.pageX, e.nativeEvent.pageY, e.nativeEvent.locationX, e.nativeEvent.locationY);
       setFinger(null);
       if (selectedRef.current.length >= PATTERN_MIN_DOTS) {
         onPatternComplete(selectedRef.current);
@@ -282,29 +272,29 @@ export function PatternGrid({
         onResponderRelease={onEnd}
         style={[styles.grid, { width: side, height: side }, disabled && styles.gridDisabled]}
       >
-        {selected.slice(0, -1).map((dot, i) => {
-          const from = patternDotCenter(dot, side);
-          const to = patternDotCenter(selected[i + 1], side);
-          const seg = patternSegment(from.x, from.y, to.x, to.y);
-          return (
-            <View
-              key={`seg-${i}`}
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: seg.midX - seg.length / 2,
-                top: seg.midY - LINE_WIDTH / 2,
-                width: seg.length,
-                height: LINE_WIDTH,
-                borderRadius: LINE_WIDTH / 2,
-                backgroundColor: lineColor,
-                transform: [{ rotate: `${seg.angleRad}rad` }],
-              }}
-            />
-          );
-        })}
-        {finger != null && selected.length > 0
-          ? (() => {
+          {selected.slice(0, -1).map((dot, i) => {
+            const from = patternDotCenter(dot, side);
+            const to = patternDotCenter(selected[i + 1], side);
+            const seg = patternSegment(from.x, from.y, to.x, to.y);
+            return (
+              <View
+                key={`seg-${i}`}
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  left: seg.midX - seg.length / 2,
+                  top: seg.midY - LINE_WIDTH / 2,
+                  width: seg.length,
+                  height: LINE_WIDTH,
+                  borderRadius: LINE_WIDTH / 2,
+                  backgroundColor: lineColor,
+                  transform: [{ rotate: `${seg.angleRad}rad` }],
+                }}
+              />
+            );
+          })}
+          {finger != null && selected.length > 0 ? (
+            (() => {
               const last = patternDotCenter(selected[selected.length - 1], side);
               const seg = patternSegment(last.x, last.y, finger.x, finger.y);
               return (
@@ -324,25 +314,25 @@ export function PatternGrid({
                 />
               );
             })()
-          : null}
-        {Array.from({ length: PATTERN_DOTS }, (_, i) => {
-          const center = patternDotCenter(i, side);
-          const fill = selected.includes(i) ? (error ? colors.danger : accent) : undefined;
-          return (
-            <View
-              key={`dot-${i}`}
-              pointerEvents="none"
-              style={[
-                styles.dot,
-                {
-                  left: center.x - DOT_SIZE / 2,
-                  top: center.y - DOT_SIZE / 2,
-                  backgroundColor: fill ?? colors.textSecondary,
-                },
-              ]}
-            />
-          );
-        })}
+          ) : null}
+          {Array.from({ length: PATTERN_DOTS }, (_, i) => {
+            const center = patternDotCenter(i, side);
+            const fill = selected.includes(i) ? (error ? colors.danger : accent) : undefined;
+            return (
+              <View
+                key={`dot-${i}`}
+                pointerEvents="none"
+                style={[
+                  styles.dot,
+                  {
+                    left: center.x - DOT_SIZE / 2,
+                    top: center.y - DOT_SIZE / 2,
+                    backgroundColor: fill ?? colors.textSecondary,
+                  },
+                ]}
+              />
+            );
+          })}
       </View>
       {/* The reset affordance sits OUTSIDE the gesture area (a touch inside
           the grid draws; it must not double as a button). */}

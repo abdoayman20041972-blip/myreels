@@ -76,18 +76,8 @@ export function PrivacyBiometricGate({ children }: PropsWithChildren): React.JSX
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', gap: spacing.md, padding: spacing.xl },
-  title: {
-    color: colors.text,
-    fontFamily: fonts.bold,
-    fontSize: fontSizes.lg,
-    textAlign: 'center',
-  },
-  body: {
-    color: colors.textSecondary,
-    fontFamily: fonts.regular,
-    fontSize: fontSizes.md,
-    textAlign: 'center',
-  },
+  title: { color: colors.text, fontFamily: fonts.bold, fontSize: fontSizes.lg, textAlign: 'center' },
+  body: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: fontSizes.md, textAlign: 'center' },
   btn: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   btnText: { color: colors.text, fontFamily: fonts.bold, fontSize: fontSizes.md },
 });

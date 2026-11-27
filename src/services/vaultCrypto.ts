@@ -71,9 +71,7 @@ export function resetMasterKeyStateForTests(): void {
 }
 
 function validStoredKey(value: string | null | undefined): boolean {
-  return (
-    typeof value === 'string' && value.length === MASTER_KEY_BYTES * 2 && /^[0-9a-f]+$/i.test(value)
-  );
+  return typeof value === 'string' && value.length === MASTER_KEY_BYTES * 2 && /^[0-9a-f]+$/i.test(value);
 }
 
 /**

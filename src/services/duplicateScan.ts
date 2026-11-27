@@ -74,11 +74,7 @@ export function startDuplicateScan(
       onDone(buildDuplicateGroups(candidates, prints), false);
     } catch (error) {
       const err = toError(error);
-      appendErrorLog({
-        message: `[duplicateScan] ${err.message}`,
-        stack: err.stack,
-        at: Date.now(),
-      });
+      appendErrorLog({ message: `[duplicateScan] ${err.message}`, stack: err.stack, at: Date.now() });
       onDone([], cancelled);
     }
   })();

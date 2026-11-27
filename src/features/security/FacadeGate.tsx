@@ -89,14 +89,12 @@ export function FacadeGate(): React.JSX.Element | null {
     case 'notes':
       return <NotesFacade lockMethod={method} onTrySecret={tryFacadeSecret} onReveal={reveal} />;
     case 'weather':
-      return (
-        <WeatherFacade
+      return <WeatherFacade
           lockMethod={method}
           onTrySecret={tryFacadeSecret}
           onProbeSecret={facadeSecretMatches}
           onReveal={reveal}
-        />
-      );
+        />;
     default:
       return null;
   }
