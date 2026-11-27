@@ -125,3 +125,30 @@ it('samples the clock at 10 Hz while playing (the 0.5s event is too coarse)', as
     jest.useRealTimers();
   }
 });
+
+function leftOf(screen: Awaited<ReturnType<typeof render>>, id: string): number {
+  const flat = ([] as Record<string, unknown>[]).concat(
+    ...[screen.getByTestId(id).props.style].flat(5).map((s) => s as Record<string, unknown>),
+  );
+  return flat.find((s) => s && typeof s.left === 'number')!.left as number;
+}
+
+it('the knob sits at the fill edge: finger left = forward = knob left (no mirror)', async () => {
+  const { screen } = await renderBar(400);
+  await act(async () => fire('onBegin', { x: 100, y: 10 }));
+  // 75% filled from the RIGHT edge -> the leading edge is at x=100 from the left.
+  expect(leftOf(screen, 'progress-knob')).toBe(100 - 8);
+  await act(async () => fire('onUpdate', { x: 300, y: 10 }));
+  expect(leftOf(screen, 'progress-knob')).toBe(300 - 8); // follows the finger
+});
+
+it('a swipe-seek preview drives the bar (fill + knob) like a bar drag', async () => {
+  const { useGestureOverlayStore } = require('../state/gestureOverlayStore');
+  const { screen } = await renderBar(400);
+  await act(async () => useGestureOverlayStore.getState().setSeek({ fromMs: 25_000, targetMs: 60_000 }));
+  expect(fillWidth(screen)).toBe('60%');
+  expect(screen.getByTestId('progress-knob')).toBeTruthy();
+  await act(async () => useGestureOverlayStore.getState().setSeek(null));
+  expect(fillWidth(screen)).toBe('25%');
+  expect(screen.queryByTestId('progress-knob')).toBeNull();
+});

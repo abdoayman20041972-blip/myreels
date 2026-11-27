@@ -4,6 +4,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
 import { PROGRESS_RTL, fractionFromX, formatClock } from '@/domain/seekGestures';
 import { useSettingsStore } from '@/state/settingsStore';
+import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useAccent } from '@/ui/useAccent';
 import {
   colors as lightColors,
@@ -17,6 +18,7 @@ import {
 import { motionMs } from '@/ui/reduceMotion';
 
 const SCRUB_CARD_W = 64;
+const KNOB = 16;
 /** How often the bar samples the clock while playing (the shared
  *  timeUpdate event only fires every 0.5s — too coarse for a bar). */
 const PROGRESS_TICK_MS = 100;
@@ -89,16 +91,27 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
     return () => clearInterval(id);
   }, [player]);
 
+  // The horizontal swipe-seek (PowerGestureLayer) publishes its target here:
+  // the bar follows it exactly like a bar drag (thick, knob, same fill).
+  const swipeTargetMs = useGestureOverlayStore((s) => s.seek?.targetMs ?? null);
+  const swiping = swipeTargetMs !== null;
+  const active = touching || swiping;
+
   useEffect(() => {
     Animated.timing(height, {
-      toValue: touching ? feedLayout.progressBarHeightActive : thickness,
+      toValue: active ? feedLayout.progressBarHeightActive : thickness,
       duration: motionMs(120),
       useNativeDriver: false,
     }).start();
-  }, [touching, thickness, height]);
+  }, [active, thickness, height]);
 
   const durationMs = (player?.duration ?? 0) * 1000 || fallbackDurationMs;
-  const shownFraction = touching ? dragFraction : progress;
+  const swipeFraction =
+    swipeTargetMs !== null && durationMs > 0 ? Math.min(1, Math.max(0, swipeTargetMs / durationMs)) : 0;
+  const shownFraction = touching ? dragFraction : swiping ? swipeFraction : progress;
+  // Physical x (from the LEFT) of the fill's leading edge; the bar fills from
+  // the right, so the edge sits at (1 - fraction) of the width.
+  const edgeX = (PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth;
 
   const pan = Gesture.Pan()
     .runOnJS(true)
@@ -148,10 +161,7 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
           style={[
             styles.scrubCard,
             {
-              left: Math.min(
-                Math.max((PROGRESS_RTL ? 1 - shownFraction : shownFraction) * barWidth - SCRUB_CARD_W / 2, 0),
-                barWidth - SCRUB_CARD_W,
-              ),
+              left: Math.min(Math.max(edgeX - SCRUB_CARD_W / 2, 0), barWidth - SCRUB_CARD_W),
             },
           ]}
           pointerEvents="none"
@@ -177,6 +187,16 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
               ]}
             />
           </Animated.View>
+          {active && barWidth > 0 ? (
+            <View
+              testID="progress-knob"
+              pointerEvents="none"
+              style={[
+                styles.knob,
+                { left: Math.min(Math.max(edgeX - KNOB / 2, 0), barWidth - KNOB), backgroundColor: accent },
+              ]}
+            />
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </View>
@@ -186,10 +206,15 @@ export function ProgressBar({ player, fallbackDurationMs }: ProgressBarProps): R
 const styles = StyleSheet.create({
   wrapper: {
     alignItems: 'stretch',
+    // PHYSICAL coordinates: `left` is mirrored under an RTL layout, which
+    // made the time card (and now the knob) slide the OPPOSITE way to the
+    // fill while scrubbing — the «reversed time» the user saw. The track
+    // pins its own direction below.
+    direction: 'ltr',
   },
   scrubCard: {
     position: 'absolute',
-    bottom: 40,
+    bottom: 48,
     width: SCRUB_CARD_W,
     paddingVertical: 6,
     borderRadius: radius.pill,
@@ -220,5 +245,15 @@ const styles = StyleSheet.create({
   },
   fill: {
     height: '100%',
+    borderRadius: 999,
+  },
+  knob: {
+    position: 'absolute',
+    bottom: -2,
+    width: KNOB,
+    height: KNOB,
+    borderRadius: KNOB / 2,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
 });
