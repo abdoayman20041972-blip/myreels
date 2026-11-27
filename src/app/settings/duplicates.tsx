@@ -124,17 +124,35 @@ export default function DuplicatesScreen() {
             {g.videos.map((v) => {
               const keep = v.id === g.keepId;
               return (
-                <Pressable key={v.id} style={styles.row} onPress={() => setKeep(g.key, v.id)} accessibilityRole="radio" accessibilityState={{ selected: keep }}>
-                  <Icon name={keep ? 'radio-button-on' : 'radio-button-off'} size={20} color={keep ? colors.text : colors.textSecondary} />
-                  <View style={styles.rowMain}>
-                    <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
-                      {displayVideoName(v.custom_name ?? v.filename)}
-                    </Text>
-                    <Text style={styles.meta} numberOfLines={1}>
-                      {folders.get(v.folder_id)?.display_name ?? strings.unsorted} · {keep ? strings.dupKeep : strings.dupWillDelete}
-                    </Text>
-                  </View>
-                </Pressable>
+                <View key={v.id} style={styles.row}>
+                  <Pressable
+                    onPress={() => setKeep(g.key, v.id)}
+                    hitSlop={8}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: keep }}
+                  >
+                    <Icon name={keep ? 'radio-button-on' : 'radio-button-off'} size={22} color={keep ? colors.text : colors.textSecondary} />
+                  </Pressable>
+                  {/* Tapping the video itself opens it so he can check by eye
+                      whether it is really a duplicate. Opening never changes
+                      the keep/delete choice. */}
+                  <Pressable
+                    style={[styles.rowMain, styles.rowOpen]}
+                    onPress={() => router.push(`/feed/${v.folder_id}?startVideoId=${v.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={displayVideoName(v.custom_name ?? v.filename)}
+                  >
+                    <View style={styles.rowMain}>
+                      <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
+                        {displayVideoName(v.custom_name ?? v.filename)}
+                      </Text>
+                      <Text style={styles.meta} numberOfLines={1}>
+                        {folders.get(v.folder_id)?.display_name ?? strings.unsorted} · {keep ? strings.dupKeep : strings.dupWillDelete}
+                      </Text>
+                    </View>
+                    <Icon name="play-circle-outline" size={26} color={colors.textSecondary} />
+                  </Pressable>
+                </View>
               );
             })}
             <Pressable style={styles.btn} onPress={() => cleanup([g])} accessibilityRole="button">
@@ -161,6 +179,7 @@ const styles = StyleSheet.create({
   fill: { height: 8, backgroundColor: colors.accent },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
   rowMain: { flex: 1, gap: 2 },
+  rowOpen: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
   btn: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   btnText: { color: colors.text, fontFamily: fonts.bold, fontSize: fontSizes.sm },
   primary: { minHeight: 48, borderRadius: radius.card, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
