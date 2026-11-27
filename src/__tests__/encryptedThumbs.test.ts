@@ -125,4 +125,18 @@ describe('encryptedThumbs', () => {
     expect(sweepEncryptedThumbs(new Set(['v3']))).toBe(1);
     expect(hasEncryptedThumb('v2')).toBe(false);
   });
+
+  it('a wipe landing MID-DECRYPT keeps the frame out of the wiped cache (wipe race)', async () => {
+    await makeEncryptedThumb('v1', 'file:///a.mp4');
+    mockWipeCb?.(); // empty the memory copy so the next load hits the disk
+    // Start a load whose decrypt resolves only after the test triggers a
+    // second wipe: without the epoch check the frame would be re-cached
+    // INTO the wiped cache.
+    const pending = loadEncryptedThumb('v1');
+    mockWipeCb?.();
+    expect(await pending).toBeNull();
+    // The file is still there, so a fresh load after the wipe decrypts fine.
+    const after = await loadEncryptedThumb('v1');
+    expect(after?.startsWith('data:image/jpeg;base64,')).toBe(true);
+  });
 });

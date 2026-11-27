@@ -12,6 +12,7 @@ import {
   privateFileExists,
 } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
+import { dropEncryptedThumb } from './encryptedThumbs';
 
 /**
  * Prompt 3 — the in-app trash (7 days).
@@ -147,6 +148,9 @@ export async function deleteForever(item: TrashItem): Promise<void> {
   const db = await openDatabase();
   await trashRepo.removeTrashItem(db, item.video_id);
   deletePrivateFile(item.trash_uri);
+  // The stored encrypted thumbnail dies with the file (no restore path past
+  // this point — a leftover frame would be a still of a purged video).
+  dropEncryptedThumb(item.video_id);
 }
 
 /** Empties the whole trash. Returns how many were removed. */

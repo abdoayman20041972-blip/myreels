@@ -6,6 +6,7 @@ import { libraryStore } from '../state/libraryStore';
 import { hasVideoPermission } from './permissions';
 import { deleteFromGallery } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
+import { dropEncryptedThumb } from './encryptedThumbs';
 import type { TrashItem } from '../domain/trash';
 import { trashGalleryVideo, trashPrivateVideo, undoTrashItem } from './trash';
 
@@ -199,6 +200,12 @@ export async function deleteVideosFromDevice(
   }
   // The files already sit in the trash (7 days); nothing is unlinked here.
   libraryStore.getState().markVideosMissing(missingIds);
+  // The stored ENCRYPTED thumbnails of the deleted rows go too: the rows
+  // are missing now, and a leftover frame would be a still of a "deleted"
+  // video. (A trash RESTORE regenerates the thumb on first playback.)
+  for (const id of missingIds) {
+    dropEncryptedThumb(id);
+  }
   if (leakedAssetIds.length > 0 || privateIds.length > 0) {
     await removeGalleryLeaks(db, {
       assetIds: leakedAssetIds,

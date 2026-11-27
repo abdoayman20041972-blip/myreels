@@ -5,6 +5,7 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { ByteBudgetLru } from '../domain/decryptedCache';
 import { bytesToBase64 } from '../domain/vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
+import { useLockStore } from '../state/lockStore';
 import { decryptBytes, encryptBytes, onDecryptedCacheClear } from './vaultCrypto';
 import { onForceWipe } from './videoCrypto';
 
@@ -29,6 +30,9 @@ const memory = new ByteBudgetLru(MEMORY_BYTES);
 const listeners = new Set<() => void>();
 const inflight = new Map<string, Promise<boolean>>();
 let version = 0;
+/** Bumped by every memory wipe: a decrypt that STARTED before a wipe must
+ *  never put its frame back into the freshly wiped cache (the wipe race). */
+let wipeEpoch = 0;
 
 function dirIfExists(): Directory | null {
   const d = new Directory(Paths.document, DIR_NAME);
@@ -66,6 +70,7 @@ export function hasEncryptedThumb(videoId: string): boolean {
 /** Wipes the decrypted frames from memory (lock / background / force wipe). */
 export function clearEncryptedThumbMemory(): void {
   memory.clear();
+  wipeEpoch += 1;
   bump();
 }
 
@@ -184,6 +189,10 @@ export async function loadEncryptedThumb(videoId: string): Promise<string | null
   if (hit !== null) {
     return hit;
   }
+  // Captured BEFORE the awaits: if a wipe (lock / background / force) lands
+  // while the decrypt is in flight, the frame is NOT cached and the caller
+  // gets null — the wiped cache stays wiped.
+  const epoch = wipeEpoch;
   try {
     const d = dirIfExists();
     if (!d) {
@@ -194,6 +203,9 @@ export async function loadEncryptedThumb(videoId: string): Promise<string | null
       return null;
     }
     const plain = await decryptBytes(await f.bytes());
+    if (epoch !== wipeEpoch) {
+      return null;
+    }
     const dataUri = `data:image/jpeg;base64,${bytesToBase64(plain)}`;
     memory.put(videoId, dataUri);
     return dataUri;
@@ -210,6 +222,7 @@ export function useEncryptedThumb(videoId: string, enabled: boolean): string | n
     uri: null,
   });
   const [tick, setTick] = useState(version);
+  const locked = useLockStore((s) => s.locked);
   useEffect(() => {
     const cb = (): void => setTick(version);
     listeners.add(cb);
@@ -221,6 +234,15 @@ export function useEncryptedThumb(videoId: string, enabled: boolean): string | n
     if (!enabled) {
       return;
     }
+    if (locked) {
+      // The lock wipe's bump() reaches mounted thumbs WHILE LOCKED — and the
+      // master key is not cleared on lock, so an immediate reload would
+      // re-decrypt straight from disk under the lock screen. Show the lock
+      // tile instead; the unlock (locked → false) re-runs this effect and
+      // reloads.
+      setState((prev) => (prev.uri === null ? prev : { id: videoId, v: tick, uri: null }));
+      return;
+    }
     let alive = true;
     void loadEncryptedThumb(videoId).then((uri) => {
       if (alive) {
@@ -230,8 +252,8 @@ export function useEncryptedThumb(videoId: string, enabled: boolean): string | n
     return () => {
       alive = false;
     };
-  }, [videoId, enabled, tick]);
-  return enabled && state.id === videoId && state.v === tick ? state.uri : null;
+  }, [videoId, enabled, tick, locked]);
+  return enabled && !locked && state.id === videoId && state.v === tick ? state.uri : null;
 }
 
 onDecryptedCacheClear(clearEncryptedThumbMemory);

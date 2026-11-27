@@ -604,6 +604,17 @@ export function sweepVaultTempFiles(maxAgeMs: number = 5 * 60_000): void {
   };
   sweepDir(new Directory(Paths.cache, vaultTmpDirName), null);
   sweepDir(new Directory(Paths.cache), 'myreels-tmp-');
+  // Leftover PLAINTEXT THUMBNAILER frames: expo-video-thumbnails writes its
+  // raw frame into cache/VideoThumbnails and the resize pass into
+  // cache/ImageManipulator. The encrypted-thumb flow deletes its temps in a
+  // finally, but a crash / force-kill between frame and cleanup leaves a
+  // plaintext frame of a possibly-ENCRYPTED video in the cache. The photo
+  // viewer's display files also pass through ImageManipulator, but every
+  // call site purges that live cache BEFORE this sweep (boot and background
+  // both run purgeViewerDisplayCache / clearDecryptedUriCache first), so
+  // only dead files meet the age gate.
+  sweepDir(new Directory(Paths.cache, 'VideoThumbnails'), null);
+  sweepDir(new Directory(Paths.cache, 'ImageManipulator'), null);
   // A-22 — a process death between a seal's temp.write and temp.move leaves
   // `<name>.mrlc.tmp` INSIDE the vault directory forever (the graceful
   // catch deletes it, but a kill cannot run a catch). Sweep those too, with
