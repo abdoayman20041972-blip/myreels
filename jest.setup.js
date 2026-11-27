@@ -101,6 +101,13 @@ jest.mock('./src/services/encryptedDataProbe', () => ({
   encryptedDataMayExist: jest.fn(async () => false),
 }));
 
+// 8.0.0 — password rows use a device-measured round count; tests pin it to the
+// long-standing 20k (the kdfCost / kdfPolicy tests use the real module).
+jest.mock('./src/services/kdfCost', () => ({
+  desiredIterations: jest.fn(async () => 20000),
+  resetKdfCostForTests: jest.fn(),
+}));
+
 jest.mock('expo-screen-capture', () => ({
   preventScreenCaptureAsync: jest.fn(async () => undefined),
   allowScreenCaptureAsync: jest.fn(async () => undefined),
