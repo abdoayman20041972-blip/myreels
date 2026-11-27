@@ -62,7 +62,20 @@ function pepperDigest(pepper: string, kdfOut: Uint8Array): string {
 /** The plain check of one row (no migration side effects). A v3 row whose
  *  pepper cannot be read throws PepperUnavailableError: that is "cannot say",
  *  never "wrong password". */
-async function checkRow(pw: string, salt: string, hash: string): Promise<boolean> {
+async function checkRow(
+  pw: string,
+  salt: string,
+  hash: string,
+  timing?: { kdfMs: number },
+): Promise<boolean> {
+  const grind = async (s: string, rounds: number): Promise<Uint8Array> => {
+    const t0 = Date.now();
+    const out = await runKdf(pw, s, rounds);
+    if (timing) {
+      timing.kdfMs = Date.now() - t0;
+    }
+    return out;
+  };
   if (hash.startsWith('v2$') || hash.startsWith('v3$')) {
     const row = parseRow(hash);
     if (!row) {
@@ -73,13 +86,13 @@ async function checkRow(pw: string, salt: string, hash: string): Promise<boolean
       if (!pepper) {
         throw new PepperUnavailableError();
       }
-      const kdfOut = await runKdf(pw, row.salt, row.rounds);
+      const kdfOut = await grind(row.salt, row.rounds);
       return constantTimeEqual(
         `v3$${row.rounds}$${row.salt}$${pepperDigest(pepper, kdfOut)}`,
         hash,
       );
     }
-    const digest = await runKdf(pw, row.salt, row.rounds);
+    const digest = await grind(row.salt, row.rounds);
     return constantTimeEqual(`v2$${row.rounds}$${row.salt}$${toHex(digest)}`, hash);
   }
   return constantTimeEqual(await hashPasswordLegacy(pw, salt), hash);
@@ -144,12 +157,15 @@ export async function verifyPasswordRow(
   pw: string,
   salt: string,
   hash: string,
+  opts: { followRounds?: number } = {},
 ): Promise<PasswordVerify> {
-  const startedAt = Date.now();
-  if (!(await checkRow(pw, salt, hash))) {
+  // Only the PBKDF2 grind is timed: a slow Keystore read (getPepper) says
+  // nothing about the KDF cost and must not make a row look too heavy.
+  const timing = { kdfMs: 0 };
+  if (!(await checkRow(pw, salt, hash, timing))) {
     return { ok: false };
   }
-  const verifyMs = Date.now() - startedAt;
+  const verifyMs = timing.kdfMs;
   const row = parseRow(hash);
   return {
     ok: true,
@@ -157,7 +173,14 @@ export async function verifyPasswordRow(
       const desired = await desiredIterations();
       const pepper = await getPepper(); // null: the Keystore is not answering, stay as is
       const rowSalt = row ? row.salt : salt;
-      const rounds = row ? targetRounds(row.rounds, desired, verifyMs) : desired;
+      // A decoy row FOLLOWS the real row's count (same unlock time with and
+      // without a decoy); everything else uses the device-measured rule.
+      const rounds =
+        opts.followRounds !== undefined
+          ? opts.followRounds
+          : row
+            ? targetRounds(row.rounds, desired, verifyMs)
+            : desired;
       if (row?.kind === 'v3') {
         return rounds !== row.rounds && pepper ? grindRow(pw, rowSalt, rounds, pepper) : null;
       }
@@ -198,6 +221,10 @@ export type RowTarget = {
 
 const failedKeys = new Set<string>();
 /** Old rows that could not be written back yet (key -> the valid old hash). */
+// Kept in memory only, on purpose: it exists because a DB write just failed, so
+// persisting it through the same DB would fail the same way. After a restart the
+// DB would hold the unproven new row; this session-only record is therefore the
+// last line of defense, and the CRITICAL log is what surfaces it.
 const pendingRestore = new Map<string, string>();
 const RESTORE_RETRY_PAUSE_MS = 50;
 

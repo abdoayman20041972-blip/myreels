@@ -377,6 +377,30 @@ describe('row lock', () => {
   });
 });
 
+describe('N1: only the KDF is timed', () => {
+  it('a slow Keystore read does not make a strong v3 row look too heavy', async () => {
+    mockPepper = 'ab'.repeat(32);
+    mockDesired = 200;
+    let clock = 5_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    const hiddenFolder = require('../services/hiddenFolder');
+    const realKdf = hiddenFolder.runKdf;
+    jest.spyOn(hiddenFolder, 'runKdf').mockImplementation(async (...a: unknown[]) => {
+      clock += 10; // the grind itself is fast
+      return realKdf(...a);
+    });
+    const appPin = require('../services/appPin');
+    appPin.getPepper.mockImplementationOnce(async () => {
+      clock += 1500; // the Keystore is slow
+      return mockPepper;
+    });
+    const hash = await v3('right-pass', 1000);
+    const { did } = await run('right-pass', hash);
+    expect(did).toBe(false);
+    expect(mockStore.get(KEY)).toBe(hash);
+  });
+});
+
 describe('F4: a failing rollback write', () => {
   const failTimes = (n: number, onlyValue: (v: string) => boolean) => {
     let left = n;

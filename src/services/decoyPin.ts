@@ -53,7 +53,10 @@ export async function verifyDecoySecret(kind: DecoyKind, secret: string): Promis
     return false;
   }
   if (kind === 'password') {
-    const r = await verifyPasswordRow(secret.trim(), row.salt, row.hash);
+    const shape = await realPasswordShape();
+    const r = await verifyPasswordRow(secret.trim(), row.salt, row.hash, {
+      followRounds: shape?.rounds,
+    });
     if (r.ok) {
       void upgradeRowInBackground(r, secret.trim(), row.salt, row.hash, {
         key: SETTINGS_KEYS.decoyPinHash,
