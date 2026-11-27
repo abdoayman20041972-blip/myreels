@@ -271,3 +271,92 @@ describe('empty or recreated library', () => {
     expect(alive(f)).toBe(true);
   });
 });
+
+describe('state changes during the proof, the busy flag and the uri check', () => {
+  const setup = (): FakeFile => {
+    const f = held('v1', 'a.mp4');
+    mockFiles = [f];
+    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
+    mockExisting.add('file:///doc/p/a.mrlv');
+    return f;
+  };
+
+  it('the video is trashed WHILE the proof runs: the file is kept', async () => {
+    const f = setup();
+    mockVerify = jest.fn(async () => {
+      mockTrash = [{ video_id: 'v1' }];
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+  });
+
+  it('the current file vanishes WHILE the proof runs: the file is kept', async () => {
+    const f = setup();
+    mockVerify = jest.fn(async () => {
+      mockExisting.delete('file:///doc/p/a.mrlv');
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+  });
+
+  it('the row now points at another file (converted again) WHILE the proof runs: kept', async () => {
+    const f = setup();
+    mockVerify = jest.fn(async () => {
+      mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/other.mrlv', is_encrypted: 1 });
+      mockExisting.add('file:///doc/p/other.mrlv');
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+  });
+
+  it('the row becomes the plain kind (kind flipped) WHILE the proof runs: kept', async () => {
+    const f = setup();
+    mockVerify = jest.fn(async () => {
+      mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 0 });
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+  });
+
+  it('while one delete runs, a second delete and the background pass are refused (busy flag)', async () => {
+    const f = setup();
+    let second: string | undefined;
+    let pass: number | undefined;
+    mockVerify = jest.fn(async () => {
+      second = await deleteHeldForReview(uriOf(f));
+      pass = await runHeldDiscards();
+    });
+    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
+    expect(second).toBe('busy');
+    expect(pass).toBe(0);
+    // the flag is released afterwards
+    const g = held('v1', 'b.mp4');
+    mockFiles = [g];
+    expect(await deleteHeldForReview(uriOf(g))).not.toBe('busy');
+  });
+
+  it('the flag is released even when the delete throws', async () => {
+    const f = setup();
+    mockThrowOnDelete.add(f.name);
+    expect(await deleteHeldForReview(uriOf(f))).toBe('error');
+    mockThrowOnDelete.clear();
+    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
+  });
+
+  it('a uri that climbs out of the hold folder (.., encoded .., nested) is refused', async () => {
+    const f = setup();
+    for (const bad of [
+      `${HOLD}/../myreels-hold/${f.name}`,
+      `${HOLD}/%2e%2e/${f.name}`,
+      `${HOLD}/sub/${f.name}`,
+      `${HOLD}/..`,
+      `${HOLD}/.`,
+      `${HOLD}/`,
+      `${HOLD}/%2e%2e%2f${f.name}`,
+    ]) {
+      expect(await deleteHeldForReview(bad, { confirmedNoVideo: true })).toBe('missing');
+    }
+    expect(alive(f)).toBe(true);
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
+});
