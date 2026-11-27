@@ -2,7 +2,7 @@
   "expo": {
     "name": "My Reels",
     "slug": "my-reels-",
-    "version": "7.4.0",
+    "version": "7.4.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "myreels",
