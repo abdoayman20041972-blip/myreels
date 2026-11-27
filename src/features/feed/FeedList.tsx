@@ -17,6 +17,7 @@ import { PowerGestureLayer } from './PowerGestureLayer';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useUiStore } from '@/state/uiStore';
 import { feedLayout } from '@/ui/theme';
 import { windowIndices } from '@/domain/decryptWindow';
 import { newWindowOwner, setWindow } from '@/services/playbackWindow';
@@ -82,7 +83,10 @@ export function FeedList({
   const queue = useFeedStore((s) => s.queue);
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const seed = useFeedStore((s) => s.seed);
-  const scrollEnabled = useFeedStore((s) => s.scrollEnabled);
+  const feedScrollEnabled = useFeedStore((s) => s.scrollEnabled);
+  // 8.0.1 — the touch lock freezes the pager too (swipes used to scroll through the lock).
+  const touchLocked = useUiStore((s) => s.touchLocked);
+  const scrollEnabled = feedScrollEnabled && !touchLocked;
   const foldersMap = useLibraryStore((s) => s.folders);
   const videosMap = useLibraryStore((s) => s.videos);
 

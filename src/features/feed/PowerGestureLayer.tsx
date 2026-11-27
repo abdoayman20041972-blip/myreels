@@ -24,6 +24,7 @@ import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { useUiStore } from '@/state/uiStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { hapticSelect } from '@/ui/haptics';
@@ -136,6 +137,8 @@ export function PowerGestureLayer({
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
   const locked = useLockStore((s) => s.locked);
+  // The touch lock (8.0.1): while on, no drag, seek or hold may start.
+  const touchLocked = useUiStore((s) => s.touchLocked);
   const accent = useAccent();
 
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -231,6 +234,7 @@ export function PowerGestureLayer({
   const longPress = useMemo(
     () =>
       Gesture.LongPress()
+        .enabled(!touchLocked)
         .runOnJS(true)
         .minDuration(HOLD_MIN_DURATION_MS)
         .maxDistance(HOLD_MAX_DISTANCE)
@@ -275,13 +279,14 @@ export function PowerGestureLayer({
             store.getState().setScrollEnabled(true);
           }
         }),
-    [getActivePlayer, activeEffectiveRate, locked, store, holdActiveSv],
+    [getActivePlayer, activeEffectiveRate, locked, store, holdActiveSv, touchLocked],
   );
 
   // ---- horizontal seek (RTL: toward the physical LEFT seeks FORWARD) ----
   const seek = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!touchLocked)
         .runOnJS(true)
         // v6.10.x (V-05) — a two-finger touch is a pinch, never a scrub:
         // without the cap the second finger of a pinch could activate the
@@ -392,7 +397,7 @@ export function PowerGestureLayer({
           store.getState().setScrollEnabled(true);
           useGestureOverlayStore.getState().setSeek(null);
         }),
-    [getActivePlayer, store, containerSize.width, seekActiveSv],
+    [getActivePlayer, store, containerSize.width, seekActiveSv, touchLocked],
   );
 
   // ---- edge drag: brightness (left) / volume (right) ----
@@ -525,7 +530,7 @@ export function PowerGestureLayer({
     const zone = width > 0 ? Math.min(width * EDGE_ZONE_FRACTION, EDGE_ZONE_MAX_DP) : 0;
     return (
       Gesture.Pan()
-        .enabled(edgeGesturesEnabled)
+        .enabled(edgeGesturesEnabled && !touchLocked)
         .manualActivation(true)
         .withRef(edgeRef as { current: GestureType | undefined })
         .onTouchesDown((event, stateManager) => {
@@ -585,6 +590,7 @@ export function PowerGestureLayer({
   }, [
     edgeRef,
     edgeGesturesEnabled,
+    touchLocked,
     containerSize.width,
     onEdgeActivated,
     onEdgeMove,

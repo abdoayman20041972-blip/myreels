@@ -9,8 +9,11 @@ import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme
 
 /**
  * Touch lock (prompt 2.2): a small floating button. Pressing it locks the
- * screen: an invisible layer swallows every touch (gestures, buttons, swipes),
- * while playback and sound carry on. One tap on the lock button locks, one
+ * screen while playback and sound carry on. 8.0.1: the lock no longer uses a
+ * touch-swallowing layer (it did not stop the native pager scroll, and it also
+ * covered the hide button). Each control reads `touchLocked` instead: the pager
+ * and every gesture are disabled, buttons are dead, and only the hide button
+ * and this lock button stay live. The controls stay visible. One tap on the lock button locks, one
  * tap on it unlocks (no hold). Accidental taps are guarded because the locked
  * screen swallows everything except the lock button itself, and the system
  * back key is blocked while locked.
@@ -42,14 +45,10 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
 
   return (
     <>
-      {locked ? (
-        <View
-          style={StyleSheet.absoluteFill}
-          pointerEvents="auto"
-          onStartShouldSetResponder={() => true}
-        />
-      ) : null}
-      <View style={[styles.wrap, { top: insets.top + spacing.lg + feedLayout.topControlsDrop }]} pointerEvents="box-none">
+      <View
+        style={[styles.wrap, { top: insets.top + spacing.lg + feedLayout.topControlsDrop }]}
+        pointerEvents="box-none"
+      >
         {locked ? (
           <Pressable
             style={styles.button}

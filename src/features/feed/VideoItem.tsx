@@ -20,6 +20,7 @@ import { trackPlayer } from '@/services/playerRegistry';
 import { takePendingSeek } from '@/services/seekBridge';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
+import { toggleMute } from './toggleMute';
 import { TopBar } from './TopBar';
 import { SideActions } from './SideActions';
 import { VideoInfo } from './VideoInfo';
@@ -36,11 +37,7 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  nextSpeed,
-  playerBottomLift,
-  railBottomAlignedToChip,
-} from '@/domain/playerChrome';
+import { nextSpeed, playerBottomLift, railBottomAlignedToChip } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { retryPlayback } from '@/domain/retryPlayback';
@@ -119,9 +116,10 @@ export const VideoItem = memo(function VideoItem({
   const pipEnabled = useSettingsStore((s) => s.pipEnabled);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
-  // The touch-locked screen is as clean as clean mode: only the lock button
-  // stays, nothing else shows through under the touch-swallowing layer.
-  const cleanMode = useUiStore((s) => s.cleanMode || s.touchLocked);
+  // 8.0.1 — the touch lock only LOCKS: the controls stay visible but dead
+  // (scroll, gestures, buttons), except the hide button. It no longer hides them.
+  const cleanMode = useUiStore((s) => s.cleanMode);
+  const touchLocked = useUiStore((s) => s.touchLocked);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
@@ -777,9 +775,7 @@ export const VideoItem = memo(function VideoItem({
   }
 
   return (
-    <View
-      style={[styles.item, { height: itemHeight }]}
-    >
+    <View style={[styles.item, { height: itemHeight }]}>
       {hasError || playable.phase === 'error' ? (
         <ErrorCard
           lost={playable.phase === 'error' && playable.lost === true}
@@ -812,6 +808,7 @@ export const VideoItem = memo(function VideoItem({
           onSingleTap={togglePlayPause}
           onDoubleTap={isActive ? handleDoubleTap : null}
           videoKey={videoId}
+          locked={touchLocked}
           viewRef={viewRef}
           allowsPiP={pipEnabled && isActive && screenFocused && !locked}
           onPictureInPictureStart={handlePipStart}
@@ -904,12 +901,17 @@ export const VideoItem = memo(function VideoItem({
               info block. */}
           <TopScrim />
           <TopBar
+            locked={touchLocked}
             muted={muted}
-            onMutePress={() => void useSettingsStore.getState().setMuted(!muted)}
+            onMutePress={() => {
+              const st = useSettingsStore.getState();
+              toggleMute(player, isActive, () => st.muted, st.setMuted);
+            }}
           />
           {isActive ? (
             <>
               <SideActions
+                locked={touchLocked}
                 liked={video.liked === 1}
                 commentCount={commentCount}
                 bottomOffset={actionsBottom}
@@ -928,7 +930,7 @@ export const VideoItem = memo(function VideoItem({
               />
               <View
                 style={[styles.progressWrap, { bottom: progressLift }]}
-                pointerEvents="box-none"
+                pointerEvents={touchLocked ? 'none' : 'box-none'}
               >
                 <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
               </View>

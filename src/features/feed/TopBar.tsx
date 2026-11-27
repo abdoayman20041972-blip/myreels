@@ -23,23 +23,23 @@ import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme
 type TopBarProps = {
   muted: boolean;
   onMutePress: () => void;
+  /** 8.0.1 — touch lock: the button is dead (and the touch passes through). */
+  locked?: boolean;
 };
 
-export function TopBar({
-  muted,
-  onMutePress,
-}: TopBarProps): React.JSX.Element {
+export function TopBar({ muted, onMutePress, locked = false }: TopBarProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   return (
     <View
       style={[styles.row, { paddingTop: insets.top + spacing.lg + feedLayout.topControlsDrop }]}
-      pointerEvents="box-none"
+      pointerEvents={locked ? 'none' : 'box-none'}
     >
       <View style={styles.actions} pointerEvents="box-none">
         <Pressable
+          disabled={locked}
           onPress={onMutePress}
           style={styles.iconButton}
-          hitSlop={6}
+          hitSlop={14}
           accessibilityRole="button"
           accessibilityLabel={muted ? strings.a11yUnmuteButton : strings.a11yMuteButton}
         >
