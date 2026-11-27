@@ -14,7 +14,10 @@ jest.mock('expo-router', () => ({
   },
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
-jest.mock('../state/decoyStore', () => ({ isDecoySession: () => mockDecoy }));
+jest.mock('../state/decoyStore', () => ({
+  isDecoySession: () => mockDecoy,
+  useDecoyStore: (sel: (st: { active: boolean }) => unknown) => sel({ active: mockDecoy }),
+}));
 jest.mock('../state/uiStore', () => ({
   useUiStore: (sel: (s: unknown) => unknown) => sel({ showToast: jest.fn() }),
 }));

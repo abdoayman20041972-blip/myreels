@@ -9,6 +9,7 @@ import { toError } from '../domain/toError';
 import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
+import { isDecoySession } from '../state/decoyStore';
 
 const HOLD_DIR = 'myreels-hold';
 
@@ -330,6 +331,9 @@ export type HeldReviewEntry = {
  *  about the database or the trash it returns an empty list. */
 export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
   const out: HeldReviewEntry[] = [];
+  if (isDecoySession()) {
+    return out; // a decoy session never sees the real private files
+  }
   try {
     const dir = holdDir(false);
     if (!dir) {
@@ -401,6 +405,9 @@ export async function deleteHeldForReview(
   uri: string,
   options: { confirmedNoVideo?: boolean } = {},
 ): Promise<HeldDeleteOutcome> {
+  if (isDecoySession()) {
+    return 'kept-state'; // a decoy session never touches the real private files
+  }
   if (discarding) {
     return 'busy'; // the background pass is running: one at a time
   }

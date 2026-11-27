@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appAlert } from '@/ui/appDialog';
-import { isDecoySession } from '@/state/decoyStore';
+import { useDecoyStore } from '@/state/decoyStore';
 import { useUiStore } from '@/state/uiStore';
 import {
   deleteHeldForReview,
@@ -37,11 +37,13 @@ export default function HeldFilesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const showToast = useUiStore((s) => s.showToast);
-  const [items, setItems] = useState<HeldReviewEntry[]>([]);
+  const [loaded, setItems] = useState<HeldReviewEntry[]>([]);
   const [busyUri, setBusyUri] = useState<string | null>(null);
   const [bulk, setBulk] = useState(false);
   // A decoy session never sees (or touches) the real private files.
-  const decoy = isDecoySession();
+  const decoy = useDecoyStore((st) => st.active); // reactive: a session switch re-renders at once
+
+  const items = decoy ? [] : loaded; // never render real files in a decoy session
 
   const load = useCallback(async () => {
     setItems(decoy ? [] : await listHeldForReview());

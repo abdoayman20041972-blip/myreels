@@ -77,6 +77,8 @@ jest.mock('../data/trashRepo', () => ({
 jest.mock('../state/libraryStore', () => ({
   useLibraryStore: { getState: () => ({ hydrate: jest.fn(async () => undefined) }) },
 }));
+let mockDecoy = false;
+jest.mock('../state/decoyStore', () => ({ isDecoySession: () => mockDecoy }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 
 import {
@@ -104,6 +106,8 @@ beforeEach(() => {
   mockTrash = [];
   mockExisting = new Set();
   mockVerify = jest.fn(async () => undefined);
+  mockDecoy = false;
+  mockAllCount = 1;
 });
 
 describe('listHeldForReview', () => {
@@ -222,5 +226,22 @@ describe('deleteHeldForReview', () => {
     expect(await deleteHeldForReview(uriOf(f))).toBe('busy');
     release();
     await pass;
+  });
+});
+
+describe('decoy guard inside the service', () => {
+  it('a decoy session lists nothing and refuses to delete, even a provably replaced file', async () => {
+    const f = held('v1', 'a.mp4');
+    mockFiles = [f];
+    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
+    mockExisting.add('file:///doc/p/a.mrlv');
+    mockDecoy = true;
+    expect(await listHeldForReview()).toEqual([]);
+    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(alive(f)).toBe(true);
+    mockDecoy = false; // the real session sees and may delete it again
+    expect(await listHeldForReview()).toHaveLength(1);
+    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
   });
 });
