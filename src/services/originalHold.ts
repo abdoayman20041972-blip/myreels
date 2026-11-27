@@ -313,6 +313,42 @@ export async function runHeldDiscards(): Promise<number> {
 
 // ── 8.0.0: the user's own review / clean of the hold folder ────────────────
 
+type ReviewJudgement = { state: HeldState; row: Awaited<ReturnType<typeof videosRepo.getVideoById>> };
+
+/** Judges one held file from FRESH database and disk state. 'no-video' is
+ *  only believed when the library itself looks healthy: an empty videos table
+ *  (a recreated or failed-to-load database) says nothing about a held file, so
+ *  then it is 'unverifiable' and can never be deleted. Throws on a db error. */
+async function judgeHeld(
+  db: Awaited<ReturnType<typeof openDatabase>>,
+  uri: string,
+  parsed: { videoId: string; filename: string },
+  trashedIds: ReadonlySet<string>,
+  libraryHasRows: boolean,
+): Promise<ReviewJudgement> {
+  const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+  let state = classifyHeld({
+    heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
+    row: row
+      ? {
+          storage: row.storage,
+          currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
+          rowEncrypted: row.is_encrypted === 1,
+          usesHeldFile: row.uri === uri,
+        }
+      : null,
+    trashed: trashedIds.has(parsed.videoId),
+  });
+  if (state === 'no-video' && !libraryHasRows) {
+    state = 'unverifiable';
+  }
+  return { state, row };
+}
+
+async function trashedHeldIds(db: Awaited<ReturnType<typeof openDatabase>>): Promise<Set<string>> {
+  return new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+}
+
 export type HeldReviewEntry = {
   /** The held file's uri (the key for delete). */
   uri: string;
@@ -340,7 +376,8 @@ export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
       return out;
     }
     const db = await openDatabase();
-    const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+    const trashedIds = await trashedHeldIds(db);
+    const libraryHasRows = (await videosRepo.getAllVideos(db)).length > 0;
     for (const item of dir.list()) {
       if (!(item instanceof File)) {
         continue;
@@ -349,25 +386,14 @@ export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
       if (!parsed) {
         continue; // unknown file: never shown, never touched
       }
-      const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+      const { state, row } = await judgeHeld(db, item.uri, parsed, trashedIds, libraryHasRows);
       out.push({
         uri: item.uri,
         videoId: decodeHeldId(parsed.videoId),
         filename: parsed.filename,
         heldAt: parsed.heldAt,
         sizeBytes: item.size ?? 0,
-        state: classifyHeld({
-          heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
-          row: row
-            ? {
-                storage: row.storage,
-                currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
-                rowEncrypted: row.is_encrypted === 1,
-                usesHeldFile: row.uri === item.uri,
-              }
-            : null,
-          trashed: trashedIds.has(parsed.videoId),
-        }),
+        state,
         videoName: row?.filename ?? null,
       });
     }
@@ -391,6 +417,28 @@ export type HeldDeleteOutcome =
   | 'missing'
   | 'error';
 
+/** True only for `<dir>/<name>` with a plain name: no nested path, no "." or
+ *  ".." segment (also not percent-encoded), so the uri cannot climb out of the
+ *  hold folder. */
+function isDirectChild(dirUri: string, uri: string): boolean {
+  if (!uri.startsWith(`${dirUri}/`)) {
+    return false;
+  }
+  const rest = uri.slice(dirUri.length + 1);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    return false;
+  }
+  for (const part of [rest, decoded]) {
+    if (part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Deletes ONE held file the user picked. Judges from FRESH state (the list
  * the user saw may be old), and refuses anything that is not safe:
@@ -411,9 +459,10 @@ export async function deleteHeldForReview(
   if (discarding) {
     return 'busy'; // the background pass is running: one at a time
   }
+  discarding = true; // the background pass must not run beside this delete
   try {
     const dir = holdDir(false);
-    if (!dir || !uri.startsWith(`${dir.uri}/`)) {
+    if (!dir || !isDirectChild(dir.uri, uri)) {
       return 'missing';
     }
     const item = new File(uri);
@@ -425,20 +474,14 @@ export async function deleteHeldForReview(
       return 'kept-state';
     }
     const db = await openDatabase();
-    const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
-    const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
-    const state = classifyHeld({
-      heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
-      row: row
-        ? {
-            storage: row.storage,
-            currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
-            rowEncrypted: row.is_encrypted === 1,
-            usesHeldFile: row.uri === item.uri,
-          }
-        : null,
-      trashed: trashedIds.has(parsed.videoId),
-    });
+    const first = await judgeHeld(
+      db,
+      item.uri,
+      parsed,
+      await trashedHeldIds(db),
+      (await videosRepo.getAllVideos(db)).length > 0,
+    );
+    const state = first.state;
     if (!isDeletable(state)) {
       return 'kept-state';
     }
@@ -446,8 +489,26 @@ export async function deleteHeldForReview(
       if (!options.confirmedNoVideo) {
         return 'kept-confirm';
       }
-    } else if (!(await safeToDiscard(item, parsed, { noRow: 0 }, row))) {
-      return 'kept-unverified';
+    } else {
+      if (!(await safeToDiscard(item, parsed, { noRow: 0 }, first.row))) {
+        return 'kept-unverified';
+      }
+    }
+    // The proof took time: judge AGAIN from fresh state right before deleting.
+    // Anything that changed (trashed, converted again, the file replaced, the
+    // row gone or pointing elsewhere) keeps the file.
+    const again = await judgeHeld(
+      db,
+      item.uri,
+      parsed,
+      await trashedHeldIds(db),
+      (await videosRepo.getAllVideos(db)).length > 0,
+    );
+    if (again.state !== state || again.row?.uri !== first.row?.uri || again.row?.is_encrypted !== first.row?.is_encrypted) {
+      return 'kept-state';
+    }
+    if (!item.exists) {
+      return 'missing';
     }
     item.delete();
     return 'deleted';
@@ -457,5 +518,7 @@ export async function deleteHeldForReview(
       at: Date.now(),
     });
     return 'error';
+  } finally {
+    discarding = false;
   }
 }

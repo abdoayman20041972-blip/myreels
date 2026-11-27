@@ -245,3 +245,29 @@ describe('decoy guard inside the service', () => {
     expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
   });
 });
+
+describe('empty or recreated library', () => {
+  it('an empty videos table never makes a held file "no-video": it is unverifiable and kept', async () => {
+    const f = held('v9', 'z.mp4');
+    mockFiles = [f];
+    mockAllCount = 0;
+    const list = await listHeldForReview();
+    expect(list[0].state).toBe('unverifiable');
+    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('kept-state');
+    expect(alive(f)).toBe(true);
+    mockAllCount = 2; // a healthy library that really has no row for it: the strong confirm still works
+    expect((await listHeldForReview())[0].state).toBe('no-video');
+    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('deleted');
+  });
+
+  it('a database that fails to open lists nothing and deletes nothing', async () => {
+    const f = held('v9', 'z.mp4');
+    mockFiles = [f];
+    const { openDatabase } = require('../data/db');
+    (openDatabase as jest.Mock).mockRejectedValueOnce(new Error('open failed'));
+    expect(await listHeldForReview()).toEqual([]);
+    (openDatabase as jest.Mock).mockRejectedValueOnce(new Error('open failed'));
+    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('error');
+    expect(alive(f)).toBe(true);
+  });
+});
