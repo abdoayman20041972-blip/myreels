@@ -104,8 +104,11 @@ export default function RootLayout() {
         // actually configured (a bare enabled flag with no method must never
         // brick the boot behind an unanswerable gate).
         const boot = useSettingsStore.getState();
-        useLockStore.getState().setLocked(boot.appLockEnabled && boot.appLockMethod != null);
         // Disguise: decided from the launcher icon BEFORE any content renders.
+        // The async read happens FIRST and the facade is engaged in the SAME
+        // synchronous step as the lock: locking first left a window where the
+        // lock gate saw "locked, no facade" and fired the fingerprint prompt
+        // on top of the fake app.
         const facadeKind = shouldEngageFacade({
           enabled: await loadFacadeEnabled(),
           icon: getAppIcon(),
@@ -115,6 +118,7 @@ export default function RootLayout() {
         if (facadeKind != null) {
           useFacadeStore.getState().engage(facadeKind);
         }
+        useLockStore.getState().setLocked(boot.appLockEnabled && boot.appLockMethod != null);
         // v6.5.1 — PHASE A FINISH: the permission snapshot (a fast native
         // read that gates `showApp`) is the LAST render-blocking step. The
         // app and the lock are interactive from HERE — the heavy chain below

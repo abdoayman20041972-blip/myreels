@@ -24,7 +24,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { useLockStore } from '@/state/lockStore';
-import { useFacadeStore } from '@/state/facadeStore';
+import { facadeCovering, useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { authenticateUser, authBusy, isBiometricAvailable } from '@/services/appLock';
@@ -122,7 +122,9 @@ export function AppLockGate(): React.JSX.Element | null {
   }, []);
 
   const runPrompt = useCallback(() => {
-    if (promptingRef.current) {
+    // Never prompt over a fake app: the fingerprint is offered only after
+    // the facade's secret entry has revealed the real lock screen.
+    if (promptingRef.current || facadeCovering()) {
       return;
     }
     promptingRef.current = true;
