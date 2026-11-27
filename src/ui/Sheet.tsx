@@ -17,8 +17,9 @@ import { useBottomInset } from './useBottomInset';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
- *  field and the keyboard. */
-export const KEYBOARD_PADDING = 8;
+ *  field and the keyboard. 0 now: the panel's content ends exactly at the
+ *  keyboard's top edge (the remaining 8 dp was the visible gap). */
+export const KEYBOARD_PADDING = 0;
 
 type SheetProps = PropsWithChildren<{
   visible: boolean;
