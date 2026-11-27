@@ -89,25 +89,23 @@ describe('settings tab «حول التطبيق» section (S-01)', () => {
   });
 });
 
-describe('settings hero: mark + name + version chip (S-05)', () => {
+describe('settings hero: name + version chip (S-05, 8.0.2 text only)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('keeps [R mark + «My Reels»] as ONE LTR centered row', async () => {
+  it('keeps «My Reels» (text only, no mark) as ONE LTR centered row', async () => {
     const screen = await render(<SettingsTab />);
     const row = screen.getByTestId('hero-row');
     // LTR: the RTL page must not mirror the Latin name + mark group.
     expect(StyleSheet.flatten(row.props.style).direction).toBe('ltr');
     expect(StyleSheet.flatten(row.props.style).justifyContent).toBe('center');
-    // DOM order inside the row: the MARK first, then the «My Reels» Text —
-    // under direction:ltr that puts the mark on the visual LEFT.
+    // 8.0.2: text only. No R mark any more: the row holds just the «My Reels» Text.
     const kids = row.children.filter((node) => typeof node !== 'string');
-    expect(kids.length).toBe(2);
-    expect(kids[0].type === 'Text').toBe(false);
-    expect(kids[1].type === 'Text').toBe(true);
+    expect(kids.length).toBe(1);
+    expect(kids[0].type === 'Text').toBe(true);
     expect(
-      kids[1].children.filter((node) => node === strings.appName).length,
+      kids[0].children.filter((node) => node === strings.appName).length,
     ).toBe(1);
   });
 
@@ -191,5 +189,19 @@ describe('settings tab error-log row (S-11)', () => {
       expect(shareErrorLog).toHaveBeenCalledTimes(1);
     });
     expect(useUiStore.getState().toast).toBeNull();
+  });
+});
+
+describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () => {
+  it('uses the old violet, pink, amber gradient and white text on glass chips', async () => {
+    const { heroGradient, overlay } = require('../ui/theme') as typeof import('../ui/theme');
+    expect([...heroGradient]).toEqual(['#8B5CF6', '#EC4899', '#F59E0B']);
+    const screen = await render(<SettingsTab />);
+    expect(StyleSheet.flatten(screen.getByText(strings.appName).props.style).color).toBe(overlay.white);
+    const pill = screen.getByText(strings.vaultProtectedTitle);
+    expect(StyleSheet.flatten(pill.props.style).color).toBe(overlay.white);
+    expect(StyleSheet.flatten(pill.parent?.props.style).backgroundColor).toBe(overlay.glass);
+    // the R mark image is gone from the hero
+    expect(screen.queryByTestId('hero-mark')).toBeNull();
   });
 });

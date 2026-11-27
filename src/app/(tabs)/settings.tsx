@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -17,7 +17,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { useDecoyStore } from '@/state/decoyStore';
 import {
-  brandGradient,
+  heroGradient,
   overlay,
   colors,
   fonts,
@@ -77,7 +77,7 @@ export default function SettingsTab() {
       {/* ── v6.2 — gradient hero: the brand ramp, full bleed ── */}
       <View style={[styles.heroWrap, { paddingTop: insets.top + 18 }]}>
         <LinearGradient
-          colors={[...brandGradient]}
+          colors={[...heroGradient]}
           start={{ x: 0.05, y: 0 }}
           end={{ x: 0.95, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -88,11 +88,6 @@ export default function SettingsTab() {
             its own line under the row, centered on the hero's axis — so
             the mark centers on «My Reels» alone, not on name+chip. */}
         <View style={styles.heroRow} testID="hero-row">
-          <Image
-            source={require('@/assets/images/splash-icon.png')}
-            style={styles.heroMark}
-            resizeMode="contain"
-          />
           <Text style={styles.heroTitle}>{strings.appName}</Text>
         </View>
         <View style={styles.protectedChip}>
@@ -312,16 +307,9 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.md,
   },
-  heroMark: {
-    // v6.7 — 58→46dp, softer corner, a hair less opaque: the R reads as
-    // the quiet brand mark beside the name, not a co-title.
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    opacity: 0.92,
-  },
   heroTitle: {
-    color: colors.onInk,
+    // 8.0.2 — white on the old violet/pink/amber gradient, bold like the pill.
+    color: overlay.white,
     fontFamily: fonts.bold,
     fontSize: 27,
     letterSpacing: 0.2,
@@ -342,14 +330,18 @@ const styles = StyleSheet.create({
   storageFill: { height: '100%', borderRadius: 999 },
   protectedChip: {
     alignSelf: 'center',
-    backgroundColor: colors.accent,
+    // 8.0.2 — the same white glass family as the title, instead of the lime
+    // accent chip.
+    backgroundColor: overlay.glass,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: overlay.glassBorder,
     borderRadius: radius.pill,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 4,
     marginBottom: 8,
   },
   protectedChipText: {
-    color: colors.onAccent,
+    color: overlay.white,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
     includeFontPadding: false,
@@ -380,7 +372,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   versionChipText: {
-    color: colors.onInk,
+    color: overlay.white,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
   },
