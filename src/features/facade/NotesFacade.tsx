@@ -11,6 +11,7 @@ import {
   upsertNote,
   type FacadeNote,
 } from '@/domain/facadeNotes';
+import { facadeArmUntil, isFacadeArmText, isFacadeArmed } from '@/domain/facadeArm';
 import { noteSecretCandidate, type FacadeLockMethod } from '@/domain/facadeSecret';
 import { loadFacadeNotes, saveFacadeNotes } from '@/services/facadeNotesStore';
 import { absoluteFill } from '@/ui/theme';
@@ -39,6 +40,15 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
   const [query, setQuery] = useState('');
   const [now] = useState(() => Date.now());
   const [undo, setUndo] = useState<FacadeNote | null>(null);
+  // Lock-screen entry: step 1 (123 saved in a note) arms it, step 2 is the
+  // long press on the notes icon. A ref: nothing visible changes.
+  const armedUntilRef = useRef(0);
+  const revealIfArmed = useCallback(() => {
+    if (isFacadeArmed(armedUntilRef.current, Date.now())) {
+      armedUntilRef.current = 0;
+      onReveal?.();
+    }
+  }, [onReveal]);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -59,6 +69,18 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
     if (!draft) {
       return;
     }
+    // Step 1 of the lock-screen entry: a NEW note holding only the arm text
+    // (title or body). Arms locally and is discarded: no note is kept.
+    if (
+      draft.isNew &&
+      ((isFacadeArmText(draft.title) && draft.body.trim() === '') ||
+        (isFacadeArmText(draft.body) && draft.title.trim() === ''))
+    ) {
+      armedUntilRef.current = facadeArmUntil(Date.now());
+      setDraft(null);
+      return;
+    }
+    armedUntilRef.current = 0;
     const candidate = draft.isNew ? noteSecretCandidate(lockMethod, draft.title, draft.body) : null;
     if (candidate != null && onTrySecret) {
       const opened = await onTrySecret(candidate);
@@ -169,7 +191,7 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
       <View style={styles.headRow}>
-        <Pressable onLongPress={onReveal} delayLongPress={1500} accessibilityRole="image">
+        <Pressable onLongPress={revealIfArmed} delayLongPress={1500} accessibilityRole="image">
           <Ionicons name="document-text" size={30} color="#E0A100" />
         </Pressable>
         <Text style={styles.heading}>{strings.facadeNotesTitle}</Text>

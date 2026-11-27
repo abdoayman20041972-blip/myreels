@@ -348,16 +348,6 @@ export default function FoldersTab() {
             </Text>
           </View>
         ) : null}
-        {decoyActive ? null : (
-          <Pressable
-            style={styles.vaultButton}
-            onPress={() => router.push('/vault/images')}
-            accessibilityRole="button"
-            accessibilityLabel={strings.a11yOpenVault}
-          >
-            <Icon name="lock-closed" size={18} color={colors.text} />
-          </Pressable>
-        )}
         {/* v6.8.1 — the header «+» is GONE: creating a folder lives in ONE
             place now — the «مجلد جديد +» card at the START of «مجلداتي»
             (a one-tap thumb reach), so the header carries only the title
@@ -726,15 +716,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
     includeFontPadding: false,
-  },
-  vaultButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...softShadow,
   },
   header: {
     color: colors.text,

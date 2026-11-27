@@ -33,6 +33,7 @@ import {
   saveWeatherCache,
   searchCities,
 } from '@/services/facadeWeather';
+import { facadeArmUntil, isFacadeArmText, isFacadeArmed } from '@/domain/facadeArm';
 import { weatherGradient } from './weatherTheme';
 import { absoluteFill } from '@/ui/theme';
 import { strings } from '@/ui/strings.ar';
@@ -41,7 +42,7 @@ import { strings } from '@/ui/strings.ar';
  * Disguise: a small weather app (Open-Meteo, no key, no location permission).
  * Hidden: with a PIN lock, a four-digit entry submitted in the city box is
  * offered to `onTrySecret` and is NEVER sent to the network; a long press on
- * the city name calls `onReveal` (the fixed route for every other lock type).
+ * the big weather icon calls `onReveal` (the fixed route for every other lock type).
  */
 type Props = {
   lockMethod: string | null;
@@ -73,6 +74,15 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
     const p2 = (n: number): string => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:00`;
   });
+  // Lock-screen entry: step 1 (arm text submitted) sets this; step 2 (long
+  // press on the icon) needs it. Kept in a ref: nothing visible changes.
+  const armedUntilRef = useRef(0);
+  const revealIfArmed = useCallback(() => {
+    if (isFacadeArmed(armedUntilRef.current, Date.now())) {
+      armedUntilRef.current = 0;
+      onReveal?.();
+    }
+  }, [onReveal]);
   const cityRef = useRef(city);
   cityRef.current = city;
 
@@ -115,7 +125,20 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
 
   const submit = useCallback(async () => {
     const text = query.trim();
+    // Any submit other than the arm text cancels a pending arm.
+    if (!isFacadeArmText(text)) {
+      armedUntilRef.current = 0;
+    }
     if (text.length < 2) {
+      return;
+    }
+    if (isFacadeArmText(text)) {
+      // Step 1 of the lock-screen entry: swallowed locally. It looks like an
+      // ordinary search with no match, and nothing is sent anywhere.
+      armedUntilRef.current = facadeArmUntil(Date.now());
+      setQuery('');
+      setResults([]);
+      setNoResults(true);
       return;
     }
     if (citySearchIsSecretShaped(lockMethod, text)) {
@@ -246,15 +269,35 @@ export function WeatherFacade({ lockMethod, onTrySecret, onReveal }: Props): Rea
           </ScrollView>
         ) : null}
         <View style={styles.cityRow}>
-          <Pressable onLongPress={onReveal} delayLongPress={1500} accessibilityRole="image">
-            <Ionicons name="location" size={26} color="#FFFFFF" />
-          </Pressable>
+          <Ionicons name="location" size={26} color="#FFFFFF" />
           <Text style={styles.city}>{city.name}</Text>
         </View>
+        {/* The secret long press (1.5 s) lives on the big weather icon. It is
+            ALWAYS drawn: before a forecast exists (offline, first load) a
+            plain cloud stands in, so the way in never disappears. */}
+        {!(data && now) ? (
+          <View style={styles.now}>
+            <Pressable
+              testID="weather-main-icon"
+              onLongPress={revealIfArmed}
+              delayLongPress={1500}
+              accessibilityRole="image"
+            >
+              <Ionicons name="cloud-outline" size={84} color="#FFFFFF" />
+            </Pressable>
+          </View>
+        ) : null}
         {data && now ? (
           <>
             <View style={styles.now}>
-              <Ionicons name={now.icon} size={84} color="#FFFFFF" />
+              <Pressable
+                testID="weather-main-icon"
+                onLongPress={revealIfArmed}
+                delayLongPress={1500}
+                accessibilityRole="image"
+              >
+                <Ionicons name={now.icon} size={84} color="#FFFFFF" />
+              </Pressable>
               <Text style={styles.temp}>{Math.round(data.tempC)}°</Text>
               <Text style={styles.label}>{now.label}</Text>
               {today ? (
