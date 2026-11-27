@@ -161,7 +161,7 @@ export function FeedList({
   // 8.0.0 — swipe mute. The player muted at drag start, and the timer that
   // restores it when a drag ends WITHOUT a momentum phase (a slow release, a
   // pull-to-refresh at the top, a drag the system cancels).
-  const swipeMutedRef = useRef<{ muted: boolean } | null>(null);
+  const swipeMutedRef = useRef<{ player: { muted: boolean }; index: number } | null>(null);
   const swipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearSwipeTimer = useCallback(() => {
     if (swipeTimerRef.current != null) {
@@ -171,12 +171,20 @@ export function FeedList({
   }, []);
   const restoreSwipeMute = useCallback(() => {
     clearSwipeTimer();
-    const p = swipeMutedRef.current;
+    const held = swipeMutedRef.current;
     swipeMutedRef.current = null;
-    if (p) {
-      p.muted = useSettingsStore.getState().muted;
+    // E1 — the player may have been released (window recycle, feed switch)
+    // while a drag or the guard timer was pending: only write to a player the
+    // registry still holds at the same slot, and never let a native error
+    // escape.
+    if (held && players.get(held.index) === held.player) {
+      try {
+        held.player.muted = useSettingsStore.getState().muted;
+      } catch (e) {
+        console.warn('swipe mute restore failed', e);
+      }
     }
-  }, [clearSwipeTimer]);
+  }, [clearSwipeTimer, players]);
   useEffect(() => restoreSwipeMute, [restoreSwipeMute]);
 
   const onScrollBeginDrag = useCallback(
@@ -190,8 +198,12 @@ export function FeedList({
         clearSwipeTimer();
         const outgoing = players.get(page);
         if (outgoing) {
-          outgoing.muted = true;
-          swipeMutedRef.current = outgoing;
+          try {
+            outgoing.muted = true;
+            swipeMutedRef.current = { player: outgoing, index: page };
+          } catch (e) {
+            console.warn('swipe mute failed', e);
+          }
         }
       }
     },
@@ -227,7 +239,7 @@ export function FeedList({
       // setting itself on activation; this covers swiping back to the same
       // page. The outgoing player stays paused, and is re-set when reactivated.
       const settled = players.get(index);
-      if (swipeMutedRef.current && swipeMutedRef.current !== settled) {
+      if (swipeMutedRef.current && swipeMutedRef.current.player !== settled) {
         // The page changed: leave the outgoing player muted (it is about to
         // be paused; activation re-applies the setting if it comes back).
         clearSwipeTimer();
@@ -235,7 +247,11 @@ export function FeedList({
       }
       restoreSwipeMute();
       if (settled) {
-        settled.muted = useSettingsStore.getState().muted;
+        try {
+          settled.muted = useSettingsStore.getState().muted;
+        } catch (e) {
+          console.warn('swipe mute restore failed', e);
+        }
       }
       const start = dragStartRef.current;
       dragStartRef.current = null;

@@ -348,6 +348,59 @@ describe('8.0.0 phase 1: swipe audio overlap', () => {
     expect(p0.muted).toBe(false);
   });
 
+  it('E1: a released player (muted setter throws) never makes the restore throw', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    let released = false;
+    const p0 = {
+      _m: false,
+      get muted() {
+        return this._m;
+      },
+      set muted(v: boolean) {
+        if (released) {
+          throw new Error('released');
+        }
+        this._m = v;
+      },
+    };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    released = true;
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      list.props.onMomentumScrollEnd(ev(0));
+    });
+    expect(warn).toHaveBeenCalled();
+    await utils.unmount();
+    warn.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('E1: a player no longer in the registry is not written to', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const players = new Map<number, any>([[0, p0]]);
+    const { list, utils } = await setup2(players);
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    expect(p0.muted).toBe(true);
+    players.delete(0); // recycled away
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(true); // untouched
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
   it('a user who muted globally stays muted after the swipe', async () => {
     useSettingsStore.setState({ muted: true } as never);
     const p0 = { muted: true };
