@@ -98,22 +98,20 @@ export function discardHeldFor(videoId: string): number {
 type HeldParsed = { videoId: string; filename: string };
 
 async function safeToDiscard(
-  db: Awaited<ReturnType<typeof openDatabase>>,
   held: File,
   parsed: HeldParsed,
-  trashedIds: ReadonlySet<string>,
   row: Awaited<ReturnType<typeof videosRepo.getVideoById>>,
 ): Promise<boolean> {
   try {
     if (!row) {
-      // Nothing to compare with. A parked orphan is deleted only while the
-      // library has rows (an empty/reset database must never lead to it).
-      // Never unverified: needs a non-empty library, and the video must not
-      // be in the trash (a trashed video can still be restored).
-      if (trashedIds.has(parsed.videoId)) {
-        return false;
-      }
-      return (await videosRepo.getAllVideos(db)).length > 0;
+      // Nothing to verify it against, so it is NEVER deleted here (an empty or
+      // reset library, a purged-trash leftover and a parked orphan all look
+      // the same). The trash purge (discardHeldFor) is the only delete path.
+      appendErrorLog({
+        message: '[originalHold] kept a held file that has no library row (nothing to verify it against)',
+        at: Date.now(),
+      });
+      return false;
     }
     if (row.storage !== 'private') {
       return false;
@@ -215,6 +213,7 @@ export async function sweepHeldOriginals(
   }
   if (toDiscard.length > 0) {
     pendingDiscards = toDiscard;
+    discardCancelled = false; // only a NEW boot schedule clears an earlier cancel
     if (options.autoDrain !== false) {
       setTimeout(() => {
         void runHeldDiscards();
@@ -249,7 +248,6 @@ export async function runHeldDiscards(): Promise<number> {
     return 0;
   }
   discarding = true;
-  discardCancelled = false;
   const queue = pendingDiscards;
   pendingDiscards = [];
   let deleted = 0;
@@ -280,7 +278,7 @@ export async function runHeldDiscards(): Promise<number> {
           row: current,
           trashed: trashedIds.has(parsed.videoId),
         });
-        if (decision === 'delete' && (await safeToDiscard(db, item, parsed, trashedIds, row))) {
+        if (decision === 'delete' && (await safeToDiscard(item, parsed, row))) {
           item.delete();
           deleted += 1;
         }

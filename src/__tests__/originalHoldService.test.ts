@@ -190,20 +190,21 @@ describe('F3: a held file is deleted only when verified', () => {
     expect((await sweepHeldOriginals()).deleted).toBe(0);
     expect(mockVerify).not.toHaveBeenCalled();
   });
-  it('KEEPS a parked orphan while the library has no rows', async () => {
+  it('J3: a parked orphan (no row) is NEVER deleted, with or without a library', async () => {
     mockFiles = [{ name: heldFileName('orphan', OLD, 'a.mrlv'), deleted: false }];
     mockAllCount = 0;
     expect((await sweepHeldOriginals()).deleted).toBe(0);
     mockAllCount = 2;
-    expect((await sweepHeldOriginals()).deleted).toBe(1);
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
   });
 
-  it('G1b: a non-orphan held file with NO row is kept while the library is empty', async () => {
+  it('J3: a non-orphan held file with NO row is kept even when the library has rows', async () => {
     mockFiles = [{ name: heldFileName('gone1', OLD, 'a.mrlv'), deleted: false }];
-    mockAllCount = 0;
-    expect((await sweepHeldOriginals()).deleted).toBe(0);
     mockAllCount = 3;
-    expect((await sweepHeldOriginals()).deleted).toBe(1);
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
+    expect(mockVerify).not.toHaveBeenCalled();
   });
   it('G1b: a non-orphan held file with no row is kept while its video is in the trash', async () => {
     mockFiles = [{ name: heldFileName('gone1', OLD, 'a.mrlv'), deleted: false }];
@@ -252,5 +253,17 @@ describe('F3: a held file is deleted only when verified', () => {
     });
     expect((await sweepHeldOriginals()).deleted).toBe(0);
     expect(mockFiles[0].deleted).toBe(false);
+  });
+
+  it('H5: a cancel that arrives BEFORE the deferred pass starts is not lost', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    await sweepRaw({ autoDrain: false });
+    cancelHeldDiscards(); // backgrounded before the 45 s timer fired
+    expect(await runHeldDiscards()).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
+    // the next boot schedules afresh and clears the cancel
+    await sweepRaw({ autoDrain: false });
+    expect(await runHeldDiscards()).toBe(1);
   });
 });
