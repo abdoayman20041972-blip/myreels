@@ -9,6 +9,9 @@ const mockCalls: Deferred[] = [];
 const mockDeleted: string[] = [];
 let mockWipe: (() => void) | undefined;
 let mockSeq = 0;
+// per-encUri sizes and the free space the budget sees (default: small + roomy)
+const mockSizes = new Map<string, number>();
+let mockFree = 50 * 1024 * 1024 * 1024;
 
 jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }));
 jest.mock('../services/encryptedThumbs', () => ({
@@ -24,6 +27,8 @@ jest.mock('../services/videoCrypto', () => ({
     }),
   deletePlaybackFile: (u: string) => void mockDeleted.push(u),
   markPlaybackInUse: () => undefined,
+  fileBytes: (u: string) => mockSizes.get(u) ?? 10 * 1024 * 1024,
+  freeDiskBytes: () => mockFree,
   onForceWipe: (cb: () => void) => {
     mockWipe = cb;
     return () => undefined;
@@ -54,6 +59,8 @@ describe('playbackWindow', () => {
     resetPlaybackWindowForTests();
     mockCalls.length = 0;
     mockDeleted.length = 0;
+    mockSizes.clear();
+    mockFree = 50 * 1024 * 1024 * 1024;
     useLockStore.setState({ locked: false });
   });
 
@@ -154,5 +161,54 @@ describe('playbackWindow', () => {
     await finish(mockCalls[1]);
     expect(getWindowSnapshot('c').phase).toBe('ready');
     release();
+  });
+
+  describe('size-aware budget', () => {
+    const MIB = 1024 * 1024;
+
+    it('a neighbour above the per-video cap is not prefetched, the next small one is', async () => {
+      mockSizes.set('enc://big', 900 * MIB);
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('big'), it3('c')]);
+      await finish(mockCalls[0]); // a ready
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'c']); // big skipped
+      expect(getWindowSnapshot('big').phase).toBe('idle');
+    });
+
+    it('the demanded video is attempted even when it is huge', async () => {
+      mockSizes.set('enc://big', 900 * MIB);
+      const release = demand('big', 'enc://big');
+      expect(mockCalls.map((c) => c.id)).toEqual(['big']);
+      expect(getWindowSnapshot('big').phase).toBe('decrypting');
+      release();
+    });
+
+    it('copies together stay under the total cap; room returns when one leaves', async () => {
+      for (const id of ['a', 'b', 'c']) {
+        mockSizes.set(`enc://${id}`, 380 * MIB);
+      }
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b'), it3('c')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]);
+      // 760 MiB held: a third 380 MiB copy would pass 1 GiB
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'b']);
+      setWindow(owner, [it3('b'), it3('c')]); // a leaves
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('low free space or an unknown reading stops all prefetching', async () => {
+      mockFree = 300 * MIB; // 10 MiB video would leave 290 >= 256: ok
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+      await finish(mockCalls[0]);
+      mockFree = 200 * MIB;
+      setWindow(owner, [it3('a'), it3('b')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+      mockFree = Number.NaN;
+      setWindow(owner, [it3('a'), it3('b')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+    });
   });
 });

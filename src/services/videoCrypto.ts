@@ -110,6 +110,22 @@ function freeBytes(): number {
   }
 }
 
+/** Free disk space in bytes; NaN when the platform cannot say. */
+export function freeDiskBytes(): number {
+  return freeBytes();
+}
+
+/** Size of a file on disk in bytes (the encrypted size for an MRLV file, an
+ *  upper bound of its decrypted copy); NaN when it cannot be read. */
+export function fileBytes(uri: string): number {
+  try {
+    const size = new File(uri).size;
+    return typeof size === 'number' && size > 0 ? size : Number.NaN;
+  } catch {
+    return Number.NaN;
+  }
+}
+
 function fail(error: unknown, where: string): VideoCryptoResult {
   if (error instanceof EngineAborted) {
     return { ok: false, reason: 'cancelled' };

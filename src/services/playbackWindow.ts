@@ -1,4 +1,5 @@
 import { toError } from '@/domain/toError';
+import { canPrefetch } from '@/domain/playbackBudget';
 import { useLockStore } from '@/state/lockStore';
 import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
@@ -6,6 +7,8 @@ import { privateFileExists } from '@/services/privateStore';
 import {
   decryptVideoForPlayback,
   deletePlaybackFile,
+  fileBytes,
+  freeDiskBytes,
   markPlaybackInUse,
   onForceWipe,
 } from '@/services/videoCrypto';
@@ -40,6 +43,9 @@ type Entry = {
   run: Run | null;
   progress: number;
   uri: string | null;
+  /** Encrypted size when the decrypt started (budget accounting). */
+  bytes: number;
+  skipLogged?: boolean;
   lost?: boolean;
   detail?: string;
   snap: WindowSnap;
@@ -107,6 +113,8 @@ function start(e: Entry): void {
   e.run = run;
   e.status = 'running';
   e.progress = 0;
+  const size = fileBytes(e.encUri);
+  e.bytes = Number.isFinite(size) ? size : 0;
   publish(e);
   void decryptVideoForPlayback(e.encUri, e.id, {
     shouldCancel: () => run.cancelled,
@@ -216,6 +224,7 @@ function pump(): void {
         run: null,
         progress: 0,
         uri: null,
+        bytes: 0,
         snap: IDLE,
       };
       entries.set(w.id, e);
@@ -246,9 +255,29 @@ function pump(): void {
   if (anyRunning) {
     return;
   }
+  // Prefetch only what fits the budget (domain/playbackBudget). A neighbour
+  // that does not fit stays queued and is reconsidered on every pump (a copy
+  // leaving the window or freed space makes room); the next one may be smaller.
+  let held = 0;
+  for (const e of entries.values()) {
+    if (e.status === 'ready') {
+      held += e.bytes;
+    }
+  }
   for (const w of want) {
     const e = entries.get(w.id);
     if (e && e.status === 'queued') {
+      const size = fileBytes(e.encUri);
+      if (!canPrefetch({ videoBytes: size, heldBytes: held, freeBytes: freeDiskBytes() })) {
+        if (!e.skipLogged) {
+          e.skipLogged = true;
+          appendErrorLog({
+            message: `[playback] prefetch skipped (size=${size} held=${held} free=${freeDiskBytes()}): decrypted on demand only`,
+            at: Date.now(),
+          });
+        }
+        continue;
+      }
       start(e);
       return;
     }
