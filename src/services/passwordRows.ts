@@ -2,7 +2,7 @@ import { openDatabase } from '../data/db';
 import { getSetting, setSetting } from '../data/settingsRepo';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { needsRehash } from '../domain/kdfPolicy';
+import { KDF_BUDGET_MS, needsRehash } from '../domain/kdfPolicy';
 import { appendErrorLog } from '../ui/errorLog';
 import { getPepper, PepperUnavailableError } from './appPin';
 import { desiredIterations } from './kdfCost';
@@ -104,15 +104,52 @@ export async function hashPasswordRow(pw: string, salt?: string): Promise<Passwo
   return grindRow(pw, s, await desiredIterations(), await getPepper());
 }
 
+/** Round count + kind of a stored row (null for legacy or malformed rows). */
+export function rowInfo(hash: string): { kind: 'v2' | 'v3'; rounds: number } | null {
+  const row = parseRow(hash);
+  return row ? { kind: row.kind, rounds: row.rounds } : null;
+}
+
+/** A row of an EXACT round count (decoy and dummy rows follow the real row). */
+export async function hashPasswordRowAt(
+  pw: string,
+  rounds: number,
+  pepperBound: boolean,
+  salt?: string,
+): Promise<PasswordRow> {
+  const s = salt ?? (await newSalt());
+  return grindRow(pw, s, rounds, pepperBound ? await getPepper() : null);
+}
+
+/**
+ * Which count a verified row should have. A probe is a noisy measurement, so
+ * it may RAISE a row freely (a stronger row is safe: it only costs time that
+ * the fastest of several probe runs says is affordable) but it may only LOWER
+ * a row that really was too slow to verify: the actual verify took longer
+ * than the whole budget. A busy moment during the probe can never weaken a
+ * strong row.
+ */
+function targetRounds(rounds: number, desired: number, verifyMs: number): number {
+  if (rounds < desired * 0.8) {
+    return desired;
+  }
+  if (rounds > desired * 1.5 && verifyMs > KDF_BUDGET_MS) {
+    return desired;
+  }
+  return rounds;
+}
+
 /** Verifies against any row format. One grind at the row's own count. */
 export async function verifyPasswordRow(
   pw: string,
   salt: string,
   hash: string,
 ): Promise<PasswordVerify> {
+  const startedAt = Date.now();
   if (!(await checkRow(pw, salt, hash))) {
     return { ok: false };
   }
+  const verifyMs = Date.now() - startedAt;
   const row = parseRow(hash);
   return {
     ok: true,
@@ -120,29 +157,23 @@ export async function verifyPasswordRow(
       const desired = await desiredIterations();
       const pepper = await getPepper(); // null: the Keystore is not answering, stay as is
       const rowSalt = row ? row.salt : salt;
+      const rounds = row ? targetRounds(row.rounds, desired, verifyMs) : desired;
       if (row?.kind === 'v3') {
-        return needsRehash(row.rounds, desired) && pepper
-          ? grindRow(pw, rowSalt, desired, pepper)
-          : null;
+        return rounds !== row.rounds && pepper ? grindRow(pw, rowSalt, rounds, pepper) : null;
       }
       // legacy or v2: move to v3 when the pepper is there; otherwise only fix the count
       if (pepper) {
-        return grindRow(
-          pw,
-          rowSalt,
-          row && !needsRehash(row.rounds, desired) ? row.rounds : desired,
-          pepper,
-        );
+        return grindRow(pw, rowSalt, rounds, pepper);
       }
-      if (row && !needsRehash(row.rounds, desired)) {
-        return null;
-      }
-      return grindRow(pw, rowSalt, desired, null);
+      return row && rounds === row.rounds ? null : grindRow(pw, rowSalt, rounds, null);
     },
   };
 }
 
 // ── one lock for every password-row write (set, clear, migrate) ─────────────
+// RULE: never call a locked function from inside a locked body. The lock is a
+// plain promise queue (not re-entrant): a nested call would wait for itself
+// forever. Locked bodies only touch the DB, the store and checkRow/getPepper.
 let lockTail: Promise<void> = Promise.resolve();
 
 export function withPasswordRowLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -161,9 +192,61 @@ export type RowTarget = {
   current: () => Promise<string | null> | string | null;
   /** Called with the new hash once it is written and proven. */
   apply: (row: PasswordRow) => void | Promise<void>;
+  /** Called when the DB may hold a row that is not the one the app uses. */
+  onProblem?: (message: string) => void;
 };
 
 const failedKeys = new Set<string>();
+/** Old rows that could not be written back yet (key -> the valid old hash). */
+const pendingRestore = new Map<string, string>();
+const RESTORE_RETRY_PAUSE_MS = 50;
+
+type Db = Awaited<ReturnType<typeof openDatabase>>;
+
+/** Puts the old row back: one write, one retry. */
+async function restoreOld(db: Db, key: string, oldHash: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await setSetting(db, key, oldHash);
+      if ((await getSetting(db, key)) === oldHash) {
+        return true;
+      }
+    } catch {
+      // retry once below
+    }
+    if (attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_PAUSE_MS));
+    }
+  }
+  return false;
+}
+
+/** A later verify retries a restore that failed earlier in this session. */
+async function retryPendingRestore(target: RowTarget): Promise<void> {
+  const old = pendingRestore.get(target.key);
+  if (old === undefined) {
+    return;
+  }
+  await withPasswordRowLock(async () => {
+    if ((await target.current()) !== old) {
+      pendingRestore.delete(target.key); // the password changed since: nothing to restore
+      return;
+    }
+    try {
+      const db = await openDatabase();
+      if ((await getSetting(db, target.key)) === old || (await restoreOld(db, target.key, old))) {
+        pendingRestore.delete(target.key);
+      }
+    } catch {
+      // stays pending
+    }
+  });
+}
+
+function problem(target: RowTarget, message: string): void {
+  appendErrorLog({ message: `[passwordRows] ${message} (${target.key})`, at: Date.now() });
+  target.onProblem?.(message);
+}
 
 /**
  * Persists a proven replacement for a row that just verified. Never throws.
@@ -176,6 +259,11 @@ export async function upgradeRowInBackground(
   oldHash: string,
   target: RowTarget,
 ): Promise<boolean> {
+  try {
+    await retryPendingRestore(target);
+  } catch {
+    // best effort
+  }
   if (!result.ok || !result.rehashLater || failedKeys.has(target.key)) {
     return false;
   }
@@ -201,14 +289,39 @@ export async function upgradeRowInBackground(
           throw new Error('the new row did not read back or did not verify');
         }
       } catch (error) {
-        if (wrote) {
-          await setSetting(db, target.key, oldHash); // the old row was valid all along
-        }
         failedKeys.add(target.key);
-        appendErrorLog({
-          message: `[passwordRows] kept the old row (${target.key}): ${(error as Error).message}`,
-          at: Date.now(),
-        });
+        if (!wrote) {
+          problem(target, `kept the old row: ${(error as Error).message}`);
+          return false;
+        }
+        if (await restoreOld(db, target.key, oldHash)) {
+          problem(target, `kept the old row: ${(error as Error).message}`);
+          return false;
+        }
+        // The old row could not be written back. Keep the new row ONLY if it is
+        // really stored and proves the same password; otherwise the DB holds a
+        // row nobody can verify: say so loudly and keep retrying the restore.
+        let usable = false;
+        try {
+          usable =
+            (await getSetting(db, target.key)) === row.hash &&
+            (await checkRow(pw, row.salt, row.hash));
+        } catch {
+          usable = false;
+        }
+        if (usable) {
+          problem(
+            target,
+            'the old row could not be restored; the new row proves the same password and is kept',
+          );
+          await target.apply(row);
+          return true;
+        }
+        pendingRestore.set(target.key, oldHash);
+        problem(
+          target,
+          'CRITICAL: the old row could not be restored and the new row is not proven; this session still uses the old row',
+        );
         return false;
       }
       await target.apply(row);
@@ -216,15 +329,13 @@ export async function upgradeRowInBackground(
     });
   } catch (error) {
     failedKeys.add(target.key);
-    appendErrorLog({
-      message: `[passwordRows] migration skipped (${target.key}): ${(error as Error).message}`,
-      at: Date.now(),
-    });
+    problem(target, `migration skipped: ${(error as Error).message}`);
     return false;
   }
 }
 
 export function resetPasswordRowsForTests(): void {
   failedKeys.clear();
+  pendingRestore.clear();
   lockTail = Promise.resolve();
 }

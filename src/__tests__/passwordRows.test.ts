@@ -8,15 +8,22 @@ const mockStore = new Map<string, string>();
 let mockFailWriteOf: string | null = null;
 let mockCorruptReadOf: string | null = null;
 const mockWrites: string[] = [];
+let mockSetHook: ((key: string, value: string) => void) | null = null;
 
 jest.mock('../services/kdfCost', () => ({ desiredIterations: jest.fn(async () => mockDesired) }));
 jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({})) }));
 jest.mock('../data/settingsRepo', () => ({
   getSetting: jest.fn(async (_db: unknown, key: string) => {
     const v = mockStore.get(key) ?? null;
-    return v !== null && mockCorruptReadOf === key && v.startsWith('v2$') && mockWrites.includes(key) ? `${v}x` : v;
+    return v !== null &&
+      mockCorruptReadOf === key &&
+      v.startsWith('v2$') &&
+      mockWrites.includes(key)
+      ? `${v}x`
+      : v;
   }),
   setSetting: jest.fn(async (_db: unknown, key: string, value: string) => {
+    mockSetHook?.(key, value);
     if (mockFailWriteOf === key && value !== mockStore.get(`${key}#old`)) {
       throw new Error('disk full');
     }
@@ -71,12 +78,18 @@ beforeEach(() => {
   mockFailWriteOf = null;
   mockCorruptReadOf = null;
   mockWrites.length = 0;
+  mockSetHook = null;
+  jest.restoreAllMocks();
   resetPasswordRowsForTests();
   (appendErrorLog as jest.Mock).mockClear();
 });
 
 /** Runs verify + upgrade the way a store does. */
-async function run(pw: string, hash: string, opts: { current?: string | null; applied?: string[] } = {}) {
+async function run(
+  pw: string,
+  hash: string,
+  opts: { current?: string | null; applied?: string[] } = {},
+) {
   mockStore.set(KEY, hash);
   const result = await verifyPasswordRow(pw, SALT, hash);
   const applied = opts.applied ?? [];
@@ -91,7 +104,7 @@ async function run(pw: string, hash: string, opts: { current?: string | null; ap
 }
 
 describe('hashPasswordRow', () => {
-  it('uses this phone\'s round count and keeps an explicit salt', async () => {
+  it("uses this phone's round count and keeps an explicit salt", async () => {
     mockDesired = 3000;
     const row = await hashPasswordRow('secret123', SALT);
     expect(row.salt).toBe(SALT);
@@ -123,7 +136,7 @@ describe('verifyPasswordRow', () => {
 });
 
 describe('safe migration', () => {
-  it('a row far below this phone\'s count is raised: written, proven, applied; old password still works', async () => {
+  it("a row far below this phone's count is raised: written, proven, applied; old password still works", async () => {
     const hash = await v2('right-pass', 200);
     const { did, applied } = await run('right-pass', hash);
     expect(did).toBe(true);
@@ -134,12 +147,34 @@ describe('safe migration', () => {
     expect((await verifyPasswordRow('wrong-pass', SALT, stored)).ok).toBe(false);
   });
 
-  it('a row far heavier than this phone can afford (the old 100k case) is lowered', async () => {
+  /** Makes the next verify look like it took `ms` (the real clock is too fast in tests). */
+  function slowVerify(ms: number) {
+    const spy = jest.spyOn(Date, 'now');
+    spy.mockReturnValueOnce(1_000_000).mockReturnValueOnce(1_000_000 + ms);
+  }
+
+  it('a row far heavier than this phone can afford (the old 100k case) is lowered when its real verify was slow', async () => {
     mockDesired = 200;
     const hash = await v2('right-pass', 1000);
-    const { did } = await run('right-pass', hash);
+    mockStore.set(KEY, hash);
+    slowVerify(1500);
+    const result = await verifyPasswordRow('right-pass', SALT, hash);
+    const did = await upgradeRowInBackground(result, 'right-pass', SALT, hash, {
+      key: KEY,
+      current: () => hash,
+      apply: () => undefined,
+    });
     expect(did).toBe(true);
     expect((mockStore.get(KEY) as string).startsWith(`v2$200$${SALT}$`)).toBe(true);
+  });
+
+  it('F2: a noisy (low) probe never weakens a strong row that verifies fast', async () => {
+    mockDesired = 200; // the probe said "weak phone"
+    const hash = await v2('right-pass', 1000);
+    const { did } = await run('right-pass', hash);
+    expect(did).toBe(false);
+    expect(mockWrites).toEqual([]);
+    expect(mockStore.get(KEY)).toBe(hash);
   });
 
   it('a legacy SHA-256 row becomes a v2 row with the SAME salt', async () => {
@@ -243,8 +278,12 @@ describe('S1: Keystore-pepper (v3) rows', () => {
   it('a v3 row with no pepper is "cannot say" (throws), never a wrong password', async () => {
     const hash = await v3('secret123', 2000);
     mockPepper = null;
-    await expect(verifyPasswordRow('secret123', SALT, hash)).rejects.toBeInstanceOf(PepperUnavailableError);
-    await expect(verifyPasswordRow('wrong-one', SALT, hash)).rejects.toBeInstanceOf(PepperUnavailableError);
+    await expect(verifyPasswordRow('secret123', SALT, hash)).rejects.toBeInstanceOf(
+      PepperUnavailableError,
+    );
+    await expect(verifyPasswordRow('wrong-one', SALT, hash)).rejects.toBeInstanceOf(
+      PepperUnavailableError,
+    );
   });
 
   it('a v2 row moves to v3 (same salt, same count when it is fine): proven, applied, old password still works', async () => {
@@ -257,7 +296,7 @@ describe('S1: Keystore-pepper (v3) rows', () => {
     expect((await verifyPasswordRow('wrong-pass', SALT, applied[0])).ok).toBe(false);
   });
 
-  it('a v2 row at a poor count moves to v3 at this phone\'s count', async () => {
+  it("a v2 row at a poor count moves to v3 at this phone's count", async () => {
     const { did } = await run('right-pass', await v2('right-pass', 200));
     expect(did).toBe(true);
     expect(mockStore.get(KEY)).toBe(await v3('right-pass', 2000));
@@ -305,7 +344,9 @@ describe('S1: Keystore-pepper (v3) rows', () => {
     });
     expect(did).toBe(false);
     expect(mockStore.get(KEY)).toBe(hash); // restored, still valid
-    expect((await verifyPasswordRow('right-pass', SALT, mockStore.get(KEY) as string)).ok).toBe(true);
+    expect((await verifyPasswordRow('right-pass', SALT, mockStore.get(KEY) as string)).ok).toBe(
+      true,
+    );
   });
 
   it('a wrong password never migrates a v2 row to v3', async () => {
@@ -333,5 +374,90 @@ describe('row lock', () => {
     await expect(failing).rejects.toThrow('x');
     await Promise.all([slow, last]);
     expect(order).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('F4: a failing rollback write', () => {
+  const failTimes = (n: number, onlyValue: (v: string) => boolean) => {
+    let left = n;
+    return (_k: string, v: string) => {
+      if (onlyValue(v) && left > 0) {
+        left -= 1;
+        throw new Error('disk busy');
+      }
+    };
+  };
+  async function corruptNewRow(hash: string, onProblem?: (m: string) => void) {
+    mockStore.set(KEY, hash);
+    const result = await verifyPasswordRow('right-pass', SALT, hash);
+    const applied: string[] = [];
+    const did = await upgradeRowInBackground(result, 'right-pass', SALT, hash, {
+      key: KEY,
+      current: () => hash,
+      apply: (r) => {
+        applied.push(r.hash);
+      },
+      onProblem,
+    });
+    return { did, applied };
+  }
+
+  it('restore fails once, then works on the retry: the old row is back', async () => {
+    const hash = await v2('right-pass', 200);
+    mockCorruptReadOf = KEY; // the new row never reads back
+    mockSetHook = failTimes(1, (v) => v === hash);
+    const { did, applied } = await corruptNewRow(hash);
+    expect(did).toBe(false);
+    expect(applied).toEqual([]);
+    expect(mockStore.get(KEY)).toBe(hash);
+  });
+
+  it('restore fails twice but the stored new row proves the same password: it is kept and applied', async () => {
+    const hash = await v2('right-pass', 200);
+    mockSetHook = failTimes(2, (v) => v === hash);
+    mockCorruptReadOf = null;
+    // Make the first read-back of the new row fail once, so the rollback path runs.
+    const repo = require('../data/settingsRepo');
+    const realGet = repo.getSetting.getMockImplementation();
+    let reads = 0;
+    repo.getSetting.mockImplementation(async (db: unknown, key: string) => {
+      reads += 1;
+      return reads === 2 ? 'garbled' : realGet(db, key);
+    });
+    const problems: string[] = [];
+    const { did, applied } = await corruptNewRow(hash, (m) => problems.push(m));
+    repo.getSetting.mockImplementation(realGet);
+    expect(did).toBe(true);
+    expect(applied).toHaveLength(1);
+    expect(mockStore.get(KEY)).toBe(applied[0]);
+    expect((await verifyPasswordRow('right-pass', SALT, applied[0])).ok).toBe(true);
+    expect(problems.length).toBeGreaterThan(0);
+  });
+
+  it('restore fails and the new row is not proven: CRITICAL log, onProblem, and a later verify retries', async () => {
+    const hash = await v2('right-pass', 200);
+    mockCorruptReadOf = KEY; // the new row never reads back right
+    mockSetHook = failTimes(2, (v) => v === hash);
+    const problems: string[] = [];
+    const { did, applied } = await corruptNewRow(hash, (m) => problems.push(m));
+    expect(did).toBe(false);
+    expect(applied).toEqual([]);
+    expect(problems.some((m) => m.includes('CRITICAL'))).toBe(true);
+    expect(
+      (appendErrorLog as jest.Mock).mock.calls.some((c) =>
+        String(c[0].message).includes('CRITICAL'),
+      ),
+    ).toBe(true);
+    expect(mockStore.get(KEY)).not.toBe(hash);
+    // the disk recovers; the next upgrade call puts the old row back first
+    mockSetHook = null;
+    mockCorruptReadOf = null;
+    const again = await verifyPasswordRow('right-pass', SALT, hash);
+    await upgradeRowInBackground(again, 'right-pass', SALT, hash, {
+      key: KEY,
+      current: () => hash,
+      apply: () => undefined,
+    });
+    expect(mockStore.get(KEY)).toBe(hash);
   });
 });
