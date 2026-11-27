@@ -1,5 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
+import { openDatabase } from '../data/db';
+import { getSetting, SETTINGS_KEYS } from '../data/settingsRepo';
 import { constantTimeEqual, runKdf } from './hiddenFolder';
 
 /**
@@ -52,11 +54,49 @@ export class PepperUnavailableError extends Error {
 
 let pepperPromise: Promise<string | null> | null = null;
 
+/**
+ * 8.0.0 — is a pepper-bound (pin2$) PIN row saved? A NEW pepper would make
+ * every such row unverifiable forever. Throws when the settings cannot be read.
+ */
+async function pin2RowExists(): Promise<boolean> {
+  const db = await openDatabase();
+  for (const key of [SETTINGS_KEYS.appLockPinHash, SETTINGS_KEYS.decoyPinHash]) {
+    const value = await getSetting(db, key);
+    if (value && isPin2Row(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const PEPPER_RETRY_PAUSE_MS = 250;
+const PEPPER_RETRIES = 3;
+
 async function loadOrCreatePepper(): Promise<string | null> {
   try {
     const stored = await SecureStore.getItemAsync(PEPPER_ALIAS);
     if (stored && /^[0-9a-f]{64}$/.test(stored)) {
       return stored;
+    }
+    // The pepper reads as missing. If a pin2$ row exists, a replacement would
+    // lock the user out of their own app for good: look again a few times,
+    // and never create one. null = PepperUnavailableError on verify.
+    // Unreadable settings count as "a row may exist" (fail closed).
+    let rowMayExist = true;
+    try {
+      rowMayExist = await pin2RowExists();
+    } catch {
+      rowMayExist = true;
+    }
+    if (rowMayExist) {
+      for (let i = 0; i < PEPPER_RETRIES; i += 1) {
+        await new Promise((r) => setTimeout(r, PEPPER_RETRY_PAUSE_MS));
+        const again = await SecureStore.getItemAsync(PEPPER_ALIAS);
+        if (again && /^[0-9a-f]{64}$/.test(again)) {
+          return again;
+        }
+      }
+      return null;
     }
     const fresh = toHex(await Crypto.getRandomBytesAsync(32));
     await SecureStore.setItemAsync(PEPPER_ALIAS, fresh);
