@@ -5,6 +5,7 @@ import { displayVideoName } from '@/domain/displayName';
 import {
   playerColors as colors,
   fonts,
+  fontSizes,
   radius,
   spacing,
   feedLayout,
@@ -37,6 +38,15 @@ import {
  * v6.8 — the whole block rides higher (infoBottomInset 30) so the chips and
  * the name keep a clear band above the progress bar; the filename drops to
  * a dimmer 12px secondary caption.
+ *
+ * v7.4 — user review of the feed polish: the folder name and the video name
+ * must sit on ONE alignment line — «على نفس الخط… وليس احدهم يتقدم الآخر».
+ * The folder chip lost its pill and its LEADING icon (both pushed its text
+ * ahead of the filename's inset): it is a plain text line now, flush with
+ * the filename at the same distance from the screen edge, with the folder
+ * glyph trailing after the text. The block also rides a little lower
+ * (infoBottomInset 30 → 20). The side rail's last action still centers on
+ * the folder-name row (VideoItem's railBottomAlignedToChip).
  */
 type VideoInfoProps = {
   folderName: string | null;
@@ -86,10 +96,13 @@ export function VideoInfo({
               style={styles.folderChip}
               onLayout={onChipHeight ? (e) => onChipHeight(e.nativeEvent.layout.height) : undefined}
             >
-              <Icon name="folder" size={14} color={colors.text} />
+              {/* v7.4 — text FIRST: the folder name starts at exactly the
+                  filename's inset (neither name ahead of the other); the
+                  glyph trails after the text. */}
               <Text numberOfLines={1} style={styles.folderText}>
                 {folderName}
               </Text>
+              <Icon name="folder" size={13} color={colors.textTertiary} />
             </View>
           ) : null}
           {appOnly ? (
@@ -139,13 +152,11 @@ const styles = StyleSheet.create({
     height: 0,
   },
   folderChip: {
+    // v7.4 — no pill, no padding: ANY inset here puts the folder name ahead
+    // of the filename. A plain row keeps both name texts on one line.
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
+    gap: 4,
     maxWidth: '100%',
   },
   chipRow: {
@@ -167,7 +178,7 @@ const styles = StyleSheet.create({
   folderText: {
     color: colors.text,
     fontFamily: fonts.semiBold,
-    fontSize: feedLayout.infoTextSize,
+    fontSize: fontSizes.xs,
     flexShrink: 1,
     includeFontPadding: false,
   },
@@ -177,7 +188,7 @@ const styles = StyleSheet.create({
     // the old 15px bold headline; this finishes the demotion).
     color: 'rgba(255,255,255,0.88)',
     fontFamily: fonts.semiBold,
-    fontSize: feedLayout.infoTextSize,
+    fontSize: 12,
     includeFontPadding: false,
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },

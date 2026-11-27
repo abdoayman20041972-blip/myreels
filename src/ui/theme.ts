@@ -259,23 +259,21 @@ export const feedLayout = {
    *  bottomBarClearance+12 which left a visibly large gap.
    *  v6.8 — 20 → 30: the progress bar moved down (its wrap now clears the
    *  docked tab bar by 14dp), so the chips + filename need the same lift to
-   *  keep a comfortable band between the caption block and the bar. */
+   *  keep a comfortable band between the caption block and the bar.
+   *  v7.4 — 30 → 20: user review asked for the folder name + video name a
+   *  little lower («ينزلوا تحت شوية»); the rail still tracks the block. */
   infoBottomInset: 20,
   /** v2.1: width of the side action column (labels need room). */
   actionsWidth: 64,
   /** v2.2: label box width — wider than the 64dp column so long labels
    *  ("إخفاء الواجهة") stay on ONE line, centered under their icon. */
   actionsLabelWidth: 128,
-  /** v2.2: the folder chip has 4dp vertical padding — the rail's last label
-   *  baseline meets the chip TEXT when shifted up by this fudge. */
-  chipBaselineFudge: 4,
-  /** Extra top offset (dp) for the mute and touch-lock buttons, which swap
-   *  sides: mute on the physical left, lock on the right. */
-  topControlsDrop: 12,
-  /** Side action column's gap from the end edge (dp). */
-  actionsEndInset: 20,
-  /** The folder chip text and the video name share ONE type style. */
-  infoTextSize: 12,
+  /** v7.4 — side action column's gap from the end edge (spacing.md − 4):
+   *  the user asked for the buttons strip a TINY step closer to the screen
+   *  edge («تحريك شريط الإعجاب وأخواته يسارًا قليلًا جدًا») — under RTL the
+   *  end edge is the physical LEFT, so a SMALLER inset moves it toward the
+   *  edge (the rejected pass raised it 12 → 20, toward the center). */
+  actionsEndInset: 8,
 } as const;
 
 /** Signature color presets — the ONLY values accentColor may take. */

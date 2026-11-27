@@ -2,11 +2,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme';
+import { playerColors as colors, overlay, spacing } from '@/ui/theme';
 
 /**
  * Top bar (v2.1 redesign): ONLY the speed chip (when ≠ 1x) and the mute
- * button, as 40dp translucent circles/pills at the physical top-LEFT of the
+ * button, as 40dp translucent circles/pills at the physical top-RIGHT of the
  * feed item. The folder name moved to the bottom info block (VideoInfo).
  *
  * v6.7 — STATUS-BAR CLEARANCE: the old insets.top + 8 left the mute chip
@@ -28,7 +28,7 @@ export function TopBar({
   const insets = useSafeAreaInsets();
   return (
     <View
-      style={[styles.row, { paddingTop: insets.top + spacing.lg + feedLayout.topControlsDrop }]}
+      style={[styles.row, { paddingTop: insets.top + spacing.lg }]}
       pointerEvents="box-none"
     >
       <View style={styles.actions} pointerEvents="box-none">
@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
     direction: 'ltr', // physical top-right regardless of the RTL locale
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'flex-end',
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
   },
