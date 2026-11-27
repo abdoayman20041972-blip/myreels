@@ -134,6 +134,19 @@ describe('useSheetGap (tested by tests; the real band needs his device)', () => 
     expect(result.current).toBe(80);
   });
 
+  it('N1: keyboardWillShow (keyboard-controller) before the first reading blocks latching a mid-animation value', async () => {
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
+    await act(async () => mockKcHandlers.keyboardWillShow({ height: 300 }));
+    measureImpl = (cb) => cb(0, 0, 400, 1000);
+    await flush();
+    expect(result.current).toBe(0);
+    const hide = handlers.keyboardDidHide ?? handlers.keyboardWillHide;
+    measureImpl = (cb) => cb(0, 0, 400, 1155);
+    await act(async () => hide());
+    await flush();
+    expect(result.current).toBe(125);
+  });
+
   it('is 0 and stays 0 when disabled; resets to 0 when closed', async () => {
     const off = await renderHook(() => useSheetGap(fakeRef() as never, false));
     await flush();

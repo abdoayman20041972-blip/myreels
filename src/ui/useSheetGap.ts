@@ -46,13 +46,16 @@ export function useSheetGap(ref: RefObject<ViewInstance | null>, enabled: boolea
     let alive = true;
     let hasGood = false;
     let kbVisible = false;
+    // Only a keyboard that was ALREADY up when the sheet opened may give one reading.
+    let openedWithKb = false;
+    const blocked = (): boolean => kbVisible && (hasGood || !openedWithKb);
     let timers: ReturnType<typeof setTimeout>[] = [];
     const measure = (): void => {
-      if (kbVisible && hasGood) {
+      if (blocked()) {
         return;
       }
       ref.current?.measureInWindow((_x: number, y: number, _w: number, h: number) => {
-        if (!alive || (kbVisible && hasGood)) {
+        if (!alive || blocked()) {
           return;
         }
         const refHeight = sheetReferenceHeight(
@@ -75,18 +78,25 @@ export function useSheetGap(ref: RefObject<ViewInstance | null>, enabled: boolea
     const show = Keyboard.addListener(SHOW_EVT, (e) => {
       kbVisible = e?.endCoordinates?.height > 0 || kbVisible;
     });
+    // keyboard-controller fires keyboardWillShow when the animation STARTS:
+    // from then on no mid-animation reading may be latched (review N1).
+    const kcWill = KeyboardEvents?.addListener?.('keyboardWillShow', () => {
+      kbVisible = true;
+    });
     const hide = Keyboard.addListener(HIDE_EVT, () => {
       kbVisible = false;
       schedule();
     });
     const open = Keyboard.metrics?.();
     kbVisible = !!open && open.height > 0;
+    openedWithKb = kbVisible;
     schedule();
     return () => {
       alive = false;
       remeasure.current = null;
       timers.forEach(clearTimeout);
       show.remove();
+      kcWill?.remove();
       hide.remove();
       setGap(0);
     };

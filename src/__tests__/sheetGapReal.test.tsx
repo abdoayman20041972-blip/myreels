@@ -20,6 +20,11 @@ jest.mock('react-native-keyboard-controller', () => {
 });
 
 let mockBottom = 1155;
+const protoView = (View as unknown as { prototype: Record<string, unknown> }).prototype;
+const origMeasure = protoView.measureInWindow;
+afterAll(() => {
+  protoView.measureInWindow = origMeasure;
+});
 beforeEach(() => {
   mockSticky.length = 0;
   mockBottom = 1155;

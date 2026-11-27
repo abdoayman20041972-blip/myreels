@@ -91,13 +91,13 @@ export default function SettingsTab() {
           <Text style={styles.heroTitle}>{strings.appName}</Text>
         </View>
         <View style={styles.protectedChip}>
-          <Text style={styles.protectedChipText} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={styles.protectedChipText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {strings.vaultProtectedTitle}
           </Text>
         </View>
         {storageUsed != null ? (
           <View style={styles.storageWrap}>
-            <Text style={styles.storageText} numberOfLines={1} adjustsFontSizeToFit>
+            <Text style={styles.storageText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
               {strings.storageUsedLabel} {Math.round(storageUsed * 100)}%
             </Text>
             <View style={styles.storageTrack}>
@@ -106,7 +106,7 @@ export default function SettingsTab() {
           </View>
         ) : null}
         <View style={styles.versionChip} testID="hero-version-chip">
-          <Text style={styles.versionChipText} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={styles.versionChipText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {strings.versionLabel} {aboutVersion}
           </Text>
         </View>

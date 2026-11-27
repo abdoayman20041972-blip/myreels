@@ -234,10 +234,12 @@ describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () =>
       const t = screen.getByText(label);
       expect(t.props.numberOfLines).toBe(1);
       expect(t.props.adjustsFontSizeToFit).toBe(true);
+      expect(t.props.minimumFontScale).toBe(0.7);
     }
     const chip = screen.getByTestId('hero-version-chip');
     const vt = chip.children.find((n) => typeof n !== 'string') as unknown as { props: Record<string, unknown> };
     expect(vt.props.numberOfLines).toBe(1);
     expect(vt.props.adjustsFontSizeToFit).toBe(true);
+    expect(vt.props.minimumFontScale).toBe(0.7);
   });
 });
