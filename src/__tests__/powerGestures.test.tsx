@@ -505,3 +505,87 @@ describe('touch lock (8.0.1, tested by tests)', () => {
     expect(player.playbackRate).toBe(1);
   });
 });
+
+describe('touch lock mid-gesture: seek, edge drag, zoom and idle (L5, L7)', () => {
+  const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
+  function seekOf(): { handlers: Record<string, () => void> } {
+    const sim = asComposed(capturedGesture);
+    const [drags] = sim.gestures as unknown[];
+    const [, seek] = asComposed(drags).gestures as unknown[];
+    return seek as never;
+  }
+  afterEach(async () => {
+    useGestureOverlayStore.getState().setZoomed(false);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(false);
+    });
+  });
+
+  it('L7 seek: locking mid-scrub clears the bubble, resumes playback, frees the pager', async () => {
+    const { store, players } = await renderLayer();
+    const player = players.get(0) as unknown as {
+      duration: number;
+      currentTime: number;
+      playing: boolean;
+      play: jest.Mock;
+      pause: jest.Mock;
+      scrubbingModeOptions?: { scrubbingModeEnabled: boolean };
+    };
+    player.duration = 60;
+    player.currentTime = 10;
+    player.playing = true;
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
+    await act(async () => {
+      seekOf().handlers.onStart?.();
+    });
+    expect(useGestureOverlayStore.getState().seek).not.toBeNull();
+    expect(store.getState().scrollEnabled).toBe(false);
+    expect(player.pause).toHaveBeenCalled();
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(useGestureOverlayStore.getState().seek).toBeNull();
+    expect(store.getState().scrollEnabled).toBe(true);
+    expect(player.scrubbingModeOptions).toEqual({ scrubbingModeEnabled: false });
+    expect(player.play).toHaveBeenCalled();
+  });
+
+  it('L7 edge drag: locking mid-drag frees the pager', async () => {
+    const { store, utils } = await renderLayer();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
+    await beginVolumeEdgeDrag(utils);
+    expect(store.getState().scrollEnabled).toBe(false);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(store.getState().scrollEnabled).toBe(true);
+  });
+
+  it('L5: with nothing in flight the lock does not touch the pager', async () => {
+    const { store } = await renderLayer();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
+    store.getState().setScrollEnabled(false); // e.g. frozen by something else
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(store.getState().scrollEnabled).toBe(false);
+  });
+
+  it('L5: a zoomed surface keeps the pager frozen even if a hold was in flight', async () => {
+    const { store } = await renderLayer();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
+    const hold = (asComposed(capturedGesture).gestures as unknown[])[1] as {
+      handlers: Record<string, () => void>;
+    };
+    await act(async () => {
+      hold.handlers.onStart?.();
+    });
+    expect(store.getState().scrollEnabled).toBe(false);
+    useGestureOverlayStore.getState().setZoomed(true);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(useGestureOverlayStore.getState().hold).toBeNull();
+    expect(store.getState().scrollEnabled).toBe(false);
+  });
+});

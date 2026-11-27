@@ -237,10 +237,22 @@ export function PowerGestureLayer({
     if (!touchLocked) {
       return;
     }
-    if (holdBegunRef.current) {
-      const player = getActivePlayer();
-      if (player) {
-        player.playbackRate = activeEffectiveRate();
+    const wasHold = holdBegunRef.current;
+    const wasSeek = seekBegunRef.current;
+    const wasEdge = edgeBegunRef.current;
+    if (!wasHold && !wasSeek && !wasEdge) {
+      return; // nothing in flight: leave the pager and the overlays alone
+    }
+    const player = getActivePlayer();
+    if (wasHold && player) {
+      player.playbackRate = activeEffectiveRate();
+    }
+    if (wasSeek && player) {
+      player.scrubbingModeOptions = { scrubbingModeEnabled: false };
+      player.seekTolerance = { toleranceBefore: 0, toleranceAfter: 0 };
+      player.currentTime = seekLastRawRef.current / 1000;
+      if (seekWasPlayingRef.current) {
+        void player.play();
       }
     }
     holdBegunRef.current = false;
@@ -255,7 +267,10 @@ export function PowerGestureLayer({
     setEdgeMode(null);
     useGestureOverlayStore.getState().setHold(null);
     useGestureOverlayStore.getState().setSeek(null);
-    store.getState().setScrollEnabled(true);
+    // A zoomed surface keeps owning the pager (it froze it on purpose).
+    if (!useGestureOverlayStore.getState().isZoomed) {
+      store.getState().setScrollEnabled(true);
+    }
     // Shared values and refs are write-only mutable boxes here (see above).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [touchLocked]);
