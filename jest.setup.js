@@ -77,11 +77,23 @@ jest.mock('react-native-reanimated', () => ({
 /* v4.2 — super-security native modules: hermetic stubs (the real crypto
  * logic is covered by the domain tests against @noble/*, which are pure JS
  * and run natively in jest). */
-jest.mock('expo-secure-store', () => ({
-  setItemAsync: jest.fn(async () => undefined),
-  getItemAsync: jest.fn(async () => null),
-  deleteItemAsync: jest.fn(async () => undefined),
-}));
+jest.mock('expo-secure-store', () => {
+  // Only the vault master key is stateful (its creation now reads back what it
+  // wrote); every other alias keeps the old "always empty" behaviour.
+  const vaultKeys = new Map();
+  const keep = (k) => String(k).startsWith('myreels.vault.');
+  return {
+    setItemAsync: jest.fn(async (k, v) => {
+      if (keep(k)) {
+        vaultKeys.set(k, v);
+      }
+    }),
+    getItemAsync: jest.fn(async (k) => (keep(k) ? (vaultKeys.get(k) ?? null) : null)),
+    deleteItemAsync: jest.fn(async (k) => {
+      vaultKeys.delete(k);
+    }),
+  };
+});
 
 // 8.0.0 — "does anything encrypted exist?" (guards master-key creation).
 // Default for tests: nothing does (true first use). The key tests override it.

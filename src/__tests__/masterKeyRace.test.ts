@@ -32,10 +32,14 @@ describe('H-01: parallel first-use master-key creation', () => {
   it('10 parallel seals on a cold cache create the key exactly ONCE and all 10 decrypt', async () => {
     const { mod, secureStore } = freshService();
     // A SLOW Keystore read widens the race window the old code lost.
+    let stored: string | null = null;
+    secureStore.setItemAsync.mockImplementation(async (_k: string, v: string) => {
+      stored = v;
+    });
     secureStore.getItemAsync.mockImplementation(
       async () =>
-        await new Promise<null>((resolve) => {
-          setTimeout(() => resolve(null), 25);
+        await new Promise<string | null>((resolve) => {
+          setTimeout(() => resolve(stored), 25);
         }),
     );
     const plains = Array.from({ length: 10 }, (_, i) => new Uint8Array([i, i + 1, i + 2]));

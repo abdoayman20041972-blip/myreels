@@ -57,6 +57,23 @@ export class KeyUnavailableError extends Error {
 
 let masterKeyCache: Uint8Array | null = null;
 
+/** 8.0.0 — after a KeyUnavailableError, further callers fail at once for a
+ *  short while: a batch (a migration of 200 files) must not pay the Keystore
+ *  re-read pauses and the disk probe once PER ITEM. */
+const KEY_UNAVAILABLE_COOLDOWN_MS = 20_000;
+let keyUnavailableUntil = 0;
+
+/** Test hook. */
+export function resetMasterKeyStateForTests(): void {
+  masterKeyCache = null;
+  masterKeyPromise = null;
+  keyUnavailableUntil = 0;
+}
+
+function validStoredKey(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value.length === MASTER_KEY_BYTES * 2 && /^[0-9a-f]+$/i.test(value);
+}
+
 /**
  * H-01 (تقرير المرحلة 6) — the ONE in-flight creation promise. Before it
  * existed, two parallel first-use callers (e.g. an image import racing the
@@ -81,8 +98,8 @@ async function loadOrCreateMasterKey(): Promise<Uint8Array> {
     await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     stored = await SecureStore.getItemAsync(KEY_ALIAS);
   }
-  if (stored && stored.length === MASTER_KEY_BYTES * 2) {
-    masterKeyCache = hexToBytes(stored);
+  if (validStoredKey(stored)) {
+    masterKeyCache = hexToBytes(stored as string);
     return masterKeyCache;
   }
   // 8.0.0 — NEVER replace the key while anything sealed with it may exist.
@@ -107,8 +124,26 @@ async function loadOrCreateMasterKey(): Promise<Uint8Array> {
       : '[vaultCrypto] first use: creating the master key',
     at: Date.now(),
   });
+  // Re-read RIGHT before the write: a key that appeared meanwhile (another
+  // process, a Keystore that woke up) must win over a fresh one.
+  const late = await SecureStore.getItemAsync(KEY_ALIAS);
+  if (validStoredKey(late)) {
+    masterKeyCache = hexToBytes(late as string);
+    return masterKeyCache;
+  }
   const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
-  await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
+  const freshHex = bytesToHex(fresh);
+  await SecureStore.setItemAsync(KEY_ALIAS, freshHex);
+  // Read back: the key is used only if it really persisted. Otherwise files
+  // sealed with it would be lost with the process.
+  const check = await SecureStore.getItemAsync(KEY_ALIAS);
+  if (check !== freshHex) {
+    appendErrorLog({
+      message: '[vaultCrypto] the new master key did not persist (read-back differs): not using it',
+      at: Date.now(),
+    });
+    throw new KeyUnavailableError();
+  }
   masterKeyCache = fresh;
   return masterKeyCache;
 }
@@ -118,10 +153,16 @@ function getMasterKey(): Promise<Uint8Array> {
   if (masterKeyCache) {
     return Promise.resolve(masterKeyCache);
   }
+  if (!masterKeyPromise && Date.now() < keyUnavailableUntil) {
+    return Promise.reject(new KeyUnavailableError());
+  }
   masterKeyPromise ??= loadOrCreateMasterKey().catch((error) => {
     // Only a FAILURE drops the shared promise — retrying a transient
     // Keystore outage must be possible.
     masterKeyPromise = null;
+    if (error instanceof KeyUnavailableError) {
+      keyUnavailableUntil = Date.now() + KEY_UNAVAILABLE_COOLDOWN_MS;
+    }
     throw error;
   });
   return masterKeyPromise;
