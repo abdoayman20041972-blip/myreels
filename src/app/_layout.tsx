@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toError } from '../domain/toError';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -34,7 +35,11 @@ import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
 import { sweepHeldOriginals } from '@/services/originalHold';
-import { autoEncryptSweep, getAutoEncryptEnabled, purgeEncryptedThumbnails } from '@/services/videoEncryption';
+import {
+  autoEncryptSweep,
+  getAutoEncryptEnabled,
+  purgeEncryptedThumbnails,
+} from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
 import { sweepOrphanPrivateFiles } from '@/services/privateFileSweep';
 import { startVolumeUnmuteListener } from '@/services/volumeUnmute';
@@ -424,22 +429,24 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        {/* v5.7 — the lock gate and the toast host sit ABOVE the error
+      <KeyboardProvider>
+        <SafeAreaProvider>
+          {/* v5.7 — the lock gate and the toast host sit ABOVE the error
             boundary: a render crash used to unmount them along with the
             crashed content, leaving a locked app with no unlock UI and no
             way to show a toast about the crash. */}
-        <View style={{ flex: 1, backgroundColor: colors.background }}>
-          <ErrorBoundary>
-            <StatusBar style={isDark ? 'light' : 'dark'} />
-            {renderContent()}
-          </ErrorBoundary>
-          <AppLockGate />
-          <FacadeGate />
-          <ToastHost />
-          <AppDialogHost />
-        </View>
-      </SafeAreaProvider>
+          <View style={{ flex: 1, backgroundColor: colors.background }}>
+            <ErrorBoundary>
+              <StatusBar style={isDark ? 'light' : 'dark'} />
+              {renderContent()}
+            </ErrorBoundary>
+            <AppLockGate />
+            <FacadeGate />
+            <ToastHost />
+            <AppDialogHost />
+          </View>
+        </SafeAreaProvider>
+      </KeyboardProvider>
     </GestureHandlerRootView>
   );
 }

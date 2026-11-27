@@ -53,6 +53,8 @@ jest.mock('expo-brightness', () => ({
   setBrightnessAsync: jest.fn(async () => {}),
 }));
 
+jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
+
 /* v4.0 — reanimated 4.7's real module throws at import time under jest
  * (initializeReanimatedModule -> JSReanimated.setCSSEventHandler). The app
  * only uses runOnJS + useSharedValue from it (the PowerGestureLayer worklets),

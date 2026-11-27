@@ -9,11 +9,10 @@ import {
   type DimensionValue,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
-import { useKeyboardHeight } from './useKeyboardHeight';
-import { useKeyboardLift } from './useKeyboardLift';
 import { useBottomInset } from './useBottomInset';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
@@ -78,21 +77,8 @@ export function Sheet({
   scroll = false,
   children,
 }: SheetProps): React.JSX.Element | null {
-  // v7.0.6 — keyboard extent (0 when hidden). Listeners live for the whole
-  // component lifetime (a hide event fired while the sheet is closed must
-  // not be missed), and the LIFT applies only while the sheet is visible.
   const bottomInset = useBottomInset();
-  const keyboard = useKeyboardHeight(keyboardLift);
-  const lift = visible && keyboardLift && !inline ? keyboard : 0;
-  // v7.0.8 — inline mode: measure the UNtransformed full-area wrapper (its
-  // bottom edge is where the panel rests) against the keyboard's top edge.
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const inlineLift = useKeyboardLift(
-    wrapRef,
-    inline && keyboardLift && visible,
-    0,
-    keepVisibleRef,
-  );
   useEffect(() => {
     if (!visible) {
       return;
@@ -122,27 +108,37 @@ export function Sheet({
     children
   );
 
+  const panel = (
+    <View
+      testID="sheet-panel"
+      style={[
+        styles.sheet,
+        height != null && { height },
+        { paddingBottom: 24 + bottomInset },
+      ]}
+    >
+      {body}
+    </View>
+  );
+  // v7.3.3 — keyboard lift by react-native-keyboard-controller: the panel
+  // follows the REAL keyboard animation frame by frame (native insets), so it
+  // never opens flush and then jumps, never starts high from a stale
+  // measurement, and no timer/measure loop is involved. It also tracks the
+  // keyboard inside a Modal's own window. The opened offset lets the content
+  // sit KEYBOARD_PADDING above the keyboard instead of 24 + inset.
+  const lifted = keyboardLift ? (
+    <KeyboardStickyView offset={{ closed: 0, opened: 24 + bottomInset - KEYBOARD_PADDING }}>
+      {panel}
+    </KeyboardStickyView>
+  ) : (
+    panel
+  );
+
   if (inline) {
     return (
       <View ref={wrapRef} style={styles.inlineRoot} collapsable={false}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
-        <View
-          testID="sheet-panel"
-          style={[
-            styles.sheet,
-            height != null && { height },
-            { paddingBottom: inlineLift > 0 ? KEYBOARD_PADDING : 24 + bottomInset },
-            // v7.3.2 — the lift is a real LAYOUT margin, not a transform. The
-            // field inside is focused when the lift lands (~50 ms after the
-            // tap), and a transform on its ancestor was the one thing that
-            // changed at the exact moment the field lost focus («الكيبورد
-            // يظهر ثم يختفي»). A margin moves the panel the way
-            // KeyboardAvoidingView does, which Android handles with focus kept.
-            inlineLift > 0 && { marginBottom: inlineLift },
-          ]}
-        >
-          {body}
-        </View>
+        {lifted}
       </View>
     );
   }
@@ -167,17 +163,7 @@ export function Sheet({
           sheets (comments, rename, folders, password) in it. */}
       <Root style={styles.root}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
-        <View
-          testID="sheet-panel"
-          style={[
-            styles.sheet,
-            height != null && { height },
-            { paddingBottom: lift > 0 ? KEYBOARD_PADDING : 24 + bottomInset },
-            lift > 0 && { transform: [{ translateY: -lift }] },
-          ]}
-        >
-          {body}
-        </View>
+        {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system
             Dialog window ABOVE the app window: toasts fired while the sheet
             is open (comment length cap, add-to-folder failures, renames…)
