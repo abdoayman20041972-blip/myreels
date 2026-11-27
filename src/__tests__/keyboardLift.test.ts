@@ -70,3 +70,21 @@ describe('sheetGapFor (8.0.2, tested by tests)', () => {
     expect(keyboardLiftFor(320, 125, 0) + 125).toBe(320);
   });
 });
+
+describe('sheetGapReading / sheetReferenceHeight (8.0.2 review, tested by tests)', () => {
+  const k = require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('null = rejected, 0 = real zero', () => {
+    expect(k.sheetGapReading(1280, 0, 1155)).toBe(125);
+    expect(k.sheetGapReading(1280, 0, 1280)).toBe(0);
+    expect(k.sheetGapReading(1280, 0, 1280.4)).toBe(0);
+    expect(k.sheetGapReading(1280, 0, 1400)).toBeNull();
+    expect(k.sheetGapReading(1280, 0, 300)).toBeNull();
+    expect(k.sheetGapReading(1280, Number.NaN, 100)).toBeNull();
+  });
+  it('reference height: screen normally, window in split-screen', () => {
+    expect(k.sheetReferenceHeight(1280, 1280, 48)).toBe(1280);
+    expect(k.sheetReferenceHeight(1280, 1240, 48)).toBe(1280); // window minus the nav bar
+    expect(k.sheetReferenceHeight(1280, 640, 48)).toBe(640);
+    expect(k.sheetReferenceHeight(1280, Number.NaN, 48)).toBe(1280);
+  });
+});

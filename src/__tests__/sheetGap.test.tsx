@@ -8,6 +8,16 @@ import { SHEET_GAP_CHECK_MS, useFloatingKeyboard, useSheetGap } from '../ui/useS
  * Sheet adds the measured gap to the sticky offset and paints the band.
  */
 
+const mockKcHandlers: Record<string, (e: { height?: number }) => void> = {};
+jest.mock('react-native-keyboard-controller', () => ({
+  KeyboardEvents: {
+    addListener: (evt: string, fn: (e: { height?: number }) => void) => {
+      mockKcHandlers[evt] = fn;
+      return { remove: () => { delete mockKcHandlers[evt]; } };
+    },
+  },
+}));
+
 type Measure = (cb: (x: number, y: number, w: number, h: number) => void) => void;
 let measureImpl: Measure;
 let handlers: Record<string, () => void>;
@@ -18,8 +28,7 @@ beforeEach(() => {
   metrics = undefined;
   measureImpl = (cb) => cb(0, 0, 400, 1155);
   jest.useFakeTimers();
-  jest.spyOn(Dimensions, 'get').mockImplementation(((k: string) =>
-    k === 'screen' ? { width: 576, height: 1280, scale: 1, fontScale: 1 } : { width: 576, height: 1280, scale: 1, fontScale: 1 }) as never);
+  jest.spyOn(Dimensions, 'get').mockImplementation((() => ({ width: 576, height: 1280, scale: 1, fontScale: 1 })) as never);
   jest.spyOn(Keyboard, 'addListener').mockImplementation(((evt: string, fn: () => void) => {
     handlers[evt] = fn;
     return { remove: () => { delete handlers[evt]; } };
@@ -64,19 +73,65 @@ describe('useSheetGap (tested by tests; the real band needs his device)', () => 
     metrics = { height: 300, screenY: 980 };
     const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
     await flush();
+    expect(result.current).toBe(125); // one reading accepted: nothing held yet
+    measureImpl = (cb) => cb(0, 0, 400, 1000);
+    const hide = handlers.keyboardDidHide ?? handlers.keyboardWillHide;
+    await act(async () => hide());
+    await flush();
+    expect(result.current).toBe(280);
+  });
+
+  it('M1: holds the closed-state value while the keyboard is up, re-measures on hide', async () => {
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
+    await flush();
+    expect(result.current).toBe(125);
+    const show = (handlers.keyboardDidShow ?? handlers.keyboardWillShow) as unknown as (e: object) => void;
+    const hide = (handlers.keyboardDidHide ?? handlers.keyboardWillHide) as unknown as () => void;
+    await act(async () => show({ endCoordinates: { height: 300 } }));
+    // the window shrank with the keyboard: a rejected (huge gap) and a different reading
+    measureImpl = (cb) => cb(0, 0, 400, 500);
+    await flush();
+    expect(result.current).toBe(125);
+    measureImpl = (cb) => cb(0, 0, 400, 1100);
+    await flush();
+    expect(result.current).toBe(125);
+    await act(async () => hide());
+    await flush();
+    expect(result.current).toBe(180);
+  });
+
+  it('M1: a rejected reading never replaces a good value (no wipe to 0)', async () => {
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
+    await flush();
+    expect(result.current).toBe(125);
+    measureImpl = (cb) => cb(0, 0, 400, 100); // gap 1180 > 25%
+    const hide = handlers.keyboardDidHide ?? handlers.keyboardWillHide;
+    await act(async () => hide());
+    await flush();
     expect(result.current).toBe(125);
   });
 
-  it('re-measures when the keyboard shows or hides', async () => {
+  it('M2: split-screen uses the window height as the reference', async () => {
+    jest.spyOn(Dimensions, 'get').mockImplementation((() => ({ width: 576, height: 1280, scale: 1, fontScale: 1 })) as never);
+    const rn = require('react-native');
+    jest.spyOn(rn, 'useWindowDimensions').mockReturnValue({ width: 576, height: 640, scale: 1, fontScale: 1 });
+    measureImpl = (cb) => cb(0, 0, 400, 560); // window 640 -> gap 80; screen would give 720 (rejected)
     const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
     await flush();
-    measureImpl = (cb) => cb(0, 0, 400, 1100);
-    const show = handlers.keyboardDidShow ?? handlers.keyboardWillShow;
-    await act(async () => {
-      show();
-    });
+    expect(result.current).toBe(80);
+  });
+
+  it('L1: re-measures when the window size changes (rotation)', async () => {
+    const rn = require('react-native');
+    const spy = jest.spyOn(rn, 'useWindowDimensions').mockReturnValue({ width: 576, height: 1280, scale: 1, fontScale: 1 });
+    const { result, rerender } = await renderHook(() => useSheetGap(fakeRef() as never, true));
     await flush();
-    expect(result.current).toBe(180);
+    expect(result.current).toBe(125);
+    measureImpl = (cb) => cb(0, 0, 400, 1200);
+    spy.mockReturnValue({ width: 576, height: 1281, scale: 1, fontScale: 1 });
+    await rerender({});
+    await flush();
+    expect(result.current).toBe(80);
   });
 
   it('is 0 and stays 0 when disabled; resets to 0 when closed', async () => {
@@ -97,22 +152,20 @@ describe('useSheetGap (tested by tests; the real band needs his device)', () => 
 
 
 describe('useFloatingKeyboard (tested by tests)', () => {
-  const ev = (height: number) => ({ endCoordinates: { height, screenY: 0 } }) as never;
-  it('true only while a show event has height 0; reset on hide and on disable', async () => {
+  it('uses keyboard-controller height: true only for height 0; missing height keeps the lift', async () => {
     const { result, rerender } = await renderHook((p: { on: boolean }) => useFloatingKeyboard(p.on), {
       initialProps: { on: true },
     });
-    const show = (): ((e: never) => void) =>
-      (handlers.keyboardDidShow ?? handlers.keyboardWillShow) as never;
-    const hide = (): (() => void) => (handlers.keyboardDidHide ?? handlers.keyboardWillHide) as never;
     expect(result.current).toBe(false);
-    await act(async () => show()(ev(300)));
+    await act(async () => mockKcHandlers.keyboardDidShow({ height: 300 }));
     expect(result.current).toBe(false);
-    await act(async () => show()(ev(0)));
+    await act(async () => mockKcHandlers.keyboardDidShow({}));
+    expect(result.current).toBe(false);
+    await act(async () => mockKcHandlers.keyboardDidShow({ height: 0 }));
     expect(result.current).toBe(true);
-    await act(async () => hide()());
+    await act(async () => mockKcHandlers.keyboardDidHide({}));
     expect(result.current).toBe(false);
-    await act(async () => show()(ev(0)));
+    await act(async () => mockKcHandlers.keyboardDidShow({ height: 0 }));
     await rerender({ on: false });
     expect(result.current).toBe(false);
   });

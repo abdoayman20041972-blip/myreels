@@ -81,8 +81,9 @@ export function Sheet({
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  const rootRef = useRef<ComponentRef<typeof View>>(null);
-  const gapBelow = useSheetGap(inline ? wrapRef : rootRef, (keyboardLift || inline) && visible);
+  // Inline only: Modal sheets own a full-screen window (navigationBarTranslucent),
+  // their proven behaviour is gap 0, so they are never measured (review M2).
+  const gapBelow = useSheetGap(wrapRef, inline && visible);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   useEffect(() => {
     if (!visible) {
@@ -176,7 +177,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root ref={rootRef as never} style={styles.root} collapsable={false}>
+      <Root style={styles.root}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system

@@ -46,19 +46,38 @@ export function keepVisibleLift(
 export const SHEET_GAP_MAX_RATIO = 0.25;
 
 /**
- * 8.0.2: distance (dp) from the bottom of a sheet's container to the physical
- * screen bottom, from a window measurement. 0 when the container reaches the
- * screen bottom (Modal windows), negative/NaN/overflow readings give 0 (a
- * wild reading may never cancel the lift and hide the field), and anything
- * above a quarter of the screen is treated as bad data too.
+ * 8.0.2: distance (dp) from the bottom of a sheet's container to the bottom
+ * of the reference height, from a window measurement. Returns null for a
+ * REJECTED reading (NaN, zero height, overlap, or a gap above a quarter of
+ * the reference: bad data) so a caller can hold its last good value, and 0
+ * for a real "the container reaches the bottom" (gap under 1 dp).
  */
+export function sheetGapReading(refHeight: number, y: number, height: number): number | null {
+  if (![refHeight, y, height].every(Number.isFinite) || refHeight <= 0 || height <= 0) {
+    return null;
+  }
+  const gap = refHeight - (y + height);
+  if (gap < -1 || gap > refHeight * SHEET_GAP_MAX_RATIO) {
+    return null;
+  }
+  return gap < 1 ? 0 : Math.round(gap);
+}
+
+/** Like sheetGapReading, but a rejected reading is 0 (never cancels the lift). */
 export function sheetGapFor(screenHeight: number, y: number, height: number): number {
-  if (![screenHeight, y, height].every(Number.isFinite) || screenHeight <= 0 || height <= 0) {
-    return 0;
+  return sheetGapReading(screenHeight, y, height) ?? 0;
+}
+
+/**
+ * Which height measureInWindow coordinates are relative to. Normally the
+ * SCREEN height (edge-to-edge: the window spans the screen). In split-screen
+ * or freeform the window is clearly smaller than the screen (more than the
+ * navigation-bar inset plus 4 dp), and coordinates are relative to THAT
+ * window, so its own height is the reference.
+ */
+export function sheetReferenceHeight(screenHeight: number, windowHeight: number, navBar: number): number {
+  if (Number.isFinite(windowHeight) && windowHeight > 0 && screenHeight - windowHeight > navBar + 4) {
+    return windowHeight;
   }
-  const gap = screenHeight - (y + height);
-  if (gap < 1 || gap > screenHeight * SHEET_GAP_MAX_RATIO) {
-    return 0;
-  }
-  return Math.round(gap);
+  return screenHeight;
 }
