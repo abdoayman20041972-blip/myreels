@@ -193,16 +193,14 @@ describe('settings tab error-log row (S-11)', () => {
 });
 
 describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () => {
-  it('uses the old violet, pink, amber gradient and white text on glass chips', async () => {
+  it('uses the old violet, pink, amber gradient and white text on DARK glass chips', async () => {
     const { heroGradient, overlay } = require('../ui/theme') as typeof import('../ui/theme');
     expect([...heroGradient]).toEqual(['#8B5CF6', '#EC4899', '#F59E0B']);
     const screen = await render(<SettingsTab />);
     expect(StyleSheet.flatten(screen.getByText(strings.appName).props.style).color).toBe(overlay.white);
     const pill = screen.getByText(strings.vaultProtectedTitle);
     expect(StyleSheet.flatten(pill.props.style).color).toBe(overlay.white);
-    expect(StyleSheet.flatten(pill.parent?.props.style).backgroundColor).toBe(overlay.glass);
-    // the R mark image is gone from the hero
-    expect(screen.queryByTestId('hero-mark')).toBeNull();
+    expect(StyleSheet.flatten(pill.parent?.props.style).backgroundColor).toBe(overlay.dim);
   });
 
   it('pill sits further from the title and the version chip text fits its box', async () => {
@@ -216,7 +214,30 @@ describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () =>
       (text as unknown as { props: { style: object } }).props.style,
     ) as { includeFontPadding?: boolean; lineHeight?: number; fontSize?: number };
     expect(textStyle.includeFontPadding).toBe(false);
-    expect(textStyle.lineHeight ?? 0).toBeGreaterThanOrEqual(textStyle.fontSize ?? 99);
-    expect(chipStyle.paddingVertical).toBeGreaterThanOrEqual(5);
+    expect(textStyle.lineHeight ?? 0).toBeGreaterThanOrEqual((textStyle.fontSize ?? 99) * 1.6);
+    expect(chipStyle.paddingVertical).toBeGreaterThanOrEqual(6);
+    expect(chipStyle.maxWidth).toBe('90%');
+  });
+
+  it('hero holds no Image at all (the R mark is gone) and chips cannot overflow', async () => {
+    const screen = await render(<SettingsTab />);
+    const hasImage = (n: unknown): boolean => {
+      if (n == null || typeof n === 'string') return false;
+      const node = n as { type?: string; children?: unknown[] | null };
+      if (node.type === 'Image') return true;
+      return (node.children ?? []).some(hasImage);
+    };
+    const hero = screen.getByTestId('hero-row').parent;
+    expect(hero).toBeTruthy();
+    expect(hasImage(screen.toJSON())).toBe(false);
+    for (const label of [strings.vaultProtectedTitle]) {
+      const t = screen.getByText(label);
+      expect(t.props.numberOfLines).toBe(1);
+      expect(t.props.adjustsFontSizeToFit).toBe(true);
+    }
+    const chip = screen.getByTestId('hero-version-chip');
+    const vt = chip.children.find((n) => typeof n !== 'string') as unknown as { props: Record<string, unknown> };
+    expect(vt.props.numberOfLines).toBe(1);
+    expect(vt.props.adjustsFontSizeToFit).toBe(true);
   });
 });
