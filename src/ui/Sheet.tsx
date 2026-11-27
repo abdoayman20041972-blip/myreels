@@ -14,6 +14,7 @@ import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
+import { useSheetSettle } from './useSheetSettle';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
@@ -80,6 +81,8 @@ export function Sheet({
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  const panelRef = useRef<ComponentRef<typeof View>>(null);
+  const settle = useSheetSettle(panelRef, keyboardLift && visible);
   useEffect(() => {
     if (!visible) {
       return;
@@ -111,6 +114,8 @@ export function Sheet({
 
   const panel = (
     <View
+      ref={panelRef}
+      collapsable={false}
       testID="sheet-panel"
       style={[
         styles.sheet,
@@ -128,7 +133,7 @@ export function Sheet({
   // keyboard inside a Modal's own window. The opened offset lets the content
   // sit KEYBOARD_PADDING above the keyboard instead of 24 + inset.
   const lifted = keyboardLift ? (
-    <KeyboardStickyView offset={{ closed: 0, opened: 24 + bottomInset - KEYBOARD_PADDING }}>
+    <KeyboardStickyView offset={{ closed: 0, opened: 24 + bottomInset - KEYBOARD_PADDING - settle }}>
       {panel}
     </KeyboardStickyView>
   ) : (

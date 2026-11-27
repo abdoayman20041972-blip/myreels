@@ -41,3 +41,25 @@ export function keepVisibleLift(
 ): number {
   return Math.max(0, currentLift + (rowBottom - (keyboardTop - margin)));
 }
+
+/** Largest settle correction (dp) in either direction. */
+export const SETTLE_CLAMP = 200;
+
+/**
+ * 8.0.1 settle correction for the keyboard-controller sticky sheet. `current`
+ * is the correction already applied (extra lift, dp). `panelBottom` is where
+ * the panel really ends on screen, `keyboardTop` where the keyboard starts.
+ * A positive gap (video visible between panel and keyboard) raises the lift,
+ * an overlap lowers it. Gaps under 1 dp are ignored; the result is clamped.
+ */
+export function settleCorrectionFor(
+  current: number,
+  panelBottom: number,
+  keyboardTop: number,
+): number {
+  const gap = keyboardTop - panelBottom;
+  if (!Number.isFinite(gap) || Math.abs(gap) < 1) {
+    return current;
+  }
+  return Math.max(-SETTLE_CLAMP, Math.min(SETTLE_CLAMP, current + gap));
+}
