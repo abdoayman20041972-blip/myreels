@@ -185,4 +185,27 @@ describe('F3: a held file is deleted only when verified', () => {
     mockAllCount = 2;
     expect((await sweepHeldOriginals()).deleted).toBe(1);
   });
+
+  it('G1b: a non-orphan held file with NO row is kept while the library is empty', async () => {
+    mockFiles = [{ name: heldFileName('gone1', OLD, 'a.mrlv'), deleted: false }];
+    mockAllCount = 0;
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    mockAllCount = 3;
+    expect((await sweepHeldOriginals()).deleted).toBe(1);
+  });
+  it('G1b: a non-orphan held file with no row is kept while its video is in the trash', async () => {
+    mockFiles = [{ name: heldFileName('gone1', OLD, 'a.mrlv'), deleted: false }];
+    mockTrash = [{ video_id: 'gone1' }];
+    expect((await sweepHeldOriginals()).deleted).toBe(0);
+    expect(mockFiles[0].deleted).toBe(false);
+  });
+  it('G1a: trashed, then undone: kept while trashed, verified and deleted after the undo', async () => {
+    mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
+    alive(1);
+    mockTrash = [{ video_id: 'v1' }];
+    expect(await sweepHeldOriginals()).toEqual({ restored: 0, deleted: 0 });
+    mockTrash = []; // undo
+    expect((await sweepHeldOriginals()).deleted).toBe(1);
+    expect(mockVerify).toHaveBeenCalledTimes(1);
+  });
 });

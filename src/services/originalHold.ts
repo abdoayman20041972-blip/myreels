@@ -101,14 +101,17 @@ async function safeToDiscard(
   db: Awaited<ReturnType<typeof openDatabase>>,
   held: File,
   parsed: HeldParsed,
+  trashedIds: ReadonlySet<string>,
   row: Awaited<ReturnType<typeof videosRepo.getVideoById>>,
 ): Promise<boolean> {
   try {
     if (!row) {
       // Nothing to compare with. A parked orphan is deleted only while the
       // library has rows (an empty/reset database must never lead to it).
-      if (parsed.videoId !== 'orphan') {
-        return true; // the video was deleted from the library
+      // Never unverified: needs a non-empty library, and the video must not
+      // be in the trash (a trashed video can still be restored).
+      if (trashedIds.has(parsed.videoId)) {
+        return false;
       }
       return (await videosRepo.getAllVideos(db)).length > 0;
     }
@@ -181,7 +184,7 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
       if (decision === 'delete') {
         // 8.0.0 — fail safe: a held file is deleted only when the file that
         // replaced it is PROVEN to hold the same video. Any doubt keeps it.
-        if (!(await safeToDiscard(db, item, parsed, row))) {
+        if (!(await safeToDiscard(db, item, parsed, trashedIds, row))) {
           continue;
         }
         item.delete();

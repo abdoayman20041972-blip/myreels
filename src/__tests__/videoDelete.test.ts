@@ -218,7 +218,7 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     expect(deleteFromGallery).toHaveBeenCalledWith(['g1']);
   });
 
-  it('F2: parked originals are discarded only AFTER the commit, and never when the commit fails', async () => {
+  it('F2: a delete never touches the parked originals (the trash can still restore it)', async () => {
     mockLibraryVideos.set('p1', makeVideo({ id: 'p1', uri: 'file:///sandbox/p1.mp4', storage: 'private' }));
     const order: string[] = [];
     mockDiscardHeld.mockImplementation(() => order.push('discard'));
@@ -231,8 +231,8 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     });
     mockMarkVideosMissing.mockImplementation(() => order.push('library-hidden'));
     await deleteVideosFromDevice(['p1']);
-    expect(order).toEqual(['tx-commit', 'library-hidden', 'discard']);
-    expect(mockDiscardHeld).toHaveBeenCalledWith('p1');
+    expect(order).toEqual(['tx-commit', 'library-hidden']);
+    expect(mockDiscardHeld).not.toHaveBeenCalled();
 
     mockDiscardHeld.mockClear();
     mockLibraryVideos.set('p2', makeVideo({ id: 'p2', uri: 'file:///sandbox/p2.mp4', storage: 'private' }));
