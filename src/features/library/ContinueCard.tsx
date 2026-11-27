@@ -47,7 +47,7 @@ export function ContinueCard({
     >
       <View style={styles.thumbBox}>
         {video.is_encrypted === 1 ? (
-          <EncryptedThumb videoId={video.id} />
+          <EncryptedThumb videoId={video.id} encUri={video.uri} />
         ) : thumb ? (
           <Image source={{ uri: thumb }} style={styles.thumb} resizeMode="cover" />
         ) : null}

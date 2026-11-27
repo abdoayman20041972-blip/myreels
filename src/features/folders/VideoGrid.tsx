@@ -144,7 +144,7 @@ function ThumbCell({
   return (
     <View style={styles.cell}>
       {video.is_encrypted === 1 ? (
-        <EncryptedThumb videoId={video.id} />
+        <EncryptedThumb videoId={video.id} encUri={video.uri} />
       ) : state.uri ? (
         <Image source={{ uri: state.uri }} style={styles.thumb} resizeMode="cover" />
       ) : (

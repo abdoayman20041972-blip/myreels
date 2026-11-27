@@ -8,8 +8,15 @@ import { useEncryptedThumb } from '@/services/encryptedThumbs';
  * decrypted into memory only (services/encryptedThumbs); until one exists
  * (or after a lock wipe) the lock tile shows.
  */
-export function EncryptedThumb({ videoId }: { videoId: string }): React.JSX.Element {
-  const uri = useEncryptedThumb(videoId, true);
+export function EncryptedThumb({
+  videoId,
+  encUri,
+}: {
+  videoId: string;
+  /** The encrypted file: lets a missing thumb be backfilled. */
+  encUri?: string | null;
+}): React.JSX.Element {
+  const uri = useEncryptedThumb(videoId, true, encUri);
   if (uri) {
     return <Image source={{ uri }} style={styles.img} resizeMode="cover" />;
   }

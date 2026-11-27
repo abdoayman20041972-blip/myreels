@@ -74,13 +74,21 @@ jest.mock('../services/vaultCrypto', () => ({
     mockWipeCb = cb;
   },
 }));
-jest.mock('../services/videoCrypto', () => ({ onForceWipe: () => () => undefined }));
+const mockDecrypt = jest.fn(async (_enc: string, id: string) => ({ ok: true as const, uri: `cache/${id}.mp4` }));
+const mockDeletePlay = jest.fn();
+jest.mock('../services/videoCrypto', () => ({
+  onForceWipe: () => () => undefined,
+  decryptVideoForPlayback: (enc: string, id: string) => mockDecrypt(enc, id),
+  deletePlaybackFile: (u: string) => mockDeletePlay(u),
+}));
 
 import {
   dropEncryptedThumb,
   hasEncryptedThumb,
   loadEncryptedThumb,
   makeEncryptedThumb,
+  requestEncryptedThumbBackfill,
+  resetBackfillForTests,
   sweepEncryptedThumbs,
 } from '../services/encryptedThumbs';
 
@@ -138,5 +146,22 @@ describe('encryptedThumbs', () => {
     // The file is still there, so a fresh load after the wipe decrypts fine.
     const after = await loadEncryptedThumb('v1');
     expect(after?.startsWith('data:image/jpeg;base64,')).toBe(true);
+  });
+
+  it('backfill: an old encrypted video with no thumb gets one (decrypt temp, frame, encrypt, delete temp)', async () => {
+    resetBackfillForTests();
+    mockDecrypt.mockClear();
+    mockDeletePlay.mockClear();
+    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl');
+    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl'); // dedup
+    for (let i = 0; i < 20 && !hasEncryptedThumb('old1'); i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(hasEncryptedThumb('old1')).toBe(true);
+    expect(mockDecrypt).toHaveBeenCalledTimes(1);
+    expect(mockDeletePlay).toHaveBeenCalledWith('cache/old1.mp4');
+    // already has one: no new decrypt
+    requestEncryptedThumbBackfill('old1', 'file:///enc/old1.mrl');
+    expect(mockDecrypt).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,7 +7,7 @@ import { bytesToBase64 } from '../domain/vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLockStore } from '../state/lockStore';
 import { decryptBytes, encryptBytes, onDecryptedCacheClear } from './vaultCrypto';
-import { onForceWipe } from './videoCrypto';
+import { decryptVideoForPlayback, deletePlaybackFile, onForceWipe } from './videoCrypto';
 
 /**
  * Thumbnails of ENCRYPTED videos.
@@ -183,6 +183,78 @@ export function makeEncryptedThumb(videoId: string, plainVideoUri: string): Prom
   return job;
 }
 
+// ── backfill for videos encrypted before thumbnails existed ────────────────
+// A cell that has no stored thumb asks for one here. ONE worker, one video at
+// a time: decrypt a temp copy (the same engine the player uses), cut a frame,
+// store it encrypted, delete the temp. Only the cells actually on screen ask,
+// so a scroll fills the grid without decrypting the whole library at once.
+// Stops at once under the lock; a failure is remembered (no retry loop).
+const backfillQueue = new Map<string, string>();
+const backfillFailed = new Set<string>();
+let backfillRunning = false;
+
+async function runBackfill(): Promise<void> {
+  if (backfillRunning) {
+    return;
+  }
+  backfillRunning = true;
+  try {
+    while (backfillQueue.size > 0) {
+      if (useLockStore.getState().locked) {
+        backfillQueue.clear();
+        break;
+      }
+      const [id, encUri] = backfillQueue.entries().next().value as [string, string];
+      backfillQueue.delete(id);
+      if (hasEncryptedThumb(id)) {
+        continue;
+      }
+      const res = await decryptVideoForPlayback(encUri, id, {
+        shouldCancel: () => useLockStore.getState().locked,
+      });
+      if (!res.ok) {
+        if (res.reason !== 'cancelled') {
+          backfillFailed.add(id);
+        }
+        continue;
+      }
+      try {
+        if (!(await makeEncryptedThumb(id, res.uri))) {
+          backfillFailed.add(id);
+        }
+      } finally {
+        deletePlaybackFile(res.uri);
+      }
+      // Breathe between videos so playback and scrolling stay smooth.
+      await new Promise((r) => setTimeout(r, 400));
+    }
+  } finally {
+    backfillRunning = false;
+  }
+}
+
+/** Asks for the missing thumb of an encrypted video (no-op when it exists,
+ *  already queued, or failed before). */
+export function requestEncryptedThumbBackfill(videoId: string, encUri: string): void {
+  if (
+    backfillFailed.has(videoId) ||
+    backfillQueue.has(videoId) ||
+    inflight.has(videoId) ||
+    hasEncryptedThumb(videoId) ||
+    useLockStore.getState().locked
+  ) {
+    return;
+  }
+  backfillQueue.set(videoId, encUri);
+  void runBackfill();
+}
+
+/** Test hook. */
+export function resetBackfillForTests(): void {
+  backfillQueue.clear();
+  backfillFailed.clear();
+}
+
 /** The decrypted frame as a memory data URI, or null when none exists. */
 export async function loadEncryptedThumb(videoId: string): Promise<string | null> {
   const hit = memory.get(videoId);
@@ -215,7 +287,11 @@ export async function loadEncryptedThumb(videoId: string): Promise<string | null
 }
 
 /** The decrypted thumb for a row (null while none exists / after a wipe). */
-export function useEncryptedThumb(videoId: string, enabled: boolean): string | null {
+export function useEncryptedThumb(
+  videoId: string,
+  enabled: boolean,
+  encUri?: string | null,
+): string | null {
   const [state, setState] = useState<{ id: string; v: number; uri: string | null }>({
     id: videoId,
     v: -1,
@@ -248,11 +324,14 @@ export function useEncryptedThumb(videoId: string, enabled: boolean): string | n
       if (alive) {
         setState({ id: videoId, v: tick, uri });
       }
+      if (uri === null && encUri) {
+        requestEncryptedThumbBackfill(videoId, encUri);
+      }
     });
     return () => {
       alive = false;
     };
-  }, [videoId, enabled, tick, locked]);
+  }, [videoId, enabled, tick, locked, encUri]);
   return enabled && !locked && state.id === videoId && state.v === tick ? state.uri : null;
 }
 
