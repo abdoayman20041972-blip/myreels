@@ -5,6 +5,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { isPageAligned } from '@/domain/pageAligned';
 import { clampPageIndex } from '@/domain/pagerClamp';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { GestureType } from 'react-native-gesture-handler';
@@ -13,6 +14,7 @@ import type { PlayerRegistry } from './types';
 import { VideoItem } from './VideoItem';
 import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
 import { PowerGestureLayer } from './PowerGestureLayer';
+import { useSettingsStore } from '@/state/settingsStore';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { feedLayout } from '@/ui/theme';
@@ -155,10 +157,33 @@ export function FeedList({
   const onScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (itemHeight > 0) {
-        dragStartRef.current = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+        const page = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+        dragStartRef.current = page;
+        // 8.0.0 — silence the outgoing video the moment the swipe starts (a
+        // Bluetooth headset adds 250-480ms, so waiting for the page to settle
+        // let it play on). The mute is undone when the drag settles.
+        const outgoing = players.get(page);
+        if (outgoing) {
+          outgoing.muted = true;
+        }
       }
     },
-    [itemHeight],
+    [itemHeight, players],
+  );
+
+  // 8.0.0 — a drag that ends exactly on a page boundary gets no momentum
+  // event: undo the swipe mute right away (the player is the one that stays).
+  const onScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y;
+      if (isPageAligned(y, itemHeight)) {
+        const kept = players.get(Math.round(y / itemHeight));
+        if (kept) {
+          kept.muted = useSettingsStore.getState().muted;
+        }
+      }
+    },
+    [itemHeight, players],
   );
 
   const onMomentumScrollEnd = useCallback(
@@ -167,6 +192,13 @@ export function FeedList({
         return;
       }
       let index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+      // 8.0.0 — undo the swipe mute on the page that stays (a new active
+      // video re-applies the setting itself; this covers swiping back to the
+      // same page).
+      const settled = players.get(index);
+      if (settled) {
+        settled.muted = useSettingsStore.getState().muted;
+      }
       const start = dragStartRef.current;
       dragStartRef.current = null;
       if (start != null) {
@@ -180,7 +212,7 @@ export function FeedList({
       const maxVideoIndex = Math.max(0, queue.length - 1);
       store.getState().setActiveIndex(Math.min(index, maxVideoIndex));
     },
-    [itemHeight, queue.length, store],
+    [itemHeight, players, queue.length, store],
   );
 
   // Come back to the feed (tab refocus) or a new page height: snap to the
@@ -292,6 +324,7 @@ export function FeedList({
               />
             }
             onScrollBeginDrag={onScrollBeginDrag}
+            onScrollEndDrag={onScrollEndDrag}
             onMomentumScrollEnd={onMomentumScrollEnd}
             initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
             style={{ backgroundColor: '#000000' }}
