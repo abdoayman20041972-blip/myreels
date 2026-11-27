@@ -8,6 +8,7 @@ type Deferred = {
 const mockCalls: Deferred[] = [];
 const mockDeleted: string[] = [];
 let mockWipe: (() => void) | undefined;
+let mockReclaim: (() => Promise<void>) | undefined;
 let mockSeq = 0;
 // per-encUri sizes and the free space the budget sees (default: small + roomy)
 const mockSizes = new Map<string, number>();
@@ -27,6 +28,9 @@ jest.mock('../services/videoCrypto', () => ({
     }),
   deletePlaybackFile: (u: string) => void mockDeleted.push(u),
   markPlaybackInUse: () => undefined,
+  setSpaceReclaimer: (fn: () => Promise<void>) => {
+    mockReclaim = fn;
+  },
   fileBytes: (u: string) => mockSizes.get(u) ?? 10 * 1024 * 1024,
   freeDiskBytes: () => mockFree,
   onForceWipe: (cb: () => void) => {
@@ -222,6 +226,124 @@ describe('playbackWindow', () => {
       expect(mockDeleted).not.toContain(uriA);
       expect(getWindowSnapshot('a').phase).toBe('ready');
       releaseC();
+      release();
+    });
+  });
+
+  describe('round 2: errors, running prefetch, swipe, reclaim', () => {
+    const MIB = 1024 * 1024;
+
+    it.each([
+      ['no-space', { ok: false, reason: 'no-space', neededBytes: 9, freeBytes: 1 }],
+      ['key-unavailable', { ok: false, reason: 'key-unavailable', message: 'k' }],
+      ['error', { ok: false, reason: 'error', message: 'io' }],
+    ])('a prefetch that ended in %s runs again when the user swipes onto it', async (_n, result) => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      mockCalls[0].resolve(result);
+      await flush();
+      expect(getWindowSnapshot('a').phase).toBe('error');
+      const release = demand('a', 'enc://a'); // the swipe
+      expect(mockCalls.length).toBe(2);
+      expect(getWindowSnapshot('a').phase).toBe('decrypting');
+      expect(getWindowSnapshot('a').failure).toBeUndefined();
+      await finish(mockCalls[1]);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
+      release();
+    });
+
+    it('a RUNNING prefetch is cancelled and the current video waits for its .part to go', async () => {
+      mockSizes.set('enc://c', 500 * MIB);
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('b')]); // b prefetch running
+      expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+      const prefetchB = mockCalls[0];
+      mockFree = 400 * MIB; // c (500 MiB + margin) does not fit
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('b')]);
+      expect(prefetchB.opts.shouldCancel?.()).toBe(true);
+      // c must NOT start while b still holds its .part: it would see too little room
+      expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+      expect(getWindowSnapshot('c').phase).toBe('decrypting');
+      // b winds down (its .part is deleted by the engine), room is back
+      mockFree = 2000 * MIB;
+      prefetchB.resolve({ ok: false, reason: 'cancelled' });
+      await flush();
+      expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+      await finish(mockCalls[1]);
+      expect(getWindowSnapshot('c').phase).toBe('ready');
+      release();
+    });
+
+    it('swipe: the incoming video that failed for room is retried when the outgoing demand ends', async () => {
+      const owner = newWindowOwner();
+      const releaseA = demand('a', 'enc://a');
+      setWindow(owner, [it3('a'), it3('c')]);
+      await finish(mockCalls[0]); // a ready (still demanded)
+      const uriA = getWindowSnapshot('a').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const releaseC = demand('c', 'enc://c'); // swipe lands: both demanded for a moment
+      const cCall = mockCalls[mockCalls.length - 1];
+      expect(cCall.id).toBe('c');
+      cCall.resolve({ ok: false, reason: 'no-space', neededBytes: 564 * MIB, freeBytes: 400 * MIB });
+      await flush();
+      expect(getWindowSnapshot('c').phase).toBe('error');
+      const before = mockCalls.length;
+      releaseA(); // outgoing page lets go of its demand
+      expect(mockDeleted).toContain(uriA); // its copy is released for the room
+      expect(mockCalls.length).toBe(before + 1);
+      expect(mockCalls[mockCalls.length - 1].id).toBe('c');
+      expect(getWindowSnapshot('c').phase).toBe('decrypting');
+      releaseC();
+    });
+
+    it('no thrash after an eviction: neighbours stay out until there is room, then come back', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]);
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      mockFree = 200 * MIB; // c's copy took the room: nothing else fits the reserve
+      await finish(mockCalls[mockCalls.length - 1]); // c ready
+      const calls = mockCalls.length;
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]); // same window again
+      expect(mockCalls.length).toBe(calls); // no re-decrypt of a/b on a full disk
+      mockFree = 50 * 1024 * MIB;
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      expect(mockCalls.length).toBe(calls + 1); // room is back: one prefetch resumes
+      release();
+    });
+
+    it('reclaim (share/save): releases ready copies, cancels a running prefetch and waits for it', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]); // a ready, b running
+      const uriA = getWindowSnapshot('a').uri;
+      const runningB = mockCalls[1];
+      let done = false;
+      const p = mockReclaim!().then(() => {
+        done = true;
+      });
+      await flush();
+      expect(mockDeleted).toContain(uriA);
+      expect(runningB.opts.shouldCancel?.()).toBe(true);
+      expect(done).toBe(false); // still winding down
+      runningB.resolve({ ok: false, reason: 'cancelled' });
+      await p;
+      expect(done).toBe(true);
+    });
+
+    it('reclaim never touches the demanded video', async () => {
+      const release = demand('a', 'enc://a');
+      await finish(mockCalls[0]);
+      const uriA = getWindowSnapshot('a').uri;
+      await mockReclaim!();
+      expect(mockDeleted).not.toContain(uriA);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
       release();
     });
   });

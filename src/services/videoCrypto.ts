@@ -508,6 +508,12 @@ export function deletePlaybackFile(uri: string | null | undefined): void {
   }
 }
 
+let spaceReclaimer: (() => Promise<void>) | null = null;
+/** The playback window registers how to free its decrypted copies. */
+export function setSpaceReclaimer(fn: (() => Promise<void>) | null): void {
+  spaceReclaimer = fn;
+}
+
 /**
  * A plain, readable file for an encrypted row (share, save to gallery,
  * duplicates...). `release()` deletes the temp copy. For a plain row it
@@ -523,7 +529,17 @@ export async function materializePlain(row: {
   if (row.is_encrypted !== 1) {
     return { ok: true, uri: row.uri, release: () => undefined };
   }
-  const result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  let result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  if (!result.ok && result.reason === 'no-space' && spaceReclaimer) {
+    // The playback window may be holding decrypted neighbour copies (or a
+    // prefetch is writing one): give that space back once and try again.
+    try {
+      await spaceReclaimer();
+    } catch {
+      // best effort: the retry below reports the real outcome
+    }
+    result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  }
   if (!result.ok) {
     // A failed decrypt already removed its own `.part` (decryptVideoFile) and
     // never created the target, so there is nothing to clean. The old blanket

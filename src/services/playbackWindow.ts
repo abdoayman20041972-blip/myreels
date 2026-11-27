@@ -12,6 +12,7 @@ import {
   freeDiskBytes,
   markPlaybackInUse,
   onForceWipe,
+  setSpaceReclaimer,
 } from '@/services/videoCrypto';
 
 /**
@@ -56,6 +57,8 @@ type Entry = {
   lost?: boolean;
   detail?: string;
   failure?: PlayFailure;
+  /** Settles when the running decrypt has fully wound down (its .part gone). */
+  finished?: Promise<void>;
   snap: WindowSnap;
 };
 
@@ -132,7 +135,7 @@ function start(e: Entry): void {
   e.bytes = Number.isFinite(size) ? size : 0;
   e.failure = undefined;
   publish(e);
-  void decryptVideoForPlayback(e.encUri, e.id, {
+  const job = decryptVideoForPlayback(e.encUri, e.id, {
     shouldCancel: () => run.cancelled,
     onProgress: (done, total) => {
       if (!run.cancelled && total > 0 && demands.has(e.id)) {
@@ -209,6 +212,10 @@ function start(e: Entry): void {
     }
     pump();
   });
+  e.finished = job.then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /** Deletes the READY copies of videos nobody is watching (they decrypt again
@@ -225,6 +232,34 @@ function evictPrefetched(): void {
     }
   }
 }
+
+/**
+ * For callers outside the window (share / save materialize): give the disk
+ * back. Releases the ready neighbour copies, cancels running prefetches and
+ * waits (bounded) until they have deleted their `.part`. The current video's
+ * copy is never touched.
+ */
+async function reclaimForSpace(): Promise<void> {
+  evictPrefetched();
+  const running = [...entries.values()].filter((x) => x.status === 'running' && !demands.has(x.id));
+  for (const x of running) {
+    if (x.run) {
+      x.run.cancelled = true;
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(running.map((x) => x.finished)),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, 3000);
+    }),
+  ]);
+  if (timer) {
+    clearTimeout(timer);
+  }
+}
+
+setSpaceReclaimer(reclaimForSpace);
 
 function dropAll(): void {
   const all = [...entries.values()];
@@ -293,6 +328,16 @@ function pump(): void {
         const free = freeDiskBytes();
         if (Number.isFinite(size) && Number.isFinite(free) && !hasEnoughSpace(free, size)) {
           evictPrefetched();
+          // A prefetch that is still writing (cancelled above) holds space until
+          // its decrypt has wound down and deleted its `.part`. Wait for it:
+          // pump() runs again when that run settles. Starting now would read a
+          // too-small free space and fail the current video for nothing.
+          const winding = [...entries.values()].some(
+            (x) => x.status === 'running' && !demands.has(x.id),
+          );
+          if (winding) {
+            continue;
+          }
         }
         start(e);
       }
@@ -359,6 +404,14 @@ export function demand(id: string, encUri: string): () => void {
   return () => {
     if (demands.get(id) === encUri) {
       demands.delete(id);
+      // During a swipe the outgoing video may still have been demanded when
+      // the incoming one failed for lack of room. Its demand has ended now
+      // (its copy becomes evictable), so retry such a failure automatically.
+      for (const x of entries.values()) {
+        if (x.status === 'error' && x.failure?.kind === 'no-space' && demands.has(x.id)) {
+          x.status = 'queued';
+        }
+      }
       const cur = entries.get(id);
       if (cur) {
         publish(cur);

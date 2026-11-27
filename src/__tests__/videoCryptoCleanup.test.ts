@@ -130,7 +130,12 @@ jest.mock('../services/vaultCrypto', () => ({
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 
 
-import { cleanPlaybackTemp, encryptVideoFile, materializePlain } from '../services/videoCrypto';
+import {
+  cleanPlaybackTemp,
+  encryptVideoFile,
+  materializePlain,
+  setSpaceReclaimer,
+} from '../services/videoCrypto';
 
 const MIB = 1024 * 1024;
 const PLAY = 'file:///cache/myreels-play/';
@@ -181,5 +186,49 @@ describe('temp cleanup (8.0.0)', () => {
     // the encrypted video and the plain original are outside the sweep
     expect(mockFs.has('file:///p/a.mrlv')).toBe(true);
     expect(mockFs.has('file:///p/a.mp4')).toBe(true);
+  });
+
+  describe('materializePlain no-space: reclaim once, retry once', () => {
+    afterEach(() => setSpaceReclaimer(null));
+
+    it('succeeds on the retry when the reclaimer gives the room back', async () => {
+      await seedEncrypted();
+      mockFree = 10 * MIB;
+      const reclaim = jest.fn(async () => {
+        mockFree = 10 * 1024 * MIB; // the window released its copies
+      });
+      setSpaceReclaimer(reclaim);
+      const res = await materializePlain({ id: 'v1', uri: 'file:///p/a.mrlv', is_encrypted: 1 });
+      expect(res.ok).toBe(true);
+      expect(reclaim).toHaveBeenCalledTimes(1);
+      if (res.ok) res.release();
+    });
+
+    it('only ONE retry: still no room after reclaiming reports no-space', async () => {
+      await seedEncrypted();
+      mockFree = 10 * MIB;
+      const reclaim = jest.fn(async () => undefined);
+      setSpaceReclaimer(reclaim);
+      const res = await materializePlain({ id: 'v1', uri: 'file:///p/a.mrlv', is_encrypted: 1 });
+      expect(!res.ok && res.reason).toBe('no-space');
+      expect(reclaim).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failing reclaimer does not break the outcome; other failures are not retried', async () => {
+      await seedEncrypted();
+      mockFree = 10 * MIB;
+      setSpaceReclaimer(async () => {
+        throw new Error('boom');
+      });
+      const res = await materializePlain({ id: 'v1', uri: 'file:///p/a.mrlv', is_encrypted: 1 });
+      expect(!res.ok && res.reason).toBe('no-space');
+      const reclaim = jest.fn(async () => undefined);
+      setSpaceReclaimer(reclaim);
+      mockFree = 10 * 1024 * MIB;
+      mockFs.delete('file:///p/a.mrlv'); // an unreadable source is a plain error
+      const res2 = await materializePlain({ id: 'v1', uri: 'file:///p/a.mrlv', is_encrypted: 1 });
+      expect(res2.ok).toBe(false);
+      expect(reclaim).not.toHaveBeenCalled();
+    });
   });
 });
