@@ -31,6 +31,21 @@ describe('decideHeld', () => {
   });
 });
 
+describe('8.0.0 S4: the retention is 24 hours', () => {
+  const now = 2_000_000_000_000;
+  const H = 60 * 60 * 1000;
+  it('is exactly 24 h', () => {
+    expect(HOLD_RETENTION_MS).toBe(24 * H);
+  });
+  it('keeps at 23 h, queues the delete at 24 h, and restores whenever the converted file is gone', () => {
+    const row = { currentFileExists: true };
+    expect(decideHeld({ now, heldAt: now - 23 * H, row })).toBe('keep');
+    expect(decideHeld({ now, heldAt: now - 24 * H, row })).toBe('delete');
+    expect(decideHeld({ now, heldAt: now - 1 * H, row: { currentFileExists: false } })).toBe('restore');
+    expect(decideHeld({ now, heldAt: now - 30 * H, row: { currentFileExists: false } })).toBe('restore');
+  });
+});
+
 describe('8.0.0 F2: a trashed (user-deleted) video is never restored', () => {
   const now = 2_000_000_000_000;
   it('keeps instead of restoring when the video is in the trash', () => {

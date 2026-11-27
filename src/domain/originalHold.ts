@@ -6,7 +6,10 @@
  * Pure logic; the file plumbing is services/originalHold.
  */
 
-export const HOLD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/** 8.0.0 — 24 h (was 7 days). Only the time gate: a held file is still deleted
+ *  solely after the deferred pass PROVES the converted file holds the same
+ *  video (verifyEncryptedMatchesPlain); an unproven or row-less one is kept. */
+export const HOLD_RETENTION_MS = 24 * 60 * 60 * 1000;
 const SEP = '__';
 
 export type HeldName = { videoId: string; heldAt: number; filename: string };

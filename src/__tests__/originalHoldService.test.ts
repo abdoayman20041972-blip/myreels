@@ -222,6 +222,30 @@ describe('F3: a held file is deleted only when verified', () => {
     expect(mockVerify).toHaveBeenCalledTimes(1);
   });
 
+  it('S4: after 24 h an UNPROVEN original is still kept, a proven one is deleted, a 23 h one is untouched', async () => {
+    const H = 60 * 60 * 1000;
+    mockFiles = [
+      { name: heldFileName('v1', Date.now() - 25 * H, 'a.mp4'), deleted: false },
+      { name: heldFileName('v2', Date.now() - 25 * H, 'b.mp4'), deleted: false },
+      { name: heldFileName('v3', Date.now() - 23 * H, 'c.mp4'), deleted: false },
+    ];
+    alive(1);
+    mockRows.set('v2', { id: 'v2', storage: 'private', uri: 'file:///doc/myreels-private/v2.mrlv', is_encrypted: 1 });
+    mockRows.set('v3', { id: 'v3', storage: 'private', uri: 'file:///doc/myreels-private/v3.mrlv', is_encrypted: 1 });
+    mockExisting.add('file:///doc/myreels-private/v2.mrlv');
+    mockExisting.add('file:///doc/myreels-private/v3.mrlv');
+    mockVerify.mockImplementation(async (enc: string) => {
+      if (enc.includes('v2')) {
+        throw new Error('does not open');
+      }
+    });
+    const out = await sweepHeldOriginals();
+    expect(out.deleted).toBe(1); // only v1, which the proof passed
+    expect(mockFiles[0].deleted).toBe(true);
+    expect(mockFiles[1].deleted).toBe(false); // proof failed: kept
+    expect(mockFiles[2].deleted).toBe(false); // not old enough
+  });
+
   it('H5: the boot sweep itself deletes nothing and verifies nothing (deferred)', async () => {
     mockFiles = [{ name: heldFileName('v1', OLD, 'a.mp4'), deleted: false }];
     alive(1);
