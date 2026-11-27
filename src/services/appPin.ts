@@ -60,7 +60,11 @@ let pepperPromise: Promise<string | null> | null = null;
  */
 async function pin2RowExists(): Promise<boolean> {
   const db = await openDatabase();
-  for (const key of [SETTINGS_KEYS.appLockPinHash, SETTINGS_KEYS.decoyPinHash]) {
+  for (const key of [
+    SETTINGS_KEYS.appLockPinHash,
+    SETTINGS_KEYS.appLockPatternHash,
+    SETTINGS_KEYS.decoyPinHash,
+  ]) {
     const value = await getSetting(db, key);
     if (value && isPin2Row(value)) {
       return true;

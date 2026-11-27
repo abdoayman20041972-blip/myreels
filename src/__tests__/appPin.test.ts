@@ -19,7 +19,11 @@ jest.mock('../data/db', () => ({
   }),
 }));
 jest.mock('../data/settingsRepo', () => ({
-  SETTINGS_KEYS: { appLockPinHash: 'app_lock_pin_hash', decoyPinHash: 'decoy_pin_hash' },
+  SETTINGS_KEYS: {
+    appLockPinHash: 'app_lock_pin_hash',
+    appLockPatternHash: 'app_lock_pattern_hash',
+    decoyPinHash: 'decoy_pin_hash',
+  },
   getSetting: jest.fn(async (_db: unknown, key: string) => mockSettings[key] ?? null),
 }));
 
@@ -163,5 +167,25 @@ describe('pin2$ Keystore-pepper rows', () => {
     const { hash } = await hashAppPinAsync('1234');
     expect(hash.startsWith('pin2$')).toBe(true);
     expect(store.size).toBe(1);
+  });
+
+  it('H3: each slot is checked on its own: a pin2$ row only in the pattern or decoy slot still blocks a new pepper', async () => {
+    for (const key of ['app_lock_pattern_hash', 'decoy_pin_hash', 'app_lock_pin_hash']) {
+      mockSettings = { [key]: 'pin2$aa$bb' };
+      store.clear();
+      resetPepperCacheForTests();
+      await hashAppPinAsync('1234');
+      expect(store.size).toBe(0);
+    }
+  });
+
+  it('H3: a failed pepper lookup is not cached: the next call finds the pepper once the Keystore answers', async () => {
+    mockSettings.decoy_pin_hash = 'pin2$aa$bb';
+    const first = await hashAppPinAsync('1234');
+    expect(first.hash.startsWith('pin1$')).toBe(true);
+    const pepper = 'cd'.repeat(32);
+    SecureStore.getItemAsync.mockImplementation(async () => pepper);
+    const second = await hashAppPinAsync('1234');
+    expect(second.hash.startsWith('pin2$')).toBe(true);
   });
 });
