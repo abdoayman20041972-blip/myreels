@@ -15,7 +15,11 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] Verify time on this phone feels under about 1 s. Note the phone model.
 - [ ] Weak phone (if available): the first unlock is not slower than 7.5.1.
 
+- [ ] Kill the app (swipe away / force stop) right after the first correct unlock of an old password, before and after waiting a few seconds: the old password still works after restart either way (migration never loses the row).
+- [ ] Slowest phone you have: a row at the 600k cap still verifies within the 12 s watchdog; if it feels slow, note the time (the app should have lowered the count after a slow verify).
+
 ## 2. Keystore unreadable message
+- [ ] Keystore invalidation with v3 rows: change the screen lock type or add a fingerprint on a phone with a v3 password, then open the app. Either the password still works, or the Keystore message shows (never "wrong password", no cooldown). Do NOT clear app data first; report what happened.
 - [ ] Hard to force on a real phone. If it ever appears: the text is "تعذر قراءة مفتاح الأمان من الجهاز، حاول تاني بعد قليل", the failed-attempt counter does not move, and a retry later works.
 
 ## 3. Decoy
@@ -31,6 +35,8 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] In the decoy session the screen is not available.
 - [ ] 24 h after an original was parked (not after the proof), and once the verification pass has run, a confirmed held original is gone by itself. Unproven ones stay.
 
+- [ ] Held-file proof with a locked vault (app locked, or vault key unavailable): the file stays held, shows unverifiable, nothing is deleted.
+
 ## 5. Vault and sweep safety
 - [ ] Reboot the phone, open the app: encrypted videos still open (master key not replaced).
 - [ ] With a very small library or after clearing the gallery, no private file is parked or removed.
@@ -43,6 +49,8 @@ Everything below is covered by jest where logic is concerned. These checks need 
 
 - [ ] Large encrypted video (over 150 MiB) with a blank first frame: thumbnail stays the placeholder, no full decrypt.
 - [ ] Dark opening scene: thumbnail is not wrongly rejected forever (heuristic; note any case).
+
+- [ ] Swipe quickly through large encrypted videos so prefetches are cancelled mid-way: no crash, no stuck spinner, no leftover temp growth, the next video still plays.
 
 ## 7. Error log
 - [ ] Settings > share the error log: no file paths or media/vault file names inside.
