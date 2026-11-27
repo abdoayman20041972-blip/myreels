@@ -297,7 +297,10 @@ export function FeedList({
     ({ item, index }: { item: string; index: number }) => {
       if (item === END_SENTINEL) {
         return (
-          <View style={{ height: itemHeight, width: '100%' }}>
+          <View
+            style={{ height: itemHeight, width: '100%' }}
+            pointerEvents={touchLocked ? 'none' : 'auto'}
+          >
             {/* v5.6 — onBack stays null on the home tab: the card then hides
                 its back button instead of rendering a dead control. */}
             <EndOfFeedCard onStartOver={() => store.getState().rebuild()} onBack={onBack} />
@@ -316,7 +319,16 @@ export function FeedList({
         />
       );
     },
-    [itemHeight, activeIndex, handleSkip, onBack, registerPlayer, sourceLabelFor, store],
+    [
+      itemHeight,
+      activeIndex,
+      handleSkip,
+      onBack,
+      registerPlayer,
+      sourceLabelFor,
+      store,
+      touchLocked,
+    ],
   );
 
   const getItemLayout = useCallback(

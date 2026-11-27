@@ -777,6 +777,7 @@ export const VideoItem = memo(function VideoItem({
   return (
     <View style={[styles.item, { height: itemHeight }]}>
       {hasError || playable.phase === 'error' ? (
+        <View style={absoluteFill} pointerEvents={touchLocked ? 'none' : 'box-none'}>
         <ErrorCard
           lost={playable.phase === 'error' && playable.lost === true}
           detail={
@@ -801,6 +802,7 @@ export const VideoItem = memo(function VideoItem({
             retryPlayback(player, playable.uri ?? video.uri);
           }}
         />
+        </View>
       ) : (
         <ZoomableVideo
           player={player}

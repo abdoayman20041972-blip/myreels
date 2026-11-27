@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
+import { useLockStore } from '@/state/lockStore';
 import { hapticLight } from '@/ui/haptics';
 import { playerColors as colors, feedLayout, overlay, spacing } from '@/ui/theme';
 
@@ -30,6 +31,15 @@ export function TouchLock({ hidden }: { hidden: boolean }): React.JSX.Element | 
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
   }, [locked]);
+
+  // The app lock coming up (background timeout, relock) ends the touch lock:
+  // the user must never meet a locked feed behind the lock screen.
+  const appLocked = useLockStore((s) => s.locked);
+  useEffect(() => {
+    if (appLocked) {
+      useUiStore.getState().setTouchLocked(false);
+    }
+  }, [appLocked]);
 
   // Never leave the lock on when the feed goes away.
   useEffect(
