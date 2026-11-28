@@ -192,7 +192,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root ref={debugLabel ? (rootRef as never) : undefined} style={styles.root} collapsable={false}>
+      <Root ref={debugLabel ? (rootRef as never) : undefined} style={styles.root} collapsable={debugLabel ? false : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system

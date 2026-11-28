@@ -1,4 +1,4 @@
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { formatSheetDiag } from '../domain/sheetDiag';
 import { Sheet } from '../ui/Sheet';
@@ -63,5 +63,28 @@ describe('Sheet diagnostic overlay (tested by tests)', () => {
       </Sheet>,
     );
     expect(off.queryByTestId('sheet-diag')).toBeNull();
+  });
+
+  it('the overlay is absolutely positioned: the panel keeps its normal size and children', async () => {
+    const plain = await render(
+      <Sheet visible onClose={() => {}}>
+        <Text>a</Text>
+      </Sheet>,
+    );
+    const plainKids = plain.getByTestId('sheet-panel').children.length;
+    const plainStyle = StyleSheet.flatten(plain.getByTestId('sheet-panel').props.style);
+    await plain.unmount();
+    const dbg = await render(
+      <Sheet visible onClose={() => {}} debugLabel="x">
+        <Text>a</Text>
+      </Sheet>,
+    );
+    const box = StyleSheet.flatten(dbg.getByTestId('sheet-diag').props.style);
+    expect(box.position).toBe('absolute');
+    expect(box.zIndex).toBeGreaterThan(0);
+    const panel = dbg.getByTestId('sheet-panel');
+    // the only in-flow child is the body; the overlay does not count in layout
+    expect(panel.children.length).toBe(plainKids + 1);
+    expect(StyleSheet.flatten(panel.props.style)).toEqual(plainStyle);
   });
 });

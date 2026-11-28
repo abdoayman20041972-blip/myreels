@@ -87,6 +87,16 @@ export function SheetDiag({
 }
 
 const styles = StyleSheet.create({
-  box: { backgroundColor: 'rgba(200,0,0,0.88)', padding: 4, marginHorizontal: 8 },
+  // position absolute: the overlay never changes the panel's size or layout.
+  box: {
+    position: 'absolute',
+    top: 2,
+    left: 8,
+    right: 8,
+    zIndex: 1000,
+    elevation: 1000,
+    backgroundColor: 'rgba(200,0,0,0.88)',
+    padding: 4,
+  },
   text: { color: overlay.white, fontSize: 9, lineHeight: 11, fontFamily: 'monospace' },
 });
