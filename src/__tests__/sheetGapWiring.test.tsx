@@ -4,7 +4,11 @@ import { Sheet, KEYBOARD_PADDING } from '../ui/Sheet';
 
 let mockGap = 0;
 let mockFloating = false;
-jest.mock('../ui/useSheetGap', () => ({ useSheetGap: () => mockGap, useFloatingKeyboard: () => mockFloating }));
+jest.mock('../ui/useSheetGap', () => ({
+  useSheetGap: () => mockGap,
+  useFloatingKeyboard: () => mockFloating,
+  useStickyTranslate: () => () => null,
+}));
 const mockSticky: { offset?: { closed?: number; opened?: number } }[] = [];
 jest.mock('react-native-keyboard-controller', () => {
   const { View } = jest.requireActual('react-native');

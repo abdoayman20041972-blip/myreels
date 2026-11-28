@@ -69,16 +69,62 @@ describe('useSheetGap (tested by tests; the real band needs his device)', () => 
     expect(result.current).toBe(220);
   });
 
-  it('works when the keyboard is already open (no show event)', async () => {
+  it('keyboard already open at open, no translate source: no reading (cannot undo the lift), then hide gives the value', async () => {
     metrics = { height: 300, screenY: 980 };
     const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
-    await flush();
-    expect(result.current).toBe(125); // one reading accepted: nothing held yet
     measureImpl = (cb) => cb(0, 0, 400, 1000);
+    await flush();
+    expect(result.current).toBe(0);
     const hide = handlers.keyboardDidHide ?? handlers.keyboardWillHide;
     await act(async () => hide());
     await flush();
     expect(result.current).toBe(280);
+  });
+
+  it('M2 (8.0.4): keyboard already up (autofocus): the live sticky translate is subtracted, resting distance recovered', async () => {
+    metrics = { height: 300, screenY: 980 };
+    // panel measured lifted: bottom 1000 with translate -155 -> rest bottom 1155 -> gap 125
+    measureImpl = (cb) => cb(0, 0, 400, 1000);
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true, () => -155));
+    await flush();
+    expect(result.current).toBe(125);
+  });
+
+  it('M2 (8.0.4): once a value is held, lifted readings are ignored while the keyboard is up', async () => {
+    let translate = 0;
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true, () => translate));
+    await flush();
+    expect(result.current).toBe(125);
+    const show = (handlers.keyboardDidShow ?? handlers.keyboardWillShow) as unknown as (e: object) => void;
+    await act(async () => show({ endCoordinates: { height: 300 } }));
+    translate = -263;
+    measureImpl = (cb) => cb(0, 0, 400, 892); // lifted panel, a stable but polluted reading
+    await flush();
+    expect(result.current).toBe(125);
+  });
+
+  it('M1 (8.0.4): a Modal sliding in never latches a mid-slide value; the settled one wins', async () => {
+    let bottom = 1500; // off-screen: rejected
+    measureImpl = (cb) => cb(0, 0, 400, bottom);
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true, () => 0));
+    for (const b of [1500, 1350, 1250, 1200, 1170]) {
+      bottom = b; // moving: every reading differs
+      await act(async () => {
+        jest.advanceTimersByTime(130);
+      });
+    }
+    expect(result.current).toBe(0);
+    bottom = 1155; // arrived
+    await flush();
+    expect(result.current).toBe(125);
+  });
+
+  it('M1 (8.0.4): keyboard starts DURING the slide (autofocus): settled lifted reading corrected by the translate', async () => {
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true, () => -263));
+    await act(async () => mockKcHandlers.keyboardWillShow({ height: 300 }));
+    measureImpl = (cb) => cb(0, 0, 400, 892); // 1155 - 263
+    await flush();
+    expect(result.current).toBe(125);
   });
 
   it('M1: holds the closed-state value while the keyboard is up, re-measures on hide', async () => {

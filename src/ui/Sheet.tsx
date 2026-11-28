@@ -15,7 +15,7 @@ import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
 import { SheetDiag } from './SheetDiag';
-import { useFloatingKeyboard, useSheetGap } from './useSheetGap';
+import { useFloatingKeyboard, useSheetGap, useStickyTranslate } from './useSheetGap';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
@@ -92,8 +92,12 @@ export function Sheet({
   // diagnostic on the realme C25Y (Android 11) showed panels resting 47.5 to
   // 118 dp above the screen bottom (wrapper bottom = 800, panel bottom 752.5 /
   // 722.5 / 682) and the lift undershooting by exactly that distance minus 40.
-  const gapBelow = useSheetGap(panelRef, keyboardLift && visible);
+  const openedRef = useRef(0);
+  const readTranslate = useStickyTranslate(openedRef);
+  const gapBelow = useSheetGap(panelRef, keyboardLift && visible, readTranslate);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
+  const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;
+  openedRef.current = openedOffset;
   useEffect(() => {
     if (!visible) {
       return;
@@ -161,7 +165,7 @@ export function Sheet({
   // keyboard inside a Modal's own window. The opened offset lets the content
   // sit KEYBOARD_PADDING above the keyboard instead of 24 + inset.
   const lifted = keyboardLift ? (
-    <KeyboardStickyView offset={{ closed: 0, opened: floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow }}>
+    <KeyboardStickyView offset={{ closed: 0, opened: openedOffset }}>
       {panel}
     </KeyboardStickyView>
   ) : (
