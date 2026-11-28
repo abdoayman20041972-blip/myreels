@@ -14,6 +14,7 @@ import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
+import { SheetDiag } from './SheetDiag';
 import { useFloatingKeyboard, useSheetGap } from './useSheetGap';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
@@ -63,6 +64,8 @@ type SheetProps = PropsWithChildren<{
    *  sheet's video info lost its last rows). Only for sheets with no
    *  drag/draw gestures and no flex:1 body. */
   scroll?: boolean;
+  /** 8.0.3 DIAGNOSTIC build: show the red measurement overlay with this label. */
+  debugLabel?: string;
 }>;
 
 /**
@@ -77,12 +80,15 @@ export function Sheet({
   inline = false,
   keepVisibleRef,
   scroll = false,
+  debugLabel,
   children,
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
   // Inline only: Modal sheets own a full-screen window (navigationBarTranslucent),
   // their proven behaviour is gap 0, so they are never measured (review M2).
+  const rootRef = useRef<ComponentRef<typeof View>>(null);
+  const panelRef = useRef<ComponentRef<typeof View>>(null);
   const gapBelow = useSheetGap(wrapRef, inline && visible);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   useEffect(() => {
@@ -116,6 +122,7 @@ export function Sheet({
 
   const panel = (
     <View
+      ref={panelRef}
       collapsable={false}
       testID="sheet-panel"
       style={[
@@ -124,6 +131,14 @@ export function Sheet({
         { paddingBottom: 24 + bottomInset },
       ]}
     >
+      {debugLabel ? (
+        <SheetDiag
+          label={debugLabel}
+          containerRef={inline ? wrapRef : rootRef}
+          panelRef={panelRef}
+          gapUsed={gapBelow}
+        />
+      ) : null}
       {body}
       {gapBelow > 0 ? (
         // 8.0.2: the container stops above the docked tab-bar slot; paint that
@@ -177,7 +192,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root style={styles.root}>
+      <Root ref={debugLabel ? (rootRef as never) : undefined} style={styles.root} collapsable={false}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system

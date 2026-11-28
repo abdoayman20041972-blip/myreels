@@ -73,6 +73,12 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] Other sheets (speed, sort, add to folder, PIN, pattern, password): unchanged.
 - [ ] Settings header: no R mark, "My Reels" in white, the old violet, pink and amber colours; the pill, storage line and version chip are readable and nothing is clipped, also with a larger system font.
 
+## 7d. 8.0.3 diagnostic (device only)
+
+- [ ] Notes sheet: screenshot with the sheet closed-to-open and no keyboard, then one with the keyboard up (the red box must be readable).
+- [ ] More sheet (three dots): screenshot with no keyboard, then rename and screenshot with the keyboard up.
+- [ ] Settings > Privacy > change password: new password sheet, screenshot with no keyboard, then with the keyboard up.
+
 ## 8. Release
 - [ ] GitHub release v8.0.0 still has the 8.0.0 APK (not replaced) and v8.0.1 points at the hardening-8 build commit with a matching SHA-256.
 - [ ] APK 8.0.1 (versionCode 110) installs over 8.0.0 without uninstalling (same signature).

@@ -1,5 +1,9 @@
 # Changelog
 
+## 8.0.3 (versionCode 112) DIAGNOSTIC
+
+Diagnostic build, no new fix. A temporary red overlay inside the notes sheet, the More sheet and the password sheets shows screen/window height, bottom inset, the container and panel boxes (measureInWindow), the gap used, the keyboard height (RN and keyboard-controller, with progress) and the real gap between the panel and the keyboard. Used to find why a gap remains under sheets on the realme C25Y (Android 11). The overlay is removed in the next release. No change to the MRLV format, the master key, trash or key-mode code.
+
 ## 8.0.2 (versionCode 111)
 
 Keyboard gap and settings header. No change to the MRLV format, the master key, trash or key-mode code.

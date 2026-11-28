@@ -194,7 +194,7 @@ export function CommentsSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift inline keepVisibleRef={inputRowRef}>
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline keepVisibleRef={inputRowRef} debugLabel="notes">
       <View ref={wrapRef} style={styles.flex}>
         <SheetHandle />
         <Text style={styles.title}>{strings.comments}</Text>

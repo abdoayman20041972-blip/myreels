@@ -337,7 +337,7 @@ export function PasswordSheet({
       : false;
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift>
+    <Sheet visible={visible} onClose={onClose} keyboardLift debugLabel="password">
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
