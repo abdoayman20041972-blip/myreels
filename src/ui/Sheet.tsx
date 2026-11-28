@@ -83,13 +83,19 @@ export function Sheet({
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
   const panelRef = useRef<ComponentRef<typeof View>>(null);
   // 8.0.4: the resting distance from the PANEL's bottom edge to the screen
-  // bottom, measured for every lifted sheet (inline and Modal). The 8.0.3
+  // bottom, measured for inline lifted sheets (Modal sheets: see below). The 8.0.3
   // diagnostic on the realme C25Y (Android 11) showed panels resting 47.5 to
   // 118 dp above the screen bottom (wrapper bottom = 800, panel bottom 752.5 /
   // 722.5 / 682) and the lift undershooting by exactly that distance minus 40.
   const openedRef = useRef(0);
   const readTranslate = useStickyTranslate(openedRef);
-  const gapBelow = useSheetGap(panelRef, keyboardLift && visible, readTranslate);
+  // Inline sheets only. A Modal owns its own window; 8.0.4 measured Modal panels
+  // too and painted a fill under them, and on the realme C25Y that cut the
+  // confirm button of the password sheets (flat cut, panel-coloured band of
+  // exactly the measured gap, with and without the keyboard). Modal sheets are
+  // back to the 8.0.2/8.0.3 behaviour: no measurement, no fill, offset
+  // 24 + inset - KEYBOARD_PADDING.
+  const gapBelow = useSheetGap(panelRef, keyboardLift && visible && inline, readTranslate);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;
   openedRef.current = openedOffset;

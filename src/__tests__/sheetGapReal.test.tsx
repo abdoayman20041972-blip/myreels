@@ -70,7 +70,7 @@ describe('Sheet + real useSheetGap (tested by tests)', () => {
     expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 
-  it('Modal sheets are measured too (8.0.4: his Android 11 Modal panel rests 47.5 dp up)', async () => {
+  it('Modal sheets are NOT measured and get no filler (8.1.0: the filler cut the password confirm button on his Android 11)', async () => {
     mockBottom = 1155;
     const screen = await render(
       <Sheet visible onClose={() => {}} keyboardLift>
@@ -80,8 +80,8 @@ describe('Sheet + real useSheetGap (tested by tests)', () => {
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
-    expect(last()?.opened).toBe(24 - KEYBOARD_PADDING + 125);
-    expect(screen.getByTestId('sheet-bottom-fill')).toBeTruthy();
+    expect(last()?.opened).toBe(24 - KEYBOARD_PADDING);
+    expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 
   it('Modal panel that reaches the screen bottom: base offset, no filler', async () => {
