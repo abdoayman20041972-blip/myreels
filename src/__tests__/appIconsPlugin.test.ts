@@ -89,6 +89,18 @@ describe('withAppIcons manifest transform', () => {
     }
   });
 
+  it('the Weather launcher label is the English app label, the same as Settings shows', () => {
+    const cfg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', '..', 'app.json'), 'utf8'),
+    ).expo;
+    const m = plugin.transformManifest(fresh(), 'com.abdo.myreels');
+    const w = m.manifest.application[0]['activity-alias'].find(
+      (a: any) => a.$['android:name'] === 'com.abdo.myreels.IconWeather',
+    );
+    expect(w.$['android:label']).toBe('Weather');
+    expect(w.$['android:label']).toBe(cfg.name);
+  });
+
   it('every icon asset set the plugin copies exists on disk', () => {
     expect(plugin.ICON_ASSET_KEYS).toEqual(['calculator', 'notes', 'weather', 'real']);
     const dir = path.join(__dirname, '..', '..', 'assets', 'app-icons');

@@ -30,7 +30,7 @@ const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins'
 const ICONS = [
   { key: 'calculator', alias: 'IconCalculator', label: 'الآلة الحاسبة' },
   { key: 'notes', alias: 'IconNotes', label: 'الملاحظات' },
-  { key: 'weather', alias: 'IconWeather', label: 'الطقس' },
+  { key: 'weather', alias: 'IconWeather', label: 'Weather' },
 ];
 
 /** Launcher label of the real entry (the base application label is the disguise). */
