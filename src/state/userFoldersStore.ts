@@ -3,10 +3,13 @@ import { create } from 'zustand';
 import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import * as userFoldersRepo from '../data/userFoldersRepo';
+import { loadUserFolderOrders, saveUserFolderOrder } from '../data/userFolderOrderRepo';
 import type { UserFolderRow } from '../data/types';
 import {
   DEFAULT_USER_FOLDER_ICON,
+  moveFolderId,
   newUserFolderId,
+  orderUserFolders,
   parseUserFolderIcon,
   sanitizeUserFolderName,
   visibleUserFolders,
@@ -56,6 +59,10 @@ type UserFoldersState = {
   renameUserFolder: (folderId: string, name: string) => Promise<void>;
   setUserFolderIcon: (folderId: string, icon: UserFolderIcon) => Promise<void>;
   deleteUserFolder: (folderId: string) => Promise<void>;
+  /** 8.0.4 — moves a folder one step in THIS session's list and saves the
+   *  order (settings key only). false = edge, busy or the save failed (the
+   *  list is unchanged then). */
+  moveUserFolder: (folderId: string, direction: 'up' | 'down') => Promise<boolean>;
   /** G-02 — a relink changed a video's asset id (file moved/renamed on the
    *  device, or an app-only video returned to the gallery): swap the id
    *  inside every folder's ordered membership so «مجلداتي» never silently
@@ -83,6 +90,9 @@ function rowToSummary(row: UserFolderRow, videoIds: string[]): UserFolderSummary
   };
 }
 
+/** One reorder at a time: a second tap while a save is in flight is ignored. */
+let movingFolder = false;
+
 export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
   hydrated: false,
   userFolders: [],
@@ -103,9 +113,17 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
           byFolder.set(item.folder_id, [item.video_id]);
         }
       }
+      // 8.0.4: the saved order. A failed read keeps the default (newest first).
+      const orders = await loadUserFolderOrders().catch((error: unknown) => {
+        logFolderFailure('order', error);
+        return { real: [] as string[], decoy: [] as string[] };
+      });
       set({
         hydrated: true,
-        userFolders: folders.map((f) => rowToSummary(f, byFolder.get(f.id) ?? [])),
+        userFolders: orderUserFolders(
+          folders.map((f) => rowToSummary(f, byFolder.get(f.id) ?? [])),
+          [...orders.real, ...orders.decoy],
+        ),
       });
     } catch (error) {
       logFolderFailure('hydrate', error);
@@ -216,6 +234,38 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
       return;
     }
     set({ userFolders: get().userFolders.filter((f) => f.id !== folderId) });
+  },
+
+  moveUserFolder: async (folderId, direction) => {
+    if (movingFolder) {
+      return false;
+    }
+    const decoy = isDecoySession();
+    const visible = visibleUserFolders(get().userFolders, decoy);
+    const nextIds = moveFolderId(
+      visible.map((f) => f.id),
+      folderId,
+      direction,
+    );
+    if (!nextIds) {
+      return false;
+    }
+    movingFolder = true;
+    try {
+      await saveUserFolderOrder(decoy, nextIds);
+    } catch (error) {
+      logFolderFailure(`move (${folderId})`, error);
+      return false;
+    } finally {
+      movingFolder = false;
+    }
+    const all = get().userFolders;
+    const rank = new Map(nextIds.map((id, i) => [id, i]));
+    const reordered = all
+      .filter((f) => rank.has(f.id))
+      .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+    set({ userFolders: [...reordered, ...all.filter((f) => !rank.has(f.id))] });
+    return true;
   },
 
   relinkVideoId: (oldId, newId) => {

@@ -170,6 +170,12 @@ export default function SettingsTab() {
           onPress={() => router.push('/settings/stats')}
         />
         <Tile
+          icon="albums-outline"
+          tint={tints.cyan}
+          label={strings.folderOrderTitle}
+          onPress={() => router.push('/settings/folders')}
+        />
+        <Tile
           icon="copy-outline"
           tint={tints.violet}
           label={strings.dupTitle}

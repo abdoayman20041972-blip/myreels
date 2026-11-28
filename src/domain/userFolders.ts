@@ -118,3 +118,76 @@ export function canAddToUserFolder(
 ): boolean {
   return video != null && video.is_missing === 0 && video.is_hidden === 0;
 }
+
+/**
+ * 8.0.4 — the user's own folder ORDER. Stored as an id list in the settings
+ * table (no schema change): `saved` is the display order the user chose.
+ * Folders NOT in `saved` (created after the last reorder, or never reordered)
+ * come FIRST in the order given (newest first, as the repo returns them);
+ * saved folders follow in the saved order; saved ids that no longer exist
+ * are ignored. PURE, never drops or duplicates a folder.
+ */
+export function orderUserFolders<T extends { id: string }>(
+  folders: readonly T[],
+  saved: readonly string[],
+): T[] {
+  const rank = new Map<string, number>();
+  saved.forEach((id, i) => {
+    if (!rank.has(id)) {
+      rank.set(id, i);
+    }
+  });
+  const fresh = folders.filter((f) => !rank.has(f.id));
+  const known = folders
+    .filter((f) => rank.has(f.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  return [...fresh, ...known];
+}
+
+/** Parses the stored order; anything but a JSON array of strings gives []. */
+export function parseUserFolderOrder(raw: string | null): string[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    const out: string[] = [];
+    for (const item of value) {
+      if (typeof item === 'string' && item.length > 0 && !out.includes(item)) {
+        out.push(item);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** The ids after moving `id` one step; null at the edge or for an unknown id. */
+export function moveFolderId(
+  ids: readonly string[],
+  id: string,
+  direction: 'up' | 'down',
+): string[] | null {
+  const from = ids.indexOf(id);
+  const to = direction === 'up' ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= ids.length) {
+    return null;
+  }
+  const next = [...ids];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
+/** A folder (other than `exceptId`) already carries this name (compared sanitized, case-insensitive). */
+export function isUserFolderNameTaken(
+  name: string,
+  folders: readonly { id: string; name: string }[],
+  exceptId?: string,
+): boolean {
+  const wanted = sanitizeUserFolderName(name).toLowerCase();
+  return folders.some((f) => f.id !== exceptId && sanitizeUserFolderName(f.name).toLowerCase() === wanted);
+}
