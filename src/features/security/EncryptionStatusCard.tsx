@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { File } from 'expo-file-system';
 import { useRouter } from 'expo-router';
@@ -6,7 +6,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { formatBytes } from '@/domain/spaceAnalyzer';
 import {
-  ENCRYPTION_LIST_CAP,
   classifyEncryption,
   type EncryptionRow,
   type NotEncryptedReason,
@@ -47,15 +46,31 @@ export function EncryptionStatusCard({
   const router = useRouter();
   const videos = useLibraryStore((s) => s.videos);
   const showToast = useUiStore((s) => s.showToast);
+  // File sizes are cached by id + uri: the encryption run publishes a new Map per
+  // encrypted video, and only the drawn rows (at most 50) are ever stat'ed.
+  const sizeCache = useRef(new Map<string, number | null>());
+  const cachedSizeOf = useCallback(
+    (row: EncryptionRow): number | null => {
+      const key = `${row.id}|${row.uri}`;
+      const hit = sizeCache.current.get(key);
+      if (hit !== undefined) {
+        return hit;
+      }
+      const size = sizeOf(row);
+      sizeCache.current.set(key, size);
+      return size;
+    },
+    [sizeOf],
+  );
   const status = useMemo(
-    () => (limit == null ? null : classifyEncryption(videos.values(), limit, sizeOf)),
-    [videos, limit, sizeOf],
+    () => (limit == null ? null : classifyEncryption(videos.values(), limit, cachedSizeOf)),
+    [videos, limit, cachedSizeOf],
   );
   if (!status) {
     return null;
   }
-  const shown = status.notEncrypted.slice(0, ENCRYPTION_LIST_CAP);
-  const more = status.notEncrypted.length - shown.length;
+  const shown = status.notEncrypted;
+  const more = status.notEncryptedCount - shown.length;
 
   const open = (id: string, folderId: string): void => {
     // The row may have changed since the list was drawn: never navigate on a stale one.
@@ -76,13 +91,13 @@ export function EncryptionStatusCard({
               .encryptionStatusLine.replace('%1', String(status.encrypted))
               .replace('%2', String(status.total))}
       </Text>
-      {status.total > 0 && status.notEncrypted.length === 0 ? (
+      {status.total > 0 && status.notEncryptedCount === 0 ? (
         <Text style={styles.note}>{strings.encryptionStatusAll}</Text>
       ) : null}
-      {status.notEncrypted.length > 0 ? (
+      {status.notEncryptedCount > 0 ? (
         <>
           <Text style={styles.listTitle}>
-            {strings.encryptionStatusListTitle.replace('%1', String(status.notEncrypted.length))}
+            {strings.encryptionStatusListTitle.replace('%1', String(status.notEncryptedCount))}
           </Text>
           {shown.map((item) => (
             <Pressable
@@ -90,6 +105,7 @@ export function EncryptionStatusCard({
               style={styles.row}
               onPress={() => open(item.id, item.folderId)}
               accessibilityRole="button"
+              accessibilityLabel={`${item.name}، ${REASON_LABEL[item.reason]}`}
               testID={`encryption-row-${item.id}`}
             >
               <View style={styles.rowText}>

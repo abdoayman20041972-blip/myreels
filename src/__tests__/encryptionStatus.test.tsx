@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { classifyEncryption, ENCRYPTION_LIST_CAP, type EncryptionRow } from '../domain/encryptionStatus';
 import { EncryptionStatusCard } from '../features/security/EncryptionStatusCard';
 import { useLibraryStore } from '../state/libraryStore';
@@ -86,6 +86,27 @@ describe('EncryptionStatusCard', () => {
     useUiStore.setState({ showToast: jest.fn() } as never);
   });
 
+  it('stats at most the drawn rows (50), not every row, and caches by id', async () => {
+    const stat = jest.fn(sizeOf);
+    const rows = [];
+    for (let i = 0; i < 120; i += 1) {
+      rows.push(row(`q${i}`));
+      sizes[`q${i}`] = MB;
+    }
+    setLibrary(rows);
+    await render(<EncryptionStatusCard limit={LIMIT} sizeOf={stat} />);
+    expect(stat).toHaveBeenCalledTimes(ENCRYPTION_LIST_CAP);
+    expect(screen.getByText(strings.encryptionStatusMore.replace('%1', '70'))).toBeTruthy();
+    expect(screen.getByTestId('encryption-status-line').props.children).toBe(
+      strings.encryptionStatusLine.replace('%1', '0').replace('%2', '120'),
+    );
+    // a new Map (as the encryption run publishes) re-uses the cached sizes
+    await act(async () => {
+      useLibraryStore.setState({ videos: new Map(useLibraryStore.getState().videos) } as never);
+    });
+    expect(stat).toHaveBeenCalledTimes(ENCRYPTION_LIST_CAP);
+  });
+
   it('shows X of Y, the list with reasons, and caps the list at 50', async () => {
     const rows = [row('enc', { is_encrypted: 1 })];
     for (let i = 0; i < 52; i += 1) {
@@ -150,9 +171,27 @@ describe('read-only guard', () => {
     const root = path.join(__dirname, '..');
     for (const f of ['domain/encryptionStatus.ts', 'features/security/EncryptionStatusCard.tsx']) {
       const src = fs.readFileSync(path.join(root, f), 'utf8');
+      // Every import (relative ones included) must be on this allow list.
+      const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+      for (const spec of imports) {
+        expect([
+          'react',
+          'react-native',
+          'expo-file-system',
+          'expo-router',
+          '@/state/libraryStore',
+          '@/state/uiStore',
+          '@/domain/spaceAnalyzer',
+          '@/domain/encryptionStatus',
+          '@/ui/strings.ar',
+          '@/ui/theme',
+          './videoCrypto',
+        ]).toContain(spec);
+      }
+      expect(src.match(/import \{[^}]*\} from '\.\/videoCrypto'/)?.[0] ?? 'shouldAutoEncrypt').toContain('shouldAutoEncrypt');
       for (const bad of [
         'videoEncryption',
-        "services/videoCrypto",
+        'services/videoCrypto',
         'encryptVideoRow',
         'encryptVideoFile',
         'decryptVideoFile',

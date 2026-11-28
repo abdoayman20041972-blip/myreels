@@ -36,8 +36,14 @@ export type NotEncryptedItem = {
 export type EncryptionStatus = {
   total: number;
   encrypted: number;
+  /** How many app-only videos are not encrypted (size-free count). */
+  notEncryptedCount: number;
+  /** The first `cap` of them, with size and reason (sizes are read only for these). */
   notEncrypted: NotEncryptedItem[];
 };
+
+/** How many list rows the screen draws (the rest is a "+N" line). */
+export const ENCRYPTION_LIST_CAP = 50;
 
 /** Rows the sweep considers (and the only rows this screen counts). */
 export function isAppOnlyCounted(row: EncryptionRow): boolean {
@@ -53,8 +59,9 @@ export function classifyEncryption(
   rows: Iterable<EncryptionRow>,
   limitBytes: number,
   sizeOf: (row: EncryptionRow) => number | null,
+  cap: number = ENCRYPTION_LIST_CAP,
 ): EncryptionStatus {
-  const out: EncryptionStatus = { total: 0, encrypted: 0, notEncrypted: [] };
+  const out: EncryptionStatus = { total: 0, encrypted: 0, notEncryptedCount: 0, notEncrypted: [] };
   for (const row of rows) {
     if (!isAppOnlyCounted(row)) {
       continue;
@@ -63,6 +70,10 @@ export function classifyEncryption(
     if (row.is_encrypted === 1) {
       out.encrypted += 1;
       continue;
+    }
+    out.notEncryptedCount += 1;
+    if (out.notEncrypted.length >= cap) {
+      continue; // counted, but no file stat for rows that are not drawn
     }
     const size = sizeOf(row);
     const known = size != null && size > 0;
@@ -77,5 +88,3 @@ export function classifyEncryption(
   return out;
 }
 
-/** How many list rows the screen draws (the rest is a "+N" line). */
-export const ENCRYPTION_LIST_CAP = 50;
