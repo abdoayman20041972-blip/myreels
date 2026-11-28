@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { PASSWORD_SHEET_EXTRA_BOTTOM, Sheet, SheetHandle } from '@/ui/Sheet';
+import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { authenticateUser } from '@/services/appLock';
 import { useSettingsStore } from '@/state/settingsStore';
 import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
@@ -337,12 +337,7 @@ export function PasswordSheet({
       : false;
 
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      keyboardLift
-      extraBottom={PASSWORD_SHEET_EXTRA_BOTTOM}
-    >
+    <Sheet visible={visible} onClose={onClose} keyboardLift>
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
