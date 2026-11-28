@@ -63,7 +63,15 @@ type SheetProps = PropsWithChildren<{
    *  sheet's video info lost its last rows). Only for sheets with no
    *  drag/draw gestures and no flex:1 body. */
   scroll?: boolean;
+  /** 8.1.0 — extra dp of padding UNDER the content. The password sheets rest
+   *  above the screen bottom and the lift can undershoot on some phones (the
+   *  realme C25Y screenshots: the confirm button was cut with and without the
+   *  keyboard), so their last control sits this much higher. */
+  extraBottom?: number;
 }>;
+
+/** Clearance under the confirm button of the password sheets (dp). */
+export const PASSWORD_SHEET_EXTRA_BOTTOM = 96;
 
 /**
  * Bottom sheet: drag handle, backdrop tap to close, Android back closes the sheet first (plan 6.6).
@@ -77,6 +85,7 @@ export function Sheet({
   inline = false,
   keepVisibleRef,
   scroll = false,
+  extraBottom = 0,
   children,
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
@@ -130,7 +139,7 @@ export function Sheet({
       style={[
         styles.sheet,
         height != null && { height },
-        { paddingBottom: 24 + bottomInset },
+        { paddingBottom: 24 + bottomInset + extraBottom },
       ]}
     >
       {body}

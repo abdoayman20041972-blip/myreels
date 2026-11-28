@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Sheet, SheetHandle } from '@/ui/Sheet';
+import { PASSWORD_SHEET_EXTRA_BOTTOM, Sheet, SheetHandle } from '@/ui/Sheet';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
@@ -260,7 +260,12 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      keyboardLift
+      extraBottom={PASSWORD_SHEET_EXTRA_BOTTOM}
+    >
       {/* v7.0.6 — the panel rides just above the keyboard via the Sheet's
           keyboardLift translate; padding inside the panel used to push the
           bottom rows past the modal's maxHeight on short screens. */}
