@@ -260,7 +260,7 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift>
+    <Sheet visible={visible} onClose={onClose} keyboardLift measureGap={false}>
       {/* v7.0.6 — the panel rides just above the keyboard via the Sheet's
           keyboardLift translate; padding inside the panel used to push the
           bottom rows past the modal's maxHeight on short screens. */}

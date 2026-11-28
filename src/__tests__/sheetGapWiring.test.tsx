@@ -4,8 +4,12 @@ import { Sheet, KEYBOARD_PADDING } from '../ui/Sheet';
 
 let mockGap = 0;
 let mockFloating = false;
+const mockEnabled: boolean[] = [];
 jest.mock('../ui/useSheetGap', () => ({
-  useSheetGap: () => mockGap,
+  useSheetGap: (_ref: unknown, enabled: boolean) => {
+    mockEnabled.push(enabled);
+    return enabled ? mockGap : 0;
+  },
   useFloatingKeyboard: () => mockFloating,
   useStickyTranslate: () => () => null,
 }));
@@ -22,6 +26,7 @@ jest.mock('react-native-keyboard-controller', () => {
 
 beforeEach(() => {
   mockSticky.length = 0;
+  mockEnabled.length = 0;
   mockFloating = false;
 });
 
@@ -50,7 +55,7 @@ describe('Sheet + measured band (8.0.2, tested by tests)', () => {
     expect(fill.props.pointerEvents).toBe('none');
   });
 
-  it('Modal sheets use the same mechanism', async () => {
+  it('Modal sheets are measured too (default)', async () => {
     mockGap = 30;
     await render(
       <Sheet visible onClose={() => {}} keyboardLift>
@@ -58,6 +63,41 @@ describe('Sheet + measured band (8.0.2, tested by tests)', () => {
       </Sheet>,
     );
     expect(mockSticky[0]?.offset?.opened).toBe(24 - KEYBOARD_PADDING + 30);
+  });
+
+  it('measureGap={false} (password sheets): not measured, no filler, base offset', async () => {
+    mockGap = 125;
+    const screen = await render(
+      <Sheet visible onClose={() => {}} keyboardLift measureGap={false}>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    expect(mockEnabled.every((e) => e === false)).toBe(true);
+    expect(mockSticky[0]?.offset?.opened).toBe(24 - KEYBOARD_PADDING);
+    expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
+  });
+
+  it('only the two password sheets opt out of the measurement', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const dir = path.join(__dirname, '..');
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of fs.readdirSync(d)) {
+        const p = path.join(d, n);
+        if (fs.statSync(p).isDirectory()) {
+          if (n !== '__tests__') walk(p);
+        } else if (p.endsWith('.tsx')) {
+          files.push(p);
+        }
+      }
+    };
+    walk(dir);
+    const users = files
+      .filter((f) => fs.readFileSync(f, 'utf8').includes('measureGap={false}'))
+      .map((f) => path.basename(f))
+      .sort();
+    expect(users).toEqual(['PasswordPrompt.tsx', 'PasswordSheet.tsx']);
   });
 
   it('sheets without keyboardLift keep their position (band still painted)', async () => {

@@ -70,10 +70,24 @@ describe('Sheet + real useSheetGap (tested by tests)', () => {
     expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 
-  it('Modal sheets are NOT measured and get no filler (8.1.0: the filler cut the password confirm button on his Android 11)', async () => {
+  it('Modal sheets are measured again (8.0.4 behaviour) unless measureGap is false', async () => {
     mockBottom = 1155;
     const screen = await render(
       <Sheet visible onClose={() => {}} keyboardLift>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(last()?.opened).toBe(24 - KEYBOARD_PADDING + 125);
+    expect(screen.getByTestId('sheet-bottom-fill')).toBeTruthy();
+  });
+
+  it('measureGap={false}: a Modal sheet is not measured and has no filler', async () => {
+    mockBottom = 1155;
+    const screen = await render(
+      <Sheet visible onClose={() => {}} keyboardLift measureGap={false}>
         <Text>n</Text>
       </Sheet>,
     );

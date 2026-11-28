@@ -63,6 +63,9 @@ type SheetProps = PropsWithChildren<{
    *  sheet's video info lost its last rows). Only for sheets with no
    *  drag/draw gestures and no flex:1 body. */
   scroll?: boolean;
+  /** 8.1.0 — false turns the panel-gap measurement and the filler off (see the
+   *  comment in Sheet). Default true. */
+  measureGap?: boolean;
 }>;
 
 /**
@@ -77,25 +80,26 @@ export function Sheet({
   inline = false,
   keepVisibleRef,
   scroll = false,
+  measureGap = true,
   children,
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
   const panelRef = useRef<ComponentRef<typeof View>>(null);
   // 8.0.4: the resting distance from the PANEL's bottom edge to the screen
-  // bottom, measured for inline lifted sheets (Modal sheets: see below). The 8.0.3
+  // bottom, measured for every lifted sheet (inline and Modal). The 8.0.3
   // diagnostic on the realme C25Y (Android 11) showed panels resting 47.5 to
   // 118 dp above the screen bottom (wrapper bottom = 800, panel bottom 752.5 /
   // 722.5 / 682) and the lift undershooting by exactly that distance minus 40.
   const openedRef = useRef(0);
   const readTranslate = useStickyTranslate(openedRef);
-  // Inline sheets only. A Modal owns its own window; 8.0.4 measured Modal panels
-  // too and painted a fill under them, and on the realme C25Y that cut the
-  // confirm button of the password sheets (flat cut, panel-coloured band of
-  // exactly the measured gap, with and without the keyboard). Modal sheets are
-  // back to the 8.0.2/8.0.3 behaviour: no measurement, no fill, offset
-  // 24 + inset - KEYBOARD_PADDING.
-  const gapBelow = useSheetGap(panelRef, keyboardLift && visible && inline, readTranslate);
+  // 8.1.0: The measureGap prop set to false (the two password sheets only) turns the
+  // measurement and the filler off: on the realme C25Y the measured gap and the
+  // panel-coloured filler cut their confirm button (flat cut, band of exactly
+  // the measured gap, with and without the keyboard). They use the 8.0.2/8.0.3
+  // offset 24 + inset - KEYBOARD_PADDING. The content (about 246 dp) is far
+  // below the 82% cap, so nothing overflows its panel.
+  const gapBelow = useSheetGap(panelRef, keyboardLift && visible && measureGap, readTranslate);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;
   openedRef.current = openedOffset;
