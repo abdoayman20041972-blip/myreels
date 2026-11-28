@@ -56,8 +56,9 @@ type UserFoldersState = {
   /** Appends non-member ids; returns how many were actually added. */
   addToUserFolder: (folderId: string, videoIds: string[]) => Promise<number>;
   removeFromUserFolder: (folderId: string, videoIds: string[]) => Promise<void>;
-  renameUserFolder: (folderId: string, name: string) => Promise<void>;
-  setUserFolderIcon: (folderId: string, icon: UserFolderIcon) => Promise<void>;
+  /** true = saved; false = empty name or the write failed (nothing changed). */
+  renameUserFolder: (folderId: string, name: string) => Promise<boolean>;
+  setUserFolderIcon: (folderId: string, icon: UserFolderIcon) => Promise<boolean>;
   deleteUserFolder: (folderId: string) => Promise<void>;
   /** 8.0.4 — moves a folder one step in THIS session's list and saves the
    *  order (settings key only). false = edge, busy or the save failed (the
@@ -198,18 +199,19 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
   renameUserFolder: async (folderId, name) => {
     const clean = sanitizeUserFolderName(name);
     if (!clean) {
-      return;
+      return false;
     }
     try {
       const db = await openDatabase();
       await userFoldersRepo.renameUserFolder(db, folderId, clean);
     } catch (error) {
       logFolderFailure(`rename (${folderId})`, error);
-      return;
+      return false;
     }
     set({
       userFolders: get().userFolders.map((f) => (f.id === folderId ? { ...f, name: clean } : f)),
     });
+    return true;
   },
 
   setUserFolderIcon: async (folderId, icon) => {
@@ -218,11 +220,12 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
       await userFoldersRepo.setUserFolderIcon(db, folderId, icon);
     } catch (error) {
       logFolderFailure(`icon (${folderId})`, error);
-      return;
+      return false;
     }
     set({
       userFolders: get().userFolders.map((f) => (f.id === folderId ? { ...f, icon } : f)),
     });
+    return true;
   },
 
   deleteUserFolder: async (folderId) => {

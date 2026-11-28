@@ -9,7 +9,7 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
-import { isUserFolderNameTaken } from '@/domain/userFolders';
+import { isUserFolderNameTaken, sanitizeUserFolderName } from '@/domain/userFolders';
 import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
@@ -33,8 +33,15 @@ export default function FolderOrderScreen(): React.JSX.Element {
 
   const move = useCallback((id: string, direction: 'up' | 'down') => {
     setMenuId(null);
-    void useUserFoldersStore.getState().moveUserFolder(id, direction);
-  }, []);
+    void useUserFoldersStore
+      .getState()
+      .moveUserFolder(id, direction)
+      .then((ok) => {
+        if (!ok) {
+          showToast(strings.folderSaveFailed);
+        }
+      });
+  }, [showToast]);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -130,16 +137,19 @@ export default function FolderOrderScreen(): React.JSX.Element {
           if (!target) {
             return;
           }
-          if (isUserFolderNameTaken(name, folders, target.id)) {
+          // An unchanged name (icon-only edit) is never a duplicate, even if two
+          // folders already share a name.
+          const unchanged = sanitizeUserFolderName(name) === sanitizeUserFolderName(target.name);
+          if (!unchanged && isUserFolderNameTaken(name, folders, target.id)) {
             showToast(strings.folderNameTaken);
             return; // the sheet stays open so he can pick another name
           }
           setRenameId(null);
           void (async () => {
             const store = useUserFoldersStore.getState();
-            await store.renameUserFolder(target.id, name);
-            await store.setUserFolderIcon(target.id, icon);
-            showToast(strings.folderRenamedToast);
+            const nameOk = await store.renameUserFolder(target.id, name);
+            const iconOk = await store.setUserFolderIcon(target.id, icon);
+            showToast(nameOk && iconOk ? strings.folderRenamedToast : strings.folderSaveFailed);
           })();
         }}
         onClose={() => setRenameId(null)}

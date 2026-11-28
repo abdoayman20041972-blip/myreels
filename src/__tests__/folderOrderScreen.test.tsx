@@ -20,13 +20,15 @@ jest.mock('react-native-keyboard-controller', () => {
   };
 });
 const mockMove = jest.fn(async () => true);
-const mockRename = jest.fn(async () => {});
-const mockIcon = jest.fn(async () => {});
+const mockRename = jest.fn(async () => true);
+const mockIcon = jest.fn(async () => true);
 
 const mk = (id: string, name: string) => ({ id, name, icon: 'folder' as const, createdAt: 1, videoIds: [] as string[] });
 
 beforeEach(() => {
-  mockMove.mockClear();
+  mockMove.mockReset().mockResolvedValue(true);
+  mockRename.mockReset().mockResolvedValue(true);
+  mockIcon.mockReset().mockResolvedValue(true);
   mockRename.mockClear();
   mockIcon.mockClear();
   useDecoyStore.setState({ active: false } as never);
@@ -78,6 +80,57 @@ describe('folder order screen', () => {
     await fireEvent.press(screen.getByLabelText(strings.confirm));
     await act(async () => {});
     expect(mockRename).toHaveBeenCalledWith('uf_a', 'جديد');
+  });
+
+  it('a failed move shows the failure toast', async () => {
+    const toast = jest.fn();
+    useUiStore.setState({ showToast: toast } as never);
+    mockMove.mockResolvedValue(false);
+    await render(<FolderOrderScreen />);
+    await fireEvent.press(screen.getByTestId('folder-menu-uf_b'));
+    await fireEvent.press(screen.getByText(strings.folderMoveDown));
+    await act(async () => {});
+    expect(toast).toHaveBeenCalledWith(strings.folderSaveFailed);
+  });
+
+  async function submitRename(name: string) {
+    await fireEvent.press(screen.getByTestId('folder-menu-uf_a'));
+    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    await fireEvent.changeText(screen.getByPlaceholderText(strings.createFolderNamePlaceholder), name);
+    await fireEvent.press(screen.getByLabelText(strings.confirm));
+    await act(async () => {});
+  }
+
+  it('a failing rename or icon write shows the failure toast, never the success one', async () => {
+    const toast = jest.fn();
+    useUiStore.setState({ showToast: toast } as never);
+    mockRename.mockResolvedValue(false);
+    await render(<FolderOrderScreen />);
+    await submitRename('جديد');
+    expect(toast).toHaveBeenCalledWith(strings.folderSaveFailed);
+    expect(toast).not.toHaveBeenCalledWith(strings.folderRenamedToast);
+  });
+
+  it('a failing icon write also shows the failure toast', async () => {
+    const toast = jest.fn();
+    useUiStore.setState({ showToast: toast } as never);
+    mockIcon.mockResolvedValue(false);
+    await render(<FolderOrderScreen />);
+    await submitRename('جديد');
+    expect(toast).toHaveBeenCalledWith(strings.folderSaveFailed);
+  });
+
+  it('an unchanged name is allowed even when two folders already share it (icon-only edit)', async () => {
+    const toast = jest.fn();
+    useUiStore.setState({ showToast: toast } as never);
+    useUserFoldersStore.setState({
+      userFolders: [mk('uf_a', 'Same'), mk('uf_b', 'same')],
+    } as never);
+    await render(<FolderOrderScreen />);
+    await submitRename('Same');
+    expect(toast).not.toHaveBeenCalledWith(strings.folderNameTaken);
+    expect(mockIcon).toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(strings.folderRenamedToast);
   });
 
   it('empty state', async () => {
