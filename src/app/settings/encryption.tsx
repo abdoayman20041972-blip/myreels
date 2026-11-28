@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
+import { EncryptionStatusCard } from '@/features/security/EncryptionStatusCard';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { ENCRYPT_LIMIT_CHOICES_BYTES } from '@/domain/videoCrypto';
@@ -81,6 +82,7 @@ function EncryptionBody() {
         <Text style={styles.title}>{strings.encryptionTitle}</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
+        <EncryptionStatusCard limit={limit} />
         <View style={styles.card}>
           <Pressable
             onPress={toggleAuto}
