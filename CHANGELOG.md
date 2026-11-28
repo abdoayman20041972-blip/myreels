@@ -1,5 +1,13 @@
 # Changelog
 
+## 8.0.4 (versionCode 113)
+
+Keyboard gap, folders, encryption status, disguise v2. No change to the MRLV format, the master key, trash or key-mode code. The 8.0.3 diagnostic overlay is removed.
+- Keyboard (all lifted sheets, Modal ones included): the sheet measures how far its PANEL rests above the screen bottom (stable readings, corrected by the live sticky translate) and lifts by that distance, so no strip of video stays under the keyboard. Device-verified numbers from 8.0.3: panels rest 47.5 to 118 dp above the bottom.
+- Folders: Settings > folder order. Rename, move up or down, for the folders he created only. The order is saved as a settings key (no database change), with separate keys for the decoy and the real session. Failed saves show a message.
+- Encryption: the encryption screen shows "encrypted X of Y" and the list of app-only videos that are not encrypted, with the reason (over the limit, unknown size, waiting). Tapping a row opens that video. Display only: it never encrypts, decrypts or writes. Hidden and missing videos are in no number.
+- Disguise v2: the app is called Weather with a weather icon in Settings, app info and the uninstall dialog. "My Reels" and the real icon stay on the launcher entry. The error log share title is neutral.
+
 ## 8.0.3 (versionCode 112) DIAGNOSTIC
 
 Diagnostic build, no new fix. A temporary red overlay inside the notes sheet, the More sheet and the password sheets shows screen/window height, bottom inset, the container and panel boxes (measureInWindow), the gap used, the keyboard height (RN and keyboard-controller, with progress) and the real gap between the panel and the keyboard. Used to find why a gap remains under sheets on the realme C25Y (Android 11). The overlay is removed in the next release. No change to the MRLV format, the master key, trash or key-mode code.

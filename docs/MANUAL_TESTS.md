@@ -79,6 +79,13 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] More sheet (three dots): screenshot with no keyboard, then rename and screenshot with the keyboard up.
 - [ ] Settings > Privacy > change password: new password sheet, screenshot with no keyboard, then with the keyboard up.
 
+## 7e. 8.0.4 (device only)
+
+- [ ] Notes sheet, More sheet (rename), password sheets: with the keyboard up the sheet touches the keyboard, no strip of video between them. Also after closing and reopening, and after hiding the keyboard.
+- [ ] Settings > folder order: rename, move up and down (three dots), order survives closing the app; the decoy session shows its own folders and order.
+- [ ] Settings > Encryption: "encrypted X of Y" matches your phone, the list shows the reasons in Arabic, tapping a row opens that video, hidden videos are not counted.
+- [ ] Disguise: Settings, app info and the uninstall dialog show Weather with the weather icon; the launcher shows My Reels with the real icon.
+
 ## 8. Release
 - [ ] GitHub release v8.0.0 still has the 8.0.0 APK (not replaced) and v8.0.1 points at the hardening-8 build commit with a matching SHA-256.
 - [ ] APK 8.0.1 (versionCode 110) installs over 8.0.0 without uninstalling (same signature).
