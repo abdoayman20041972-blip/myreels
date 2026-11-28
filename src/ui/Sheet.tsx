@@ -85,11 +85,14 @@ export function Sheet({
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
-  // Inline only: Modal sheets own a full-screen window (navigationBarTranslucent),
-  // their proven behaviour is gap 0, so they are never measured (review M2).
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const panelRef = useRef<ComponentRef<typeof View>>(null);
-  const gapBelow = useSheetGap(wrapRef, inline && visible);
+  // 8.0.4: the resting distance from the PANEL's bottom edge to the screen
+  // bottom, measured for every lifted sheet (inline and Modal). The 8.0.3
+  // diagnostic on the realme C25Y (Android 11) showed panels resting 47.5 to
+  // 118 dp above the screen bottom (wrapper bottom = 800, panel bottom 752.5 /
+  // 722.5 / 682) and the lift undershooting by exactly that distance minus 40.
+  const gapBelow = useSheetGap(panelRef, keyboardLift && visible);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   useEffect(() => {
     if (!visible) {

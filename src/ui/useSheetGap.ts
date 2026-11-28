@@ -5,7 +5,9 @@ import { sheetGapReading, sheetReferenceHeight } from '../domain/keyboardLift';
 import { useBottomInset } from './useBottomInset';
 
 /** Re-measure delays (ms) after the sheet opens or the keyboard hides. */
-export const SHEET_GAP_CHECK_MS = [0, 150, 500];
+export const SHEET_GAP_CHECK_MS = [0, 150, 500, 900];
+/** After a keyboard HIDE the panel is still sliding back for ~300 ms: only settled readings count. */
+export const SHEET_GAP_HIDE_CHECK_MS = [400, 700, 1000];
 
 type ViewInstance = ComponentRef<typeof View>;
 
@@ -13,10 +15,10 @@ const SHOW_EVT = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
 const HIDE_EVT = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
 /**
- * 8.0.2: the distance (dp) between the bottom of the sheet's container and
- * the bottom of the window (inline notes sheet: the feed frame stops above the
- * docked tab-bar slot). Sheet adds it to the keyboard offset (no double lift)
- * and paints it with the panel colour.
+ * 8.0.2/8.0.4: the distance (dp) between the bottom of the measured view (the
+ * sheet PANEL since 8.0.4) and the bottom of the screen. Sheet adds it to the
+ * keyboard offset (so the panel lands on the keyboard whatever its resting
+ * distance) and paints it with the panel colour.
  *
  * Rules (review M1/M2/L1):
  * - Measured on open, on keyboard HIDE, and on window size change (rotation,
@@ -70,11 +72,11 @@ export function useSheetGap(ref: RefObject<ViewInstance | null>, enabled: boolea
         }
       });
     };
-    const schedule = (): void => {
+    const schedule = (delays: readonly number[] = SHEET_GAP_CHECK_MS): void => {
       timers.forEach(clearTimeout);
-      timers = SHEET_GAP_CHECK_MS.map((ms) => setTimeout(measure, ms));
+      timers = delays.map((ms) => setTimeout(measure, ms));
     };
-    remeasure.current = schedule;
+    remeasure.current = () => schedule();
     const show = Keyboard.addListener(SHOW_EVT, (e) => {
       kbVisible = e?.endCoordinates?.height > 0 || kbVisible;
     });
@@ -85,7 +87,7 @@ export function useSheetGap(ref: RefObject<ViewInstance | null>, enabled: boolea
     });
     const hide = Keyboard.addListener(HIDE_EVT, () => {
       kbVisible = false;
-      schedule();
+      schedule(SHEET_GAP_HIDE_CHECK_MS);
     });
     const open = Keyboard.metrics?.();
     kbVisible = !!open && open.height > 0;

@@ -88,3 +88,25 @@ describe('sheetGapReading / sheetReferenceHeight (8.0.2 review, tested by tests)
     expect(k.sheetReferenceHeight(1280, Number.NaN, 48)).toBe(1280);
   });
 });
+
+describe('8.0.3 device readings (realme C25Y, Android 11, dp; tested by tests)', () => {
+  const { sheetGapReading, keyboardLiftFor } =
+    require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('panel bottom to screen bottom: password, notes, more', () => {
+    expect(sheetGapReading(800, 535.5, 217)).toBe(48); // 47.5
+    expect(sheetGapReading(800, 369.5, 353)).toBe(78); // 77.5
+    expect(sheetGapReading(800, 144, 538)).toBe(118);
+  });
+  it('lift undershoot was resting distance minus the 40 dp base offset', () => {
+    // sticky translate = -kbHeight + opened; panel bottom lands at kbTop + 40 - (opened - 40 - D)
+    const base = 24 + 16; // padding 24 + nav inset 16, KEYBOARD_PADDING 0
+    for (const [d, kb] of [[47.5, 332], [77.5, 303]] as const) {
+      const oldBottom = 800 - d - kb + base;
+      expect(800 - kb - oldBottom).toBeCloseTo(d - base, 5); // observed panel-to-keyboard gaps 7.5 and 37.5
+      const newBottom = 800 - d - kb + (base + d);
+      expect(newBottom - base).toBeCloseTo(800 - kb, 5); // content ends on the keyboard top
+    }
+    expect(keyboardLiftFor(303, 0, 0)).toBe(303);
+  });
+});
+

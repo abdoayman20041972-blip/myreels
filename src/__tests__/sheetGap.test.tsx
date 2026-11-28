@@ -1,6 +1,6 @@
 import { Dimensions, Keyboard } from 'react-native';
 import { act, render, renderHook } from '@testing-library/react-native';
-import { SHEET_GAP_CHECK_MS, useFloatingKeyboard, useSheetGap } from '../ui/useSheetGap';
+import { SHEET_GAP_CHECK_MS, SHEET_GAP_HIDE_CHECK_MS, useFloatingKeyboard, useSheetGap } from '../ui/useSheetGap';
 
 /**
  * 8.0.2: the sheet container (inline notes sheet) ends above the screen
@@ -98,6 +98,26 @@ describe('useSheetGap (tested by tests; the real band needs his device)', () => 
     await act(async () => hide());
     await flush();
     expect(result.current).toBe(180);
+  });
+
+  it('8.0.4: after a keyboard hide only settled readings count (the panel is still sliding back)', async () => {
+    const { result } = await renderHook(() => useSheetGap(fakeRef() as never, true));
+    await flush();
+    expect(result.current).toBe(125);
+    const show = (handlers.keyboardDidShow ?? handlers.keyboardWillShow) as unknown as (e: object) => void;
+    const hide = (handlers.keyboardDidHide ?? handlers.keyboardWillHide) as unknown as () => void;
+    await act(async () => show({ endCoordinates: { height: 300 } }));
+    await act(async () => hide());
+    measureImpl = (cb) => cb(0, 0, 400, 1000); // mid-slide: panel still high (gap 280)
+    await act(async () => {
+      jest.advanceTimersByTime(SHEET_GAP_HIDE_CHECK_MS[0] - 10);
+    });
+    expect(result.current).toBe(125); // nothing measured yet
+    measureImpl = (cb) => cb(0, 0, 400, 1155); // settled
+    await act(async () => {
+      jest.advanceTimersByTime(20);
+    });
+    expect(result.current).toBe(125);
   });
 
   it('M1: a rejected reading never replaces a good value (no wipe to 0)', async () => {

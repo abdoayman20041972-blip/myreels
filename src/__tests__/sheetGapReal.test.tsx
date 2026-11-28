@@ -70,16 +70,44 @@ describe('Sheet + real useSheetGap (tested by tests)', () => {
     expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 
-  it('Modal sheets are never measured: gap 0, no filler (M2)', async () => {
+  it('Modal sheets are measured too (8.0.4: his Android 11 Modal panel rests 47.5 dp up)', async () => {
+    mockBottom = 1155;
     const screen = await render(
       <Sheet visible onClose={() => {}} keyboardLift>
         <Text>n</Text>
       </Sheet>,
     );
     await act(async () => {
-      jest.advanceTimersByTime(600);
+      jest.advanceTimersByTime(1000);
+    });
+    expect(last()?.opened).toBe(24 - KEYBOARD_PADDING + 125);
+    expect(screen.getByTestId('sheet-bottom-fill')).toBeTruthy();
+  });
+
+  it('Modal panel that reaches the screen bottom: base offset, no filler', async () => {
+    mockBottom = 1280;
+    const screen = await render(
+      <Sheet visible onClose={() => {}} keyboardLift>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
     });
     expect(last()?.opened).toBe(24 - KEYBOARD_PADDING);
+    expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
+  });
+
+  it('a sheet without keyboardLift is not measured and has no filler', async () => {
+    const screen = await render(
+      <Sheet visible onClose={() => {}}>
+        <Text>n</Text>
+      </Sheet>,
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(mockSticky).toHaveLength(0);
     expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 });
