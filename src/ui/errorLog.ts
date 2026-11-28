@@ -183,7 +183,7 @@ export async function shareErrorLog(): Promise<ShareErrorLogResult> {
     }
     await Sharing.shareAsync(file.uri, {
       mimeType: 'text/plain',
-      dialogTitle: 'MyReels error log',
+      dialogTitle: 'Error log',
     });
     return 'shared';
   } catch {
