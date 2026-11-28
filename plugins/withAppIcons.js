@@ -11,9 +11,17 @@
  * launcher entry changes: the process, the data, the settings and the
  * signing are untouched.
  *
- * Honest limits: the app keeps its real name in Android Settings > Apps;
- * a launcher may take a few seconds (or a home-screen restart) to refresh
- * the icon; it needs a NEW build (an OTA update cannot change the manifest).
+ * Base identity (8.1): the <application> label and icon (app.json: name
+ * "Weather" + the weather icon) are what Settings > Apps, app info and the
+ * uninstall dialog read, and they cannot change at runtime, so they are the
+ * disguise. The REAL identity lives only in the "IconDefault" alias: the
+ * literal label "My Reels" and the real icon (ic_alias_real*). Alias class
+ * names never change, and exactly one alias is enabled by default, so an
+ * update over an existing install keeps whichever alias the user had.
+ *
+ * Honest limits: a launcher may take a few seconds (or a home-screen
+ * restart) to refresh the icon; it needs a NEW build (an OTA update cannot
+ * change the manifest); Settings shows "Weather" even with the disguise off.
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,6 +32,11 @@ const ICONS = [
   { key: 'notes', alias: 'IconNotes', label: 'الملاحظات' },
   { key: 'weather', alias: 'IconWeather', label: 'الطقس' },
 ];
+
+/** Launcher label of the real entry (the base application label is the disguise). */
+const REAL_LABEL = 'My Reels';
+/** Icon asset sets copied into res/: the three disguises plus the real icon. */
+const ICON_ASSET_KEYS = [...ICONS.map((i) => i.key), 'real'];
 
 function isLauncher(filter) {
   return (filter.category ?? []).some(
@@ -71,9 +84,9 @@ function transformManifest(manifest, pkg) {
       pkg,
       'IconDefault',
       true,
-      '@mipmap/ic_launcher',
-      '@mipmap/ic_launcher_round',
-      '@string/app_name',
+      '@mipmap/ic_alias_real',
+      '@mipmap/ic_alias_real',
+      REAL_LABEL,
     ),
     ...ICONS.map((i) =>
       alias(pkg, i.alias, false, `@mipmap/ic_alias_${i.key}`, `@mipmap/ic_alias_${i.key}`, i.label),
@@ -99,16 +112,16 @@ const withResources = (config) =>
         fs.mkdirSync(dir, { recursive: true });
         fs.copyFileSync(path.join(src, from), path.join(dir, to));
       };
-      for (const i of ICONS) {
-        copy(`ic_alias_${i.key}.png`, 'mipmap-xxxhdpi', `ic_alias_${i.key}.png`);
-        copy(`ic_alias_${i.key}_foreground.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_fg.png`);
-        copy(`ic_alias_${i.key}_background.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_bg.png`);
-        copy(`ic_alias_${i.key}_monochrome.png`, 'drawable-xxxhdpi', `ic_alias_${i.key}_mono.png`);
+      for (const key of ICON_ASSET_KEYS) {
+        copy(`ic_alias_${key}.png`, 'mipmap-xxxhdpi', `ic_alias_${key}.png`);
+        copy(`ic_alias_${key}_foreground.png`, 'drawable-xxxhdpi', `ic_alias_${key}_fg.png`);
+        copy(`ic_alias_${key}_background.png`, 'drawable-xxxhdpi', `ic_alias_${key}_bg.png`);
+        copy(`ic_alias_${key}_monochrome.png`, 'drawable-xxxhdpi', `ic_alias_${key}_mono.png`);
         const any = path.join(res, 'mipmap-anydpi-v26');
         fs.mkdirSync(any, { recursive: true });
         fs.writeFileSync(
-          path.join(any, `ic_alias_${i.key}.xml`),
-          `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/ic_alias_${i.key}_bg"/>\n  <foreground android:drawable="@drawable/ic_alias_${i.key}_fg"/>\n  <monochrome android:drawable="@drawable/ic_alias_${i.key}_mono"/>\n</adaptive-icon>\n`,
+          path.join(any, `ic_alias_${key}.xml`),
+          `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/ic_alias_${key}_bg"/>\n  <foreground android:drawable="@drawable/ic_alias_${key}_fg"/>\n  <monochrome android:drawable="@drawable/ic_alias_${key}_mono"/>\n</adaptive-icon>\n`,
         );
       }
       return cfg;
@@ -117,4 +130,6 @@ const withResources = (config) =>
 
 module.exports = (config) => withResources(withManifest(config));
 module.exports.ICONS = ICONS;
+module.exports.REAL_LABEL = REAL_LABEL;
+module.exports.ICON_ASSET_KEYS = ICON_ASSET_KEYS;
 module.exports.transformManifest = transformManifest;

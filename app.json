@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "My Reels",
+    "name": "Weather",
     "slug": "my-reels-",
     "version": "8.0.3",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/app-icons/ic_alias_weather.png",
     "scheme": "myreels",
     "platforms": [
       "android"
@@ -22,9 +22,9 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#050208",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundImage": "./assets/app-icons/ic_alias_weather_background.png",
+        "foregroundImage": "./assets/app-icons/ic_alias_weather_foreground.png",
+        "monochromeImage": "./assets/app-icons/ic_alias_weather_monochrome.png"
       },
       "permissions": [
         "android.permission.READ_EXTERNAL_STORAGE"

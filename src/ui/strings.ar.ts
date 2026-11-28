@@ -419,7 +419,7 @@ export const strings = {
   lock5m: '5 دقائق',
   lockedTitle: 'التطبيق مقفل',
   unlockWithFingerprint: 'فتح بالبصمة',
-  lockPrompt: 'افتح My Reels',
+  lockPrompt: 'افتح التطبيق',
   lockConfirmChange: 'أكّد هويتك لتغيير القفل',
   lockNotAvailable: 'فعّل بصمة أو قفل شاشة على الجهاز أولًا',
   // L-03 — shown when the user picks another method while a lock is on:
