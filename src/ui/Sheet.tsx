@@ -98,7 +98,7 @@ export function Sheet({
   // panel-coloured filler cut their confirm button (flat cut, band of exactly
   // the measured gap, with and without the keyboard). They use the 8.0.2/8.0.3
   // offset 24 + inset - KEYBOARD_PADDING. The content (about 246 dp) is far
-  // below the 82% cap, so nothing overflows its panel.
+  // below the 82% cap, so no overflow is expected (device-unverified).
   const gapBelow = useSheetGap(panelRef, keyboardLift && visible && measureGap, readTranslate);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
   const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;

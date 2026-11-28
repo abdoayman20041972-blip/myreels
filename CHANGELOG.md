@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.1.0 (versionCode 114)
+
+Two device-feedback fixes on 8.0.4. No change to the MRLV format, the master key, trash or key-mode code.
+- The Weather icon's home-screen name is now "Weather" (it was الطقس), the same as Settings and app info.
+- Password sheets (change password, password prompt): the confirm button was cut with and without the keyboard on the realme C25Y. These two sheets no longer measure the panel gap or paint the filler under it (the 8.0.2/8.0.3 offset again). Every other sheet keeps the 8.0.4 measurement. The cause is inferred from his screenshots; the fix is device-unverified.
+
 ## 8.0.4 (versionCode 113)
 
 Keyboard gap, folders, encryption status, disguise v2. No change to the MRLV format, the master key, trash or key-mode code. The 8.0.3 diagnostic overlay is removed.

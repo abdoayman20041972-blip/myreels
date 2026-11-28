@@ -86,6 +86,12 @@ Everything below is covered by jest where logic is concerned. These checks need 
 - [ ] Settings > Encryption: "encrypted X of Y" matches your phone, the list shows the reasons in Arabic, tapping a row opens that video, hidden videos are not counted.
 - [ ] Disguise: Settings, app info and the uninstall dialog show Weather with the weather icon; the launcher shows My Reels with the real icon.
 
+## 7f. 8.1.0 (device only)
+
+- [ ] Weather icon selected: the home-screen name is "Weather" (a launcher may need a moment or a re-select).
+- [ ] Settings > Privacy > change password, and the password prompt: the confirm button is fully visible, without the keyboard and with it up. Device-unverified fix.
+- [ ] More sheet rename and the folder rename sheets: still sit on the keyboard (8.0.4 behaviour).
+
 ## 8. Release
 - [ ] GitHub release v8.0.0 still has the 8.0.0 APK (not replaced) and v8.0.1 points at the hardening-8 build commit with a matching SHA-256.
 - [ ] APK 8.0.1 (versionCode 110) installs over 8.0.0 without uninstalling (same signature).
