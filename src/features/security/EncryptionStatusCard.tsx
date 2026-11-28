@@ -48,7 +48,7 @@ export function EncryptionStatusCard({
   const showToast = useUiStore((s) => s.showToast);
   // File sizes are cached by id + uri: the encryption run publishes a new Map per
   // encrypted video, and only the drawn rows (at most 50) are ever stat'ed.
-  const sizeCache = useRef(new Map<string, number | null>());
+  const sizeCache = useRef(new Map<string, number>());
   const cachedSizeOf = useCallback(
     (row: EncryptionRow): number | null => {
       const key = `${row.id}|${row.uri}`;
@@ -57,7 +57,9 @@ export function EncryptionStatusCard({
         return hit;
       }
       const size = sizeOf(row);
-      sizeCache.current.set(key, size);
+      if (size != null) {
+        sizeCache.current.set(key, size); // an unreadable size is retried next time
+      }
       return size;
     },
     [sizeOf],
