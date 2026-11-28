@@ -20,11 +20,13 @@ import { trackPlayer } from '@/services/playerRegistry';
 import { takePendingSeek } from '@/services/seekBridge';
 import * as KeepAwake from 'expo-keep-awake';
 import { ZoomableVideo } from './ZoomableVideo';
+import { toggleMute } from './toggleMute';
 import { TopBar } from './TopBar';
 import { SideActions } from './SideActions';
 import { VideoInfo } from './VideoInfo';
 import { ProgressBar } from './ProgressBar';
 import { ErrorCard } from './ErrorCard';
+import { playFailureText } from './playFailureText';
 import { deleteVideosFromDevice } from '@/services/videoDelete';
 import { useWatchTracker } from './useWatchTracker';
 import { appendErrorLog, stripUriLike } from '@/ui/errorLog';
@@ -35,11 +37,7 @@ import { decideResizeMode } from '@/domain/aspectFit';
 import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { bufferPolicyForDuration } from '@/domain/playbackBuffer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  nextSpeed,
-  playerBottomLift,
-  railBottomAlignedToChip,
-} from '@/domain/playerChrome';
+import { nextSpeed, playerBottomLift, railBottomAlignedToChip } from '@/domain/playerChrome';
 import { likedAfterDoubleTap } from '@/domain/likeRules';
 import { resumePositionMs } from '@/domain/resume';
 import { retryPlayback } from '@/domain/retryPlayback';
@@ -49,6 +47,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { currentDialog } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { shareVideoFile } from '@/services/share';
 import { hapticLight } from '@/ui/haptics';
@@ -117,9 +116,10 @@ export const VideoItem = memo(function VideoItem({
   const pipEnabled = useSettingsStore((s) => s.pipEnabled);
   const showFolderChip = useSettingsStore((s) => s.showFolderChip);
   const showFilename = useSettingsStore((s) => s.showFilename);
-  // The touch-locked screen is as clean as clean mode: only the lock button
-  // stays, nothing else shows through under the touch-swallowing layer.
-  const cleanMode = useUiStore((s) => s.cleanMode || s.touchLocked);
+  // 8.0.1 — the touch lock only LOCKS: the controls stay visible but dead
+  // (scroll, gestures, buttons), except the hide button. It no longer hides them.
+  const cleanMode = useUiStore((s) => s.cleanMode);
+  const touchLocked = useUiStore((s) => s.touchLocked);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
@@ -417,17 +417,23 @@ export const VideoItem = memo(function VideoItem({
       if (!readyRef.current) {
         return;
       }
-      if (
-        shouldAutoAdvance(
-          useSettingsStore.getState().autoScrollEnabled,
-          isActiveRef.current,
-          advanceFiredRef.current,
-          currentTime,
-          duration,
-        )
-      ) {
+      const endReached = shouldAutoAdvance(
+        useSettingsStore.getState().autoScrollEnabled,
+        isActiveRef.current,
+        advanceFiredRef.current,
+        currentTime,
+        duration,
+      );
+      if (endReached) {
+        // 8.0.0 — a sheet (menu, notes, speed) or an in-app dialog is open:
+        // the video stays parked at its end. The latch is CLOSED, so closing
+        // the sheet does not make a stray tick skip the feed; a replay (a
+        // backward seek) re-arms it as usual.
+        const blocked = useUiStore.getState().activeSheet !== null || currentDialog() !== null;
         advanceFiredRef.current = true;
-        onSkipRef.current();
+        if (!blocked) {
+          onSkipRef.current();
+        }
       }
     });
     return () => {
@@ -535,7 +541,9 @@ export const VideoItem = memo(function VideoItem({
     if (player && isActive) {
       player.muted = muted;
     }
-  }, [player, isActive, muted, video?.uri]);
+    // 8.0.0 — screenFocused: a feed refocus (tab switch and back) re-applies
+    // the setting too, so a swipe mute can never survive on the active item.
+  }, [player, isActive, muted, video?.uri, screenFocused]);
 
   // Keep awake while a video plays (plan 6.1).
   useEffect(() => {
@@ -709,6 +717,8 @@ export const VideoItem = memo(function VideoItem({
       ui.setShareBusy(false);
       if (outcome === 'error') {
         ui.showToast(strings.shareFailedToast);
+      } else if (outcome === 'no-space') {
+        ui.showToast(strings.shareNoSpaceToast);
       }
     });
   }, [video]);
@@ -765,13 +775,16 @@ export const VideoItem = memo(function VideoItem({
   }
 
   return (
-    <View
-      style={[styles.item, { height: itemHeight }]}
-    >
+    <View style={[styles.item, { height: itemHeight }]}>
       {hasError || playable.phase === 'error' ? (
+        <View style={absoluteFill} pointerEvents={touchLocked ? 'none' : 'box-none'}>
         <ErrorCard
           lost={playable.phase === 'error' && playable.lost === true}
-          detail={playable.phase === 'error' ? playable.detail : playerErrorDetail}
+          detail={
+            playable.phase === 'error'
+              ? [playFailureText(playable.failure), playable.detail].filter(Boolean).join('\n')
+              : playerErrorDetail
+          }
           onRemove={() => {
             void deleteVideosFromDevice([videoId]).then(() => onSkip());
           }}
@@ -789,6 +802,7 @@ export const VideoItem = memo(function VideoItem({
             retryPlayback(player, playable.uri ?? video.uri);
           }}
         />
+        </View>
       ) : (
         <ZoomableVideo
           player={player}
@@ -796,6 +810,7 @@ export const VideoItem = memo(function VideoItem({
           onSingleTap={togglePlayPause}
           onDoubleTap={isActive ? handleDoubleTap : null}
           videoKey={videoId}
+          locked={touchLocked}
           viewRef={viewRef}
           allowsPiP={pipEnabled && isActive && screenFocused && !locked}
           onPictureInPictureStart={handlePipStart}
@@ -888,12 +903,17 @@ export const VideoItem = memo(function VideoItem({
               info block. */}
           <TopScrim />
           <TopBar
+            locked={touchLocked}
             muted={muted}
-            onMutePress={() => void useSettingsStore.getState().setMuted(!muted)}
+            onMutePress={() => {
+              const st = useSettingsStore.getState();
+              toggleMute(player, isActive, () => st.muted, st.setMuted);
+            }}
           />
           {isActive ? (
             <>
               <SideActions
+                locked={touchLocked}
                 liked={video.liked === 1}
                 commentCount={commentCount}
                 bottomOffset={actionsBottom}
@@ -912,7 +932,7 @@ export const VideoItem = memo(function VideoItem({
               />
               <View
                 style={[styles.progressWrap, { bottom: progressLift }]}
-                pointerEvents="box-none"
+                pointerEvents={touchLocked ? 'none' : 'box-none'}
               >
                 <ProgressBar player={player} fallbackDurationMs={video.duration_ms} />
               </View>

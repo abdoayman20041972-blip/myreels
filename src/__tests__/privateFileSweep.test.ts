@@ -1,4 +1,4 @@
-import { sweepOrphanPrivateFiles } from '../services/privateFileSweep';
+import { MAX_PARKED_PER_RUN, resetSweepLogForTests, sweepOrphanPrivateFiles } from '../services/privateFileSweep';
 import { runMigrations } from '../data/migrations';
 import { openTestDb, type RealSqliteDb } from './helpers/sqliteDriver';
 
@@ -115,6 +115,7 @@ describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
     mockAreaThrows.clear();
     mockHeld.length = 0;
     mockLogs.length = 0;
+    resetSweepLogForTests();
   });
 
   afterEach(() => {
@@ -145,13 +146,19 @@ describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
     expect(mockLogs.some((l) => l.message?.includes('skipped (db unavailable)'))).toBe(true);
   });
 
-  it('a failing area is logged and skipped; the other areas still sweep', async () => {
+  it('H4: a failing area makes the whole sweep skip (incomplete picture), logged once', async () => {
     mockAreaThrows.add('vault');
-    mockAreaFiles.private = [fsFile('/data/files/myreels-private/stray.mp4', OLD)];
-    const deleted = await sweepOrphanPrivateFiles();
-    expect(deleted).toBe(1);
-    expect(mockHeld).toEqual([{ uri: '/data/files/myreels-private/stray.mp4', reason: 'orphan' }]);
+    await insertVideo('v1', '/data/files/myreels-private/kept.mp4');
+    mockAreaFiles.private = [
+      fsFile('/data/files/myreels-private/kept.mp4', OLD),
+      fsFile('/data/files/myreels-private/kept2.mp4', FRESH),
+      fsFile('/data/files/myreels-private/stray.mp4', OLD),
+    ];
+    expect(await sweepOrphanPrivateFiles()).toBe(0);
+    expect(await sweepOrphanPrivateFiles()).toBe(0);
+    expect(mockHeld).toEqual([]);
     expect(mockLogs.some((l) => l.message?.includes('area vault failed'))).toBe(true);
+    expect(mockLogs.filter((l) => l.message?.includes('a folder could not be listed')).length).toBe(1);
   });
 
   it('a fully referenced set parks nothing and logs no summary', async () => {
@@ -161,5 +168,43 @@ describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
     expect(deleted).toBe(0);
     expect(mockHeld).toEqual([]);
     expect(mockLogs.some((l) => l.message?.includes('parked'))).toBe(false);
+  });
+
+  it('8.0.0 F4: parks NOTHING when the library has no rows at all', async () => {
+    mockAreaFiles.vault = [
+      fsFile('/data/files/myreels-vault/a.mrlv', OLD),
+      fsFile('/data/files/myreels-vault/b.mrlv', OLD),
+    ];
+    expect(await sweepOrphanPrivateFiles()).toBe(0);
+    expect(mockHeld).toEqual([]);
+    expect(mockLogs.some((l) => l.message?.includes('keeping everything'))).toBe(true);
+  });
+
+  it('8.0.0 F4: parks NOTHING when more than half of the files look orphaned', async () => {
+    await insertVideo('v1', '/data/files/myreels-vault/kept.mp4');
+    mockAreaFiles.vault = [
+      fsFile('/data/files/myreels-vault/kept.mp4', OLD),
+      fsFile('/data/files/myreels-vault/x.mp4', OLD),
+      fsFile('/data/files/myreels-vault/y.mp4', OLD),
+    ];
+    expect(await sweepOrphanPrivateFiles()).toBe(0);
+    expect(mockHeld).toEqual([]);
+  });
+
+  it('H4: parks at most MAX_PARKED_PER_RUN files in one run', async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await insertVideo(`k${i}`, `/data/files/myreels-vault/k${i}.mp4`);
+    }
+    const files = [0, 1, 2].map((i) => fsFile(`/data/files/myreels-vault/k${i}.mp4`, OLD));
+    for (let i = 0; i < MAX_PARKED_PER_RUN + 10; i += 1) {
+      files.push(fsFile(`/data/files/myreels-vault/s${i}.mp4`, OLD));
+    }
+    // strays are a minority only when there are enough referenced files
+    for (let i = 3; i < MAX_PARKED_PER_RUN + 20; i += 1) {
+      await insertVideo(`k${i}`, `/data/files/myreels-vault/k${i}.mp4`);
+      files.push(fsFile(`/data/files/myreels-vault/k${i}.mp4`, OLD));
+    }
+    mockAreaFiles.vault = files;
+    expect(await sweepOrphanPrivateFiles()).toBe(MAX_PARKED_PER_RUN);
   });
 });

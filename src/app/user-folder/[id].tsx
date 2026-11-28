@@ -392,9 +392,9 @@ export default function UserFolderScreen() {
           // writes settled; it now follows them (a failed write still logs
           // via the store, but the UI no longer celebrates ahead of the DB).
           void (async () => {
-            await renameUserFolder(folderId, name);
-            await setUserFolderIcon(folderId, icon);
-            showToast(strings.folderRenamedToast);
+            const nameOk = await renameUserFolder(folderId, name);
+            const iconOk = await setUserFolderIcon(folderId, icon);
+            showToast(nameOk && iconOk ? strings.folderRenamedToast : strings.folderSaveFailed);
           })();
         }}
         onClose={() => setMetaSheetVisible(false)}

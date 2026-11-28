@@ -42,6 +42,8 @@ type ZoomableVideoProps = {
    *  NOT zoomed; while zoomed the double tap resets the zoom instead. */
   onDoubleTap?: ((x: number, y: number) => void) | null;
   videoKey: string;
+  /** 8.0.1 — the touch lock: every gesture on the surface is off. */
+  locked?: boolean;
   viewRef?: Ref<VideoView>;
   style?: StyleProp<ViewStyle>;
   /** v6.1 — picture-in-picture: allowed + auto-enter on backgrounding. */
@@ -67,6 +69,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
   onSingleTap,
   onDoubleTap,
   videoKey,
+  locked = false,
   viewRef,
   style,
   allowsPiP = false,
@@ -156,7 +159,8 @@ export const ZoomableVideo = memo(function ZoomableVideo({
 
   const gesture = useMemo(() => {
     const pinch = Gesture.Pinch()
-    .runOnJS(true)
+      .enabled(!locked)
+      .runOnJS(true)
       .onUpdate((event) => {
         const next = clampZoom(baseRef.current.zoom * event.scale);
         const limitX = ((next - 1) * containerSize.width) / 2;
@@ -177,7 +181,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
 
     const pan = Gesture.Pan()
       .runOnJS(true)
-      .enabled(isZoomed)
+      .enabled(isZoomed && !locked)
       .minPointers(1)
       .maxPointers(1)
       .activeOffsetX([-PAN_ACTIVATE_OFFSET, PAN_ACTIVATE_OFFSET])
@@ -199,6 +203,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
       });
 
     const singleTap = Gesture.Tap()
+      .enabled(!locked)
       .runOnJS(true)
       .maxDuration(TAP_MAX_DURATION_MS)
       .onEnd(() => {
@@ -206,6 +211,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
       });
 
     const doubleTap = Gesture.Tap()
+      .enabled(!locked)
       .runOnJS(true)
       .numberOfTaps(2)
       // Single tap waits only this long for the second tap (plan 6.2: ~220 ms).
@@ -221,7 +227,7 @@ export const ZoomableVideo = memo(function ZoomableVideo({
 
     const taps = Gesture.Exclusive(doubleTap, singleTap);
     return Gesture.Simultaneous(taps, pinch, pan);
-  }, [containerSize.width, containerSize.height, isZoomed, setScrollEnabled]);
+  }, [containerSize.width, containerSize.height, isZoomed, setScrollEnabled, locked]);
 
   return (
     <GestureDetector gesture={gesture}>

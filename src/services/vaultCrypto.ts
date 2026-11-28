@@ -23,6 +23,7 @@ import {
 } from '../domain/vaultCrypto';
 import { vaultDirName, type VaultKind } from '../domain/mediaVault';
 import { appendErrorLog } from '../ui/errorLog';
+import { encryptedDataMayExist } from './encryptedDataProbe';
 
 /**
  * v4.2 — the ENCRYPTION service (device plumbing around domain/vaultCrypto).
@@ -45,7 +46,33 @@ import { appendErrorLog } from '../ui/errorLog';
 
 const KEY_ALIAS = 'myreels.vault.master.v1';
 
+/** 8.0.0 — the master key cannot be read and replacing it would orphan
+ *  encrypted data. Retryable: nothing was changed. */
+export class KeyUnavailableError extends Error {
+  constructor() {
+    super('vault master key unavailable');
+    this.name = 'KeyUnavailableError';
+  }
+}
+
 let masterKeyCache: Uint8Array | null = null;
+
+/** 8.0.0 — after a KeyUnavailableError, further callers fail at once for a
+ *  short while: a batch (a migration of 200 files) must not pay the Keystore
+ *  re-read pauses and the disk probe once PER ITEM. */
+const KEY_UNAVAILABLE_COOLDOWN_MS = 20_000;
+let keyUnavailableUntil = 0;
+
+/** Test hook. */
+export function resetMasterKeyStateForTests(): void {
+  masterKeyCache = null;
+  masterKeyPromise = null;
+  keyUnavailableUntil = 0;
+}
+
+function validStoredKey(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value.length === MASTER_KEY_BYTES * 2 && /^[0-9a-f]+$/i.test(value);
+}
 
 /**
  * H-01 (تقرير المرحلة 6) — the ONE in-flight creation promise. Before it
@@ -71,32 +98,52 @@ async function loadOrCreateMasterKey(): Promise<Uint8Array> {
     await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     stored = await SecureStore.getItemAsync(KEY_ALIAS);
   }
-  if (stored && stored.length === MASTER_KEY_BYTES * 2) {
-    masterKeyCache = hexToBytes(stored);
+  if (validStoredKey(stored)) {
+    masterKeyCache = hexToBytes(stored as string);
     return masterKeyCache;
   }
-  // v5.7 — a PRESENT but wrong-length entry means the stored key is corrupt:
-  // overwriting it re-keys the vault (every existing ciphertext fails GCM
-  // auth from then on). Regeneration is still the only recoverable path
-  // forward, but the event is now on the diagnostic log so a bricked vault
-  // is attributable instead of mysterious.
-  if (stored) {
+  // 8.0.0 — NEVER replace the key while anything sealed with it may exist.
+  // A missing or corrupt Keystore entry used to be "fixed" by creating a new
+  // key, which made every encrypted video and photo permanently unopenable
+  // (and the stored value was overwritten, so a later Keystore recovery could
+  // not bring the old key back). Now the stored value is left alone and the
+  // caller gets a loud, retryable error. A key is created only when the
+  // device holds nothing encrypted (true first use).
+  if (await encryptedDataMayExist()) {
     appendErrorLog({
-      message: `[vaultCrypto] stored master key has wrong length (${stored.length} hex chars, expected ${
-        MASTER_KEY_BYTES * 2
-      }) — regenerating; existing encrypted entries will fail to decrypt`,
+      message: stored
+        ? `[vaultCrypto] stored master key has wrong length (${stored.length} hex chars) and encrypted data exists: NOT replacing it`
+        : '[vaultCrypto] master key not readable and encrypted data exists: NOT creating a new key',
       at: Date.now(),
     });
+    throw new KeyUnavailableError();
   }
-  if (!stored) {
-    appendErrorLog({
-      message:
-        '[vaultCrypto] no stored master key: creating a NEW one (anything sealed with an older key cannot be opened)',
-      at: Date.now(),
-    });
+  appendErrorLog({
+    message: stored
+      ? '[vaultCrypto] stored master key unusable and nothing encrypted exists: creating a new one'
+      : '[vaultCrypto] first use: creating the master key',
+    at: Date.now(),
+  });
+  // Re-read RIGHT before the write: a key that appeared meanwhile (another
+  // process, a Keystore that woke up) must win over a fresh one.
+  const late = await SecureStore.getItemAsync(KEY_ALIAS);
+  if (validStoredKey(late)) {
+    masterKeyCache = hexToBytes(late as string);
+    return masterKeyCache;
   }
   const fresh = Crypto.getRandomBytes(MASTER_KEY_BYTES);
-  await SecureStore.setItemAsync(KEY_ALIAS, bytesToHex(fresh));
+  const freshHex = bytesToHex(fresh);
+  await SecureStore.setItemAsync(KEY_ALIAS, freshHex);
+  // Read back: the key is used only if it really persisted. Otherwise files
+  // sealed with it would be lost with the process.
+  const check = await SecureStore.getItemAsync(KEY_ALIAS);
+  if (check !== freshHex) {
+    appendErrorLog({
+      message: '[vaultCrypto] the new master key did not persist (read-back differs): not using it',
+      at: Date.now(),
+    });
+    throw new KeyUnavailableError();
+  }
   masterKeyCache = fresh;
   return masterKeyCache;
 }
@@ -106,10 +153,16 @@ function getMasterKey(): Promise<Uint8Array> {
   if (masterKeyCache) {
     return Promise.resolve(masterKeyCache);
   }
+  if (!masterKeyPromise && Date.now() < keyUnavailableUntil) {
+    return Promise.reject(new KeyUnavailableError());
+  }
   masterKeyPromise ??= loadOrCreateMasterKey().catch((error) => {
     // Only a FAILURE drops the shared promise — retrying a transient
     // Keystore outage must be possible.
     masterKeyPromise = null;
+    if (error instanceof KeyUnavailableError) {
+      keyUnavailableUntil = Date.now() + KEY_UNAVAILABLE_COOLDOWN_MS;
+    }
     throw error;
   });
   return masterKeyPromise;

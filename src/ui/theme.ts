@@ -170,6 +170,11 @@ export const brandGradient = (isDark ? ['#EEF1F8', '#C9D3EA'] : [INK, '#15305E']
   string,
 ];
 
+/** 8.0.2 — the settings header card's gradient, restored to the pre-7.0.13
+ * look (commit 99300d4 and before: violet, pink, amber, the colours of the
+ * old icon's R). Used by the settings hero only; text on it is white. */
+export const heroGradient = ['#8B5CF6', '#EC4899', '#F59E0B'] as const;
+
 /** The color every ACTIVE/SELECTED control wears when it is not the
  * signature color: switch tracks, confirm keys, primary CTAs. */
 export const brandViolet: string = isDark ? '#EEF1F8' : INK;

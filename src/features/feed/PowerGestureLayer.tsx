@@ -24,6 +24,7 @@ import { effectivePlaybackRate } from '@/domain/playbackRate';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useSettingsStore } from '@/state/settingsStore';
+import { useUiStore } from '@/state/uiStore';
 import { useGestureOverlayStore } from '@/state/gestureOverlayStore';
 import { useLockStore } from '@/state/lockStore';
 import { hapticSelect } from '@/ui/haptics';
@@ -136,6 +137,8 @@ export function PowerGestureLayer({
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const edgeGesturesEnabled = useSettingsStore((s) => s.edgeGesturesEnabled);
   const locked = useLockStore((s) => s.locked);
+  // The touch lock (8.0.1): while on, no drag, seek or hold may start.
+  const touchLocked = useUiStore((s) => s.touchLocked);
   const accent = useAccent();
 
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -227,10 +230,56 @@ export function PowerGestureLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndex, store]);
 
+  // 8.0.1 — turning the touch lock on mid-gesture must not leave a boost, a
+  // seek bubble, a frozen pager or an edge drag half-alive. RNGH finalizes a
+  // gesture that gets disabled, but this does not rely on it.
+  useEffect(() => {
+    if (!touchLocked) {
+      return;
+    }
+    const wasHold = holdBegunRef.current;
+    const wasSeek = seekBegunRef.current;
+    const wasEdge = edgeBegunRef.current;
+    if (!wasHold && !wasSeek && !wasEdge) {
+      return; // nothing in flight: leave the pager and the overlays alone
+    }
+    const player = getActivePlayer();
+    if (wasHold && player) {
+      player.playbackRate = activeEffectiveRate();
+    }
+    if (wasSeek && player) {
+      player.scrubbingModeOptions = { scrubbingModeEnabled: false };
+      player.seekTolerance = { toleranceBefore: 0, toleranceAfter: 0 };
+      player.currentTime = seekLastRawRef.current / 1000;
+      if (seekWasPlayingRef.current) {
+        void player.play();
+      }
+    }
+    holdBegunRef.current = false;
+    holdActiveSv.value = false;
+    seekBegunRef.current = false;
+    seekActiveSv.value = false;
+    edgeModeRef.current = null;
+    edgeBegunRef.current = false;
+    edgeBaseValueRef.current = null;
+    edgeSeqRef.current += 1;
+    edgeFill.setValue(0);
+    setEdgeMode(null);
+    useGestureOverlayStore.getState().setHold(null);
+    useGestureOverlayStore.getState().setSeek(null);
+    // A zoomed surface keeps owning the pager (it froze it on purpose).
+    if (!useGestureOverlayStore.getState().isZoomed) {
+      store.getState().setScrollEnabled(true);
+    }
+    // Shared values and refs are write-only mutable boxes here (see above).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [touchLocked]);
+
   // ---- hold-to-boost ----
   const longPress = useMemo(
     () =>
       Gesture.LongPress()
+        .enabled(!touchLocked)
         .runOnJS(true)
         .minDuration(HOLD_MIN_DURATION_MS)
         .maxDistance(HOLD_MAX_DISTANCE)
@@ -275,13 +324,14 @@ export function PowerGestureLayer({
             store.getState().setScrollEnabled(true);
           }
         }),
-    [getActivePlayer, activeEffectiveRate, locked, store, holdActiveSv],
+    [getActivePlayer, activeEffectiveRate, locked, store, holdActiveSv, touchLocked],
   );
 
   // ---- horizontal seek (RTL: toward the physical LEFT seeks FORWARD) ----
   const seek = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!touchLocked)
         .runOnJS(true)
         // v6.10.x (V-05) — a two-finger touch is a pinch, never a scrub:
         // without the cap the second finger of a pinch could activate the
@@ -392,7 +442,7 @@ export function PowerGestureLayer({
           store.getState().setScrollEnabled(true);
           useGestureOverlayStore.getState().setSeek(null);
         }),
-    [getActivePlayer, store, containerSize.width, seekActiveSv],
+    [getActivePlayer, store, containerSize.width, seekActiveSv, touchLocked],
   );
 
   // ---- edge drag: brightness (left) / volume (right) ----
@@ -525,7 +575,7 @@ export function PowerGestureLayer({
     const zone = width > 0 ? Math.min(width * EDGE_ZONE_FRACTION, EDGE_ZONE_MAX_DP) : 0;
     return (
       Gesture.Pan()
-        .enabled(edgeGesturesEnabled)
+        .enabled(edgeGesturesEnabled && !touchLocked)
         .manualActivation(true)
         .withRef(edgeRef as { current: GestureType | undefined })
         .onTouchesDown((event, stateManager) => {
@@ -585,6 +635,7 @@ export function PowerGestureLayer({
   }, [
     edgeRef,
     edgeGesturesEnabled,
+    touchLocked,
     containerSize.width,
     onEdgeActivated,
     onEdgeMove,

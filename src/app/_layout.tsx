@@ -34,7 +34,7 @@ import { readVideoPermission } from '@/services/permissions';
 import { startSyncListeners } from '@/services/mediaSync';
 import { migrateHiddenToVaultIfNeeded } from '@/services/vaultMigration';
 import { recoverPendingGalleryDeletes } from '@/services/deleteRecovery';
-import { sweepHeldOriginals } from '@/services/originalHold';
+import { cancelHeldDiscards, sweepHeldOriginals } from '@/services/originalHold';
 import {
   autoEncryptSweep,
   getAutoEncryptEnabled,
@@ -302,6 +302,7 @@ export default function RootLayout() {
       if (state === 'background') {
         clearDecryptedUriCache();
         sweepVaultTempFiles();
+        cancelHeldDiscards(); // the deferred held-file verification yields to the background
       }
     });
     return () => sub.remove();
@@ -421,6 +422,7 @@ export default function RootLayout() {
           {/* v3.5 — app-private vaults (الصور/الملفات الخاصة). */}
           <Stack.Screen name="vault/[kind]" />
           <Stack.Screen name="comments-history" />
+          <Stack.Screen name="held-files" />
           {/* v3.0 — settings sub-pages (الأقسام). */}
           <Stack.Screen name="settings/[group]" />
         </Stack>

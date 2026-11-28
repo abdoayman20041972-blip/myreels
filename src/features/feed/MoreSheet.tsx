@@ -117,12 +117,22 @@ export function MoreSheet({
 
   // v6.1 — the rename row: seeded with the CURRENT display name, focused
   // automatically, submitted with the keyboard's done / the check button.
+  // 8.0.0 — seed ONLY when the sheet opens or a different video is shown. The
+  // playing video's row is rewritten every ~5s (watch-time save), which gives
+  // `video` a new identity; depending on it closed the rename field and wiped
+  // the draft mid-typing.
+  const videoRef = useRef(video);
   useEffect(() => {
-    if (visible && video) {
+    videoRef.current = video;
+  });
+  const videoId = video?.id;
+  useEffect(() => {
+    const current = videoRef.current;
+    if (visible && current) {
       setRenaming(false);
-      setDraft(video.custom_name ?? video.filename);
+      setDraft(current.custom_name ?? current.filename);
     }
-  }, [visible, video]);
+  }, [visible, videoId]);
 
   const submitRename = (): void => {
     const clean = draft.trim();
@@ -146,7 +156,7 @@ export function MoreSheet({
   // videos already live inside the sandbox.
   const canMakeAppOnly = video?.storage === 'gallery';
   return (
-    <Sheet visible={visible} onClose={onClose} scroll>
+    <Sheet visible={visible} onClose={onClose} scroll keyboardLift>
       <SheetHandle />
       <Text style={styles.title}>{strings.more}</Text>
       <Pressable

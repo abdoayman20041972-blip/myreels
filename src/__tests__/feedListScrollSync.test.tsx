@@ -195,3 +195,65 @@ describe('FeedList queue-shrink scroll sync (V-04)', () => {
     await utils.unmount();
   });
 });
+
+describe('FeedList and the touch lock (8.0.1, tested by tests)', () => {
+  function scrollEnabledOf(utils: Awaited<ReturnType<typeof render>>): unknown[] {
+    const found: unknown[] = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') {
+        return;
+      }
+      const node = n as { props?: Record<string, unknown>; children?: unknown[] };
+      if (node.props && typeof node.props.scrollEnabled === 'boolean') {
+        found.push(node.props.scrollEnabled);
+      }
+      (node.children ?? []).forEach(walk);
+    };
+    walk(utils.toJSON());
+    return found;
+  }
+
+  it('the pager scroll is off while the touch lock is on, and back on after', async () => {
+    const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
+    useLibraryStore.setState({
+      hydrated: true,
+      videos: new Map(['v1', 'v2'].map((id) => [id, makeVideo(id)])) as never,
+      folders: new Map(),
+      commentCounts: {},
+      lastSyncAt: null,
+      syncing: false,
+      syncProgress: null,
+    });
+    const store = createFeedStore();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1', 'v2'] });
+    useUiStore.getState().setTouchLocked(false);
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <FeedList
+          emptyMessage=""
+          onBack={null}
+          players={new Map()}
+          registerPlayer={jest.fn()}
+          refreshing={false}
+          onRefresh={jest.fn()}
+        />
+      </FeedStoreContext.Provider>,
+    );
+    await act(async () => {
+      utils.getByTestId('feed-list-root').props.onLayout({
+        nativeEvent: { layout: { width: 360, height: 640 } },
+      });
+    });
+    expect(scrollEnabledOf(utils)).toContain(true);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(true);
+    });
+    expect(scrollEnabledOf(utils)).toEqual(expect.arrayContaining([false]));
+    expect(scrollEnabledOf(utils)).not.toContain(true);
+    await act(async () => {
+      useUiStore.getState().setTouchLocked(false);
+    });
+    expect(scrollEnabledOf(utils)).toContain(true);
+    await utils.unmount();
+  });
+});

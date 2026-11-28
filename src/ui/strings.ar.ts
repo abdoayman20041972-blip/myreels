@@ -12,6 +12,15 @@ export const strings = {
   encryptionAutoOff: 'متوقف (الافتراضي). التشفير يتم فقط عند الضغط على «شفّر الآن».',
   encryptionAutoOn: 'مفعّل: يُشفَّر تلقائيًا بعد فتح التطبيق.',
   encryptionRunNow: 'شفّر الآن',
+  encryptionStatusLine: 'مشفّر %1 من %2',
+  encryptionStatusNone: 'لا توجد فيديوهات خاصة بالتطبيق',
+  encryptionStatusAll: 'كل الفيديوهات الخاصة مشفّرة',
+  encryptionStatusListTitle: 'غير مشفّرة (%1)',
+  encryptionStatusMore: '+%1 أخرى',
+  encryptionReasonOverLimit: 'أكبر من الحد',
+  encryptionReasonUnknownSize: 'الحجم غير معروف',
+  encryptionReasonPending: 'في الانتظار',
+  encryptionVideoGone: 'الفيديو لم يعد متاحًا',
   encryptionDoneToast: 'تم تشفير %1 فيديو',
   encryptionNothingToast: 'لا توجد فيديوهات خاصة بالتطبيق لتشفيرها',
   encryptionAllDoneToast: 'كل الفيديوهات الخاصة (%1) مشفّرة بالفعل',
@@ -113,12 +122,48 @@ export const strings = {
   close: 'إغلاق',
   ok: 'حسناً',
 
+  // Held originals (8.0.0): the user's own review and clean
+  heldFilesRow: 'الملفات الأصلية المحفوظة',
+  heldFilesHint: 'راجعها قبل ما تمسح أي حاجة',
+  heldFilesTitle: 'الملفات الأصلية المحفوظة',
+  heldFilesIntro:
+    'لما فيديو بيتشفّر أو بيتفك تشفيره، الملف الأصلي بيتحفظ هنا كأمان. مفيش حاجة بتتمسح من غير ما تختار، وأي مسح بيتأكد الأول إن النسخة الحالية مطابقة.',
+  heldFilesEmpty: 'مفيش ملفات أصلية محفوظة',
+  heldFilesTotal: (count: number, size: string) => `${count} ملف · ${size}`,
+  heldStateReplaced: 'هيتمسح بعد التأكد إن النسخة الحالية مطابقة',
+  heldStateNoVideo: 'مفيش فيديو في المكتبة مرتبط بيه. ممكن يكون النسخة الوحيدة',
+  heldStateInTrash: 'الفيديو في سلة المحذوفات، وبيتمسح مع تفريغها',
+  heldStateOnlyCopy: 'النسخة الحالية مفقودة. ده الأصل الوحيد وهيترجع لوحده',
+  heldStateInUse: 'مستخدم دلوقتي',
+  heldStateUnverifiable: 'مش قادر أقارنه بالنسخة الحالية، فهيفضل محفوظ',
+  heldDelete: 'مسح',
+  heldDeleteAllSafe: (count: number) => `مسح المؤكَّد بس (${count})`,
+  heldDeleteTitle: 'مسح الملف الأصلي؟',
+  heldDeleteBody: (size: string) =>
+    `هيتأكد الأول إن النسخة الحالية مطابقة، وبعدين يمسح الأصل (${size}). المسح نهائي.`,
+  heldDeleteNoVideoTitle: 'مسح ملف ممكن يكون النسخة الوحيدة؟',
+  heldDeleteNoVideoBody: (size: string) =>
+    `مفيش فيديو في المكتبة بيستخدم الملف ده (${size}). لو مسحته مش هتقدر ترجّعه أبدًا. متأكد؟`,
+  heldDeleteAllTitle: 'مسح كل الأصول المؤكَّدة؟',
+  heldDeleteAllBody: (count: number, size: string) =>
+    `${count} ملف (${size}). كل واحد بيتأكد منه لوحده قبل المسح، واللي مش مطابق بيفضل محفوظ. المسح نهائي.`,
+  heldChecking: 'بيتأكد…',
+  heldDeletedToast: (deleted: number, kept: number) =>
+    kept > 0
+      ? `اتمسح ${deleted}، وفضل ${kept} محفوظ لأني مقدرتش أتأكد منه`
+      : `اتمسح ${deleted}`,
+  heldKeptToast: 'فضل محفوظ: مقدرتش أتأكد إن النسخة الحالية مطابقة',
+  heldBusyToast: 'فيه مراجعة شغالة في الخلفية. جرّب بعد شوية',
+
   // Feed
   endOfFeed: 'خلصت الفيديوهات الجديدة',
   startOver: 'ابدأ من جديد',
   playError: 'تعذر تشغيل هذا الفيديو',
   skip: 'تخطي',
   retry: 'إعادة المحاولة',
+  playNoSpace: (needMb: number) =>
+    `المساحة الفاضية مش كفاية لتشغيل الفيديو ده (محتاج حوالي ${needMb} ميجا فاضية). فضّي مساحة وجرّب تاني`,
+  playKeyUnavailable: 'مش قادر أقرأ مفتاح التشفير دلوقتي. الفيديو سليم، جرّب تاني بعد شوية',
   lostEncryptedVideo: 'ملف هذا الفيديو المشفّر مفقود ولا يمكن استرجاعه',
   removeLostVideo: 'إزالة من المكتبة',
   comment: 'ملاحظة',
@@ -140,6 +185,7 @@ export const strings = {
   infoDate: 'التاريخ',
   markedUnseenToast: 'تم تعليم الفيديو كغير مشاهدة',
   shareFailedToast: 'تعذرت المشاركة',
+  shareNoSpaceToast: 'المساحة الفاضية مش كفاية لمشاركة الفيديو ده. فضّي مساحة وجرّب تاني',
 
   // Empty states
   emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',
@@ -212,7 +258,16 @@ export const strings = {
   removeFromFolder: 'إزالة من المجلد',
   removeFromFolderToast: 'أُزيل %1 فيديو من المجلد',
   renameFolder: 'إعادة تسمية المجلد',
+  folderOrderTitle: 'ترتيب المجلدات',
+  folderOrderEmpty: 'لا توجد مجلدات بعد',
+  folderOrderNote: 'اضغط على النقاط الثلاث لتغيير الاسم أو نقل المجلد لأعلى أو لأسفل.',
+  folderMenuLabel: 'خيارات المجلد',
+  folderMenuRename: 'تغيير الاسم',
+  folderMoveUp: 'نقل لأعلى',
+  folderMoveDown: 'نقل لأسفل',
+  folderNameTaken: 'يوجد مجلد بنفس هذا الاسم',
   folderRenamedToast: 'تم تغيير اسم المجلد',
+  folderSaveFailed: 'تعذّر الحفظ، حاول مرة أخرى',
   changeFolderIcon: 'تغيير أيقونة المجلد',
   deleteFolder: 'حذف المجلد',
   deleteFolderConfirmTitle: 'حذف المجلد',
@@ -382,7 +437,7 @@ export const strings = {
   lock5m: '5 دقائق',
   lockedTitle: 'التطبيق مقفل',
   unlockWithFingerprint: 'فتح بالبصمة',
-  lockPrompt: 'افتح My Reels',
+  lockPrompt: 'افتح التطبيق',
   lockConfirmChange: 'أكّد هويتك لتغيير القفل',
   lockNotAvailable: 'فعّل بصمة أو قفل شاشة على الجهاز أولًا',
   // L-03 — shown when the user picks another method while a lock is on:
@@ -423,6 +478,7 @@ export const strings = {
   appPinCheckingSecs: 'جارٍ التحقق… (%1ث)',
   appPinSlow: 'استغرق التحقق وقتًا أطول من المتوقع — حاول مرة أخرى',
   appPinError: 'تعذّر التحقق، حاول مرة أخرى',
+  keystoreUnreadable: 'تعذر قراءة مفتاح الأمان من الجهاز، حاول تاني بعد قليل',
   appPinConfirmNew: 'أعد إدخال الرمز الجديد',
   appPinSetNew: 'أدخل الرمز الجديد (4 أرقام)',
   // v6.9 — the app lock's METHOD MODEL (pin / password / pattern / biometric

@@ -1,4 +1,6 @@
+import { useRouter } from 'expo-router';
 import { appAlert } from '@/ui/appDialog';
+import { useDecoyStore } from '@/state/decoyStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
@@ -11,6 +13,8 @@ import { tints } from '@/ui/theme';
  */
 export function DataGroup(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
+  const router = useRouter();
+  const decoyActive = useDecoyStore((s) => s.active);
 
   const confirmReset = () => {
     appAlert(strings.resetWatchConfirmTitle, strings.resetWatchConfirmBody, [
@@ -42,6 +46,21 @@ export function DataGroup(): React.JSX.Element {
           last
         />
       </SettingsSection>
+      {/* 8.0.0 — review the parked originals; nothing is deleted without the
+          user's choice. Not shown in a decoy session. */}
+      {decoyActive ? null : (
+        <SettingsSection title={strings.heldFilesRow}>
+          <SettingRow
+            icon="archive-outline"
+            tint={tints.cyan}
+            label={strings.heldFilesRow}
+            hint={strings.heldFilesHint}
+            variant="action"
+            onPress={() => router.push('/held-files')}
+            last
+          />
+        </SettingsSection>
+      )}
     </>
   );
 }

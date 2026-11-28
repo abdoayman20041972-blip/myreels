@@ -86,7 +86,7 @@ export async function encryptVideoRow(
     }
     const result = await encryptVideoFile(oldUri, dst, options);
     if (!result.ok) {
-      return result.reason;
+      return result.reason === 'key-unavailable' ? 'error' : result.reason;
     }
     // Never touch the original unless the encrypted file is really on disk.
     if (!new File(dst).exists) {
@@ -159,7 +159,7 @@ export async function decryptVideoRow(
     }
     const result = await decryptVideoFile(oldUri, dst, options);
     if (!result.ok) {
-      return result.reason;
+      return result.reason === 'key-unavailable' ? 'error' : result.reason;
     }
     if (!new File(dst).exists) {
       appendErrorLog({

@@ -7,6 +7,28 @@
  * v2.1 plain hex row) that upgrade to pin1$ after one successful verify.
  */
 import { createHash } from 'crypto';
+
+let mockSettings: Record<string, string> = {};
+let mockSettingsThrow = false;
+jest.mock('../data/db', () => ({
+  openDatabase: jest.fn(async () => {
+    if (mockSettingsThrow) {
+      throw new Error('db down');
+    }
+    return {};
+  }),
+}));
+jest.mock('../data/settingsRepo', () => ({
+  SETTINGS_KEYS: {
+    appLockPinHash: 'app_lock_pin_hash',
+    appLockPatternHash: 'app_lock_pattern_hash',
+    decoyPinHash: 'decoy_pin_hash',
+    hiddenPwHash: 'hidden_pw_hash',
+    appLockPasswordHash: 'app_lock_password_hash',
+  },
+  getSetting: jest.fn(async (_db: unknown, key: string) => mockSettings[key] ?? null),
+}));
+
 import { hashAppPinAsync, isPin1Row, verifyAppPinAsync } from '../services/appPin';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
@@ -76,6 +98,8 @@ describe('pin2$ Keystore-pepper rows', () => {
 
   beforeEach(() => {
     store.clear();
+    mockSettings = {};
+    mockSettingsThrow = false;
     resetPepperCacheForTests();
     SecureStore.getItemAsync.mockImplementation(async (k: string) => store.get(k) ?? null);
     SecureStore.setItemAsync.mockImplementation(async (k: string, v: string) => {
@@ -109,9 +133,79 @@ describe('pin2$ Keystore-pepper rows', () => {
 
   it('without the pepper a pin2$ row cannot verify (a stolen DB is useless)', async () => {
     const { salt, hash } = await hashAppPinAsync('1234');
+    mockSettings.app_lock_pin_hash = hash;
     store.clear();
     resetPepperCacheForTests();
     SecureStore.getItemAsync.mockImplementation(async () => null);
     await expect(verifyAppPinAsync('1234', salt, hash)).rejects.toThrow('pepper unavailable');
+  });
+
+  it('8.0.0 F6: a missing pepper is NEVER replaced while a pin2$ row exists', async () => {
+    mockSettings.decoy_pin_hash = 'pin2$aa$bb';
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin1$')).toBe(true); // fallback, no new pepper
+    expect(store.size).toBe(0);
+  });
+
+  it('8.0.0 F6: finds the pepper on a later re-read instead of replacing it', async () => {
+    mockSettings.app_lock_pin_hash = 'pin2$aa$bb';
+    const pepper = 'ab'.repeat(32);
+    let calls = 0;
+    SecureStore.getItemAsync.mockImplementation(async () => (++calls >= 3 ? pepper : null));
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin2$')).toBe(true);
+    expect(store.size).toBe(0);
+  });
+
+  it('8.0.0 F6: unreadable settings fail closed (no new pepper)', async () => {
+    mockSettingsThrow = true;
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin1$')).toBe(true);
+    expect(store.size).toBe(0);
+  });
+
+  it('8.0.0 F6: with no pin2$ row a first pepper is still created', async () => {
+    mockSettings.app_lock_pin_hash = `pin1$aa$${'0'.repeat(64)}`;
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin2$')).toBe(true);
+    expect(store.size).toBe(1);
+  });
+
+  it('8.0.0 S1: a v3$ password row (hidden folder / app lock / decoy) blocks a replacement pepper too', async () => {
+    for (const key of ['hidden_pw_hash', 'app_lock_password_hash', 'decoy_pin_hash']) {
+      mockSettings = { [key]: 'v3$20000$aa$bb' };
+      store.clear();
+      resetPepperCacheForTests();
+      const { hash } = await hashAppPinAsync('1234');
+      expect(hash.startsWith('pin1$')).toBe(true); // fallback, no new pepper
+      expect(store.size).toBe(0);
+    }
+  });
+
+  it('8.0.0 S1: a v2$ password row alone does not block the first pepper', async () => {
+    mockSettings = { hidden_pw_hash: 'v2$20000$aa$bb', app_lock_password_hash: 'v2$20000$aa$bb' };
+    const { hash } = await hashAppPinAsync('1234');
+    expect(hash.startsWith('pin2$')).toBe(true);
+    expect(store.size).toBe(1);
+  });
+
+  it('H3: each slot is checked on its own: a pin2$ row only in the pattern or decoy slot still blocks a new pepper', async () => {
+    for (const key of ['app_lock_pattern_hash', 'decoy_pin_hash', 'app_lock_pin_hash']) {
+      mockSettings = { [key]: 'pin2$aa$bb' };
+      store.clear();
+      resetPepperCacheForTests();
+      await hashAppPinAsync('1234');
+      expect(store.size).toBe(0);
+    }
+  });
+
+  it('H3: a failed pepper lookup is not cached: the next call finds the pepper once the Keystore answers', async () => {
+    mockSettings.decoy_pin_hash = 'pin2$aa$bb';
+    const first = await hashAppPinAsync('1234');
+    expect(first.hash.startsWith('pin1$')).toBe(true);
+    const pepper = 'cd'.repeat(32);
+    SecureStore.getItemAsync.mockImplementation(async () => pepper);
+    const second = await hashAppPinAsync('1234');
+    expect(second.hash.startsWith('pin2$')).toBe(true);
   });
 });

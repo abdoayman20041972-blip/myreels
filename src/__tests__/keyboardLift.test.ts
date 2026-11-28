@@ -48,3 +48,65 @@ describe('keepVisibleLift (v7.2.1)', () => {
     expect(keepVisibleLift(0, 500, 1200, 12)).toBe(0);
   });
 });
+
+describe('sheetGapFor (8.0.2, tested by tests)', () => {
+  const { sheetGapFor } = require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('is 0 when the container reaches the screen bottom', () => {
+    expect(sheetGapFor(1280, 0, 1280)).toBe(0);
+    expect(sheetGapFor(1280, 100, 1180)).toBe(0);
+  });
+  it('is the band between the container bottom and the screen bottom', () => {
+    expect(sheetGapFor(1280, 0, 1155)).toBe(125);
+    expect(sheetGapFor(1280, 40, 1000.4)).toBe(240);
+  });
+  it('ignores wild readings: overlap, NaN, zero height, huge gaps', () => {
+    expect(sheetGapFor(1280, 0, 1400)).toBe(0);
+    expect(sheetGapFor(1280, Number.NaN, 1000)).toBe(0);
+    expect(sheetGapFor(1280, 0, 0)).toBe(0);
+    expect(sheetGapFor(1280, 0, 300)).toBe(0);
+    expect(sheetGapFor(0, 0, 100)).toBe(0);
+  });
+  it('the offset cancels exactly the double lift (keyboardLiftFor)', () => {
+    expect(keyboardLiftFor(320, 125, 0) + 125).toBe(320);
+  });
+});
+
+describe('sheetGapReading / sheetReferenceHeight (8.0.2 review, tested by tests)', () => {
+  const k = require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('null = rejected, 0 = real zero', () => {
+    expect(k.sheetGapReading(1280, 0, 1155)).toBe(125);
+    expect(k.sheetGapReading(1280, 0, 1280)).toBe(0);
+    expect(k.sheetGapReading(1280, 0, 1280.4)).toBe(0);
+    expect(k.sheetGapReading(1280, 0, 1400)).toBeNull();
+    expect(k.sheetGapReading(1280, 0, 300)).toBeNull();
+    expect(k.sheetGapReading(1280, Number.NaN, 100)).toBeNull();
+  });
+  it('reference height: screen normally, window in split-screen', () => {
+    expect(k.sheetReferenceHeight(1280, 1280, 48)).toBe(1280);
+    expect(k.sheetReferenceHeight(1280, 1240, 48)).toBe(1280); // window minus the nav bar
+    expect(k.sheetReferenceHeight(1280, 640, 48)).toBe(640);
+    expect(k.sheetReferenceHeight(1280, Number.NaN, 48)).toBe(1280);
+  });
+});
+
+describe('8.0.3 device readings (realme C25Y, Android 11, dp; tested by tests)', () => {
+  const { sheetGapReading, keyboardLiftFor } =
+    require('../domain/keyboardLift') as typeof import('../domain/keyboardLift');
+  it('panel bottom to screen bottom: password, notes, more', () => {
+    expect(sheetGapReading(800, 535.5, 217)).toBe(48); // 47.5
+    expect(sheetGapReading(800, 369.5, 353)).toBe(78); // 77.5
+    expect(sheetGapReading(800, 144, 538)).toBe(118);
+  });
+  it('lift undershoot was resting distance minus the 40 dp base offset', () => {
+    // sticky translate = -kbHeight + opened; panel bottom lands at kbTop + 40 - (opened - 40 - D)
+    const base = 24 + 16; // padding 24 + nav inset 16, KEYBOARD_PADDING 0
+    for (const [d, kb] of [[47.5, 332], [77.5, 303]] as const) {
+      const oldBottom = 800 - d - kb + base;
+      expect(800 - kb - oldBottom).toBeCloseTo(d - base, 5); // observed panel-to-keyboard gaps 7.5 and 37.5
+      const newBottom = 800 - d - kb + (base + d);
+      expect(newBottom - base).toBeCloseTo(800 - kb, 5); // content ends on the keyboard top
+    }
+    expect(keyboardLiftFor(303, 0, 0)).toBe(303);
+  });
+});
+

@@ -5,6 +5,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { isPageAligned } from '@/domain/pageAligned';
 import { clampPageIndex } from '@/domain/pagerClamp';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { GestureType } from 'react-native-gesture-handler';
@@ -13,8 +14,10 @@ import type { PlayerRegistry } from './types';
 import { VideoItem } from './VideoItem';
 import { EndOfFeedCard, EmptyScopeCard } from './EndOfFeedCard';
 import { PowerGestureLayer } from './PowerGestureLayer';
+import { useSettingsStore } from '@/state/settingsStore';
 import { useFeedStore, useFeedStoreInstance } from '@/state/feedStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useUiStore } from '@/state/uiStore';
 import { feedLayout } from '@/ui/theme';
 import { windowIndices } from '@/domain/decryptWindow';
 import { newWindowOwner, setWindow } from '@/services/playbackWindow';
@@ -40,6 +43,10 @@ import { newWindowOwner, setWindow } from '@/services/playbackWindow';
  * FlatList, and only deliberate edge drags ever block the scroll.
  */
 const END_SENTINEL = '__end_of_feed__';
+
+/** 8.0.0 — how long after a drag ends (with no momentum starting) the swipe
+ * mute is undone anyway. */
+const SWIPE_MUTE_GUARD_MS = 400;
 
 // PlayerRegistry lives in ./types (type-only consumers must not import the
 // list module); re-exported here for the existing call sites.
@@ -76,7 +83,10 @@ export function FeedList({
   const queue = useFeedStore((s) => s.queue);
   const activeIndex = useFeedStore((s) => s.activeIndex);
   const seed = useFeedStore((s) => s.seed);
-  const scrollEnabled = useFeedStore((s) => s.scrollEnabled);
+  const feedScrollEnabled = useFeedStore((s) => s.scrollEnabled);
+  // 8.0.1 — the touch lock freezes the pager too (swipes used to scroll through the lock).
+  const touchLocked = useUiStore((s) => s.touchLocked);
+  const scrollEnabled = feedScrollEnabled && !touchLocked;
   const foldersMap = useLibraryStore((s) => s.folders);
   const videosMap = useLibraryStore((s) => s.videos);
 
@@ -152,14 +162,76 @@ export function FeedList({
   // Page the current drag started on (null for programmatic scrolls, which
   // are never clamped). One page per swipe: a hard fling may not pass it.
   const dragStartRef = useRef<number | null>(null);
+  // 8.0.0 — swipe mute. The player muted at drag start, and the timer that
+  // restores it when a drag ends WITHOUT a momentum phase (a slow release, a
+  // pull-to-refresh at the top, a drag the system cancels).
+  const swipeMutedRef = useRef<{ player: { muted: boolean }; index: number } | null>(null);
+  const swipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSwipeTimer = useCallback(() => {
+    if (swipeTimerRef.current != null) {
+      clearTimeout(swipeTimerRef.current);
+      swipeTimerRef.current = null;
+    }
+  }, []);
+  const restoreSwipeMute = useCallback(() => {
+    clearSwipeTimer();
+    const held = swipeMutedRef.current;
+    swipeMutedRef.current = null;
+    // E1 — the player may have been released (window recycle, feed switch)
+    // while a drag or the guard timer was pending: only write to a player the
+    // registry still holds at the same slot, and never let a native error
+    // escape.
+    if (held && players.get(held.index) === held.player) {
+      try {
+        held.player.muted = useSettingsStore.getState().muted;
+      } catch (e) {
+        console.warn('swipe mute restore failed', e);
+      }
+    }
+  }, [clearSwipeTimer, players]);
+  useEffect(() => restoreSwipeMute, [restoreSwipeMute]);
+
   const onScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (itemHeight > 0) {
-        dragStartRef.current = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+        const page = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+        dragStartRef.current = page;
+        // 8.0.0 — silence the outgoing video the moment the swipe starts (a
+        // Bluetooth headset adds 250-480ms, so waiting for the page to settle
+        // let it play on). Undone when the drag settles (see below).
+        clearSwipeTimer();
+        const outgoing = players.get(page);
+        if (outgoing) {
+          try {
+            outgoing.muted = true;
+            swipeMutedRef.current = { player: outgoing, index: page };
+          } catch (e) {
+            console.warn('swipe mute failed', e);
+          }
+        }
       }
     },
-    [itemHeight],
+    [itemHeight, players, clearSwipeTimer],
   );
+
+  // A page-aligned drag end gets no momentum event: undo the mute now. Any
+  // other drag end waits briefly for momentum to begin; if none does, the
+  // timer restores the mute (stuck-mute guard).
+  const onScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (isPageAligned(event.nativeEvent.contentOffset.y, itemHeight)) {
+        restoreSwipeMute();
+        return;
+      }
+      clearSwipeTimer();
+      swipeTimerRef.current = setTimeout(restoreSwipeMute, SWIPE_MUTE_GUARD_MS);
+    },
+    [itemHeight, restoreSwipeMute, clearSwipeTimer],
+  );
+
+  const onMomentumScrollBegin = useCallback(() => {
+    clearSwipeTimer();
+  }, [clearSwipeTimer]);
 
   const onMomentumScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -167,6 +239,24 @@ export function FeedList({
         return;
       }
       let index = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
+      // 8.0.0 — undo the swipe mute. A newly active video re-applies the
+      // setting itself on activation; this covers swiping back to the same
+      // page. The outgoing player stays paused, and is re-set when reactivated.
+      const settled = players.get(index);
+      if (swipeMutedRef.current && swipeMutedRef.current.player !== settled) {
+        // The page changed: leave the outgoing player muted (it is about to
+        // be paused; activation re-applies the setting if it comes back).
+        clearSwipeTimer();
+        swipeMutedRef.current = null;
+      }
+      restoreSwipeMute();
+      if (settled) {
+        try {
+          settled.muted = useSettingsStore.getState().muted;
+        } catch (e) {
+          console.warn('swipe mute restore failed', e);
+        }
+      }
       const start = dragStartRef.current;
       dragStartRef.current = null;
       if (start != null) {
@@ -180,7 +270,7 @@ export function FeedList({
       const maxVideoIndex = Math.max(0, queue.length - 1);
       store.getState().setActiveIndex(Math.min(index, maxVideoIndex));
     },
-    [itemHeight, queue.length, store],
+    [itemHeight, players, queue.length, store, restoreSwipeMute, clearSwipeTimer],
   );
 
   // Come back to the feed (tab refocus) or a new page height: snap to the
@@ -207,7 +297,10 @@ export function FeedList({
     ({ item, index }: { item: string; index: number }) => {
       if (item === END_SENTINEL) {
         return (
-          <View style={{ height: itemHeight, width: '100%' }}>
+          <View
+            style={{ height: itemHeight, width: '100%' }}
+            pointerEvents={touchLocked ? 'none' : 'auto'}
+          >
             {/* v5.6 — onBack stays null on the home tab: the card then hides
                 its back button instead of rendering a dead control. */}
             <EndOfFeedCard onStartOver={() => store.getState().rebuild()} onBack={onBack} />
@@ -226,7 +319,16 @@ export function FeedList({
         />
       );
     },
-    [itemHeight, activeIndex, handleSkip, onBack, registerPlayer, sourceLabelFor, store],
+    [
+      itemHeight,
+      activeIndex,
+      handleSkip,
+      onBack,
+      registerPlayer,
+      sourceLabelFor,
+      store,
+      touchLocked,
+    ],
   );
 
   const getItemLayout = useCallback(
@@ -292,6 +394,8 @@ export function FeedList({
               />
             }
             onScrollBeginDrag={onScrollBeginDrag}
+            onScrollEndDrag={onScrollEndDrag}
+            onMomentumScrollBegin={onMomentumScrollBegin}
             onMomentumScrollEnd={onMomentumScrollEnd}
             initialScrollIndex={Math.min(store.getState().activeIndex, data.length - 1)}
             style={{ backgroundColor: '#000000' }}

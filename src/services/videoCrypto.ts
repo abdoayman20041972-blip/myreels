@@ -5,9 +5,11 @@ import { toError } from '../domain/toError';
 import {
   EngineAborted,
   GCM_TAG_BYTES,
+  decryptHeadStream,
   decryptStream,
   encryptStream,
   encryptedSizeFor,
+  SPACE_SAFETY_MARGIN_BYTES,
   hasEnoughSpace,
   verifyAgainstSource,
   type ChunkCipher,
@@ -33,8 +35,17 @@ import { appendErrorLog } from '../ui/errorLog';
  *  - on ANY failure the `.part` file is deleted.
  */
 
-type VideoCryptoResult =
-  { ok: true } | { ok: false; reason: 'no-space' | 'cancelled' | 'error'; message?: string };
+export type VideoCryptoResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: 'no-space' | 'cancelled' | 'error' | 'key-unavailable';
+      message?: string;
+      /** no-space only: bytes the copy needs free (size + safety margin) and
+       *  the free space that was read. */
+      neededBytes?: number;
+      freeBytes?: number;
+    };
 
 let keyPromise: Promise<AESEncryptionKey> | null = null;
 function getKey(): Promise<AESEncryptionKey> {
@@ -110,11 +121,33 @@ function freeBytes(): number {
   }
 }
 
-function fail(error: unknown, where: string): VideoCryptoResult {
+/** Free disk space in bytes; NaN when the platform cannot say. */
+export function freeDiskBytes(): number {
+  return freeBytes();
+}
+
+/** Size of a file on disk in bytes (the encrypted size for an MRLV file, an
+ *  upper bound of its decrypted copy); NaN when it cannot be read. */
+export function fileBytes(uri: string): number {
+  try {
+    const size = new File(uri).size;
+    return typeof size === 'number' && size > 0 ? size : Number.NaN;
+  } catch {
+    return Number.NaN;
+  }
+}
+
+function fail(error: unknown, where: string): Exclude<VideoCryptoResult, { ok: true }> {
   if (error instanceof EngineAborted) {
     return { ok: false, reason: 'cancelled' };
   }
   const err = toError(error);
+  if (where === 'decrypt' && err.name === 'KeyUnavailableError') {
+    // 8.0.0 — the vault key cannot be read right now: nothing is wrong with
+    // the file, so say so (retryable) instead of a generic failure.
+    appendErrorLog({ message: `[videoCrypto] ${where}: key unavailable`, at: Date.now() });
+    return { ok: false, reason: 'key-unavailable', message: err.message };
+  }
   appendErrorLog({
     message: `[videoCrypto] ${where}: ${err.message}`,
     stack: err.stack,
@@ -216,7 +249,16 @@ export async function decryptVideoFile(
     // refuse playback; only a KNOWN shortage does.
     const free = freeBytes();
     if (Number.isFinite(free) && !hasEnoughSpace(free, encSize)) {
-      return { ok: false, reason: 'no-space' };
+      appendErrorLog({
+        message: `[videoCrypto] decrypt refused: no space (needs ${encSize + SPACE_SAFETY_MARGIN_BYTES}, free ${free})`,
+        at: Date.now(),
+      });
+      return {
+        ok: false,
+        reason: 'no-space',
+        neededBytes: encSize + SPACE_SAFETY_MARGIN_BYTES,
+        freeBytes: free,
+      };
     }
     removeQuietly(part);
     reader = readerFor(enc);
@@ -245,6 +287,37 @@ export async function decryptVideoFile(
     }
     if (!moved) {
       removeQuietly(part);
+    }
+  }
+}
+
+/**
+ * 8.0.0 — proves an encrypted file opens (every GCM tag) AND equals the plain
+ * file byte for byte. Throws on ANY doubt (missing file, key problem, tag or
+ * content mismatch). Used before a parked original is deleted for good.
+ */
+export async function verifyEncryptedMatchesPlain(
+  encUri: string,
+  plainUri: string,
+  options?: EngineOptions,
+): Promise<void> {
+  const enc = new File(encUri);
+  const plain = new File(plainUri);
+  if (!enc.exists || !plain.exists) {
+    throw new Error('verification failed: a file is missing');
+  }
+  let a: ReturnType<typeof readerFor> | null = null;
+  let b: ReturnType<typeof readerFor> | null = null;
+  try {
+    a = readerFor(enc);
+    b = readerFor(plain);
+    await verifyAgainstSource(a.r, b.r, nativeCipher, options);
+  } finally {
+    try {
+      a?.close();
+      b?.close();
+    } catch {
+      // ignore
     }
   }
 }
@@ -287,6 +360,76 @@ export async function decryptVideoForPlayback(
   const target = new File(playDir(), `${safeId}-${playSeq}.mp4`);
   const result = await decryptVideoFile(encUri, target.uri, options);
   return result.ok ? { ok: true, uri: target.uri } : result;
+}
+
+/**
+ * 8.0.0 — a playback temp holding only the FIRST `maxBytes` of the decrypted
+ * video (whole chunks), for cutting one thumbnail frame without decrypting
+ * (and writing) the entire file. `complete` is true when the file was smaller
+ * than the head, i.e. the temp is the full video. Same temp place, same
+ * `.part` + rename, same cleanup on every failure as a full decrypt; the
+ * caller deletes the returned file (the boot sweep catches an app kill).
+ */
+export async function decryptVideoHeadForPlayback(
+  encUri: string,
+  videoId: string,
+  maxBytes: number,
+  options?: EngineOptions,
+): Promise<
+  { ok: true; uri: string; complete: boolean } | Exclude<VideoCryptoResult, { ok: true }>
+> {
+  const safeId = videoId.replace(/[^A-Za-z0-9_-]/g, '_');
+  playSeq += 1;
+  let reader: ReturnType<typeof readerFor> | null = null;
+  let writer: ReturnType<typeof writerFor> | null = null;
+  let part: File | null = null;
+  let moved = false;
+  try {
+    const target = new File(playDir(), `${safeId}-head-${playSeq}.mp4`);
+    part = new File(`${target.uri}.part`);
+    const enc = new File(encUri);
+    const encSize = enc.size ?? 0;
+    const need = Math.min(maxBytes, encSize);
+    const free = freeBytes();
+    if (Number.isFinite(free) && !hasEnoughSpace(free, need)) {
+      return {
+        ok: false,
+        reason: 'no-space',
+        neededBytes: need + SPACE_SAFETY_MARGIN_BYTES,
+        freeBytes: free,
+      };
+    }
+    removeQuietly(part);
+    reader = readerFor(enc);
+    writer = writerFor(part);
+    const w = writer.w;
+    const written = await decryptHeadStream(reader.r, nativeCipher, (p) => w.append(p), maxBytes, options);
+    writer.close();
+    writer = null;
+    // plain size is encSize minus header and tags; "complete" = no more chunks
+    const complete = encSize <= encryptedSizeFor(written);
+    reader.close();
+    reader = null;
+    removeQuietly(target);
+    await part.move(target);
+    moved = true; // move() repoints `part` at the target
+    if (!target.exists) {
+      return { ok: false, reason: 'error', message: 'head file missing after rename' };
+    }
+    return { ok: true, uri: target.uri, complete };
+  } catch (error) {
+    return fail(error, 'decrypt');
+  } finally {
+    try {
+      reader?.close();
+      writer?.close();
+    } catch {
+      // ignore
+    }
+    if (!moved && part) {
+      removeQuietly(part);
+    }
+  }
 }
 
 /**
@@ -365,6 +508,12 @@ export function deletePlaybackFile(uri: string | null | undefined): void {
   }
 }
 
+let spaceReclaimer: (() => Promise<void>) | null = null;
+/** The playback window registers how to free its decrypted copies. */
+export function setSpaceReclaimer(fn: (() => Promise<void>) | null): void {
+  spaceReclaimer = fn;
+}
+
 /**
  * A plain, readable file for an encrypted row (share, save to gallery,
  * duplicates...). `release()` deletes the temp copy. For a plain row it
@@ -380,9 +529,22 @@ export async function materializePlain(row: {
   if (row.is_encrypted !== 1) {
     return { ok: true, uri: row.uri, release: () => undefined };
   }
-  const result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  let result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  if (!result.ok && result.reason === 'no-space' && spaceReclaimer) {
+    // The playback window may be holding decrypted neighbour copies (or a
+    // prefetch is writing one): give that space back once and try again.
+    try {
+      await spaceReclaimer();
+    } catch {
+      // best effort: the retry below reports the real outcome
+    }
+    result = await decryptVideoForPlayback(row.uri, `x-${row.id}`);
+  }
   if (!result.ok) {
-    cleanPlaybackTemp();
+    // A failed decrypt already removed its own `.part` (decryptVideoFile) and
+    // never created the target, so there is nothing to clean. The old blanket
+    // cleanPlaybackTemp() here also deleted the `.part` of a prefetch or a
+    // thumbnail head decrypt running at the same time (a silent failure).
     return result;
   }
   return { ok: true, uri: result.uri, release: () => deletePlaybackFile(result.uri) };

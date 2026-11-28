@@ -59,6 +59,8 @@ type SideActionsProps = {
   /** Enter native fullscreen. Null/omitted hides the action — portrait
    * videos already fill the screen, so only landscape items pass it. */
   onFullscreen?: (() => void) | null;
+  /** 8.0.1 — touch lock: every button is dead except the hide (clean mode) one. */
+  locked?: boolean;
 };
 
 function ActionButton({
@@ -68,6 +70,7 @@ function ActionButton({
   a11yLabel,
   flipX,
   compact = false,
+  disabled = false,
 }: {
   icon: IconName;
   label: string | null;
@@ -77,9 +80,11 @@ function ActionButton({
   flipX?: boolean;
   /** v6.10.x (V-01) — the six-button (fullscreen) variant's compact circle. */
   compact?: boolean;
+  disabled?: boolean;
 }): React.JSX.Element {
   return (
     <Pressable
+      disabled={disabled}
       onPress={onPress}
       style={styles.action}
       accessibilityRole="button"
@@ -89,7 +94,9 @@ function ActionButton({
         <Icon name={icon} size={compact ? 23 : 26} color={colors.text} flipX={flipX} />
       </View>
       {label ? (
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>{label}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={styles.label}>
+          {label}
+        </Text>
       ) : null}
     </Pressable>
   );
@@ -107,6 +114,7 @@ export function SideActions({
   speed,
   onSpeed,
   onFullscreen,
+  locked = false,
 }: SideActionsProps): React.JSX.Element {
   // Phase 2: icon-only column — the labels setting no longer shows text here.
   const showLabels = false;
@@ -139,6 +147,7 @@ export function SideActions({
   return (
     <View style={[styles.column, { bottom: bottomOffset, gap: columnGap }]}>
       <Pressable
+        disabled={locked}
         onPress={() => {
           hapticLight();
           onLike();
@@ -166,6 +175,7 @@ export function SideActions({
       </Pressable>
 
       <Pressable
+        disabled={locked}
         onPress={onComments}
         style={styles.action}
         accessibilityRole="button"
@@ -196,6 +206,7 @@ export function SideActions({
         icon="arrow-redo-outline"
         label={showLabels ? strings.actionShare : null}
         onPress={onShare}
+        disabled={locked}
         a11yLabel={strings.a11yShareButton}
         flipX
         compact={compact}
@@ -206,6 +217,7 @@ export function SideActions({
           icon="expand"
           label={showLabels ? strings.actionFullscreen : null}
           onPress={onFullscreen}
+          disabled={locked}
           a11yLabel={strings.a11yFullscreenButton}
           compact
         />
@@ -220,6 +232,7 @@ export function SideActions({
       />
 
       <Pressable
+        disabled={locked}
         onPress={() => {
           hapticLight();
           onSpeed();
@@ -239,6 +252,7 @@ export function SideActions({
         icon="ellipsis-vertical"
         label={showLabels ? strings.actionMore : null}
         onPress={onMore}
+        disabled={locked}
         a11yLabel={strings.a11yMoreButton}
         compact={compact}
       />

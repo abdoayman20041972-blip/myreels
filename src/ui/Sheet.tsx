@@ -14,6 +14,7 @@ import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
+import { useFloatingKeyboard, useSheetGap, useStickyTranslate } from './useSheetGap';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
@@ -62,6 +63,9 @@ type SheetProps = PropsWithChildren<{
    *  sheet's video info lost its last rows). Only for sheets with no
    *  drag/draw gestures and no flex:1 body. */
   scroll?: boolean;
+  /** 8.1.0 — false turns the panel-gap measurement and the filler off (see the
+   *  comment in Sheet). Default true. */
+  measureGap?: boolean;
 }>;
 
 /**
@@ -76,10 +80,29 @@ export function Sheet({
   inline = false,
   keepVisibleRef,
   scroll = false,
+  measureGap = true,
   children,
 }: SheetProps): React.JSX.Element | null {
   const bottomInset = useBottomInset();
   const wrapRef = useRef<ComponentRef<typeof View>>(null);
+  const panelRef = useRef<ComponentRef<typeof View>>(null);
+  // 8.0.4: the resting distance from the PANEL's bottom edge to the screen
+  // bottom, measured for every lifted sheet (inline and Modal). The 8.0.3
+  // diagnostic on the realme C25Y (Android 11) showed panels resting 47.5 to
+  // 118 dp above the screen bottom (wrapper bottom = 800, panel bottom 752.5 /
+  // 722.5 / 682) and the lift undershooting by exactly that distance minus 40.
+  const openedRef = useRef(0);
+  const readTranslate = useStickyTranslate(openedRef);
+  // 8.1.0: The measureGap prop set to false (the two password sheets only) turns the
+  // measurement and the filler off: on the realme C25Y the measured gap and the
+  // panel-coloured filler cut their confirm button (flat cut, band of exactly
+  // the measured gap, with and without the keyboard). They use the 8.0.2/8.0.3
+  // offset 24 + inset - KEYBOARD_PADDING. The content (about 246 dp) is far
+  // below the 82% cap, so no overflow is expected (device-unverified).
+  const gapBelow = useSheetGap(panelRef, keyboardLift && visible && measureGap, readTranslate);
+  const floatingKb = useFloatingKeyboard(keyboardLift && visible);
+  const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;
+  openedRef.current = openedOffset;
   useEffect(() => {
     if (!visible) {
       return;
@@ -111,6 +134,8 @@ export function Sheet({
 
   const panel = (
     <View
+      ref={panelRef}
+      collapsable={false}
       testID="sheet-panel"
       style={[
         styles.sheet,
@@ -119,6 +144,15 @@ export function Sheet({
       ]}
     >
       {body}
+      {gapBelow > 0 ? (
+        // 8.0.2: the container stops above the docked tab-bar slot; paint that
+        // band with the panel colour so the sheet reaches the screen bottom.
+        <View
+          pointerEvents="none"
+          testID="sheet-bottom-fill"
+          style={[styles.bottomFill, { height: gapBelow }]}
+        />
+      ) : null}
     </View>
   );
   // v7.3.3 — keyboard lift by react-native-keyboard-controller: the panel
@@ -128,7 +162,7 @@ export function Sheet({
   // keyboard inside a Modal's own window. The opened offset lets the content
   // sit KEYBOARD_PADDING above the keyboard instead of 24 + inset.
   const lifted = keyboardLift ? (
-    <KeyboardStickyView offset={{ closed: 0, opened: 24 + bottomInset - KEYBOARD_PADDING }}>
+    <KeyboardStickyView offset={{ closed: 0, opened: openedOffset }}>
       {panel}
     </KeyboardStickyView>
   ) : (
@@ -208,6 +242,13 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  bottomFill: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    backgroundColor: colors.surface,
   },
   scrollBody: {
     flexGrow: 0,

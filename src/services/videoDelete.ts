@@ -206,6 +206,9 @@ export async function deleteVideosFromDevice(
   for (const id of missingIds) {
     dropEncryptedThumb(id);
   }
+  // Parked originals are NOT touched here: the video sits in the trash for
+  // 7 days and can be restored. The hold sweep keeps the held files of every
+  // trashed video; the trash purge (deleteForever) discards them for good.
   if (leakedAssetIds.length > 0 || privateIds.length > 0) {
     await removeGalleryLeaks(db, {
       assetIds: leakedAssetIds,

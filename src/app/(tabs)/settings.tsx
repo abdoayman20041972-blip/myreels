@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -17,7 +17,7 @@ import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { useDecoyStore } from '@/state/decoyStore';
 import {
-  brandGradient,
+  heroGradient,
   overlay,
   colors,
   fonts,
@@ -77,7 +77,7 @@ export default function SettingsTab() {
       {/* ── v6.2 — gradient hero: the brand ramp, full bleed ── */}
       <View style={[styles.heroWrap, { paddingTop: insets.top + 18 }]}>
         <LinearGradient
-          colors={[...brandGradient]}
+          colors={[...heroGradient]}
           start={{ x: 0.05, y: 0 }}
           end={{ x: 0.95, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -88,19 +88,16 @@ export default function SettingsTab() {
             its own line under the row, centered on the hero's axis — so
             the mark centers on «My Reels» alone, not on name+chip. */}
         <View style={styles.heroRow} testID="hero-row">
-          <Image
-            source={require('@/assets/images/splash-icon.png')}
-            style={styles.heroMark}
-            resizeMode="contain"
-          />
           <Text style={styles.heroTitle}>{strings.appName}</Text>
         </View>
         <View style={styles.protectedChip}>
-          <Text style={styles.protectedChipText}>{strings.vaultProtectedTitle}</Text>
+          <Text style={styles.protectedChipText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+            {strings.vaultProtectedTitle}
+          </Text>
         </View>
         {storageUsed != null ? (
           <View style={styles.storageWrap}>
-            <Text style={styles.versionChipText}>
+            <Text style={styles.storageText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
               {strings.storageUsedLabel} {Math.round(storageUsed * 100)}%
             </Text>
             <View style={styles.storageTrack}>
@@ -109,7 +106,7 @@ export default function SettingsTab() {
           </View>
         ) : null}
         <View style={styles.versionChip} testID="hero-version-chip">
-          <Text style={styles.versionChipText}>
+          <Text style={styles.versionChipText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {strings.versionLabel} {aboutVersion}
           </Text>
         </View>
@@ -171,6 +168,12 @@ export default function SettingsTab() {
           tint={tints.violet}
           label={strings.watchStatsSection}
           onPress={() => router.push('/settings/stats')}
+        />
+        <Tile
+          icon="albums-outline"
+          tint={tints.cyan}
+          label={strings.folderOrderTitle}
+          onPress={() => router.push('/settings/folders')}
         />
         <Tile
           icon="copy-outline"
@@ -312,16 +315,9 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
     paddingBottom: spacing.md,
   },
-  heroMark: {
-    // v6.7 — 58→46dp, softer corner, a hair less opaque: the R reads as
-    // the quiet brand mark beside the name, not a co-title.
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    opacity: 0.92,
-  },
   heroTitle: {
-    color: colors.onInk,
+    // 8.0.2 — white on the old violet/pink/amber gradient, bold like the pill.
+    color: overlay.white,
     fontFamily: fonts.bold,
     fontSize: 27,
     letterSpacing: 0.2,
@@ -332,6 +328,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     gap: 6,
     direction: 'ltr',
+    // Review C1: dark glass backing so the white label and the track read on
+    // the pink and amber parts of the gradient.
+    backgroundColor: overlay.dim,
+    borderRadius: radius.card,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   storageTrack: {
     height: 6,
@@ -342,17 +344,31 @@ const styles = StyleSheet.create({
   storageFill: { height: '100%', borderRadius: 999 },
   protectedChip: {
     alignSelf: 'center',
-    backgroundColor: colors.accent,
+    // 8.0.2 — the same white glass family as the title, instead of the lime
+    // accent chip.
+    // Review C1: DARK glass (like the version chip), white text on it stays
+    // readable on the pink and amber parts of the gradient.
+    backgroundColor: overlay.dim,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: overlay.ringSoft,
     borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    marginBottom: 8,
+    maxWidth: '90%',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    // 8.0.2 — more air between the title and the pill.
+    marginTop: 14,
+    marginBottom: 12,
   },
   protectedChipText: {
-    color: colors.onAccent,
+    color: overlay.white,
     fontFamily: fonts.bold,
     fontSize: fontSizes.xs,
+    // Review C2: ~1.7x so tall Arabic marks are not clipped (also at 1.3x font scale).
+    lineHeight: 20,
     includeFontPadding: false,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   accentCard: {
     marginHorizontal: spacing.md,
@@ -376,13 +392,31 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: overlay.ringSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    maxWidth: '90%',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   versionChipText: {
-    color: colors.onInk,
+    color: overlay.white,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.xs,
+    // 8.0.2 — explicit line box + no font padding: the digits can no longer
+    // overflow/clip at the bottom of the chip. ~1.7x for tall Arabic marks.
+    lineHeight: 20,
+    includeFontPadding: false,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  storageText: {
+    color: overlay.white,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.xs,
+    lineHeight: 20,
+    includeFontPadding: false,
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   // ── tile grid ──
   sectionTitle: {

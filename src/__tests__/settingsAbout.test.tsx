@@ -89,25 +89,23 @@ describe('settings tab «حول التطبيق» section (S-01)', () => {
   });
 });
 
-describe('settings hero: mark + name + version chip (S-05)', () => {
+describe('settings hero: name + version chip (S-05, 8.0.2 text only)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('keeps [R mark + «My Reels»] as ONE LTR centered row', async () => {
+  it('keeps «My Reels» (text only, no mark) as ONE LTR centered row', async () => {
     const screen = await render(<SettingsTab />);
     const row = screen.getByTestId('hero-row');
     // LTR: the RTL page must not mirror the Latin name + mark group.
     expect(StyleSheet.flatten(row.props.style).direction).toBe('ltr');
     expect(StyleSheet.flatten(row.props.style).justifyContent).toBe('center');
-    // DOM order inside the row: the MARK first, then the «My Reels» Text —
-    // under direction:ltr that puts the mark on the visual LEFT.
+    // 8.0.2: text only. No R mark any more: the row holds just the «My Reels» Text.
     const kids = row.children.filter((node) => typeof node !== 'string');
-    expect(kids.length).toBe(2);
-    expect(kids[0].type === 'Text').toBe(false);
-    expect(kids[1].type === 'Text').toBe(true);
+    expect(kids.length).toBe(1);
+    expect(kids[0].type === 'Text').toBe(true);
     expect(
-      kids[1].children.filter((node) => node === strings.appName).length,
+      kids[0].children.filter((node) => node === strings.appName).length,
     ).toBe(1);
   });
 
@@ -191,5 +189,57 @@ describe('settings tab error-log row (S-11)', () => {
       expect(shareErrorLog).toHaveBeenCalledTimes(1);
     });
     expect(useUiStore.getState().toast).toBeNull();
+  });
+});
+
+describe('settings hero colours (8.0.2, restored to the pre-7.0.13 look)', () => {
+  it('uses the old violet, pink, amber gradient and white text on DARK glass chips', async () => {
+    const { heroGradient, overlay } = require('../ui/theme') as typeof import('../ui/theme');
+    expect([...heroGradient]).toEqual(['#8B5CF6', '#EC4899', '#F59E0B']);
+    const screen = await render(<SettingsTab />);
+    expect(StyleSheet.flatten(screen.getByText(strings.appName).props.style).color).toBe(overlay.white);
+    const pill = screen.getByText(strings.vaultProtectedTitle);
+    expect(StyleSheet.flatten(pill.props.style).color).toBe(overlay.white);
+    expect(StyleSheet.flatten(pill.parent?.props.style).backgroundColor).toBe(overlay.dim);
+  });
+
+  it('pill sits further from the title and the version chip text fits its box', async () => {
+    const screen = await render(<SettingsTab />);
+    const pill = StyleSheet.flatten(screen.getByText(strings.vaultProtectedTitle).parent?.props.style);
+    expect(pill.marginTop).toBeGreaterThanOrEqual(14);
+    const chip = screen.getByTestId('hero-version-chip');
+    const chipStyle = StyleSheet.flatten(chip.props.style);
+    const text = chip.children.find((n) => typeof n !== 'string');
+    const textStyle = StyleSheet.flatten(
+      (text as unknown as { props: { style: object } }).props.style,
+    ) as { includeFontPadding?: boolean; lineHeight?: number; fontSize?: number };
+    expect(textStyle.includeFontPadding).toBe(false);
+    expect(textStyle.lineHeight ?? 0).toBeGreaterThanOrEqual((textStyle.fontSize ?? 99) * 1.6);
+    expect(chipStyle.paddingVertical).toBeGreaterThanOrEqual(6);
+    expect(chipStyle.maxWidth).toBe('90%');
+  });
+
+  it('hero holds no Image at all (the R mark is gone) and chips cannot overflow', async () => {
+    const screen = await render(<SettingsTab />);
+    const hasImage = (n: unknown): boolean => {
+      if (n == null || typeof n === 'string') return false;
+      const node = n as { type?: string; children?: unknown[] | null };
+      if (node.type === 'Image') return true;
+      return (node.children ?? []).some(hasImage);
+    };
+    const hero = screen.getByTestId('hero-row').parent;
+    expect(hero).toBeTruthy();
+    expect(hasImage(screen.toJSON())).toBe(false);
+    for (const label of [strings.vaultProtectedTitle]) {
+      const t = screen.getByText(label);
+      expect(t.props.numberOfLines).toBe(1);
+      expect(t.props.adjustsFontSizeToFit).toBe(true);
+      expect(t.props.minimumFontScale).toBe(0.7);
+    }
+    const chip = screen.getByTestId('hero-version-chip');
+    const vt = chip.children.find((n) => typeof n !== 'string') as unknown as { props: Record<string, unknown> };
+    expect(vt.props.numberOfLines).toBe(1);
+    expect(vt.props.adjustsFontSizeToFit).toBe(true);
+    expect(vt.props.minimumFontScale).toBe(0.7);
   });
 });

@@ -38,3 +38,24 @@ export function findOrphanPrivateFiles(
   }
   return orphans;
 }
+
+/**
+ * 8.0.0 — "many orphans" is far more likely a broken database (reset, restore,
+ * failed migration, partial read) than a real pile of strays. The sweep then
+ * parks NOTHING:
+ *  - the library has no rows at all, or
+ *  - more than half of all the listed files would be treated as orphans.
+ */
+export function orphanSweepIsSafe(input: {
+  rowCount: number;
+  listedCount: number;
+  orphanCount: number;
+}): boolean {
+  if (input.orphanCount === 0) {
+    return true;
+  }
+  if (input.rowCount <= 0) {
+    return false;
+  }
+  return input.orphanCount * 2 <= input.listedCount;
+}

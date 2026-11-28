@@ -8,7 +8,11 @@ type Deferred = {
 const mockCalls: Deferred[] = [];
 const mockDeleted: string[] = [];
 let mockWipe: (() => void) | undefined;
+let mockReclaim: (() => Promise<void>) | undefined;
 let mockSeq = 0;
+// per-encUri sizes and the free space the budget sees (default: small + roomy)
+const mockSizes = new Map<string, number>();
+let mockFree = 50 * 1024 * 1024 * 1024;
 
 jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }));
 jest.mock('../services/encryptedThumbs', () => ({
@@ -16,6 +20,7 @@ jest.mock('../services/encryptedThumbs', () => ({
   makeEncryptedThumb: jest.fn(async () => true),
 }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+import { appendErrorLog as appErrorLog } from '../ui/errorLog';
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: (_enc: string, id: string, opts: Deferred['opts']) =>
     new Promise((resolve, reject) => {
@@ -24,6 +29,11 @@ jest.mock('../services/videoCrypto', () => ({
     }),
   deletePlaybackFile: (u: string) => void mockDeleted.push(u),
   markPlaybackInUse: () => undefined,
+  setSpaceReclaimer: (fn: () => Promise<void>) => {
+    mockReclaim = fn;
+  },
+  fileBytes: (u: string) => mockSizes.get(u) ?? 10 * 1024 * 1024,
+  freeDiskBytes: () => mockFree,
   onForceWipe: (cb: () => void) => {
     mockWipe = cb;
     return () => undefined;
@@ -54,6 +64,8 @@ describe('playbackWindow', () => {
     resetPlaybackWindowForTests();
     mockCalls.length = 0;
     mockDeleted.length = 0;
+    mockSizes.clear();
+    mockFree = 50 * 1024 * 1024 * 1024;
     useLockStore.setState({ locked: false });
   });
 
@@ -154,5 +166,282 @@ describe('playbackWindow', () => {
     await finish(mockCalls[1]);
     expect(getWindowSnapshot('c').phase).toBe('ready');
     release();
+  });
+
+  describe('demanded video that does not fit', () => {
+    const MIB = 1024 * 1024;
+
+    it('no-space is surfaced with the needed and free sizes', async () => {
+      const release = demand('a', 'enc://a');
+      mockCalls[0].resolve({
+        ok: false,
+        reason: 'no-space',
+        neededBytes: 900 * MIB,
+        freeBytes: 100 * MIB,
+      });
+      await flush();
+      const snap = getWindowSnapshot('a');
+      expect(snap.phase).toBe('error');
+      expect(snap.failure).toEqual({
+        kind: 'no-space',
+        neededBytes: 900 * MIB,
+        freeBytes: 100 * MIB,
+      });
+      release();
+    });
+
+    it('a key problem is surfaced as its own failure', async () => {
+      const release = demand('a', 'enc://a');
+      mockCalls[0].resolve({ ok: false, reason: 'key-unavailable', message: 'x' });
+      await flush();
+      expect(getWindowSnapshot('a').failure).toEqual({ kind: 'key-unavailable' });
+      release();
+    });
+
+    it('prefetched copies are released when the current video needs the room', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]); // a and b ready, nobody demanded
+      const uriA = getWindowSnapshot('a').uri;
+      const uriB = getWindowSnapshot('b').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB; // c needs 500 + 64: does not fit
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      expect(mockDeleted).toEqual(expect.arrayContaining([uriA, uriB]));
+      expect(mockCalls[mockCalls.length - 1].id).toBe('c');
+      expect(getWindowSnapshot('a').uri).toBeNull();
+      release();
+    });
+
+    it('the current video\'s own copy is never evicted', async () => {
+      const release = demand('a', 'enc://a');
+      await finish(mockCalls[0]);
+      const uriA = getWindowSnapshot('a').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      const releaseC = demand('c', 'enc://c');
+      expect(mockDeleted).not.toContain(uriA);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
+      releaseC();
+      release();
+    });
+  });
+
+  describe('round 2: errors, running prefetch, swipe, reclaim', () => {
+    const MIB = 1024 * 1024;
+
+    it.each([
+      ['no-space', { ok: false, reason: 'no-space', neededBytes: 9, freeBytes: 1 }],
+      ['key-unavailable', { ok: false, reason: 'key-unavailable', message: 'k' }],
+      ['error', { ok: false, reason: 'error', message: 'io' }],
+    ])('a prefetch that ended in %s runs again when the user swipes onto it', async (_n, result) => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      mockCalls[0].resolve(result);
+      await flush();
+      expect(getWindowSnapshot('a').phase).toBe('error');
+      const release = demand('a', 'enc://a'); // the swipe
+      expect(mockCalls.length).toBe(2);
+      expect(getWindowSnapshot('a').phase).toBe('decrypting');
+      expect(getWindowSnapshot('a').failure).toBeUndefined();
+      await finish(mockCalls[1]);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
+      release();
+    });
+
+    it('a RUNNING prefetch is cancelled and the current video waits for its .part to go', async () => {
+      mockSizes.set('enc://c', 500 * MIB);
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('b')]); // b prefetch running
+      expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+      const prefetchB = mockCalls[0];
+      mockFree = 400 * MIB; // c (500 MiB + margin) does not fit
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('b')]);
+      expect(prefetchB.opts.shouldCancel?.()).toBe(true);
+      // c must NOT start while b still holds its .part: it would see too little room
+      expect(mockCalls.map((c) => c.id)).toEqual(['b']);
+      expect(getWindowSnapshot('c').phase).toBe('decrypting');
+      // b winds down (its .part is deleted by the engine), room is back
+      mockFree = 2000 * MIB;
+      prefetchB.resolve({ ok: false, reason: 'cancelled' });
+      await flush();
+      expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+      await finish(mockCalls[1]);
+      expect(getWindowSnapshot('c').phase).toBe('ready');
+      release();
+    });
+
+    it('the wait for a cancelled prefetch is bounded: it starts anyway after 3 s and logs', async () => {
+      jest.useFakeTimers();
+      try {
+        mockSizes.set('enc://c', 500 * MIB);
+        const owner = newWindowOwner();
+        setWindow(owner, [it3('b')]);
+        const prefetchB = mockCalls[0]; // never settles in this test
+        mockFree = 400 * MIB;
+        const release = demand('c', 'enc://c');
+        setWindow(owner, [it3('c'), it3('b')]);
+        expect(prefetchB.opts.shouldCancel?.()).toBe(true);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b']); // waiting
+        jest.advanceTimersByTime(2900);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b']); // still waiting
+        jest.advanceTimersByTime(200);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']); // gave up waiting
+        const logs = (appErrorLog as jest.Mock).mock.calls.map((x) => x[0].message as string);
+        expect(logs.some((m) => m.includes('did not wind down'))).toBe(true);
+        release();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('a prefetch that settles in time clears the wait timer (no later double start)', async () => {
+      jest.useFakeTimers();
+      try {
+        mockSizes.set('enc://c', 500 * MIB);
+        const owner = newWindowOwner();
+        setWindow(owner, [it3('b')]);
+        const prefetchB = mockCalls[0];
+        mockFree = 400 * MIB;
+        const release = demand('c', 'enc://c');
+        setWindow(owner, [it3('c'), it3('b')]);
+        mockFree = 2000 * MIB;
+        prefetchB.resolve({ ok: false, reason: 'cancelled' });
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+        jest.advanceTimersByTime(5000);
+        expect(mockCalls.map((c) => c.id)).toEqual(['b', 'c']);
+        release();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('swipe: the incoming video that failed for room is retried when the outgoing demand ends', async () => {
+      const owner = newWindowOwner();
+      const releaseA = demand('a', 'enc://a');
+      setWindow(owner, [it3('a'), it3('c')]);
+      await finish(mockCalls[0]); // a ready (still demanded)
+      const uriA = getWindowSnapshot('a').uri;
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const releaseC = demand('c', 'enc://c'); // swipe lands: both demanded for a moment
+      const cCall = mockCalls[mockCalls.length - 1];
+      expect(cCall.id).toBe('c');
+      cCall.resolve({ ok: false, reason: 'no-space', neededBytes: 564 * MIB, freeBytes: 400 * MIB });
+      await flush();
+      expect(getWindowSnapshot('c').phase).toBe('error');
+      const before = mockCalls.length;
+      releaseA(); // outgoing page lets go of its demand
+      expect(mockDeleted).toContain(uriA); // its copy is released for the room
+      expect(mockCalls.length).toBe(before + 1);
+      expect(mockCalls[mockCalls.length - 1].id).toBe('c');
+      expect(getWindowSnapshot('c').phase).toBe('decrypting');
+      releaseC();
+    });
+
+    it('no thrash after an eviction: neighbours stay out until there is room, then come back', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]);
+      mockSizes.set('enc://c', 500 * MIB);
+      mockFree = 400 * MIB;
+      const release = demand('c', 'enc://c');
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      mockFree = 200 * MIB; // c's copy took the room: nothing else fits the reserve
+      await finish(mockCalls[mockCalls.length - 1]); // c ready
+      const calls = mockCalls.length;
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]); // same window again
+      expect(mockCalls.length).toBe(calls); // no re-decrypt of a/b on a full disk
+      mockFree = 50 * 1024 * MIB;
+      setWindow(owner, [it3('c'), it3('a'), it3('b')]);
+      expect(mockCalls.length).toBe(calls + 1); // room is back: one prefetch resumes
+      release();
+    });
+
+    it('reclaim (share/save): releases ready copies, cancels a running prefetch and waits for it', async () => {
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b')]);
+      await finish(mockCalls[0]); // a ready, b running
+      const uriA = getWindowSnapshot('a').uri;
+      const runningB = mockCalls[1];
+      let done = false;
+      const p = mockReclaim!().then(() => {
+        done = true;
+      });
+      await flush();
+      expect(mockDeleted).toContain(uriA);
+      expect(runningB.opts.shouldCancel?.()).toBe(true);
+      expect(done).toBe(false); // still winding down
+      runningB.resolve({ ok: false, reason: 'cancelled' });
+      await p;
+      expect(done).toBe(true);
+    });
+
+    it('reclaim never touches the demanded video', async () => {
+      const release = demand('a', 'enc://a');
+      await finish(mockCalls[0]);
+      const uriA = getWindowSnapshot('a').uri;
+      await mockReclaim!();
+      expect(mockDeleted).not.toContain(uriA);
+      expect(getWindowSnapshot('a').phase).toBe('ready');
+      release();
+    });
+  });
+
+  describe('size-aware budget', () => {
+    const MIB = 1024 * 1024;
+
+    it('a neighbour above the per-video cap is not prefetched, the next small one is', async () => {
+      mockSizes.set('enc://big', 900 * MIB);
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('big'), it3('c')]);
+      await finish(mockCalls[0]); // a ready
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'c']); // big skipped
+      expect(getWindowSnapshot('big').phase).toBe('idle');
+    });
+
+    it('the demanded video is attempted even when it is huge', async () => {
+      mockSizes.set('enc://big', 900 * MIB);
+      const release = demand('big', 'enc://big');
+      expect(mockCalls.map((c) => c.id)).toEqual(['big']);
+      expect(getWindowSnapshot('big').phase).toBe('decrypting');
+      release();
+    });
+
+    it('copies together stay under the total cap; room returns when one leaves', async () => {
+      for (const id of ['a', 'b', 'c']) {
+        mockSizes.set(`enc://${id}`, 380 * MIB);
+      }
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a'), it3('b'), it3('c')]);
+      await finish(mockCalls[0]);
+      await finish(mockCalls[1]);
+      // 760 MiB held: a third 380 MiB copy would pass 1 GiB
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'b']);
+      setWindow(owner, [it3('b'), it3('c')]); // a leaves
+      expect(mockCalls.map((c) => c.id)).toEqual(['a', 'b', 'c']);
+    });
+
+    it('low free space or an unknown reading stops all prefetching', async () => {
+      mockFree = 300 * MIB; // 10 MiB video would leave 290 >= 256: ok
+      const owner = newWindowOwner();
+      setWindow(owner, [it3('a')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+      await finish(mockCalls[0]);
+      mockFree = 200 * MIB;
+      setWindow(owner, [it3('a'), it3('b')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+      mockFree = Number.NaN;
+      setWindow(owner, [it3('a'), it3('b')]);
+      expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+    });
   });
 });

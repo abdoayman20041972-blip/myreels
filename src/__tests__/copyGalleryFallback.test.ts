@@ -133,3 +133,29 @@ describe('copyGalleryFileToPrivate (v5.7 fallback)', () => {
     expect(fsMock.__instances.filter((f) => f.copy.mock.calls.length > 0)).toHaveLength(0);
   });
 });
+
+describe('H6: an unverifiable copy is rejected with a clear error and cleaned up', () => {
+  it('no source size and no duration: throws "copy rejected: unverifiable…" and deletes the copy', async () => {
+    const File = fsMock as unknown as { File: jest.Mock };
+    const orig = (jest.requireMock('expo-file-system') as { File: jest.Mock }).File.getMockImplementation()!;
+    File.File.mockImplementation((a: unknown, b?: unknown) => {
+      const inst = orig(a, b);
+      if (typeof a === 'string' && a.startsWith('content:')) {
+        Object.defineProperty(inst, 'size', {
+          get() {
+            throw new Error('no size');
+          },
+        });
+      }
+      return inst;
+    });
+    await expect(
+      copyGalleryFileToPrivate('9', 'video.mp4', 'vault', 'content://media/external/video/media/9'),
+    ).rejects.toThrow(/vault copy rejected: unverifiable copy/);
+    const copied = fsMock.__instances.filter((f) => f.uri.includes('/myreels-vault/') && f.exists);
+    expect(copied.length).toBeGreaterThan(0);
+    expect(copied.some((f) => f.delete.mock.calls.length > 0)).toBe(true); // the failed copy is removed; the source is untouched
+    const source = fsMock.__instances.find((f) => f.uri.startsWith('content:'));
+    expect(source?.delete).not.toHaveBeenCalled();
+  });
+});

@@ -1,0 +1,72 @@
+# Changelog
+
+## 8.1.0 (versionCode 114)
+
+Two device-feedback fixes on 8.0.4. No change to the MRLV format, the master key, trash or key-mode code.
+- The Weather icon's home-screen name is now "Weather" (it was الطقس), the same as Settings and app info.
+- Password sheets (change password, password prompt): the confirm button was cut with and without the keyboard on the realme C25Y. These two sheets no longer measure the panel gap or paint the filler under it (the 8.0.2/8.0.3 offset again). Every other sheet keeps the 8.0.4 measurement. The cause is inferred from his screenshots; the fix is device-unverified.
+
+## 8.0.4 (versionCode 113)
+
+Keyboard gap, folders, encryption status, disguise v2. No change to the MRLV format, the master key, trash or key-mode code. The 8.0.3 diagnostic overlay is removed.
+- Keyboard (all lifted sheets, Modal ones included): the sheet measures how far its PANEL rests above the screen bottom (stable readings, corrected by the live sticky translate) and lifts by that distance, so no strip of video stays under the keyboard. Device-verified numbers from 8.0.3: panels rest 47.5 to 118 dp above the bottom.
+- Folders: Settings > folder order. Rename, move up or down, for the folders he created only. The order is saved as a settings key (no database change), with separate keys for the decoy and the real session. Failed saves show a message.
+- Encryption: the encryption screen shows "encrypted X of Y" and the list of app-only videos that are not encrypted, with the reason (over the limit, unknown size, waiting). Tapping a row opens that video. Display only: it never encrypts, decrypts or writes. Hidden and missing videos are in no number.
+- Disguise v2: the app is called Weather with a weather icon in Settings, app info and the uninstall dialog. "My Reels" and the real icon stay on the launcher entry. The error log share title is neutral.
+
+## 8.0.3 (versionCode 112) DIAGNOSTIC
+
+Diagnostic build, no new fix. A temporary red overlay inside the notes sheet, the More sheet and the password sheets shows screen/window height, bottom inset, the container and panel boxes (measureInWindow), the gap used, the keyboard height (RN and keyboard-controller, with progress) and the real gap between the panel and the keyboard. Used to find why a gap remains under sheets on the realme C25Y (Android 11). The overlay is removed in the next release. No change to the MRLV format, the master key, trash or key-mode code.
+
+## 8.0.2 (versionCode 111)
+
+Keyboard gap and settings header. No change to the MRLV format, the master key, trash or key-mode code.
+- Keyboard (all sheets, one shared mechanism in Sheet): the notes sheet container ends above the screen bottom (the tab bar slot) while the keyboard lift was measured from the screen bottom, so about 125 dp was lifted twice. The sheet now measures the band under its container (dp, window coordinates), adds it to the keyboard offset (closed stays 0) and paints the band in the panel colour, so the sheet reaches the screen bottom. The value is held while the keyboard is up, a wild reading never replaces it, split-screen uses the window height, Modal sheets are not measured. The 40 dp settle step from 8.0.1 is removed.
+- The rename sheets (folder rename / new folder, the video rename field) now rise above the keyboard like the comments and password sheets.
+- A floating or zero-height keyboard (keyboard-controller 1.22.7 lacks library PR #1731) no longer pushes a sheet under the navigation bar.
+- Settings header: no R mark, the title "My Reels" is text only; the old violet, pink and amber gradient is back with white text; the "خزنتك محمية" pill and the storage line sit on dark glass for contrast; more space under the title; chip text can no longer clip (taller line boxes, one line, shrink to fit).
+
+## 8.0.1 (versionCode 110)
+
+Fixes from device feedback on 8.0.0. No change to the MRLV format, the master key, trash or key-mode code.
+- Notes sheet: a measured settle correction closes any strip of video between the sheet and the keyboard (bounded to 40 dp, never lowers the sheet, undoes itself under a constant measurement bias).
+- Mute button: flips the player first and reads the live store value, so mute and unmute are immediate, also on a fast second tap. Wider hit area.
+- Touch lock: it no longer hides the controls and no longer uses a full-screen layer. While locked the pager, every gesture and every button are off, except the hide button and the lock button. The app lock coming up ends the touch lock. Locking in the middle of a hold, seek or edge drag cleans that gesture up.
+- App icon: back to the previous icon (black tile, pink to orange R). In-app header colours are unchanged (waiting for a reference).
+
+## 8.0.0 (versionCode 109)
+
+Hardening release. The MRLV encryption FORMAT is unchanged and files made by older versions stay readable. The master key, trash and key-mode code are not changed. videoCrypto.ts did change (head-only decrypt for thumbnails) without touching the format.
+
+### Safety of stored files
+- The app never creates a replacement master key while encrypted data may exist; it fails loudly with a retry instead.
+- The held-originals sweep verifies a parked original before deleting it and keeps it on any doubt. A row-less or unverifiable file is never deleted.
+- The orphan sweep parks nothing on an empty library, when most files look orphaned, or when a listing fails. It has a per-run cap.
+- A private copy is accepted only with a positive integrity signal.
+- The Keystore pepper is never regenerated while any pin2$ (PIN, pattern, decoy) or v3$ (hidden-folder, app-lock, decoy password) row exists. The facade entry key is a plain salted SHA-256 row (fk1$), not pepper-bound, so it is not part of that guard.
+- Deleted videos stay deleted: parked originals are discarded after the delete commits and on trash purge.
+- Held originals are discarded 24 h after they were parked (heldAt, was 7 days), and only once the deferred verification pass has proven the current copy. Unproven, unverifiable or row-less ones are never deleted.
+
+### Held files screen (Settings > Data)
+- Review every held original with its state (replaced, no video, in trash, only copy, in use, unverifiable).
+- Delete one only after a fresh-state check and proof. "Delete confirmed only" removes just the verified ones. The decoy session cannot open it.
+
+### Passwords (hidden folder, app lock, decoy)
+- The PBKDF2 round count is measured on the phone (floor 20k, cap 600k, 800 ms budget, best of 5 probe runs). A noisy probe alone cannot weaken a stored row: a row is lowered only when its real verify also exceeded the budget.
+- New password rows (v3) are bound to a Keystore pepper (HMAC over the PBKDF2 output): a copied database cannot be guessed offline.
+- Old rows (legacy SHA-256, v2) keep working. After a correct entry they are rewritten in the background: write, read back, verify, and only then used. A failed write restores the old row (one retry); the new row is kept only if it proves the same password.
+- If the Keystore cannot be read, the lock screen and the sheets say "تعذر قراءة مفتاح الأمان من الجهاز، حاول تاني بعد قليل". It is never counted as a wrong attempt.
+- For password-type decoys, the decoy row and the dummy check aim to match the real row's cost, so unlock time should not reveal a decoy. After the real row is re-counted, the decoy row follows at the decoy's next unlock, so there can be a short lag.
+- There is no reset-vault button, by decision.
+
+### Playback and thumbnails
+- Size-aware playback window (per-video cap, total cap, free-space reserve).
+- Readable error cards for no space and key unavailable. A failed temp decrypt no longer wipes other temps.
+- Thumbnail backfill decrypts only the head of the video; a full decrypt is the fallback only for videos up to 150 MiB. Most blank or partial frames are rejected (a heuristic, not a guarantee).
+- Error log scrubs device paths and media/vault file names.
+
+### Known limits
+- Native streaming playback is not part of 8.0.0 (docs/FUTURE-streaming-playback.md).
+- A thumbnail frame in the cache may stay until the cache is cleared if the app is killed mid-job.
+- A decoy password row is re-counted at the decoy's next unlock after the real row changes.
+- If a rollback write fails and the new row is not proven, the retry state is kept in memory only (it is logged as CRITICAL).

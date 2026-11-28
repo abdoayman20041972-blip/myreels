@@ -28,6 +28,7 @@ import { facadeCovering, useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { authenticateUser, authBusy, isBiometricAvailable } from '@/services/appLock';
+import { PepperUnavailableError } from '@/services/appPin';
 import { clearDecryptedUriCache } from '@/services/vaultCrypto';
 import { Icon } from '@/ui/Icon';
 import { hapticError, hapticSelect, hapticSuccess } from '@/ui/haptics';
@@ -510,6 +511,8 @@ function AppLockPasswordScreen({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  // The device key store did not answer: a different, kind message, never counted.
+  const [unreadable, setUnreadable] = useState(false);
   const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
@@ -526,6 +529,7 @@ function AppLockPasswordScreen({
     ]).start();
     setTimeout(() => {
       setError(false);
+      setUnreadable(false);
       setDraft('');
     }, 650);
   };
@@ -562,6 +566,9 @@ function AppLockPasswordScreen({
     } catch (err) {
       if (err instanceof VerifyTimeoutError) {
         appendErrorLog({ message: '[appLock] password verify watchdog fired (12s)' });
+      }
+      if (err instanceof PepperUnavailableError) {
+        setUnreadable(true);
       }
       showError();
     } finally {
@@ -610,7 +617,9 @@ function AppLockPasswordScreen({
         />
       </Animated.View>
       {error ? (
-        <Text style={styles.errorText}>‏{strings.lockPasswordWrong}</Text>
+        <Text style={styles.errorText}>
+          ‏{unreadable ? strings.keystoreUnreadable : strings.lockPasswordWrong}
+        </Text>
       ) : locked ? (
         <Text style={styles.errorText}>
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}

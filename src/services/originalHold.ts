@@ -1,11 +1,15 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
-import { decideHeld, heldFileName, parseHeldName } from '../domain/originalHold';
+import * as trashRepo from '../data/trashRepo';
+import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
+import { classifyHeld, isDeletable, type HeldState } from '../domain/heldReview';
 import { toError } from '../domain/toError';
+import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
+import { isDecoySession } from '../state/decoyStore';
 
 const HOLD_DIR = 'myreels-hold';
 
@@ -53,12 +57,96 @@ export function holdFile(uri: string, videoId: string): string | null {
 }
 
 /**
- * Boot sweep: delete held files only when their video's converted file is
- * alive and the retention passed; restore a held file whose converted file
- * vanished. Anything unreadable is kept. Returns the counts.
+ * 8.0.0 — the user DELETED this video: its parked originals go too. Without
+ * this the sweep saw "row exists, current file gone" and restored the parked
+ * plaintext, bringing a deleted video back. Call only AFTER the delete has
+ * committed. Never throws; returns how many held files were removed.
  */
-export async function sweepHeldOriginals(): Promise<{ restored: number; deleted: number }> {
+export function discardHeldFor(videoId: string): number {
+  let removed = 0;
+  try {
+    const dir = holdDir(false);
+    if (!dir) {
+      return 0;
+    }
+    const wanted = heldIdFor(videoId);
+    for (const item of dir.list()) {
+      if (!(item instanceof File)) {
+        continue;
+      }
+      const parsed = parseHeldName(baseName(item.uri));
+      if (!parsed || parsed.videoId !== wanted) {
+        continue;
+      }
+      try {
+        item.delete();
+        removed += 1;
+      } catch (error) {
+        appendErrorLog({
+          message: `[originalHold] could not discard a held file of a deleted video: ${toError(error).message}`,
+          at: Date.now(),
+        });
+      }
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] discard failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+  }
+  return removed;
+}
+
+type HeldParsed = { videoId: string; filename: string };
+
+async function safeToDiscard(
+  held: File,
+  parsed: HeldParsed,
+  stats: { noRow: number },
+  row: Awaited<ReturnType<typeof videosRepo.getVideoById>>,
+): Promise<boolean> {
+  try {
+    if (!row) {
+      // Nothing to verify it against, so it is NEVER deleted here (an empty or
+      // reset library, a purged-trash leftover and a parked orphan all look
+      // the same). The trash purge (discardHeldFor) is the only delete path.
+      stats.noRow += 1; // one summary line per pass, written by the caller
+      return false;
+    }
+    if (row.storage !== 'private') {
+      return false;
+    }
+    const heldIsEncrypted = parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX);
+    const rowIsEncrypted = row.is_encrypted === 1;
+    if (heldIsEncrypted === rowIsEncrypted) {
+      return false; // cannot be compared: keep
+    }
+    const encUri = heldIsEncrypted ? held.uri : row.uri;
+    const plainUri = heldIsEncrypted ? row.uri : held.uri;
+    await verifyEncryptedMatchesPlain(encUri, plainUri);
+    return true;
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] kept a held file, could not verify it: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return false;
+  }
+}
+
+/**
+ * Boot sweep: restore a held file whose converted file vanished (never for a
+ * trashed video). A held file whose converted file is alive and whose
+ * retention passed is only QUEUED here; the deferred runHeldDiscards deletes
+ * it after verifying it. Held files with no library row (parked orphans,
+ * leftovers) are never deleted by the sweep, only by the trash purge.
+ * Anything unreadable is kept. Returns the counts (deleted is always 0 here).
+ */
+export async function sweepHeldOriginals(
+  options: { autoDrain?: boolean } = {},
+): Promise<{ restored: number; deleted: number }> {
   const out = { restored: 0, deleted: 0 };
+  const toDiscard: string[] = [];
   const dir = holdDir(false);
   if (!dir) {
     return out;
@@ -69,6 +157,14 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
   } catch {
     return out; // no database answer = keep everything
   }
+  // 8.0.0 — videos the user deleted (they sit in the trash): never restored.
+  // If the trash cannot be read, nothing is restored or deleted at all.
+  let trashedIds: Set<string>;
+  try {
+    trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+  } catch {
+    return out;
+  }
   for (const item of dir.list()) {
     if (!(item instanceof File)) {
       continue;
@@ -78,15 +174,22 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
       if (!parsed) {
         continue; // unknown file: never touched
       }
-      const row = await videosRepo.getVideoById(db, parsed.videoId);
+      const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
       let current: { currentFileExists: boolean } | null = null;
       if (row && row.storage === 'private') {
         current = { currentFileExists: new File(row.uri).exists };
       }
-      const decision = decideHeld({ now: Date.now(), heldAt: parsed.heldAt, row: current });
+      const decision = decideHeld({
+        now: Date.now(),
+        heldAt: parsed.heldAt,
+        row: current,
+        trashed: trashedIds.has(parsed.videoId),
+      });
       if (decision === 'delete') {
-        item.delete();
-        out.deleted += 1;
+        // 8.0.0 — NOT verified or deleted here: reading two whole videos is
+        // far too heavy for the boot path. The file is queued and the
+        // deferred, one-at-a-time pass below decides (it keeps on any doubt).
+        toDiscard.push(item.uri);
       } else if (decision === 'restore' && row) {
         const target = new File(
           new Directory(Paths.document, 'myreels-private'),
@@ -111,5 +214,314 @@ export async function sweepHeldOriginals(): Promise<{ restored: number; deleted:
   if (out.restored > 0) {
     await useLibraryStore.getState().hydrate();
   }
+  if (toDiscard.length > 0) {
+    pendingDiscards = toDiscard;
+    discardCancelled = false; // only a NEW boot schedule clears an earlier cancel
+    if (options.autoDrain !== false) {
+      setTimeout(() => {
+        void runHeldDiscards();
+      }, DISCARD_START_DELAY_MS);
+    }
+  }
   return out;
+}
+
+const DISCARD_START_DELAY_MS = 45_000;
+const DISCARD_PAUSE_MS = 300;
+let pendingDiscards: string[] = [];
+let discarding = false;
+let discardCancelled = false;
+
+/** Stops the deferred pass after the item in flight (a later boot re-queues). */
+export function cancelHeldDiscards(): void {
+  discardCancelled = true;
+}
+
+/**
+ * 8.0.0 — the deferred pass: ONE held file at a time, each re-judged from
+ * fresh state and deleted only when the file that replaced it is PROVEN to
+ * hold the same video (every GCM tag + byte-for-byte). Anything unverifiable
+ * (key problem, mismatch, unreadable, same-kind pair, no row while the
+ * library is empty or the video is trashed) is KEPT and logged; it stays in
+ * the hold folder until a later pass can prove it. Returns how many were
+ * deleted.
+ */
+export async function runHeldDiscards(): Promise<number> {
+  if (discarding) {
+    return 0;
+  }
+  discarding = true;
+  const queue = pendingDiscards;
+  pendingDiscards = [];
+  let deleted = 0;
+  const stats = { noRow: 0 };
+  try {
+    const db = await openDatabase();
+    for (const uri of queue) {
+      if (discardCancelled) {
+        break;
+      }
+      try {
+        const item = new File(uri);
+        if (!item.exists) {
+          continue;
+        }
+        const parsed = parseHeldName(baseName(item.uri));
+        if (!parsed) {
+          continue;
+        }
+        const trashedIds = new Set(
+          (await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)),
+        );
+        const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+        const current =
+          row && row.storage === 'private' ? { currentFileExists: new File(row.uri).exists } : null;
+        const decision = decideHeld({
+          now: Date.now(),
+          heldAt: parsed.heldAt,
+          row: current,
+          trashed: trashedIds.has(parsed.videoId),
+        });
+        if (decision === 'delete' && (await safeToDiscard(item, parsed, stats, row))) {
+          item.delete();
+          deleted += 1;
+        }
+      } catch (error) {
+        appendErrorLog({
+          message: `[originalHold] deferred discard step failed: ${toError(error).message}`,
+          at: Date.now(),
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, DISCARD_PAUSE_MS)); // never hog the thread
+    }
+    if (stats.noRow > 0) {
+      appendErrorLog({
+        message: `[originalHold] kept ${stats.noRow} held file(s) with no library row (nothing to verify them against)`,
+        at: Date.now(),
+      });
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] deferred discard pass failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+  } finally {
+    discarding = false;
+  }
+  return deleted;
+}
+
+// ── 8.0.0: the user's own review / clean of the hold folder ────────────────
+
+type ReviewJudgement = { state: HeldState; row: Awaited<ReturnType<typeof videosRepo.getVideoById>> };
+
+/** Judges one held file from FRESH database and disk state. 'no-video' is
+ *  only believed when the library itself looks healthy: an empty videos table
+ *  (a recreated or failed-to-load database) says nothing about a held file, so
+ *  then it is 'unverifiable' and can never be deleted. Throws on a db error. */
+async function judgeHeld(
+  db: Awaited<ReturnType<typeof openDatabase>>,
+  uri: string,
+  parsed: { videoId: string; filename: string },
+  trashedIds: ReadonlySet<string>,
+  libraryHasRows: boolean,
+): Promise<ReviewJudgement> {
+  const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+  let state = classifyHeld({
+    heldEncrypted: parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX),
+    row: row
+      ? {
+          storage: row.storage,
+          currentFileExists: row.storage === 'private' ? new File(row.uri).exists : true,
+          rowEncrypted: row.is_encrypted === 1,
+          usesHeldFile: row.uri === uri,
+        }
+      : null,
+    trashed: trashedIds.has(parsed.videoId),
+  });
+  if (state === 'no-video' && !libraryHasRows) {
+    state = 'unverifiable';
+  }
+  return { state, row };
+}
+
+async function trashedHeldIds(db: Awaited<ReturnType<typeof openDatabase>>): Promise<Set<string>> {
+  return new Set((await trashRepo.getTrashItems(db)).map((t) => heldIdFor(t.video_id)));
+}
+
+export type HeldReviewEntry = {
+  /** The held file's uri (the key for delete). */
+  uri: string;
+  videoId: string;
+  /** Name of the held file as parked (sanitized original file name). */
+  filename: string;
+  heldAt: number;
+  sizeBytes: number;
+  state: HeldState;
+  /** The library video it belongs to, when there is one. */
+  videoName: string | null;
+};
+
+/** Lists the held files with what the user needs to judge each one. Reads
+ *  only (no verification, nothing is touched). Never throws; on any doubt
+ *  about the database or the trash it returns an empty list. */
+export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
+  const out: HeldReviewEntry[] = [];
+  if (isDecoySession()) {
+    return out; // a decoy session never sees the real private files
+  }
+  try {
+    const dir = holdDir(false);
+    if (!dir) {
+      return out;
+    }
+    const db = await openDatabase();
+    const trashedIds = await trashedHeldIds(db);
+    const libraryHasRows = (await videosRepo.getAllVideos(db)).length > 0;
+    for (const item of dir.list()) {
+      if (!(item instanceof File)) {
+        continue;
+      }
+      const parsed = parseHeldName(baseName(item.uri));
+      if (!parsed) {
+        continue; // unknown file: never shown, never touched
+      }
+      const { state, row } = await judgeHeld(db, item.uri, parsed, trashedIds, libraryHasRows);
+      out.push({
+        uri: item.uri,
+        videoId: decodeHeldId(parsed.videoId),
+        filename: parsed.filename,
+        heldAt: parsed.heldAt,
+        sizeBytes: item.size ?? 0,
+        state,
+        videoName: row?.filename ?? null,
+      });
+    }
+    out.sort((a, b) => b.heldAt - a.heldAt);
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] review list failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return [];
+  }
+  return out;
+}
+
+export type HeldDeleteOutcome =
+  | 'deleted'
+  | 'kept-unverified' // could not PROVE the current file holds the same video
+  | 'kept-state' // not deletable (trash / only copy / in use / unverifiable)
+  | 'kept-confirm' // a no-video file without the strong confirmation
+  | 'busy'
+  | 'missing'
+  | 'error';
+
+/** True only for `<dir>/<name>` with a plain name: no nested path, no "." or
+ *  ".." segment (also not percent-encoded), so the uri cannot climb out of the
+ *  hold folder. */
+function isDirectChild(dirUri: string, uri: string): boolean {
+  if (!uri.startsWith(`${dirUri}/`)) {
+    return false;
+  }
+  const rest = uri.slice(dirUri.length + 1);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    return false;
+  }
+  for (const part of [rest, decoded]) {
+    if (part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Deletes ONE held file the user picked. Judges from FRESH state (the list
+ * the user saw may be old), and refuses anything that is not safe:
+ *  - the file must still be inside the hold folder and parse as a held name;
+ *  - 'replaced' is deleted only after verifyEncryptedMatchesPlain proves the
+ *    video's current file equals it (every GCM tag + byte for byte);
+ *  - 'no-video' only with `confirmedNoVideo` (the user's explicit extra yes);
+ *  - every other state is kept.
+ * Never throws.
+ */
+export async function deleteHeldForReview(
+  uri: string,
+  options: { confirmedNoVideo?: boolean } = {},
+): Promise<HeldDeleteOutcome> {
+  if (isDecoySession()) {
+    return 'kept-state'; // a decoy session never touches the real private files
+  }
+  if (discarding) {
+    return 'busy'; // the background pass is running: one at a time
+  }
+  discarding = true; // the background pass must not run beside this delete
+  try {
+    const dir = holdDir(false);
+    if (!dir || !isDirectChild(dir.uri, uri)) {
+      return 'missing';
+    }
+    const item = new File(uri);
+    if (!item.exists) {
+      return 'missing';
+    }
+    const parsed = parseHeldName(baseName(item.uri));
+    if (!parsed) {
+      return 'kept-state';
+    }
+    const db = await openDatabase();
+    const first = await judgeHeld(
+      db,
+      item.uri,
+      parsed,
+      await trashedHeldIds(db),
+      (await videosRepo.getAllVideos(db)).length > 0,
+    );
+    const state = first.state;
+    if (!isDeletable(state)) {
+      return 'kept-state';
+    }
+    if (state === 'no-video') {
+      if (!options.confirmedNoVideo) {
+        return 'kept-confirm';
+      }
+    } else {
+      if (!(await safeToDiscard(item, parsed, { noRow: 0 }, first.row))) {
+        return 'kept-unverified';
+      }
+    }
+    // The proof took time: judge AGAIN from fresh state right before deleting.
+    // Anything that changed (trashed, converted again, the file replaced, the
+    // row gone or pointing elsewhere) keeps the file.
+    const again = await judgeHeld(
+      db,
+      item.uri,
+      parsed,
+      await trashedHeldIds(db),
+      (await videosRepo.getAllVideos(db)).length > 0,
+    );
+    if (isDecoySession()) {
+      return 'kept-state'; // the session flipped during the proof
+    }
+    if (again.state !== state || again.row?.uri !== first.row?.uri || again.row?.is_encrypted !== first.row?.is_encrypted) {
+      return 'kept-state';
+    }
+    if (!item.exists) {
+      return 'missing';
+    }
+    item.delete();
+    return 'deleted';
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] review delete failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return 'error';
+  } finally {
+    discarding = false;
+  }
 }

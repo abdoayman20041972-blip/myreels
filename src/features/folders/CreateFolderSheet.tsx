@@ -159,7 +159,7 @@ export function CreateFolderSheet({
 
   if (step === 'name') {
     return (
-      <Sheet visible onClose={onClose}>
+      <Sheet visible onClose={onClose} keyboardLift>
         <SheetHandle />
         <Text style={styles.title}>{strings.createFolderTitle}</Text>
         <Text style={styles.stepHint}>{strings.createFolderNameStep}</Text>

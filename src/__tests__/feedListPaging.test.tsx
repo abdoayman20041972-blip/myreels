@@ -2,6 +2,7 @@ import { render, act } from '@testing-library/react-native';
 import { FlatList } from 'react-native';
 import { FeedList } from '../features/feed/FeedList';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
+import { useSettingsStore } from '../state/settingsStore';
 import { useLibraryStore } from '../state/libraryStore';
 import type { VideoRow } from '../data/types';
 
@@ -109,7 +110,7 @@ describe('FeedList paging: refocus snap and one page per fling (item 7)', () => 
   });
   afterEach(() => spy.mockRestore());
 
-  async function setup() {
+  async function setup(players: Map<number, any> = new Map()) {
     const store = createFeedStore();
     store.getState().openFeed({ scope: 'general', orderedIds: ['v1', 'v2', 'v3', 'v4', 'v5'] });
     const utils = await render(
@@ -117,7 +118,7 @@ describe('FeedList paging: refocus snap and one page per fling (item 7)', () => 
         <FeedList
           emptyMessage=""
           onBack={null}
-          players={new Map()}
+          players={players}
           registerPlayer={jest.fn()}
           refreshing={false}
           onRefresh={jest.fn()}
@@ -200,6 +201,215 @@ describe('FeedList paging: refocus snap and one page per fling (item 7)', () => 
       store.getState().setScreenFocused(true);
     });
     expect(spy).toHaveBeenCalledWith({ offset: 640 * 2, animated: false });
+    await utils.unmount();
+  });
+});
+
+describe('8.0.0 phase 1: swipe audio overlap', () => {
+  beforeEach(() => {
+    useLibraryStore.setState({
+      hydrated: true,
+      videos: new Map(
+        ['v1', 'v2', 'v3'].map((id) => [id, makeVideo(id)]),
+      ) as unknown as ReturnType<typeof useLibraryStore.getState>['videos'],
+      folders: new Map(),
+    } as never);
+  });
+  const ev = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } });
+  async function setup2(players: Map<number, any>) {
+    const store = createFeedStore();
+    store.getState().openFeed({ scope: 'general', orderedIds: ['v1', 'v2', 'v3'] });
+    const utils = await render(
+      <FeedStoreContext.Provider value={store}>
+        <FeedList emptyMessage="" onBack={null} players={players} registerPlayer={jest.fn()} refreshing={false} onRefresh={jest.fn()} />
+      </FeedStoreContext.Provider>,
+    );
+    await act(async () => {
+      utils.getByTestId('feed-list-root').props.onLayout({ nativeEvent: { layout: { width: 360, height: 640 } } });
+    });
+    const list = utils.root!.queryAll((n) => typeof n.props?.onMomentumScrollEnd === 'function')[0];
+    return { utils, list };
+  }
+
+  it('mutes the outgoing video at drag start, before the page settles', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+    });
+    expect(p0.muted).toBe(true);
+    await utils.unmount();
+  });
+
+  it('undoes the mute when the drag settles back on the same page', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(0));
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+  });
+
+  it('keeps the outgoing video muted after a page change; the new one follows the setting', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const p1 = { muted: true };
+    const { list, utils } = await setup2(new Map([[0, p0], [1, p1]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(300));
+      list.props.onMomentumScrollEnd(ev(640));
+    });
+    expect(p0.muted).toBe(true);
+    expect(p1.muted).toBe(false);
+    await utils.unmount();
+  });
+
+  it('stuck-mute guard: an unaligned release with no momentum restores after a short wait', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    expect(p0.muted).toBe(true);
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('pull-to-refresh at the top (negative offset, no momentum) is not left muted', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(-70));
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('momentum that starts after the release cancels the guard; momentum end restores', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const p1 = { muted: true };
+    const { list, utils } = await setup2(new Map([[0, p0], [1, p1]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+      list.props.onMomentumScrollBegin();
+      jest.advanceTimersByTime(2000);
+    });
+    expect(p0.muted).toBe(true); // still scrolling: the outgoing video stays silent
+    await act(async () => {
+      list.props.onMomentumScrollEnd(ev(640));
+    });
+    expect(p1.muted).toBe(false);
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('a new drag during momentum keeps the outgoing video muted and then restores correctly', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onMomentumScrollBegin();
+      list.props.onScrollBeginDrag(ev(300));
+      list.props.onMomentumScrollEnd(ev(0));
+    });
+    expect(p0.muted).toBe(false);
+    await utils.unmount();
+  });
+
+  it('unmounting mid-drag restores the mute', async () => {
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+    });
+    await utils.unmount();
+    expect(p0.muted).toBe(false);
+  });
+
+  it('E1: a released player (muted setter throws) never makes the restore throw', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    let released = false;
+    const p0 = {
+      _m: false,
+      get muted() {
+        return this._m;
+      },
+      set muted(v: boolean) {
+        if (released) {
+          throw new Error('released');
+        }
+        this._m = v;
+      },
+    };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    released = true;
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      list.props.onMomentumScrollEnd(ev(0));
+    });
+    expect(warn).toHaveBeenCalled();
+    await utils.unmount();
+    warn.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('E1: a player no longer in the registry is not written to', async () => {
+    jest.useFakeTimers();
+    useSettingsStore.setState({ muted: false } as never);
+    const p0 = { muted: false };
+    const players = new Map<number, any>([[0, p0]]);
+    const { list, utils } = await setup2(players);
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onScrollEndDrag(ev(200));
+    });
+    expect(p0.muted).toBe(true);
+    players.delete(0); // recycled away
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(p0.muted).toBe(true); // untouched
+    await utils.unmount();
+    jest.useRealTimers();
+  });
+
+  it('a user who muted globally stays muted after the swipe', async () => {
+    useSettingsStore.setState({ muted: true } as never);
+    const p0 = { muted: true };
+    const { list, utils } = await setup2(new Map([[0, p0]]));
+    await act(async () => {
+      list.props.onScrollBeginDrag(ev(0));
+      list.props.onMomentumScrollEnd(ev(0));
+    });
+    expect(p0.muted).toBe(true);
     await utils.unmount();
   });
 });

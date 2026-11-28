@@ -7,6 +7,9 @@ jest.mock('../services/videoCrypto', () => ({
   decryptVideoForPlayback: async () => ({ ok: false, reason: 'error' }),
   deletePlaybackFile: () => undefined,
   markPlaybackInUse: () => undefined,
+  setSpaceReclaimer: () => undefined,
+  fileBytes: () => 1024,
+  freeDiskBytes: () => 1e12,
   onForceWipe: () => () => undefined,
 }));
 

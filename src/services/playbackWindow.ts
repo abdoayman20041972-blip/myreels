@@ -1,4 +1,6 @@
 import { toError } from '@/domain/toError';
+import { canPrefetch } from '@/domain/playbackBudget';
+import { hasEnoughSpace } from '@/domain/videoCrypto';
 import { useLockStore } from '@/state/lockStore';
 import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
@@ -6,8 +8,11 @@ import { privateFileExists } from '@/services/privateStore';
 import {
   decryptVideoForPlayback,
   deletePlaybackFile,
+  fileBytes,
+  freeDiskBytes,
   markPlaybackInUse,
   onForceWipe,
+  setSpaceReclaimer,
 } from '@/services/videoCrypto';
 
 /**
@@ -29,7 +34,13 @@ export type WindowSnap = {
   progress: number;
   lost?: boolean;
   detail?: string;
+  /** Error only: a readable cause for the UI (see features/feed/playFailureText). */
+  failure?: PlayFailure;
 };
+
+export type PlayFailure =
+  | { kind: 'no-space'; neededBytes: number; freeBytes: number }
+  | { kind: 'key-unavailable' };
 
 type Item = { id: string; encUri: string };
 type Run = { cancelled: boolean };
@@ -40,10 +51,24 @@ type Entry = {
   run: Run | null;
   progress: number;
   uri: string | null;
+  /** Encrypted size when the decrypt started (budget accounting). */
+  bytes: number;
+  skipLogged?: boolean;
   lost?: boolean;
   detail?: string;
+  failure?: PlayFailure;
+  /** When the current video began waiting for a cancelled prefetch to wind down. */
+  waitSince?: number;
+  waitTimer?: ReturnType<typeof setTimeout>;
+  /** Settles when the running decrypt has fully wound down (its .part gone). */
+  finished?: Promise<void>;
   snap: WindowSnap;
 };
+
+/** Longest the current video waits for a cancelled prefetch to delete its
+ *  `.part` before it starts anyway (a decrypt that never settles must not
+ *  block playback). */
+export const WIND_DOWN_MAX_MS = 3000;
 
 const IDLE: WindowSnap = { uri: null, phase: 'idle', progress: 0 };
 
@@ -65,7 +90,14 @@ function publish(e: Entry): void {
   if (e.status === 'ready') {
     snap = { uri: e.uri, phase: 'ready', progress: 1 };
   } else if (e.status === 'error') {
-    snap = { uri: null, phase: 'error', progress: 0, lost: e.lost, detail: e.detail };
+    snap = {
+      uri: null,
+      phase: 'error',
+      progress: 0,
+      lost: e.lost,
+      detail: e.detail,
+      failure: e.failure,
+    };
   } else if (e.status === 'running' || demanded) {
     snap = { uri: null, phase: 'decrypting', progress: e.progress };
   } else {
@@ -75,7 +107,16 @@ function publish(e: Entry): void {
   notify(e.id);
 }
 
+function clearWait(e: Entry): void {
+  e.waitSince = undefined;
+  if (e.waitTimer) {
+    clearTimeout(e.waitTimer);
+    e.waitTimer = undefined;
+  }
+}
+
 function teardown(e: Entry): void {
+  clearWait(e);
   if (e.run) {
     e.run.cancelled = true;
   }
@@ -107,8 +148,11 @@ function start(e: Entry): void {
   e.run = run;
   e.status = 'running';
   e.progress = 0;
+  const size = fileBytes(e.encUri);
+  e.bytes = Number.isFinite(size) ? size : 0;
+  e.failure = undefined;
   publish(e);
-  void decryptVideoForPlayback(e.encUri, e.id, {
+  const job = decryptVideoForPlayback(e.encUri, e.id, {
     shouldCancel: () => run.cancelled,
     onProgress: (done, total) => {
       if (!run.cancelled && total > 0 && demands.has(e.id)) {
@@ -147,6 +191,16 @@ function start(e: Entry): void {
       e.status = 'error';
       e.lost = !privateFileExists(e.encUri);
       e.detail = `decrypt: ${res.reason}${res.message ? ` — ${res.message}` : ''}`;
+      e.failure =
+        res.reason === 'no-space'
+          ? {
+              kind: 'no-space',
+              neededBytes: res.neededBytes ?? e.bytes,
+              freeBytes: res.freeBytes ?? Number.NaN,
+            }
+          : res.reason === 'key-unavailable'
+            ? { kind: 'key-unavailable' }
+            : undefined;
       publish(e);
     }
     pump();
@@ -175,7 +229,54 @@ function start(e: Entry): void {
     }
     pump();
   });
+  e.finished = job.then(
+    () => undefined,
+    () => undefined,
+  );
 }
+
+/** Deletes the READY copies of videos nobody is watching (they decrypt again
+ *  later, budget permitting). Never touches the demanded video's copy. */
+function evictPrefetched(): void {
+  for (const e of entries.values()) {
+    if (e.status === 'ready' && !demands.has(e.id)) {
+      if (e.uri) {
+        deletePlaybackFile(e.uri);
+      }
+      e.uri = null;
+      e.status = 'queued';
+      publish(e);
+    }
+  }
+}
+
+/**
+ * For callers outside the window (share / save materialize): give the disk
+ * back. Releases the ready neighbour copies, cancels running prefetches and
+ * waits (bounded) until they have deleted their `.part`. The current video's
+ * copy is never touched.
+ */
+async function reclaimForSpace(): Promise<void> {
+  evictPrefetched();
+  const running = [...entries.values()].filter((x) => x.status === 'running' && !demands.has(x.id));
+  for (const x of running) {
+    if (x.run) {
+      x.run.cancelled = true;
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(running.map((x) => x.finished)),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, 3000);
+    }),
+  ]);
+  if (timer) {
+    clearTimeout(timer);
+  }
+}
+
+setSpaceReclaimer(reclaimForSpace);
 
 function dropAll(): void {
   const all = [...entries.values()];
@@ -216,6 +317,7 @@ function pump(): void {
         run: null,
         progress: 0,
         uri: null,
+        bytes: 0,
         snap: IDLE,
       };
       entries.set(w.id, e);
@@ -237,6 +339,39 @@ function pump(): void {
     for (const w of want) {
       const e = entries.get(w.id);
       if (e && demands.has(w.id) && e.status === 'queued') {
+        // The current video outranks the prefetched neighbours: when it does
+        // not fit the free space, their decrypted copies are released first.
+        const size = fileBytes(e.encUri);
+        const free = freeDiskBytes();
+        if (Number.isFinite(size) && Number.isFinite(free) && !hasEnoughSpace(free, size)) {
+          evictPrefetched();
+          // A prefetch that is still writing (cancelled above) holds space until
+          // its decrypt has wound down and deleted its `.part`. Wait for it:
+          // pump() runs again when that run settles. Starting now would read a
+          // too-small free space and fail the current video for nothing.
+          const winding = [...entries.values()].some(
+            (x) => x.status === 'running' && !demands.has(x.id),
+          );
+          if (winding) {
+            const now = Date.now();
+            e.waitSince ??= now;
+            const waited = now - e.waitSince;
+            if (waited < WIND_DOWN_MAX_MS) {
+              if (!e.waitTimer) {
+                e.waitTimer = setTimeout(() => {
+                  e.waitTimer = undefined;
+                  pump();
+                }, WIND_DOWN_MAX_MS - waited + 5);
+              }
+              continue;
+            }
+            appendErrorLog({
+              message: `[playback] cancelled prefetch did not wind down within ${WIND_DOWN_MAX_MS} ms; starting the current video anyway`,
+              at: Date.now(),
+            });
+          }
+        }
+        clearWait(e);
         start(e);
       }
     }
@@ -246,9 +381,29 @@ function pump(): void {
   if (anyRunning) {
     return;
   }
+  // Prefetch only what fits the budget (domain/playbackBudget). A neighbour
+  // that does not fit stays queued and is reconsidered on every pump (a copy
+  // leaving the window or freed space makes room); the next one may be smaller.
+  let held = 0;
+  for (const e of entries.values()) {
+    if (e.status === 'ready') {
+      held += e.bytes;
+    }
+  }
   for (const w of want) {
     const e = entries.get(w.id);
     if (e && e.status === 'queued') {
+      const size = fileBytes(e.encUri);
+      if (!canPrefetch({ videoBytes: size, heldBytes: held, freeBytes: freeDiskBytes() })) {
+        if (!e.skipLogged) {
+          e.skipLogged = true;
+          appendErrorLog({
+            message: `[playback] prefetch skipped (size=${size} held=${held} free=${freeDiskBytes()}): decrypted on demand only`,
+            at: Date.now(),
+          });
+        }
+        continue;
+      }
       start(e);
       return;
     }
@@ -282,6 +437,14 @@ export function demand(id: string, encUri: string): () => void {
   return () => {
     if (demands.get(id) === encUri) {
       demands.delete(id);
+      // During a swipe the outgoing video may still have been demanded when
+      // the incoming one failed for lack of room. Its demand has ended now
+      // (its copy becomes evictable), so retry such a failure automatically.
+      for (const x of entries.values()) {
+        if (x.status === 'error' && x.failure?.kind === 'no-space' && demands.has(x.id)) {
+          x.status = 'queued';
+        }
+      }
       const cur = entries.get(id);
       if (cur) {
         publish(cur);
