@@ -362,12 +362,14 @@ async function drainHiddenEncryptQueue(): Promise<void> {
     do {
       hiddenDrainAgain = false;
       await loadPendingHiddenIds();
-      if (!(await getHiddenEncryptEnabled())) {
-        break; // toggle off: everything stays queued for later
-      }
       const limit = await getEncryptLimit();
       const attempted = new Set<string>();
       for (;;) {
+        // Re-checked per item, not once per pass: turning the toggle off
+        // mid-run stops the rest NOW instead of after the current batch.
+        if (!(await getHiddenEncryptEnabled())) {
+          break; // everything left stays queued for later
+        }
         const id = [...pendingHiddenIds].find((x) => !attempted.has(x));
         if (id === undefined) {
           break;
