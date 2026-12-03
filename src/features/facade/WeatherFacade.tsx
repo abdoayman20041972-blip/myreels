@@ -173,24 +173,23 @@ export function WeatherFacade({
       return;
     }
     if (citySearchIsPasswordProbe(lockMethod, text) && onTrySecret) {
-      // Probe-shaped text never reaches the network and is never searched:
-      // with the key armed it is a real try (a match opens, a mismatch spends
-      // the shared lockout), without it a silent local check that also spends
-      // the lockout on a mismatch. A mismatch then lands on the same
-      // "no results" screen as a search that found nothing, so nothing on
-      // screen or in timing separates a guess from an ordinary search.
+      // Local check FIRST, always: with the key armed it is a real try (a
+      // match opens, a mismatch spends the shared lockout); without it a
+      // silent check that also spends the lockout on a mismatch. A match
+      // never reaches the network. A mismatch then continues as an ordinary
+      // city search, so the disguise still behaves like a weather app - the
+      // guessing is what the lockout closes, not the search.
       if (facadeKeyArmed()) {
         if (await onTrySecret(text)) {
           setQuery('');
           return;
         }
-      } else if (onProbeSecret) {
-        await onProbeSecret(text);
+      } else if (onProbeSecret && (await onProbeSecret(text))) {
+        setQuery('');
+        setResults([]);
+        setNoResults(true);
+        return;
       }
-      setQuery('');
-      setResults([]);
-      setNoResults(true);
-      return;
     }
     try {
       const found = await searchCities(text);

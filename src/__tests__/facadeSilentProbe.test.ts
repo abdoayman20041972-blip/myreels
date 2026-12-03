@@ -59,7 +59,7 @@ describe('weather password probe', () => {
     expect(useLockStore.getState().locked).toBe(false);
   });
 
-  it('mismatch spends the shared lockout and stays locked (no city search follows)', async () => {
+  it('mismatch spends the shared lockout and stays locked', async () => {
     mockEval.mockResolvedValue('fail');
     expect(await tryFacadeSecret('Alexandria')).toBe(false);
     expect(mockRegister).toHaveBeenCalledTimes(1);
