@@ -683,13 +683,16 @@ export const strings = {
   dupScanning: 'جارٍ الفحص',
   dupStopped: 'تم إيقاف الفحص. النتائج جزئية.',
   dupNone: 'لا توجد فيديوهات مكررة',
-  dupCopies: 'نسخ',
+  // 8.1.2 — the group header rendered «2 نسخ» (the plural is for 3-10 only).
+  dupCopies: 'من النسخ',
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
   dupDeleteExtras: 'حذف النسخ الزائدة',
   dupDeleteAll: 'حذف كل النسخ الزائدة',
   dupDeleteTitle: 'حذف النسخ الزائدة؟',
-  dupDeleteBody: 'سيُنقل %1 فيديو إلى سلة المحذوفات.',
+  // 8.1.2 — «سيُنقل 5 فيديو» broke the counted-noun rule; «من الفيديوهات» is
+  // right for every count without needing the caller to pluralize.
+  dupDeleteBody: 'هيتم نقل %1 من الفيديوهات إلى سلة المحذوفات.',
   trashTitle: 'سلة المحذوفات',
   trashNote:
     'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
