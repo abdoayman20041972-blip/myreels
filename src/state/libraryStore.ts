@@ -473,6 +473,22 @@ function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
  */
 let moveQueue: Promise<unknown> = Promise.resolve();
 
+type VideosHiddenListener = (ids: readonly string[]) => void;
+const videosHiddenListeners = new Set<VideosHiddenListener>();
+
+/**
+ * Encryption default change — videoEncryption subscribes here (the opposite
+ * import direction would be a libraryStore <-> videoEncryption cycle) to
+ * encrypt videos the moment they are hidden. Fires after a move-to-vault
+ * batch commits, with only the ids that actually moved.
+ */
+export function onVideosHidden(listener: VideosHiddenListener): () => void {
+  videosHiddenListeners.add(listener);
+  return () => {
+    videosHiddenListeners.delete(listener);
+  };
+}
+
 function moveVideosToArea(
   videoIds: readonly string[],
   area: 'vault' | 'private',
@@ -647,6 +663,18 @@ async function moveVideosToAreaInner(
       videos.set(id, v);
     }
     setState({ videos });
+  }
+  if (hidden && pendingUpdates.size > 0 && videosHiddenListeners.size > 0) {
+    // Every committed entry of a vault move is newly hidden (no-ops and
+    // rollbacks never reach pendingUpdates).
+    const hiddenIds = [...pendingUpdates.keys()];
+    for (const listener of videosHiddenListeners) {
+      try {
+        listener(hiddenIds);
+      } catch {
+        // A listener must never break the move itself.
+      }
+    }
   }
   return result;
 }

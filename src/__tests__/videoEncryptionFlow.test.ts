@@ -6,13 +6,17 @@ const mockFiles = new Set<string>();
 let mockDb: Awaited<ReturnType<typeof openTestDb>>;
 let mockResult: { ok: true } | { ok: false; reason: string; message?: string } = { ok: true };
 let mockBeforeResult: (() => Promise<void>) | null = null;
+let mockFileSize = 1000;
+const mockStateVideos = new Map<string, never>();
 
 jest.mock('expo-file-system', () => ({
   File: class {
     uri: string;
-    size = 1000;
     constructor(u: string) {
       this.uri = u;
+    }
+    get size(): number {
+      return mockFileSize;
     }
     get exists(): boolean {
       return mockFiles.has(this.uri);
@@ -51,16 +55,30 @@ jest.mock('../services/videoCrypto', () => ({
     return mockResult;
   },
 }));
-jest.mock('../state/libraryStore', () => ({
-  useLibraryStore: { getState: () => ({ videos: new Map() }), setState: jest.fn() },
-}));
+jest.mock('../state/libraryStore', () => {
+  // Kept inside the factory: a top-level `let` would be wiped by its own
+  // initializer, which runs after the hoisted module import.
+  const hiddenListeners = new Set<any>();
+  return {
+    useLibraryStore: { getState: () => ({ videos: mockStateVideos }), setState: jest.fn() },
+    onVideosHidden: (listener: any) => {
+      hiddenListeners.add(listener);
+      return () => hiddenListeners.delete(listener);
+    },
+    __hiddenListeners: hiddenListeners,
+  };
+});
 
 import {
+  autoEncryptSweep,
   decryptVideoRow,
+  encryptNewlyHiddenVideos,
   encryptVideoRow,
   getAutoEncryptEnabled,
+  getHiddenEncryptEnabled,
   purgeEncryptedThumbnails,
   setAutoEncryptEnabled,
+  setHiddenEncryptEnabled,
 } from '../services/videoEncryption';
 import { getVideoById } from '../data/videosRepo';
 
@@ -79,6 +97,8 @@ describe('encryptVideoRow no-loss scenarios', () => {
   beforeEach(async () => {
     mockDeleted.length = 0;
     mockHeld.length = 0;
+    mockFileSize = 1000;
+    mockStateVideos.clear();
     mockDropThumbnail.mockClear().mockReturnValue(true);
     mockFiles.clear();
     mockResult = { ok: true };
@@ -167,11 +187,65 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect(mockHeld).toEqual(['file:///p/a.mrlv']);
   });
 
-  it('automatic encryption is OFF by default and only on after the user enables it', async () => {
+  it('the boot sweep stays OFF by default; encrypt-on-hide is ON by default (approved change)', async () => {
+    // The approval scoped the new default to NEWLY hidden items only, so the
+    // sweep key keeps its old default and the new key defaults on.
     expect(await getAutoEncryptEnabled()).toBe(false);
+    expect(await getHiddenEncryptEnabled()).toBe(true);
+    await setHiddenEncryptEnabled(false);
+    expect(await getHiddenEncryptEnabled()).toBe(false);
+    await setHiddenEncryptEnabled(true);
+    expect(await getHiddenEncryptEnabled()).toBe(true);
     await setAutoEncryptEnabled(true);
     expect(await getAutoEncryptEnabled()).toBe(true);
     await setAutoEncryptEnabled(false);
     expect(await getAutoEncryptEnabled()).toBe(false);
+  });
+
+  it('videoEncryption subscribed itself to the hidden-videos notification', () => {
+    const { __hiddenListeners } = jest.requireMock('../state/libraryStore') as {
+      __hiddenListeners: Set<unknown>;
+    };
+    expect(__hiddenListeners.size).toBe(1);
+  });
+
+  it('a newly hidden video is encrypted; the off toggle and the size limit skip it', async () => {
+    await db().runAsync(`UPDATE videos SET is_hidden = 1 WHERE id = 'v'`);
+    mockStateVideos.set('v', (await getVideoById(mockDb, 'v')) as never);
+
+    // Default (on): hiding encrypts, original parked after the row switch.
+    await encryptNewlyHiddenVideos(['v']);
+    const v = await getVideoById(mockDb, 'v');
+    expect([v?.is_encrypted, v?.uri]).toEqual([1, 'file:///p/a.mrlv']);
+    expect(mockHeld).toEqual(['file:///p/a.mp4']);
+
+    // Toggle off: a second newly hidden video stays unencrypted.
+    await setHiddenEncryptEnabled(false);
+    await db().runAsync(
+      `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private, is_hidden)
+       VALUES ('w','file:///p/b.mp4','b.mp4','f',1000,1,1,'private',1,1)`,
+    );
+    mockStateVideos.set('w', (await getVideoById(mockDb, 'w')) as never);
+    await encryptNewlyHiddenVideos(['w']);
+    expect((await getVideoById(mockDb, 'w'))?.is_encrypted).toBe(0);
+    await setHiddenEncryptEnabled(true);
+
+    // Over the size limit: hidden but left unencrypted, never attempted.
+    mockFileSize = Number.MAX_SAFE_INTEGER;
+    await db().runAsync(
+      `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private, is_hidden)
+       VALUES ('x','file:///p/c.mp4','c.mp4','f',1000,1,1,'private',1,1)`,
+    );
+    mockStateVideos.set('x', (await getVideoById(mockDb, 'x')) as never);
+    await encryptNewlyHiddenVideos(['x']);
+    expect((await getVideoById(mockDb, 'x'))?.is_encrypted).toBe(0);
+    expect(mockFiles.has('file:///p/c.mrlv')).toBe(false);
+  });
+
+  it('already-hidden rows are still excluded from the boot sweep (no migration)', async () => {
+    await db().runAsync(`UPDATE videos SET is_hidden = 1 WHERE id = 'v'`);
+    const r = await autoEncryptSweep();
+    expect(r.encrypted).toBe(0);
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(0);
   });
 });

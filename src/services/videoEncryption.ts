@@ -10,7 +10,9 @@ import {
 } from '../domain/videoCrypto';
 import { toError } from '../domain/toError';
 import { appendErrorLog } from '../ui/errorLog';
-import { useLibraryStore } from '../state/libraryStore';
+import { onVideosHidden, useLibraryStore } from '../state/libraryStore';
+import { useUiStore } from '../state/uiStore';
+import { strings } from '../ui/strings.ar';
 import { deletePrivateFile } from './privateStore';
 import { holdFile } from './originalHold';
 import { dropThumbnail } from './thumbnails';
@@ -46,7 +48,7 @@ export async function setEncryptLimit(bytes: number): Promise<void> {
 
 const AUTO_ENCRYPT_KEY = 'auto_encrypt_enabled';
 
-/** Automatic boot-time encryption is OFF unless the user turned it on. */
+/** Boot-time sweep of app-only videos: still OFF unless the user turned it on. */
 export async function getAutoEncryptEnabled(): Promise<boolean> {
   try {
     const db = await openDatabase();
@@ -54,6 +56,32 @@ export async function getAutoEncryptEnabled(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const HIDDEN_ENCRYPT_KEY = 'hidden_encrypt_enabled';
+
+/**
+ * Encryption default change (approved): videos hidden from now on are
+ * encrypted as part of the hide, ON unless the user turns it off. The
+ * approval scoped the new default to NEWLY hidden items only — no migration
+ * or re-encryption of existing media — so this is a separate setting from
+ * the boot sweep above: flipping the sweep's default would encrypt the
+ * existing app-only library, which the approval excludes.
+ */
+export async function getHiddenEncryptEnabled(): Promise<boolean> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, HIDDEN_ENCRYPT_KEY);
+    return raw === null ? true : raw === '1';
+  } catch {
+    // A dead DB cannot encrypt anyway; report off rather than pretend.
+    return false;
+  }
+}
+
+export async function setHiddenEncryptEnabled(on: boolean): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, HIDDEN_ENCRYPT_KEY, on ? '1' : '0');
 }
 
 export async function setAutoEncryptEnabled(on: boolean): Promise<void> {
@@ -268,6 +296,86 @@ export async function autoEncryptSweep(): Promise<SweepResult> {
   }
   return out;
 }
+
+let encryptingHidden = false;
+
+/**
+ * Encryption default change — videos hidden from now on are encrypted as
+ * part of the hide itself. Uses the same chunked engine as everything else
+ * (.part -> byte-verify -> row switch -> original PARKED, never deleted
+ * here), so a huge file streams chunk by chunk and a mid-way failure leaves
+ * the original untouched. Respects the user's size limit: an over-limit
+ * video is hidden but left unencrypted with a toast, never attempted and
+ * failed halfway. Only videos hidden AFTER this change are covered; the
+ * sweep below still skips already-hidden rows, so nothing old is migrated.
+ */
+export async function encryptNewlyHiddenVideos(ids: readonly string[]): Promise<void> {
+  if (encryptingHidden || ids.length === 0) {
+    return;
+  }
+  encryptingHidden = true;
+  try {
+    if (!(await getHiddenEncryptEnabled())) {
+      return;
+    }
+    const limit = await getEncryptLimit();
+    let encrypted = 0;
+    let skippedLarge = 0;
+    let failed = 0;
+    let noSpace = false;
+    for (const id of ids) {
+      const row = useLibraryStore.getState().videos.get(id);
+      if (
+        !row ||
+        row.storage !== 'private' ||
+        row.is_hidden !== 1 ||
+        row.is_encrypted === 1 ||
+        row.is_missing === 1
+      ) {
+        continue;
+      }
+      let size: number | null = null;
+      try {
+        size = new File(row.uri).size ?? null;
+      } catch {
+        size = null;
+      }
+      if (!shouldAutoEncrypt(size, limit)) {
+        skippedLarge += 1;
+        continue;
+      }
+      const outcome = await encryptVideoRow(id);
+      if (outcome === 'ok') {
+        encrypted += 1;
+      } else if (outcome === 'no-space') {
+        failed += 1;
+        noSpace = true;
+        break; // no point trying the rest
+      } else if (outcome === 'error') {
+        failed += 1;
+      }
+    }
+    const showToast = useUiStore.getState().showToast;
+    if (encrypted > 0) {
+      showToast(strings.hiddenEncryptedToast.replace('%1', String(encrypted)));
+    }
+    if (skippedLarge > 0) {
+      showToast(strings.hiddenEncryptSkippedToast.replace('%1', String(skippedLarge)));
+    }
+    if (noSpace) {
+      showToast(strings.encryptionNoSpaceToast);
+    } else if (failed > 0) {
+      showToast(strings.hiddenEncryptFailedToast.replace('%1', String(failed)));
+    }
+  } finally {
+    encryptingHidden = false;
+  }
+}
+
+// Subscribed at module scope: the hide itself triggers the encryption pass.
+onVideosHidden((ids) => {
+  void encryptNewlyHiddenVideos(ids);
+});
 
 /**
  * Boot-time, idempotent, silent: delete cached thumbnails of encrypted rows.

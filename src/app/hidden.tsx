@@ -275,7 +275,11 @@ function HiddenFolderScreenInner() {
       {!selection.active && allowed ? (
         <View style={styles.lossWarningRow}>
           <Icon name="warning-outline" size={16} color={colors.textSecondary} />
-          <Text style={styles.lossWarningText}>{strings.vaultLossWarning}</Text>
+          <Text style={styles.lossWarningText}>
+            {strings.vaultLossWarning}
+            {'\n'}
+            {strings.encryptionHiddenNote}
+          </Text>
         </View>
       ) : null}
 

@@ -13,8 +13,10 @@ import {
   autoEncryptSweep,
   getAutoEncryptEnabled,
   getEncryptLimit,
+  getHiddenEncryptEnabled,
   setAutoEncryptEnabled,
   setEncryptLimit,
+  setHiddenEncryptEnabled,
 } from '@/services/videoEncryption';
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
 
@@ -26,10 +28,12 @@ function EncryptionBody() {
   const [limit, setLimit] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(false);
+  const [hiddenEnc, setHiddenEnc] = useState(true);
 
   useEffect(() => {
     void getEncryptLimit().then(setLimit);
     void getAutoEncryptEnabled().then(setAuto);
+    void getHiddenEncryptEnabled().then(setHiddenEnc);
   }, []);
 
   const pick = useCallback((bytes: number) => {
@@ -42,6 +46,12 @@ function EncryptionBody() {
     setAuto(next);
     void setAutoEncryptEnabled(next);
   }, [auto]);
+
+  const toggleHiddenEnc = useCallback(() => {
+    const next = !hiddenEnc;
+    setHiddenEnc(next);
+    void setHiddenEncryptEnabled(next);
+  }, [hiddenEnc]);
 
   const runNow = useCallback(() => {
     if (busy) {
@@ -105,6 +115,28 @@ function EncryptionBody() {
           <Text style={styles.note}>
             {auto ? strings.encryptionAutoOn : strings.encryptionAutoOff}
           </Text>
+        </View>
+        {/* Encryption default change — newly hidden videos are encrypted by
+            default (own setting; the boot sweep above stays opt-in so no
+            existing media is migrated). Key loss loses them; said plainly. */}
+        <View style={styles.card}>
+          <Pressable
+            onPress={toggleHiddenEnc}
+            style={styles.option}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: hiddenEnc }}
+          >
+            <Icon
+              name={hiddenEnc ? 'checkbox' : 'square-outline'}
+              size={22}
+              color={hiddenEnc ? colors.encrypted : colors.textSecondary}
+            />
+            <Text style={styles.optionText}>{strings.hiddenEncryptToggleTitle}</Text>
+          </Pressable>
+          <Text style={styles.note}>
+            {hiddenEnc ? strings.hiddenEncryptOn : strings.hiddenEncryptOff}
+          </Text>
+          <Text style={styles.note}>{strings.encryptionHiddenNote}</Text>
         </View>
         <View style={styles.card}>
           <Text style={styles.name}>{strings.encryptionLimitTitle}</Text>
