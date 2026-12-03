@@ -38,6 +38,7 @@ import { cancelHeldDiscards, sweepHeldOriginals } from '@/services/originalHold'
 import {
   autoEncryptSweep,
   getAutoEncryptEnabled,
+  resumeHiddenEncryptQueue,
   purgeEncryptedThumbnails,
 } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
@@ -180,6 +181,11 @@ export default function RootLayout() {
         // denial retries on the next boot.
         scheduleBootTask(20000, () => {
           void getAutoEncryptEnabled().then((on) => (on ? autoEncryptSweep() : undefined));
+        });
+        // Finish any encrypt-on-hide ids an interrupted pass left queued.
+        // Scoped to the persisted queue: existing media is never migrated.
+        scheduleBootTask(22000, () => {
+          void resumeHiddenEncryptQueue();
         });
         scheduleBootTask(8000, () => {
           void sweepHeldOriginals();

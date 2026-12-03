@@ -14,6 +14,7 @@ import {
   getAutoEncryptEnabled,
   getEncryptLimit,
   getHiddenEncryptEnabled,
+  resumeHiddenEncryptQueue,
   setAutoEncryptEnabled,
   setEncryptLimit,
   setHiddenEncryptEnabled,
@@ -50,7 +51,12 @@ function EncryptionBody() {
   const toggleHiddenEnc = useCallback(() => {
     const next = !hiddenEnc;
     setHiddenEnc(next);
-    void setHiddenEncryptEnabled(next);
+    void setHiddenEncryptEnabled(next).then(() => {
+      // Turning it back on finishes anything an interrupted pass left queued.
+      if (next) {
+        void resumeHiddenEncryptQueue();
+      }
+    });
   }, [hiddenEnc]);
 
   const runNow = useCallback(() => {

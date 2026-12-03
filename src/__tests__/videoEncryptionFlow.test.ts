@@ -77,9 +77,21 @@ import {
   getAutoEncryptEnabled,
   getHiddenEncryptEnabled,
   purgeEncryptedThumbnails,
+  resumeHiddenEncryptQueue,
   setAutoEncryptEnabled,
   setHiddenEncryptEnabled,
 } from '../services/videoEncryption';
+import { getSetting, setSetting } from '../data/settingsRepo';
+
+const PENDING_KEY = 'hidden_encrypt_pending_ids';
+
+async function seedHidden(id: string, uri: string, filename: string): Promise<void> {
+  await db().runAsync(
+    `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private, is_hidden)
+     VALUES ('${id}','${uri}','${filename}','f',1000,1,1,'private',1,1)`,
+  );
+  mockStateVideos.set(id, (await getVideoById(mockDb, id)) as never);
+}
 import { getVideoById } from '../data/videosRepo';
 
 async function seed(): Promise<void> {
@@ -240,6 +252,41 @@ describe('encryptVideoRow no-loss scenarios', () => {
     await encryptNewlyHiddenVideos(['x']);
     expect((await getVideoById(mockDb, 'x'))?.is_encrypted).toBe(0);
     expect(mockFiles.has('file:///p/c.mrlv')).toBe(false);
+  });
+
+  it('a hide landing mid-pass is queued, not dropped; a failed id stays queued and a boot pass finishes it', async () => {
+    await seedHidden('v2', 'file:///p/v2.mp4', 'v2.mp4');
+    // While 'v' is mid-encrypt, a second hide arrives: it must be picked up.
+    mockBeforeResult = async () => {
+      await encryptNewlyHiddenVideos(['v2']);
+      mockBeforeResult = null;
+    };
+    await db().runAsync(`UPDATE videos SET is_hidden = 1 WHERE id = 'v'`);
+    mockStateVideos.set('v', (await getVideoById(mockDb, 'v')) as never);
+    await encryptNewlyHiddenVideos(['v']);
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(1);
+    expect((await getVideoById(mockDb, 'v2'))?.is_encrypted).toBe(1);
+    expect(await getSetting(mockDb, PENDING_KEY)).toBe('[]');
+
+    // A failure keeps the id queued; the boot pass finishes it later.
+    await seedHidden('w', 'file:///p/b.mp4', 'b.mp4');
+    mockResult = { ok: false, reason: 'error', message: 'x' };
+    await encryptNewlyHiddenVideos(['w']);
+    expect((await getVideoById(mockDb, 'w'))?.is_encrypted).toBe(0);
+    expect(JSON.parse((await getSetting(mockDb, PENDING_KEY)) ?? '[]')).toEqual(['w']);
+    // Simulated kill + reboot: the queue was persisted, resume finishes it.
+    mockResult = { ok: true };
+    await resumeHiddenEncryptQueue();
+    expect((await getVideoById(mockDb, 'w'))?.is_encrypted).toBe(1);
+    expect(await getSetting(mockDb, PENDING_KEY)).toBe('[]');
+  });
+
+  it('the boot resume touches ONLY persisted ids (never a migration of old media)', async () => {
+    // 'v' was hidden BEFORE the feature existed: unencrypted, not queued.
+    await db().runAsync(`UPDATE videos SET is_hidden = 1 WHERE id = 'v'`);
+    mockStateVideos.set('v', (await getVideoById(mockDb, 'v')) as never);
+    await resumeHiddenEncryptQueue();
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(0);
   });
 
   it('already-hidden rows are still excluded from the boot sweep (no migration)', async () => {

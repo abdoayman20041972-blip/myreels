@@ -297,7 +297,41 @@ export async function autoEncryptSweep(): Promise<SweepResult> {
   return out;
 }
 
-let encryptingHidden = false;
+/**
+ * Pending encrypt-on-hide ids. Persisted (JSON array in settings) so a kill
+ * mid-pass never loses them: the boot pass (resumeHiddenEncryptQueue) reads
+ * ONLY this list, which is how old media stays untouched - the pass can
+ * never reach anything that was not hidden while the feature was on.
+ */
+const PENDING_HIDDEN_KEY = 'hidden_encrypt_pending_ids';
+const pendingHiddenIds = new Set<string>();
+let drainingHidden = false;
+let hiddenDrainAgain = false;
+
+async function loadPendingHiddenIds(): Promise<void> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, PENDING_HIDDEN_KEY);
+    if (!raw) {
+      return;
+    }
+    for (const id of JSON.parse(raw) as string[]) {
+      pendingHiddenIds.add(id);
+    }
+  } catch {
+    // An unreadable queue starts this run empty; the persisted copy stands.
+  }
+}
+
+async function persistPendingHiddenIds(): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await setSetting(db, PENDING_HIDDEN_KEY, JSON.stringify([...pendingHiddenIds]));
+  } catch {
+    // The next enqueue re-persists; worst case a boot retries a finished id
+    // and encryptVideoRow skips it as already-encrypted. Never a data risk.
+  }
+}
 
 /**
  * Encryption default change — videos hidden from now on are encrypted as
@@ -308,68 +342,119 @@ let encryptingHidden = false;
  * video is hidden but left unencrypted with a toast, never attempted and
  * failed halfway. Only videos hidden AFTER this change are covered; the
  * sweep below still skips already-hidden rows, so nothing old is migrated.
+ *
+ * Drain-until-empty: a hide that lands while a pass is running is queued
+ * into the same set (the pass picks it up; hiddenDrainAgain closes the
+ * window between the loop ending and the flag clearing), and a failed id
+ * STAYS queued for the next pass. Nothing is silently dropped.
  */
-export async function encryptNewlyHiddenVideos(ids: readonly string[]): Promise<void> {
-  if (encryptingHidden || ids.length === 0) {
+async function drainHiddenEncryptQueue(): Promise<void> {
+  if (drainingHidden) {
+    hiddenDrainAgain = true;
     return;
   }
-  encryptingHidden = true;
+  drainingHidden = true;
+  let encrypted = 0;
+  let skippedLarge = 0;
+  let failed = 0;
+  let noSpace = false;
   try {
-    if (!(await getHiddenEncryptEnabled())) {
-      return;
-    }
-    const limit = await getEncryptLimit();
-    let encrypted = 0;
-    let skippedLarge = 0;
-    let failed = 0;
-    let noSpace = false;
-    for (const id of ids) {
-      const row = useLibraryStore.getState().videos.get(id);
-      if (
-        !row ||
-        row.storage !== 'private' ||
-        row.is_hidden !== 1 ||
-        row.is_encrypted === 1 ||
-        row.is_missing === 1
-      ) {
-        continue;
+    do {
+      hiddenDrainAgain = false;
+      await loadPendingHiddenIds();
+      if (!(await getHiddenEncryptEnabled())) {
+        break; // toggle off: everything stays queued for later
       }
-      let size: number | null = null;
-      try {
-        size = new File(row.uri).size ?? null;
-      } catch {
-        size = null;
+      const limit = await getEncryptLimit();
+      const attempted = new Set<string>();
+      for (;;) {
+        const id = [...pendingHiddenIds].find((x) => !attempted.has(x));
+        if (id === undefined) {
+          break;
+        }
+        attempted.add(id);
+        const row = useLibraryStore.getState().videos.get(id);
+        if (
+          !row ||
+          row.storage !== 'private' ||
+          row.is_hidden !== 1 ||
+          row.is_encrypted === 1 ||
+          row.is_missing === 1
+        ) {
+          // Gone, unhidden, or finished elsewhere: leave the queue cleanly.
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+          continue;
+        }
+        let size: number | null = null;
+        try {
+          size = new File(row.uri).size ?? null;
+        } catch {
+          size = null;
+        }
+        if (!shouldAutoEncrypt(size, limit)) {
+          skippedLarge += 1;
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+          continue;
+        }
+        const outcome = await encryptVideoRow(id);
+        if (outcome === 'ok') {
+          encrypted += 1;
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+        } else if (outcome === 'changed' || outcome === 'skipped') {
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+        } else {
+          // error / no-space: STAYS queued so a later pass retries it.
+          failed += 1;
+          if (outcome === 'no-space') {
+            noSpace = true;
+            break; // no point trying the rest
+          }
+        }
       }
-      if (!shouldAutoEncrypt(size, limit)) {
-        skippedLarge += 1;
-        continue;
-      }
-      const outcome = await encryptVideoRow(id);
-      if (outcome === 'ok') {
-        encrypted += 1;
-      } else if (outcome === 'no-space') {
-        failed += 1;
-        noSpace = true;
-        break; // no point trying the rest
-      } else if (outcome === 'error') {
-        failed += 1;
-      }
-    }
-    const showToast = useUiStore.getState().showToast;
-    if (encrypted > 0) {
-      showToast(strings.hiddenEncryptedToast.replace('%1', String(encrypted)));
-    }
-    if (skippedLarge > 0) {
-      showToast(strings.hiddenEncryptSkippedToast.replace('%1', String(skippedLarge)));
-    }
-    if (noSpace) {
-      showToast(strings.encryptionNoSpaceToast);
-    } else if (failed > 0) {
-      showToast(strings.hiddenEncryptFailedToast.replace('%1', String(failed)));
-    }
+    } while (hiddenDrainAgain);
   } finally {
-    encryptingHidden = false;
+    drainingHidden = false;
   }
+  const showToast = useUiStore.getState().showToast;
+  if (encrypted > 0) {
+    showToast(strings.hiddenEncryptedToast.replace('%1', String(encrypted)));
+  }
+  if (skippedLarge > 0) {
+    showToast(strings.hiddenEncryptSkippedToast.replace('%1', String(skippedLarge)));
+  }
+  if (noSpace) {
+    showToast(strings.encryptionNoSpaceToast);
+  } else if (failed > 0) {
+    // Names exactly how many were left unencrypted; they stay queued.
+    showToast(strings.hiddenEncryptFailedToast.replace('%1', String(failed)));
+  }
+}
+
+/** Enqueue freshly hidden ids and drain. The hide listener calls this. */
+export async function encryptNewlyHiddenVideos(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) {
+    return;
+  }
+  await loadPendingHiddenIds();
+  for (const id of ids) {
+    pendingHiddenIds.add(id);
+  }
+  await persistPendingHiddenIds();
+  await drainHiddenEncryptQueue();
+}
+
+/**
+ * Boot pass: finish ids persisted by an interrupted pass. Reads ONLY the
+ * persisted queue — it can never touch anything not hidden while the
+ * feature was on, so no existing media is ever migrated. Also the right
+ * call when the user turns the toggle back on.
+ */
+export async function resumeHiddenEncryptQueue(): Promise<void> {
+  await drainHiddenEncryptQueue();
 }
 
 // Subscribed at module scope: the hide itself triggers the encryption pass.
