@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
 import { hasEnoughSpace } from '@/domain/videoCrypto';
@@ -290,11 +291,25 @@ function dropAll(): void {
   }
 }
 
+// Full-review fix 4 — backgrounding force-wipes the decrypted temps now.
+// While backgrounded the window must NOT refill (that would re-decrypt the
+// plaintext the wipe just removed); it refills on the return to active.
+let appInForeground = AppState.currentState !== 'background';
+AppState.addEventListener('change', (state) => {
+  appInForeground = state !== 'background';
+  if (appInForeground) {
+    pump();
+  }
+});
+
 function pump(): void {
   if (isLocked()) {
     if (entries.size > 0) {
       dropAll();
     }
+    return;
+  }
+  if (!appInForeground) {
     return;
   }
   const want = desired();

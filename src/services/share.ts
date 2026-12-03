@@ -3,7 +3,7 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
-import { materializePlain } from './videoCrypto';
+import { decryptVideoForShare } from './videoCrypto';
 import { sanitizeFilename } from '../domain/filename';
 
 /**
@@ -48,7 +48,6 @@ export async function shareVideoFile(
   options: ShareOptions = {},
 ): Promise<ShareOutcome> {
   const dialogTitle = options.dialogTitle ?? 'share';
-  let releasePlain: () => void = () => undefined;
   try {
     if (!(await Sharing.isAvailableAsync())) {
       return 'unavailable';
@@ -62,12 +61,16 @@ export async function shareVideoFile(
     // the cache-copy path below handles whatever FileProvider cannot expose.
     let localUri = video.uri;
     if (video.is_encrypted === 1) {
-      const plain = await materializePlain(video);
+      // Full-review fix 4 — the decrypted copy goes to the AGE-GATED
+      // vault-tmp dir and is NOT deleted when the sheet returns: the app
+      // the user picked may still be reading it (a big video copied into
+      // WhatsApp), and the background wipe force-cleans the playback dir.
+      // sweepVaultTempFiles owns its lifetime (5-minute grace).
+      const plain = await decryptVideoForShare(video);
       if (!plain.ok) {
         return plain.reason === 'no-space' ? 'no-space' : 'error';
       }
       localUri = plain.uri;
-      releasePlain = plain.release;
     }
     if (video.storage !== 'private') {
       try {
@@ -113,8 +116,6 @@ export async function shareVideoFile(
       console.error('[share] failed', error);
     }
     return 'error';
-  } finally {
-    releasePlain();
   }
 }
 

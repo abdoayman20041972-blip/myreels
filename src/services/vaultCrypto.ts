@@ -605,6 +605,11 @@ export function purgeViewerDisplayCache(): void {
 const vaultTmpDirName = 'myreels-vault-tmp';
 const vaultTmpDir = new Directory(Paths.cache, vaultTmpDirName);
 
+/** Full-review fix 4 — the video share path drops its decrypted copy here
+ *  too (services/videoCrypto.decryptVideoForShare): the age-gated sweep
+ *  above owns it, never a finally. */
+export const VAULT_TMP_DIR_NAME = vaultTmpDirName;
+
 function ensureVaultTmpDir(): void {
   try {
     if (!vaultTmpDir.exists) {
