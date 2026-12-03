@@ -445,6 +445,13 @@ export async function encryptNewlyHiddenVideos(ids: readonly string[]): Promise<
   if (ids.length === 0) {
     return;
   }
+  // Review: hiding while the toggle is OFF must not queue. The settings copy
+  // says hiding then moves the video without encryption, so a later toggle-on
+  // must not encrypt it retroactively. The queue is only for failures and
+  // no-space from passes that ran while the feature was ON.
+  if (!(await getHiddenEncryptEnabled())) {
+    return;
+  }
   await loadPendingHiddenIds();
   for (const id of ids) {
     pendingHiddenIds.add(id);

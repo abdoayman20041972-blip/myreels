@@ -248,7 +248,8 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect([v?.is_encrypted, v?.uri]).toEqual([1, 'file:///p/a.mrlv']);
     expect(mockHeld).toEqual(['file:///p/a.mp4']);
 
-    // Toggle off: a second newly hidden video stays unencrypted.
+    // Toggle off: a second newly hidden video stays unencrypted AND is not
+    // queued (a later toggle-on must not encrypt it retroactively).
     await setHiddenEncryptEnabled(false);
     await db().runAsync(
       `INSERT INTO videos (id, uri, filename, folder_id, duration_ms, file_created_at, added_to_library_at, storage, is_private, is_hidden)
@@ -257,6 +258,7 @@ describe('encryptVideoRow no-loss scenarios', () => {
     mockStateVideos.set('w', (await getVideoById(mockDb, 'w')) as never);
     await encryptNewlyHiddenVideos(['w']);
     expect((await getVideoById(mockDb, 'w'))?.is_encrypted).toBe(0);
+    expect(JSON.parse((await getSetting(mockDb, PENDING_KEY)) ?? '[]')).toEqual([]);
     await setHiddenEncryptEnabled(true);
 
     // Over the size limit: hidden but left unencrypted, never attempted.
