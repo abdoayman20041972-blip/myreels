@@ -24,7 +24,8 @@ import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
  *
  * Order (no-loss guarantee): thumbnail kept -> encrypt to .part -> verify
  * byte-for-byte against the original -> rename -> the DB row is switched ONLY
- * if it still points at the original file -> the original is deleted LAST.
+ * if it still points at the original file -> the original is PARKED in the
+ * hold folder immediately after the switch (deleted only by the hold sweep).
  * Any failure leaves the original and the row untouched.
  */
 
@@ -145,14 +146,17 @@ export async function encryptVideoRow(
     // encryption (older builds generated one right before encrypting; the
     // grid now shows the lock placeholder for encrypted rows).
     dropThumbnail(id);
+    // PARK FIRST, right after the row switch: the plaintext original must
+    // not sit outside the hold folder while a thumbnail is built (a kill in
+    // that window used to leave it exposed until the orphan sweep). The
+    // original is PARKED (never deleted here); if parking fails it simply
+    // stays where it is (the orphan sweep also parks, never deletes).
+    const parkedUri = holdFile(oldUri, id);
     // A thumbnail stored ENCRYPTED (memory-only when shown) so folders still
-    // show a frame; the plain original is still here until holdFile below.
-    // Best effort: a failure just leaves the lock placeholder.
-    await makeEncryptedThumb(id, oldUri);
-    // LAST: only after the row points at the encrypted file. The original is
-    // PARKED in the hold folder (never deleted here); if parking fails it
-    // simply stays where it is (the orphan sweep also parks, never deletes).
-    holdFile(oldUri, id);
+    // show a frame, made from the parked copy (or the still-in-place
+    // original when parking failed). Best effort: a failure just leaves the
+    // lock placeholder.
+    await makeEncryptedThumb(id, parkedUri ?? oldUri);
     return 'ok';
   } catch (error) {
     const err = toError(error);

@@ -6,6 +6,7 @@ const mockFiles = new Set<string>();
 let mockDb: Awaited<ReturnType<typeof openTestDb>>;
 let mockResult: { ok: true } | { ok: false; reason: string; message?: string } = { ok: true };
 let mockBeforeResult: (() => Promise<void>) | null = null;
+let mockHoldFails = false;
 let mockFileSize = 1000;
 const mockStateVideos = new Map<string, never>();
 
@@ -42,7 +43,14 @@ jest.mock('../services/privateStore', () => ({
 }));
 const mockHeld: string[] = [];
 jest.mock('../services/originalHold', () => ({
-  holdFile: async (u: string) => { mockHeld.push(u); return true; },
+  holdFile: (u: string) => {
+    // Sync, like the real originalHold.holdFile (returns the parked uri).
+    mockHeld.push(u);
+    if (mockHoldFails) {
+      return null;
+    }
+    return u.replace('/p/', '/hold/'); // the parked copy's new address
+  },
 }));
 jest.mock('../services/videoCrypto', () => ({
   decryptVideoFile: async (_src: string, dst: string) => {
@@ -115,6 +123,7 @@ describe('encryptVideoRow no-loss scenarios', () => {
     mockFiles.clear();
     mockResult = { ok: true };
     mockBeforeResult = null;
+    mockHoldFails = false;
     mockDb = await openTestDb();
     await runMigrations(mockDb);
     await seed();
@@ -129,7 +138,15 @@ describe('encryptVideoRow no-loss scenarios', () => {
     // no-plaintext-trace: encrypting drops the grid thumbnail (and no new
     // one is generated — the pre-encrypt getThumbnail call is gone)
     expect(mockDropThumbnail).toHaveBeenCalledWith('v');
-    // an ENCRYPTED thumbnail is made from the still-plain original
+    // the original is parked RIGHT after the switch, and the encrypted
+    // thumbnail is made from the PARKED copy (no exposed-plaintext window)
+    expect(mockMakeThumb).toHaveBeenCalledWith('v', 'file:///hold/a.mp4');
+  });
+
+  it('park failure: thumbnail falls back to the still-in-place original, row still encrypted', async () => {
+    mockHoldFails = true;
+    expect(await encryptVideoRow('v')).toBe('ok');
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(1);
     expect(mockMakeThumb).toHaveBeenCalledWith('v', 'file:///p/a.mp4');
   });
 
@@ -167,7 +184,7 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect([r?.is_encrypted, r?.uri]).toEqual([0, 'file:///p/a.mp4']);
     expect(mockDeleted).toEqual([]);
     expect(mockHeld).toEqual([]); // the original is not even parked
-    expect(mockMakeThumb).not.toHaveBeenCalledWith('v', 'file:///p/a.mp4');
+    expect(mockMakeThumb).not.toHaveBeenCalledWith('v', 'file:///hold/a.mp4');
   });
 
   it('row moved while encrypting: encrypted copy dropped, original kept', async () => {
