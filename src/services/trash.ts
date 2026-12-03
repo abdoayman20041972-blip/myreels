@@ -2,7 +2,8 @@ import { openDatabase } from '../data/db';
 import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
 import * as trashRepo from '../data/trashRepo';
-import { areaFromUri, expiredTrashItems, type TrashItem } from '../domain/trash';
+import { getSetting, setSetting } from '../data/settingsRepo';
+import { areaFromUri, clockLooksJumped, expiredTrashItems, type TrashItem } from '../domain/trash';
 import { useLibraryStore } from '../state/libraryStore';
 import type { VideoRow } from '../data/types';
 import {
@@ -166,9 +167,26 @@ export async function emptyTrash(): Promise<number> {
   return items.length;
 }
 
-/** Boot task: purge what is older than 7 days. */
+/** L12 — the last launch's wall-clock reading (settings key, no schema change). */
+const PURGE_CLOCK_KEY = 'trash_purge_clock';
+
+/**
+ * Boot task: purge what is older than 7 days.
+ *
+ * L12 (review) — the 7 days are measured with Date.now(), which the user (or a
+ * bad NTP sync) can move. One forward jump made every item look expired and
+ * this purge deleted the whole trash at boot. The wall clock is now compared
+ * with the previous launch's reading: when the step is not plausible the purge
+ * SKIPS this launch instead of deleting. Skipping costs one launch; deleting
+ * early cannot be undone. The reading is still recorded, so a genuine long
+ * absence purges normally from the next launch on.
+ */
 export async function purgeExpiredTrash(now: number = Date.now()): Promise<number> {
   try {
+    const db = await openDatabase();
+    if (await clockJumpedSinceLastPurge(db, now)) {
+      return 0;
+    }
     const expired = expiredTrashItems(await listTrash(), now);
     for (const item of expired) {
       await deleteForever(item);
@@ -177,5 +195,29 @@ export async function purgeExpiredTrash(now: number = Date.now()): Promise<numbe
   } catch (error) {
     logFail('purge failed', error);
     return 0;
+  }
+}
+
+/** Records this launch's reading and answers whether the clock jumped since the
+ *  last one. Bookkeeping failures never block the purge — they only cost the
+ *  guard for this launch. */
+async function clockJumpedSinceLastPurge(
+  db: Awaited<ReturnType<typeof openDatabase>>,
+  now: number,
+): Promise<boolean> {
+  try {
+    const last = Number(await getSetting(db, PURGE_CLOCK_KEY, '0'));
+    await setSetting(db, PURGE_CLOCK_KEY, String(now));
+    if (!clockLooksJumped(last, now)) {
+      return false;
+    }
+    appendErrorLog({
+      message: `[trash] purge skipped: the clock moved ${Math.round((now - last) / 1000)}s since the last check`,
+      at: now,
+    });
+    return true;
+  } catch (error) {
+    logFail('clock check failed (purge allowed)', error);
+    return false;
   }
 }
