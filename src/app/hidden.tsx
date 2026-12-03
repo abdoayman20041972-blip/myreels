@@ -274,7 +274,13 @@ function HiddenFolderScreenInner() {
         )}
       </View>
 
-      {hiddenVideos.length === 0 ? (
+      {/* 8.1.2 — L16: nothing renders before the guard allows the session. The
+          grid used to be drawn unconditionally, so a deep link or a state
+          restore could flash hidden thumbnails for a frame before the bounce
+          effect above sent the user back. */}
+      {!allowed ? (
+        <View style={styles.gridFlex} />
+      ) : hiddenVideos.length === 0 ? (
         <View style={styles.emptyWrap}>
           <Icon name="lock-closed-outline" size={48} color={colors.textSecondary} />
           <Text style={styles.emptyText}>{strings.hiddenEmpty}</Text>
