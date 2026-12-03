@@ -148,6 +148,12 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect(mockMakeThumb).toHaveBeenCalledWith('v', 'file:///hold/a.mp4');
   });
 
+  it('a thumbnail THROW after the switch is still ok: the row is encrypted, not a failure', async () => {
+    mockMakeThumb.mockRejectedValueOnce(new Error('frame exploded'));
+    expect(await encryptVideoRow('v')).toBe('ok');
+    expect((await getVideoById(mockDb, 'v'))?.is_encrypted).toBe(1);
+  });
+
   it('park failure: thumbnail falls back to the still-in-place original, row still encrypted', async () => {
     mockHoldFails = true;
     expect(await encryptVideoRow('v')).toBe('ok');

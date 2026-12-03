@@ -155,8 +155,18 @@ export async function encryptVideoRow(
     // A thumbnail stored ENCRYPTED (memory-only when shown) so folders still
     // show a frame, made from the parked copy (or the still-in-place
     // original when parking failed). Best effort: a failure just leaves the
-    // lock placeholder.
-    await makeEncryptedThumb(id, parkedUri ?? oldUri);
+    // lock placeholder. makeEncryptedThumb swallows its own errors (returns
+    // false); the try/catch is defensive honesty — the row IS encrypted at
+    // this point, so a thumbnail throw must NEVER surface as an 'error'
+    // outcome the drain would count as "not encrypted".
+    try {
+      await makeEncryptedThumb(id, parkedUri ?? oldUri);
+    } catch (error) {
+      appendErrorLog({
+        message: `[videoEncryption] thumbnail after encrypt threw for ${id}: ${toError(error).message}`,
+        at: Date.now(),
+      });
+    }
     return 'ok';
   } catch (error) {
     const err = toError(error);
