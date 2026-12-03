@@ -25,19 +25,27 @@ on:
 permissions:
   contents: write
 
-# v7.3.x — one build at a time PER REF. Every code push to main queues a
-# 30-60 min local build and all runs upload to the SAME release tag with
-# --clobber; overlapping runs raced each other and burned runner hours. A newer
-# push cancels the older in-flight build (the newest commit always wins).
-# 8.1.2 — L10: the group was a single constant, so a manual dispatch on a
-# branch cancelled the main build and vice versa. Keying the group by ref keeps
-# the same-commit rule without letting unrelated refs kill each other.
-concurrency:
-  group: eas-build-${{ github.ref }}
-  cancel-in-progress: true
-
+# 8.1.2 — concurrency is keyed by the release version tag (v<app.json version>)
+# on the build job, with cancel-in-progress false. Runs that would publish the
+# same release asset (a branch dispatch and a main push at the same version)
+# queue one after the other instead of clobbering each other or cancelling a
+# release build; different versions never block each other. The version is read
+# by the small `prep` job because a group expression cannot read app.json.
 jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prep
+    concurrency:
+      group: eas-build-v${{ needs.prep.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 160
     steps:
@@ -131,12 +139,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # 8.1.2 — publish to the release ONLY from main. Concurrency is per ref, so
-      # a branch dispatch can run next to a main build at the same app.json
-      # version; both would --clobber the same v<version> asset. A branch run
-      # keeps its APK as the workflow artifact above and never touches the release.
       - name: Attach the APK to a GitHub release
-        if: steps.dedup.outputs.skip != 'true' && github.ref == 'refs/heads/main'
+        if: steps.dedup.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
