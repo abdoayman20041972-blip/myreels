@@ -131,8 +131,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # 8.1.2 — publish to the release ONLY from main. Concurrency is per ref, so
+      # a branch dispatch can run next to a main build at the same app.json
+      # version; both would --clobber the same v<version> asset. A branch run
+      # keeps its APK as the workflow artifact above and never touches the release.
       - name: Attach the APK to a GitHub release
-        if: steps.dedup.outputs.skip != 'true'
+        if: steps.dedup.outputs.skip != 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
