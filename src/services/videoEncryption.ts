@@ -366,6 +366,12 @@ async function drainHiddenEncryptQueue(): Promise<void> {
     do {
       hiddenDrainAgain = false;
       await loadPendingHiddenIds();
+      if (!useLibraryStore.getState().hydrated) {
+        // Review: before hydration the store has no rows, so the !row check
+        // below would throw ids away as "gone" when they are just not loaded.
+        // Leave the whole queue for the post-hydration boot pass.
+        break;
+      }
       const limit = await getEncryptLimit();
       const attempted = new Set<string>();
       for (;;) {

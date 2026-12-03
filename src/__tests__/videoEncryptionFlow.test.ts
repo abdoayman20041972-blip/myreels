@@ -7,6 +7,7 @@ let mockDb: Awaited<ReturnType<typeof openTestDb>>;
 let mockResult: { ok: true } | { ok: false; reason: string; message?: string } = { ok: true };
 let mockBeforeResult: (() => Promise<void>) | null = null;
 let mockHoldFails = false;
+let mockHydrated = true;
 let mockFileSize = 1000;
 const mockStateVideos = new Map<string, never>();
 
@@ -68,7 +69,10 @@ jest.mock('../state/libraryStore', () => {
   // initializer, which runs after the hoisted module import.
   const hiddenListeners = new Set<any>();
   return {
-    useLibraryStore: { getState: () => ({ videos: mockStateVideos }), setState: jest.fn() },
+    useLibraryStore: {
+      getState: () => ({ videos: mockStateVideos, hydrated: mockHydrated }),
+      setState: jest.fn(),
+    },
     onVideosHidden: (listener: any) => {
       hiddenListeners.add(listener);
       return () => hiddenListeners.delete(listener);
@@ -124,6 +128,7 @@ describe('encryptVideoRow no-loss scenarios', () => {
     mockResult = { ok: true };
     mockBeforeResult = null;
     mockHoldFails = false;
+    mockHydrated = true;
     mockDb = await openTestDb();
     await runMigrations(mockDb);
     await seed();
@@ -315,6 +320,18 @@ describe('encryptVideoRow no-loss scenarios', () => {
     expect(JSON.parse((await getSetting(mockDb, PENDING_KEY)) ?? '[]')).toEqual(['v2']);
     // Back on: the queued remainder finishes.
     await setHiddenEncryptEnabled(true);
+    await resumeHiddenEncryptQueue();
+    expect((await getVideoById(mockDb, 'v2'))?.is_encrypted).toBe(1);
+  });
+
+  it('an unhydrated store skips the drain instead of dropping ids as "gone"', async () => {
+    await seedHidden('v2', 'file:///p/v2.mp4', 'v2.mp4');
+    mockHydrated = false;
+    await encryptNewlyHiddenVideos(['v2']);
+    // Not encrypted, NOT dropped: still queued for after hydration.
+    expect((await getVideoById(mockDb, 'v2'))?.is_encrypted).toBe(0);
+    expect(JSON.parse((await getSetting(mockDb, PENDING_KEY)) ?? '[]')).toEqual(['v2']);
+    mockHydrated = true;
     await resumeHiddenEncryptQueue();
     expect((await getVideoById(mockDb, 'v2'))?.is_encrypted).toBe(1);
   });
