@@ -58,6 +58,15 @@ jest.mock('expo-media-library/legacy', () => ({
   }),
 }));
 
+// Full-review fix 4 — the encrypted-share decrypt is mocked at the service
+// boundary; the test pins WHERE its copy goes and WHO owns its lifetime.
+jest.mock('../services/videoCrypto', () => ({
+  decryptVideoForShare: jest.fn(async () => ({
+    ok: true,
+    uri: 'file:///cache/myreels-vault-tmp/share-100-1.mp4',
+  })),
+}));
+
 jest.mock('expo-sharing', () => {
   const sharing = {
     isAvailableAsync: jest.fn(async () => true),
@@ -121,6 +130,30 @@ describe('shareVideoFile (V-11 — content:// cache-copy fallback)', () => {
     expect(Sharing.shareAsync).toHaveBeenCalledTimes(2);
     const secondUri = (Sharing.shareAsync as jest.Mock).mock.calls[1][0] as string;
     expect(secondUri.startsWith('file://')).toBe(true);
+  });
+
+  it('full-review fix 4: an encrypted share decrypts into the vault-tmp dir and is never deleted on return', async () => {
+    // The sheet accepts the decrypted copy at once (no FileProvider miss):
+    // the point under test is the copy's lifetime, not the fallback.
+    (jest.requireMock('expo-sharing') as { __firstCallDone: boolean }).__firstCallDone = true;
+
+    const outcome = await shareVideoFile(
+      makeVideo({
+        storage: 'private',
+        is_encrypted: 1,
+        uri: 'file:///doc/myreels-vault/100.mrlv',
+      }),
+      { dialogTitle: 'share' },
+    );
+
+    expect(outcome).toBe('ok');
+    const sharedUri = (Sharing.shareAsync as jest.Mock).mock.calls[0][0] as string;
+    // The decrypted copy sits in the dir the age-gated sweep owns — NOT the
+    // playback dir the background wipe force-cleans…
+    expect(sharedUri).toContain('/myreels-vault-tmp/');
+    // …and it is never deleted when the sheet returns (WhatsApp may still
+    // be reading it).
+    expect(mockDeleted).toEqual([]);
   });
 
   it('L6: the cache copy is left for the 5-minute sweep, never deleted on return', async () => {
