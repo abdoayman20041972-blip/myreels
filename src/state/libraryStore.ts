@@ -80,10 +80,16 @@ async function rollBackGalleryCopies(
           isHidden: g.original.is_hidden === 1,
           folderId: g.original.folder_id,
         });
-        privateStore.deletePrivateFile(g.copy.uri);
-        pendingUpdates.delete(g.id);
       }
     });
+    // Full-review fix 2 — the sandbox copies are deleted only AFTER the
+    // revert committed. Deleting them inside the transaction meant a DB
+    // failure rolled the rows back to private while their files — the only
+    // remaining copies — were already gone.
+    for (const g of copies) {
+      privateStore.deletePrivateFile(g.copy.uri);
+      pendingUpdates.delete(g.id);
+    }
   } catch (error) {
     const err = toError(error);
     appendErrorLog({
