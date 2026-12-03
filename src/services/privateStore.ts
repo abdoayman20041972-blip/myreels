@@ -373,22 +373,60 @@ async function survivingAssetIds(assetIds: string[], deleteCallFailed: boolean):
   return results.filter((id): id is string => id != null);
 }
 
+/** Best-effort byte size of a local file (sandbox path or provider uri).
+ *  null when it cannot be read — callers must read null as "unproven". */
+export function localFileSize(uri: string): number | null {
+  try {
+    const size = new File(uri).size;
+    return typeof size === 'number' && size > 0 ? size : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Exports a private file back into the phone gallery. Returns the FULL asset
  * info (id, uri, duration, dimensions, album) of the newly created asset.
  * v3.0: guarded the same way as deleteFromGallery — some OEM builds flash a
  * system sheet during createAssetAsync, and that must not lock the app.
+ *
+ * M3 (review) — READ THE ASSET BACK BEFORE ANYONE DELETES THE SOURCE. The
+ * export used to create the asset and hand it straight back, so the caller
+ * dropped the sandbox copy on the strength of the create call alone: a
+ * half-written/empty MediaStore entry (or a provider that copied nothing)
+ * left a broken gallery row and NO original. The new asset is now read back
+ * out of MediaStore and its size compared with the file we exported; anything
+ * that cannot be proven (unknown source size, unreadable asset, mismatch)
+ * THROWS, and the caller keeps its copy. The asset itself is never deleted
+ * here — a duplicate in the gallery is recoverable, a missing original is not.
  */
 export async function exportPrivateToGallery(
   uri: string,
 ): Promise<MediaLibrary.Asset & { albumId?: string | null }> {
+  const sourceBytes = localFileSize(uri);
   const asset = await withSystemDialogGuard(() => MediaLibrary.createAssetAsync(uri));
+  let info: MediaLibrary.AssetInfo | MediaLibrary.Asset = asset;
   try {
-    const info = await MediaLibrary.getAssetInfoAsync(asset.id);
-    return info ?? asset;
+    info = (await MediaLibrary.getAssetInfoAsync(asset.id)) ?? asset;
   } catch {
-    return asset; // metadata probe failed — the asset itself is enough
+    info = asset; // metadata probe failed — the read-back below still tries
   }
+  const probeUri = (info as MediaLibrary.AssetInfo).localUri ?? info.uri ?? asset.uri;
+  const assetBytes = localFileSize(probeUri);
+  if (sourceBytes == null || assetBytes == null || assetBytes !== sourceBytes) {
+    const reason =
+      sourceBytes == null
+        ? 'source size unknown'
+        : assetBytes == null
+          ? 'asset size unreadable'
+          : `size mismatch (asset ${assetBytes}, source ${sourceBytes})`;
+    appendErrorLog({
+      message: `[privateStore] gallery export unverified: ${reason}`,
+      at: Date.now(),
+    });
+    throw new Error(`gallery export unverified: ${reason}`);
+  }
+  return info;
 }
 
 /**

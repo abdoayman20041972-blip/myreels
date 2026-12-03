@@ -180,6 +180,10 @@ async function privateToGalleryInner(row: VideoRow): Promise<PrivateMoveOutcome>
     return 'error';
   }
   try {
+    // M3 (review) — this call now READS THE NEW ASSET BACK and throws when it
+    // cannot prove the gallery copy holds the same bytes as plain.uri. The
+    // failure lands here, BEFORE the folder/relink work below, so the row is
+    // still the private row and the sandbox file is still the video.
     asset = await privateStore.exportPrivateToGallery(plain.uri);
   } catch (error) {
     plain.release();
