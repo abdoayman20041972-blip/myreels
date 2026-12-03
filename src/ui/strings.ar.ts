@@ -777,6 +777,8 @@ export const strings = {
   vaultImportPartialToast: 'نُقلت %1 وأخفقت %2 — الصور التي أخفقت بقيت في المعرض',
   vaultImportDeniedToast: 'تم إلغاء النقل — بقيت الصور في المعرض كما هي ولم يتغير شيء',
   vaultImportFailedToast: 'تعذّر نقل الصور المختارة',
+  vaultImportTooLargeToast:
+    '%1 صورة أكبر من ٥٠ ميجابايت — نُقلت إلى داخل التطبيق لكنها غير مشفّرة (حماية من توقف التطبيق)',
   vaultDeleteConfirmTitle: 'حذف نهائي',
   vaultDeleteDoneToast: 'تم الحذف نهائيًا',
   vaultDeleteFailedToast: 'تعذّر الحذف',

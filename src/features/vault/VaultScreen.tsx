@@ -216,6 +216,13 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           } else {
             showToast(strings.vaultImportDoneToast.replace('%1', String(outcome.imported)));
           }
+          // Full-review fix 3 — an over-cap photo is imported but left
+          // unencrypted on purpose; say so plainly, never silently.
+          if (outcome.leftUnencrypted > 0) {
+            showToast(
+              strings.vaultImportTooLargeToast.replace('%1', String(outcome.leftUnencrypted)),
+            );
+          }
         },
       );
     },

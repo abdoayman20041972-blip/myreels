@@ -77,6 +77,9 @@ type ImportOutcome = {
   /** Picked originals that could not be deleted programmatically (SAF-only
    * providers). The vault copy is kept; the user is told honestly. */
   originalsKept: number;
+  /** Full-review fix 3 — photos over the at-rest cap that were imported but
+   *  left UNENCRYPTED (sandboxed app-private). The UI must say so plainly. */
+  leftUnencrypted: number;
 };
 
 /** The (created-on-demand) vault directory for a kind. */
@@ -207,7 +210,7 @@ async function copyIntoVault(
   kind: VaultKind,
   expectedBytes: number | null,
   verifyPlainCopy?: (plainUri: string) => Promise<boolean>,
-): Promise<{ uri: string; filename: string; sizeBytes: number }> {
+): Promise<{ uri: string; filename: string; sizeBytes: number; overCap: boolean }> {
   const dir = vaultDir(kind);
   const name = uniqueVaultName(dir, preferredName);
   const target = new File(dir, name);
@@ -267,12 +270,13 @@ async function copyIntoVault(
   // v4.2 — seal the verified copy (encrypt + rename to .mrlc + thumbnail).
   // A crypto failure NEVER loses the file: the plaintext entry survives and
   // the migration sweep retries it later.
-  const sealedUri = await sealVaultCopy(target.uri, kind);
+  const { uri: sealedUri, overCap } = await sealVaultCopy(target.uri, kind);
   const sealed = new File(sealedUri);
   return {
     uri: sealed.uri,
     filename: displayNameOf(sealed.name),
     sizeBytes: fileSizeSafe(sealed),
+    overCap,
   };
 }
 
@@ -281,21 +285,27 @@ async function copyIntoVault(
  * images also get an encrypted thumbnail first. NEVER throws data away — a
  * crypto failure leaves the plaintext entry alive (still sandboxed, listed
  * with encrypted:false, retried by the migration sweep). Returns the final
- * (possibly renamed) uri. */
-async function sealVaultCopy(copyUri: string, kind: VaultKind): Promise<string> {
+ * (possibly renamed) uri; `overCap` marks an entry the size cap left
+ * unencrypted ON PURPOSE (full-review fix 3 — reported honestly, never
+ * retried by the migration sweep). */
+async function sealVaultCopy(
+  copyUri: string,
+  kind: VaultKind,
+): Promise<{ uri: string; overCap: boolean }> {
   try {
     if (kind === 'images') {
       const file = new File(copyUri);
       await writeEncryptedThumb(copyUri, file.name);
     }
     const sealedUri = await encryptVaultFileAt(copyUri);
-    return sealedUri ?? copyUri; // null = over cap: keep the plaintext entry
+    // null = over the at-rest cap: keep the plaintext entry and say so.
+    return { uri: sealedUri ?? copyUri, overCap: sealedUri == null };
   } catch (error) {
     appendErrorLog({
       message: `[mediaVault] seal failed (kept plaintext): ${(error as Error).message}`,
       at: Date.now(),
     });
-    return copyUri;
+    return { uri: copyUri, overCap: false };
   }
 }
 
@@ -352,11 +362,17 @@ export async function importPhotosToVault(
   picks: PhotoPickAsset[],
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportOutcome> {
-  const outcome: ImportOutcome = { imported: 0, failed: 0, denied: false, originalsKept: 0 };
+  const outcome: ImportOutcome = {
+    imported: 0,
+    failed: 0,
+    denied: false,
+    originalsKept: 0,
+    leftUnencrypted: 0,
+  };
   if (picks.length === 0) {
     return outcome;
   }
-  const copied: { uri: string }[] = [];
+  const copied: { uri: string; overCap: boolean }[] = [];
   const assetIds: string[] = [];
   for (let i = 0; i < picks.length; i += 1) {
     const pick = picks[i];
@@ -392,7 +408,7 @@ export async function importPhotosToVault(
           // H-05 — the decode probe only runs when the byte gate is off.
           expectedBytes == null ? probeImageDecodable : undefined,
         );
-        copied.push({ uri: copy.uri });
+        copied.push({ uri: copy.uri, overCap: copy.overCap });
         assetIds.push(pick.id);
         done = true;
         break;
@@ -419,15 +435,16 @@ export async function importPhotosToVault(
   // roll back (the photos stay in the gallery exactly as they were).
   const deleteOutcome = await deleteFromGalleryWithSurvivors(assetIds);
   const survivorIds = new Set(deleteOutcome.survivors);
-  const keptCopies: string[] = [];
+  const keptCopies: { uri: string; overCap: boolean }[] = [];
   const rolledBackCopies: string[] = [];
   copied.forEach((c, index) => {
     if (survivorIds.has(assetIds[index])) {
       rolledBackCopies.push(c.uri);
     } else {
-      keptCopies.push(c.uri);
+      keptCopies.push(c);
     }
   });
+  outcome.leftUnencrypted = keptCopies.filter((c) => c.overCap).length;
   for (const uri of rolledBackCopies) {
     deleteVaultEntry(uri);
   }
