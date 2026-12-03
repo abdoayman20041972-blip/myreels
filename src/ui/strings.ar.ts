@@ -701,10 +701,10 @@ export const strings = {
   spaceOthers: 'مجلدات أخرى',
   spaceTop10: 'أكبر 10 فيديوهات',
   spaceMeasuring: 'جارٍ قياس الأحجام',
-  deleteVideoConfirmTitle: 'حذف من الجهاز',
+  deleteVideoConfirmTitle: 'حذف الفيديو؟',
   deleteVideoConfirmBody:
-    'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
-  deleteDoneToast: 'تم حذف الفيديو من الجهاز',
+    'سينتقل الفيديو إلى سلة المهملات ويبقى فيها ٧ أيام، ويمكنك استرجاعه منها في أي وقت خلالها. بعد ٧ أيام يُحذف نهائيًا. يبقى سجله (التعليقات والإعجاب) داخل التطبيق.',
+  deleteDoneToast: 'تم نقل الفيديو إلى سلة المهملات',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',
 
