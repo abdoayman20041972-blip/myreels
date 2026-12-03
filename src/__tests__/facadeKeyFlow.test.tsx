@@ -156,11 +156,12 @@ describe('weather: key in the SEARCH box, then the secret', () => {
     expect(searchCities).not.toHaveBeenCalled();
   });
 
-  it('password lock: an ordinary 8+ char city is still searched', async () => {
+  it('password lock: an 8+ char city is swallowed like a wrong secret (nothing reaches the network)', async () => {
     setup('password');
     await render(<WeatherFacade lockMethod="password" {...props} />);
     await search('Alexandria');
-    expect(searchCities).toHaveBeenCalledWith('Alexandria');
+    expect(searchCities).not.toHaveBeenCalled();
+    expect(useLockStore.getState().locked).toBe(true);
   });
 
   it('password lock: 123 then the password opens', async () => {

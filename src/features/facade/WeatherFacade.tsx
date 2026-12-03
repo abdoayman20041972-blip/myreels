@@ -49,7 +49,7 @@ import { strings } from '@/ui/strings.ar';
  */
 type Props = {
   lockMethod: string | null;
-  onTrySecret?: (text: string, opts?: { countFailure?: boolean }) => Promise<boolean>;
+  onTrySecret?: (text: string) => Promise<boolean>;
   /** Side-effect-free "is this the lock secret?" (swallows it when unarmed). */
   onProbeSecret?: (text: string) => Promise<boolean>;
   onReveal?: () => void;
@@ -173,21 +173,24 @@ export function WeatherFacade({
       return;
     }
     if (citySearchIsPasswordProbe(lockMethod, text) && onTrySecret) {
-      // Silent local check first: with the key armed a match unlocks (real
-      // or decoy); without it a match is swallowed like a search with no
-      // result. Either way the text never reaches the network. A mismatch is
-      // an ordinary search.
+      // Probe-shaped text never reaches the network and is never searched:
+      // with the key armed it is a real try (a match opens, a mismatch spends
+      // the shared lockout), without it a silent local check that also spends
+      // the lockout on a mismatch. A mismatch then lands on the same
+      // "no results" screen as a search that found nothing, so nothing on
+      // screen or in timing separates a guess from an ordinary search.
       if (facadeKeyArmed()) {
-        if (await onTrySecret(text, { countFailure: false })) {
+        if (await onTrySecret(text)) {
           setQuery('');
           return;
         }
-      } else if (onProbeSecret && (await onProbeSecret(text))) {
-        setQuery('');
-        setResults([]);
-        setNoResults(true);
-        return;
+      } else if (onProbeSecret) {
+        await onProbeSecret(text);
       }
+      setQuery('');
+      setResults([]);
+      setNoResults(true);
+      return;
     }
     try {
       const found = await searchCities(text);

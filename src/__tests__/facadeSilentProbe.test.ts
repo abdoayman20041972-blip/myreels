@@ -47,22 +47,22 @@ describe('weather password probe', () => {
 
   it('real match unlocks (no search follows: it resolves true)', async () => {
     mockEval.mockResolvedValue('real');
-    expect(await tryFacadeSecret('realsecret1', { countFailure: false })).toBe(true);
+    expect(await tryFacadeSecret('realsecret1')).toBe(true);
     expect(useLockStore.getState().locked).toBe(false);
     expect(mockLeave).toHaveBeenCalled();
   });
 
   it('decoy match opens the decoy session', async () => {
     mockEval.mockResolvedValue('decoy');
-    expect(await tryFacadeSecret('decoysecret1', { countFailure: false })).toBe(true);
+    expect(await tryFacadeSecret('decoysecret1')).toBe(true);
     expect(mockEnter).toHaveBeenCalled();
     expect(useLockStore.getState().locked).toBe(false);
   });
 
-  it('mismatch is uncounted and stays locked (continues as a city search)', async () => {
+  it('mismatch spends the shared lockout and stays locked (no city search follows)', async () => {
     mockEval.mockResolvedValue('fail');
-    expect(await tryFacadeSecret('Alexandria', { countFailure: false })).toBe(false);
-    expect(mockRegister).not.toHaveBeenCalled();
+    expect(await tryFacadeSecret('Alexandria')).toBe(false);
+    expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(useLockStore.getState().locked).toBe(true);
   });
 
@@ -74,7 +74,7 @@ describe('weather password probe', () => {
 
   it('cooldown: nothing is checked, even silently', async () => {
     mockSettings.appLockLockUntil = Date.now() + 60_000;
-    expect(await tryFacadeSecret('realsecret1', { countFailure: false })).toBe(false);
+    expect(await tryFacadeSecret('realsecret1')).toBe(false);
     expect(mockEval).not.toHaveBeenCalled();
   });
 });

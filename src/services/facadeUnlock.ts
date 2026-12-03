@@ -15,13 +15,11 @@ import { evaluatePasswordUnlock, evaluatePinUnlock } from './decoyUnlock';
  * false with NO visible effect: no haptic, no toast, no message.
  *
  * It only calls the same checks the lock screen uses; it never reads or
- * resets the lock secrets. Wrong candidates feed the SAME shared failure
- * counter; during a cooldown nothing is checked and nothing is shown.
+ * resets the lock secrets. A wrong candidate ALWAYS feeds the SAME shared
+ * failure counter and its cooldown, wherever it was typed; during a cooldown
+ * nothing is checked and nothing is shown.
  */
-export async function tryFacadeSecret(
-  text: string,
-  opts: { countFailure?: boolean } = {},
-): Promise<boolean> {
+export async function tryFacadeSecret(text: string): Promise<boolean> {
   const settings = useSettingsStore.getState();
   const method = settings.appLockMethod;
   const secret = secretCandidate(method, text);
@@ -42,11 +40,9 @@ export async function tryFacadeSecret(
         ? await evaluatePinUnlock(secret, settings.verifyAppLockPin, withVerifyTimeout)
         : await evaluatePasswordUnlock(secret, settings.verifyAppLockPassword, withVerifyTimeout);
     if (decision === 'fail') {
-      // A silent probe (weather search of 8+ chars) may be an ordinary city
-      // name: a mismatch there is not a wrong attempt.
-      if (opts.countFailure !== false) {
-        settings.registerAppLockFailure();
-      }
+      // A wrong secret typed inside the disguise is a wrong attempt like any
+      // other: same counter, same cooldown. Nothing distinguishes it on screen.
+      settings.registerAppLockFailure();
       return false;
     }
     settings.resetAppLockFailures();
@@ -67,11 +63,12 @@ export async function tryFacadeSecret(
 }
 
 /**
- * Side-effect-free check: would this typed text be the lock secret? Used by
- * the weather box so a real password typed WITHOUT the key is swallowed
- * locally instead of being sent to the city search. Never opens anything,
- * never counts a failure, never spends the key. False during a cooldown or
- * when it cannot verify.
+ * Local check: would this typed text be the lock secret? Used by the weather
+ * box so probe-shaped text is never sent to the city search. It opens
+ * nothing and spends no key, but a MISMATCH is a wrong attempt: it spends the
+ * shared lockout exactly like a wrong secret typed anywhere else, so guessing
+ * here cannot go on forever. False during a cooldown or when it cannot
+ * verify. The caller treats match and mismatch identically on screen.
  */
 export async function facadeSecretMatches(text: string): Promise<boolean> {
   const settings = useSettingsStore.getState();
@@ -85,7 +82,11 @@ export async function facadeSecretMatches(text: string): Promise<boolean> {
       method === 'pin'
         ? await evaluatePinUnlock(secret, settings.verifyAppLockPin, withVerifyTimeout)
         : await evaluatePasswordUnlock(secret, settings.verifyAppLockPassword, withVerifyTimeout);
-    return decision !== 'fail';
+    if (decision === 'fail') {
+      settings.registerAppLockFailure();
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
