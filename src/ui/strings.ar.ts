@@ -683,16 +683,18 @@ export const strings = {
   dupScanning: 'جارٍ الفحص',
   dupStopped: 'تم إيقاف الفحص. النتائج جزئية.',
   dupNone: 'لا توجد فيديوهات مكررة',
-  // 8.1.2 — the group header rendered «2 نسخ» (the plural is for 3-10 only).
-  dupCopies: 'من النسخ',
+  // L14 — counted-noun forms for the group header: 2 → «نسختان», 3-10 →
+  // «3 نسخ», 11+ → «11 نسخة». Consumed via pluralizeCount() (the header used to
+  // print «2 نسخ»).
+  dupCopiesForms: { one: 'نسخة واحدة', two: 'نسختان', few: 'نسخ', many: 'نسخة' },
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
   dupDeleteExtras: 'حذف النسخ الزائدة',
   dupDeleteAll: 'حذف كل النسخ الزائدة',
   dupDeleteTitle: 'حذف النسخ الزائدة؟',
-  // 8.1.2 — «سيُنقل 5 فيديو» broke the counted-noun rule; «من الفيديوهات» is
-  // right for every count without needing the caller to pluralize.
-  dupDeleteBody: 'هيتم نقل %1 من الفيديوهات إلى سلة المحذوفات.',
+  // L14 — %1 is pluralizeCount(n, videosCountForms): «فيديو واحد», «فيديوهان»,
+  // «3 فيديوهات», «11 فيديو» (the old «سيُنقل 5 فيديو» broke the counted-noun rule).
+  dupDeleteBody: 'هيتم نقل %1 إلى سلة المحذوفات.',
   trashTitle: 'سلة المحذوفات',
   trashNote:
     'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
