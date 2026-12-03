@@ -392,44 +392,6 @@ export async function exportPrivateToGallery(
 }
 
 /**
- * 8.1.2 (data safety) - reads an EXPORTED gallery asset BACK and returns its
- * size in bytes, or null when it cannot be verified. The export paths delete
- * their sandbox source only after this confirms the copy is really there: a
- * duplicate is recoverable, a lost only copy is not.
- */
-export async function exportedAssetBytes(asset: MediaLibrary.Asset): Promise<number | null> {
-  try {
-    let info: MediaLibrary.AssetInfo | null = null;
-    try {
-      info = await MediaLibrary.getAssetInfoAsync(asset.id);
-    } catch {
-      info = null;
-    }
-    const path = info?.localUri ?? info?.uri ?? asset.uri;
-    if (!path || !path.startsWith('file:')) {
-      return null; // content:// only - nothing to measure on this device
-    }
-    const file = new File(path);
-    if (!file.exists || file.size === 0) {
-      return null;
-    }
-    return file.size;
-  } catch {
-    return null;
-  }
-}
-
-/** Size of a local file, 0 when it cannot be read. */
-export function localFileBytes(uri: string): number {
-  try {
-    const file = new File(uri);
-    return file.exists ? file.size : 0;
-  } catch {
-    return 0;
-  }
-}
-
-/**
  * Best-effort duration probe: a detached expo-video player loads the local
  * file's metadata and reports its duration. Resolves 0 on timeout/error —
  * the feed back-fills the duration on first playback anyway.

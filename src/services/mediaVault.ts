@@ -23,12 +23,7 @@ import {
   writeEncryptedThumb,
 } from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
-import {
-  deleteFromGalleryWithSurvivors,
-  exportPrivateToGallery,
-  exportedAssetBytes,
-  localFileBytes,
-} from './privateStore';
+import { deleteFromGalleryWithSurvivors, exportPrivateToGallery } from './privateStore';
 
 /**
  * v3.5 — the app-private media vault (file plumbing).
@@ -457,22 +452,9 @@ export async function importPhotosToVault(
  *  reading when shareAsync resolves. */
 export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
   let tempUri: string | null = null;
-  // Data safety (8.1.2): the temp is only wiped once the new asset has been
-  // read back at the source's size. A failed check keeps the temp.
-  let keepTemp = false;
   try {
     tempUri = await decryptToTempFile(uri);
-    const asset = await exportPrivateToGallery(tempUri);
-    const sourceBytes = localFileBytes(tempUri);
-    const exportedBytes = await exportedAssetBytes(asset);
-    if (sourceBytes > 0 && exportedBytes !== sourceBytes) {
-      keepTemp = true;
-      appendErrorLog({
-        message: `[mediaVault] export unverified (${exportedBytes ?? 'no size'} vs ${sourceBytes}); the temp is kept`,
-        at: Date.now(),
-      });
-      return false;
-    }
+    await exportPrivateToGallery(tempUri);
     return true;
   } catch (error) {
     appendErrorLog({
@@ -481,7 +463,7 @@ export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
     });
     return false;
   } finally {
-    if (tempUri != null && tempUri !== uri && !keepTemp) {
+    if (tempUri != null && tempUri !== uri) {
       deleteTempFile(tempUri);
     }
   }

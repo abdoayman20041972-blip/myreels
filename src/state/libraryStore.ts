@@ -186,19 +186,7 @@ async function privateToGalleryInner(row: VideoRow): Promise<PrivateMoveOutcome>
     logMoveFailure('export-to-gallery', error);
     return 'error';
   }
-  // Data safety (8.1.2): read the new gallery asset BACK and compare its size
-  // with the source before the sandbox copy is deleted. A duplicate is
-  // recoverable; a lost only copy is not, so a mismatch keeps everything.
-  const sourceBytes = privateStore.localFileBytes(plain.uri);
-  const exportedBytes = await privateStore.exportedAssetBytes(asset);
   plain.release();
-  if (sourceBytes > 0 && exportedBytes !== sourceBytes) {
-    logMoveFailure(
-      'export-to-gallery(verify)',
-      new Error(`exported ${exportedBytes ?? 'unverifiable'} bytes, source ${sourceBytes}`),
-    );
-    return 'error'; // the private file and its row stay exactly as they were
-  }
 
   let folderId = UNSORTED_FOLDER_ID;
   const folderInputs: foldersRepo.FolderInput[] = [

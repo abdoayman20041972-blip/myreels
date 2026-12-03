@@ -82,10 +82,6 @@ jest.mock('../services/privateStore', () => ({
     localUri: uri,
   })),
   privateFileExists: jest.fn(() => true),
-  // 8.1.2 data-safety read-back: the export verifies the new asset before
-  // deleting the sandbox copy.
-  localFileBytes: jest.fn(() => 1234),
-  exportedAssetBytes: jest.fn(async () => 1234),
 }));
 
 jest.mock('../data/settingsRepo', () => ({
