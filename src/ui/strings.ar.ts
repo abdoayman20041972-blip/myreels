@@ -44,6 +44,7 @@ export const strings = {
   facadeNotesEmpty: 'لا توجد ملاحظات بعد',
   facadeNotesNew: 'ملاحظة جديدة',
   facadeNotesSave: 'حفظ',
+  facadeNotesClose: 'إغلاق',
   facadeNotesDelete: 'حذف',
   facadeNotesSearch: 'بحث في الملاحظات',
   facadeNotesPinned: 'المثبتة',
@@ -452,6 +453,10 @@ export const strings = {
   showHiddenInFolders: 'إظهار المجلد الخفي في المجلدات',
   openHiddenFolder: 'فتح المجلد الخفي',
   hiddenPassword: 'كلمة سر المجلد',
+  // 8.1.2 — the set/change/remove flows used to toast the bare «تأكيد».
+  hiddenPwSetToast: 'تم تعيين كلمة سر المجلد',
+  hiddenPwChangedToast: 'تم تغيير كلمة سر المجلد',
+  hiddenPwRemovedToast: 'تم إزالة كلمة سر المجلد',
   setPassword: 'تعيين كلمة سر',
   changePassword: 'تغيير كلمة السر',
   removePassword: 'إزالة كلمة السر',
@@ -540,7 +545,10 @@ export const strings = {
   facadeKeyErrSave: 'تعذر الحفظ، حاول مرة أخرى',
   facadeKeySavedToast: 'تم تغيير مفتاح الدخول',
   facadeKeyResetToast: 'رجع مفتاح الدخول للافتراضي',
-  lockPasswordReservedFacade: 'كلمة السر دي محجوزة: 123 بتُستخدم لفتح شاشة القفل من الواجهة الوهمية، اختار كلمة سر غيرها',
+  // 8.1.2 — the message hardcoded 123 (the DEFAULT entry key only, and the
+  // key is changeable). It now names the entry key itself, not a literal.
+  lockPasswordReservedFacade:
+    'كلمة السر دي هي مفتاح الدخول للواجهة الوهمية، فمينفعش تتستخدم ككلمة سر — هتتلخبط مع الدخول. غيّر مفتاح الدخول من «مفتاح الدخول» أو اختار كلمة سر غيرها',
   lockPasswordConfirmNew: 'أعد إدخال كلمة السر الجديدة',
   lockPasswordWrong: 'كلمة السر غير صحيحة',
   lockPasswordUnlock: 'فتح',
@@ -675,13 +683,16 @@ export const strings = {
   dupScanning: 'جارٍ الفحص',
   dupStopped: 'تم إيقاف الفحص. النتائج جزئية.',
   dupNone: 'لا توجد فيديوهات مكررة',
-  dupCopies: 'نسخ',
+  // 8.1.2 — the group header rendered «2 نسخ» (the plural is for 3-10 only).
+  dupCopies: 'من النسخ',
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
   dupDeleteExtras: 'حذف النسخ الزائدة',
   dupDeleteAll: 'حذف كل النسخ الزائدة',
   dupDeleteTitle: 'حذف النسخ الزائدة؟',
-  dupDeleteBody: 'سيُنقل %1 فيديو إلى سلة المحذوفات.',
+  // 8.1.2 — «سيُنقل 5 فيديو» broke the counted-noun rule; «من الفيديوهات» is
+  // right for every count without needing the caller to pluralize.
+  dupDeleteBody: 'هيتم نقل %1 من الفيديوهات إلى سلة المحذوفات.',
   trashTitle: 'سلة المحذوفات',
   trashNote:
     'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
@@ -718,6 +729,11 @@ export const strings = {
   limitedAccessBanner: 'لديك وصول محدد لجزء من الفيديوهات فقط',
   preparing: 'جارٍ التهيئة…',
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
+  errorUnexpectedTitle: 'حصل خطأ غير متوقع',
+  errorUnexpectedBody:
+    'اقفل التطبيق وافتحه تاني. لو الخطأ اتكرر، ابعت سجل الأخطاء من هنا عشان نعرف سببه.',
+  errorDetailsShow: 'عرض التفاصيل التقنية',
+  errorDetailsHide: 'إخفاء التفاصيل التقنية',
   sendErrorLog: 'إرسال سجل الأخطاء',
   errorLogEmptyToast: 'لا يوجد سجل أخطاء بعد — لا شيء لمشاركته',
   // v6.10.2 (S-11) — the share FAILED on a non-empty log: a separate

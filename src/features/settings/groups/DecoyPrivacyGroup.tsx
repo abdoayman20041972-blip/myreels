@@ -3,6 +3,7 @@ import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { AppIconSection } from '@/features/settings/AppIconSection';
+import { FacadeKeySection } from '@/features/settings/FacadeKeySection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SegmentedControl, type SegmentOption } from '@/features/settings/SegmentedControl';
 import { PinPadSheet } from '@/features/security/PinPadSheet';
@@ -26,6 +27,8 @@ import { tints } from '@/ui/theme';
  *  - the biometric companion switch is session-local (the real one is not
  *    changeable from here);
  *  - no hidden-folder, decoy-management, disable-lock or vault rows.
+ *  - 8.1.2 — the entry-key section IS rendered, like the real page: leaving it
+ *    out made this page visibly different from the real one.
  */
 const LOCK_TIMEOUT_OPTIONS: readonly SegmentOption<number>[] = [
   { value: 0, label: strings.lockImmediately },
@@ -169,6 +172,8 @@ export function DecoyPrivacyGroup(): React.JSX.Element {
       ) : null}
 
       <AppIconSection />
+
+      <FacadeKeySection />
     </>
   );
 }

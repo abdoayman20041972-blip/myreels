@@ -47,12 +47,6 @@ jest.mock('react-native-volume-manager', () => ({
   },
 }));
 
-jest.mock('expo-brightness', () => ({
-  getBrightnessAsync: jest.fn(async () => 0.5),
-  getSystemBrightnessAsync: jest.fn(async () => 0.5),
-  setBrightnessAsync: jest.fn(async () => {}),
-}));
-
 jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
 
 /* v4.0 — reanimated 4.7's real module throws at import time under jest

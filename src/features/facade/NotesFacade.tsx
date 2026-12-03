@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -119,6 +119,24 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
     [notes, commit],
   );
 
+  // 8.1.2 — a note draft needs a way out. The bar only offered save and
+  // delete, so the only exits were saving or the system back key, which
+  // closed the WHOLE app (the facade gate exits from its list). Close
+  // discards the draft and returns to the list; back does the same while a
+  // draft is open, and only exits from the list.
+  const closeDraft = useCallback(() => setDraft(null), []);
+
+  useEffect(() => {
+    if (!draft) {
+      return undefined;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setDraft(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [draft]);
+
   const shown = useMemo(() => filterNotes(notes, query), [notes, query]);
 
   if (draft) {
@@ -129,6 +147,14 @@ export function NotesFacade({ lockMethod, onTrySecret, onReveal }: Props): React
             <Text style={styles.action}>{strings.facadeNotesSave}</Text>
           </Pressable>
           <View style={styles.barTools}>
+            <Pressable
+              onPress={closeDraft}
+              accessibilityRole="button"
+              accessibilityLabel={strings.facadeNotesClose}
+              hitSlop={10}
+            >
+              <Text style={styles.closeAction}>{strings.facadeNotesClose}</Text>
+            </Pressable>
             {!draft.isNew ? (
               <Pressable
                 onPress={() => remove(draft.id)}
@@ -317,6 +343,7 @@ const styles = StyleSheet.create({
   },
   barTools: { flexDirection: 'row', alignItems: 'center', gap: 20 },
   action: { fontSize: 17, fontWeight: '600', color: '#B26A00' },
+  closeAction: { fontSize: 16, fontWeight: '600', color: '#8A7A3F' },
   titleInput: { fontSize: 24, fontWeight: '700', color: '#222222', paddingVertical: 8 },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: '#E5D79B', marginBottom: 8 },
   bodyInput: { flex: 1, fontSize: 17, lineHeight: 26, color: '#222222' },

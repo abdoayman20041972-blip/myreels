@@ -133,6 +133,20 @@ export const ZoomableVideo = memo(function ZoomableVideo({
     }
   };
 
+  // 8.1.2 — L9: the zoom bit must not outlive this surface. If the video is
+  // deleted, hidden or swapped for the error card while zoomed, this component
+  // unmounts with the shared bit still true and PowerGestureLayer refuses seek
+  // and hold-2x on EVERY video until the app restarts. Retract on unmount.
+  useEffect(
+    () => () => {
+      if (publishedZoomRef.current) {
+        publishedZoomRef.current = false;
+        useGestureOverlayStore.getState().setZoomed(false);
+      }
+    },
+    [],
+  );
+
   // Zoom resets on video change (plan 5.11). v6.10.x (V-05) — the reset
   // also retracts this surface's zoomed bit in the overlay store (when it
   // had published one), so the next video's seek/hold work immediately.
