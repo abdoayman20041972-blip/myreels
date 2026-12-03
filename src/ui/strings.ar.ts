@@ -453,6 +453,10 @@ export const strings = {
   showHiddenInFolders: 'إظهار المجلد الخفي في المجلدات',
   openHiddenFolder: 'فتح المجلد الخفي',
   hiddenPassword: 'كلمة سر المجلد',
+  // 8.1.2 — the set/change/remove flows used to toast the bare «تأكيد».
+  hiddenPwSetToast: 'تم تعيين كلمة سر المجلد',
+  hiddenPwChangedToast: 'تم تغيير كلمة سر المجلد',
+  hiddenPwRemovedToast: 'تم إزالة كلمة سر المجلد',
   setPassword: 'تعيين كلمة سر',
   changePassword: 'تغيير كلمة السر',
   removePassword: 'إزالة كلمة السر',
@@ -719,6 +723,11 @@ export const strings = {
   limitedAccessBanner: 'لديك وصول محدد لجزء من الفيديوهات فقط',
   preparing: 'جارٍ التهيئة…',
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
+  errorUnexpectedTitle: 'حصل خطأ غير متوقع',
+  errorUnexpectedBody:
+    'اقفل التطبيق وافتحه تاني. لو الخطأ اتكرر، ابعت سجل الأخطاء من هنا عشان نعرف سببه.',
+  errorDetailsShow: 'عرض التفاصيل التقنية',
+  errorDetailsHide: 'إخفاء التفاصيل التقنية',
   sendErrorLog: 'إرسال سجل الأخطاء',
   errorLogEmptyToast: 'لا يوجد سجل أخطاء بعد — لا شيء لمشاركته',
   // v6.10.2 (S-11) — the share FAILED on a non-empty log: a separate
