@@ -89,7 +89,7 @@ import {
   setAutoEncryptEnabled,
   setHiddenEncryptEnabled,
 } from '../services/videoEncryption';
-import { getSetting, setSetting } from '../data/settingsRepo';
+import { getSetting } from '../data/settingsRepo';
 
 const PENDING_KEY = 'hidden_encrypt_pending_ids';
 
