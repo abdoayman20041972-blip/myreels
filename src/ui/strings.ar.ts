@@ -44,6 +44,7 @@ export const strings = {
   facadeNotesEmpty: 'لا توجد ملاحظات بعد',
   facadeNotesNew: 'ملاحظة جديدة',
   facadeNotesSave: 'حفظ',
+  facadeNotesClose: 'إغلاق',
   facadeNotesDelete: 'حذف',
   facadeNotesSearch: 'بحث في الملاحظات',
   facadeNotesPinned: 'المثبتة',
