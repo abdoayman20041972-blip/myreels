@@ -178,17 +178,30 @@ export default function FolderDetailScreen() {
           onPress: () => {
             setBulkBusy(true);
             setBulkProgress(null);
-            void run((done, total) => setBulkProgress({ done, total })).then((outcome) => {
-              setBulkBusy(false);
-              setBulkProgress(null);
-              selection.exit();
-              onDone(outcome);
-            });
+            // M7 (review) — the busy bar used to be cleared only in .then: a
+            // move that REJECTED (an openDatabase outage, a repo throw) left
+            // «تجهيز…» up and the screen frozen until the app restarted.
+            // Same last link as delete/restore on this screen.
+            void run((done, total) => setBulkProgress({ done, total }))
+              .then((outcome) => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                onDone(outcome);
+              })
+              .catch(
+                guardBulkFailure('move', () => {
+                  setBulkBusy(false);
+                  setBulkProgress(null);
+                  selection.exit();
+                  showToast(strings.bulkFailedToast);
+                }),
+              );
           },
         },
       ]);
     },
-    [selection],
+    [selection, showToast],
   );
 
   const bulkMakeAppOnly = useCallback(() => {

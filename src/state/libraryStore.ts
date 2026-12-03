@@ -55,6 +55,48 @@ type BulkMoveOutcome = {
 /** v3.0 — progress reporter for bulk operations (drives the busy bar). */
 type BulkProgress = (done: number, total: number) => void;
 
+/**
+ * M7 (review) — the rollback half of a bulk move: put the gallery rows back
+ * and drop the sandbox copies the move had made.
+ *
+ * Both call sites awaited `db.withTransactionAsync` bare, so a DB failure
+ * rejected out of the whole bulk move — the screen's busy bar stayed up (it
+ * only cleared in .then) and the caller got an unhandled rejection instead of
+ * an outcome. A failure here now logs, un-publishes the affected ids (their DB
+ * rows are still gallery rows — the transaction is atomic) and returns, so the
+ * operation finishes with honest counts.
+ */
+async function rollBackGalleryCopies(
+  db: Awaited<ReturnType<typeof openDatabase>>,
+  copies: readonly { id: string; original: VideoRow; copy: { uri: string } }[],
+  pendingUpdates: Map<string, VideoRow>,
+): Promise<void> {
+  try {
+    await db.withTransactionAsync(async () => {
+      for (const g of copies) {
+        await videosRepo.revertToGallery(db, g.id, {
+          uri: g.original.uri,
+          filename: g.original.filename,
+          isHidden: g.original.is_hidden === 1,
+          folderId: g.original.folder_id,
+        });
+        privateStore.deletePrivateFile(g.copy.uri);
+        pendingUpdates.delete(g.id);
+      }
+    });
+  } catch (error) {
+    const err = toError(error);
+    appendErrorLog({
+      message: `[libraryStore] gallery rollback failed (${copies.length} row(s)): ${err.message}`,
+      stack: err.stack,
+      at: Date.now(),
+    });
+    for (const g of copies) {
+      pendingUpdates.delete(g.id);
+    }
+  }
+}
+
 /** v2.5 — outcome of a bulk restore to the phone gallery (unhide / private folder). */
 type BulkRestoreOutcome = {
   ok: number;
@@ -547,18 +589,7 @@ async function moveVideosToArea(
       result.noPermission = true;
       result.failed += galleryCopies.length;
       await removePendingDeletes(galleryCopies.map((g) => g.id));
-      await db.withTransactionAsync(async () => {
-        for (const g of galleryCopies) {
-          await videosRepo.revertToGallery(db, g.id, {
-            uri: g.original.uri,
-            filename: g.original.filename,
-            isHidden: g.original.is_hidden === 1,
-            folderId: g.original.folder_id,
-          });
-          privateStore.deletePrivateFile(g.copy.uri);
-          pendingUpdates.delete(g.id);
-        }
-      });
+      await rollBackGalleryCopies(db, galleryCopies, pendingUpdates);
     } else {
       // v5.7 — PARTIAL-DELETE-SAFE batch delete. The native deleteAssets
       // walks id-by-id and can die midway ("3 of 20 deleted, then error").
@@ -578,18 +609,7 @@ async function moveVideosToArea(
         // a partial failure counts the survivors as per-file failures.
         result.denied = keepPrivate.length === 0;
         result.failed += rollBack.length;
-        await db.withTransactionAsync(async () => {
-          for (const g of rollBack) {
-            await videosRepo.revertToGallery(db, g.id, {
-              uri: g.original.uri,
-              filename: g.original.filename,
-              isHidden: g.original.is_hidden === 1,
-              folderId: g.original.folder_id,
-            });
-            privateStore.deletePrivateFile(g.copy.uri);
-            pendingUpdates.delete(g.id);
-          }
-        });
+        await rollBackGalleryCopies(db, rollBack, pendingUpdates);
       }
     }
   }
