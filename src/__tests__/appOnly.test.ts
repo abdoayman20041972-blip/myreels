@@ -76,6 +76,10 @@ jest.mock('../services/privateStore', () => {
       survivors: [] as string[],
     })),
     deletePrivateFile: jest.fn(),
+    // 8.1.2 data-safety read-back: the export verifies the new asset before
+    // deleting the sandbox copy.
+    localFileBytes: jest.fn(() => 1234),
+    exportedAssetBytes: jest.fn(async () => 1234),
     exportPrivateToGallery: jest.fn(async () => {
       assetCounter += 1;
       return {
