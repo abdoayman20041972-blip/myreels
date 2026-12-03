@@ -5,7 +5,12 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { isPageAligned } from '@/domain/pageAligned';
+import {
+  isPageAligned,
+  SWIPE_COMMIT_FRACTION,
+  SWIPE_RELEASE_FRACTION,
+  swipeProgress,
+} from '@/domain/pageAligned';
 import { clampPageIndex } from '@/domain/pagerClamp';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
@@ -152,10 +157,12 @@ export function FeedList({
   // Page the current drag started on (null for programmatic scrolls, which
   // are never clamped). One page per swipe: a hard fling may not pass it.
   const dragStartRef = useRef<number | null>(null);
-  // 8.0.0 — swipe mute. The player muted at drag start, and the timer that
-  // restores it when a drag ends WITHOUT a momentum phase (a slow release, a
+  // 8.0.0 — swipe mute. The player muted once a swipe commits (8.1.3: not at
+  // drag start), and the timer that restores it when a drag ends WITHOUT a momentum phase (a slow release, a
   // pull-to-refresh at the top, a drag the system cancels).
   const swipeMutedRef = useRef<{ player: { muted: boolean }; index: number } | null>(null);
+  // 8.1.3 — the page the current swipe started on and whether the finger is down.
+  const swipeArmedRef = useRef<{ index: number; down: boolean } | null>(null);
   const swipeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearSwipeTimer = useCallback(() => {
     if (swipeTimerRef.current != null) {
@@ -167,6 +174,7 @@ export function FeedList({
     clearSwipeTimer();
     const held = swipeMutedRef.current;
     swipeMutedRef.current = null;
+    swipeArmedRef.current = null;
     // E1 — the player may have been released (window recycle, feed switch)
     // while a drag or the guard timer was pending: only write to a player the
     // registry still holds at the same slot, and never let a native error
@@ -181,27 +189,59 @@ export function FeedList({
   }, [clearSwipeTimer, players]);
   useEffect(() => restoreSwipeMute, [restoreSwipeMute]);
 
+  // 8.1.3 — the swipe mute is armed at drag start but only APPLIED once the
+  // drag has travelled SWIPE_COMMIT_FRACTION of a page (a flick covers that in
+  // a frame or two of momentum). A small drag that returns to the same video
+  // never touches the sound; a real swipe still silences the outgoing video
+  // well before the page settles, so it cannot bleed into the next one.
+
   const onScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (itemHeight > 0) {
         const page = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
         dragStartRef.current = page;
-        // 8.0.0 — silence the outgoing video the moment the swipe starts (a
-        // Bluetooth headset adds 250-480ms, so waiting for the page to settle
-        // let it play on). Undone when the drag settles (see below).
         clearSwipeTimer();
-        const outgoing = players.get(page);
+        swipeArmedRef.current = { index: page, down: true };
+      }
+    },
+    [itemHeight, clearSwipeTimer],
+  );
+
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const armed = swipeArmedRef.current;
+      if (!armed || itemHeight <= 0) {
+        return;
+      }
+      const y = event.nativeEvent.contentOffset.y;
+      if (y < 0) {
+        // Pull-to-refresh overscroll at the top never changes the video.
+        return;
+      }
+      const progress = swipeProgress(y, armed.index, itemHeight);
+      const held = swipeMutedRef.current;
+      if (!held && progress >= SWIPE_COMMIT_FRACTION) {
+        const outgoing = players.get(armed.index);
         if (outgoing) {
           try {
             outgoing.muted = true;
-            swipeMutedRef.current = { player: outgoing, index: page };
+            swipeMutedRef.current = { player: outgoing, index: armed.index };
           } catch (e) {
             console.warn('swipe mute failed', e);
           }
         }
+      } else if (held && armed.down && progress < SWIPE_RELEASE_FRACTION) {
+        // Finger still down and back near the start: not a swipe after all.
+        // Take the mute back but stay armed for the rest of this drag.
+        swipeMutedRef.current = null;
+        try {
+          held.player.muted = useSettingsStore.getState().muted;
+        } catch (e) {
+          console.warn('swipe mute restore failed', e);
+        }
       }
     },
-    [itemHeight, players, clearSwipeTimer],
+    [itemHeight, players],
   );
 
   // A page-aligned drag end gets no momentum event: undo the mute now. Any
@@ -209,6 +249,9 @@ export function FeedList({
   // timer restores the mute (stuck-mute guard).
   const onScrollEndDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (swipeArmedRef.current) {
+        swipeArmedRef.current.down = false;
+      }
       if (isPageAligned(event.nativeEvent.contentOffset.y, itemHeight)) {
         restoreSwipeMute();
         return;
@@ -382,6 +425,8 @@ export function FeedList({
                 progressViewOffset={12}
               />
             }
+            onScroll={onScroll}
+            scrollEventThrottle={16}
             onScrollBeginDrag={onScrollBeginDrag}
             onScrollEndDrag={onScrollEndDrag}
             onMomentumScrollBegin={onMomentumScrollBegin}
