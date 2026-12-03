@@ -4,6 +4,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
 import { decryptVideoForShare } from './videoCrypto';
+import { sweepVaultTempFiles } from './vaultCrypto';
 import { sanitizeFilename } from '../domain/filename';
 
 /**
@@ -37,6 +38,28 @@ function mimeForFilename(filename: string): string {
 }
 
 type ShareOutcome = 'ok' | 'unavailable' | 'error' | 'no-space';
+
+let shareTempSweepTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Review fix — the age-gated sweep (5-minute grace) only ran at boot and on
+ * backgrounding, so a share copy could sit in cache forever in a long
+ * foreground session. Schedule a sweep ~6 minutes after each share (past
+ * the grace window, so a receiver still reading keeps its file); a new
+ * share replaces the timer so back-to-back shares sweep once.
+ */
+function scheduleShareTempSweep(): void {
+  if (shareTempSweepTimer !== null) {
+    clearTimeout(shareTempSweepTimer);
+  }
+  const timer = setTimeout(() => {
+    shareTempSweepTimer = null;
+    sweepVaultTempFiles();
+  }, 6 * 60_000);
+  // Node-style timers (jest): never keep the process alive for this.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  shareTempSweepTimer = timer;
+}
 
 type ShareOptions = {
   /** Title shown in the system share sheet (UI string owned by the caller). */
@@ -83,6 +106,11 @@ export async function shareVideoFile(
 
     try {
       await Sharing.shareAsync(localUri, { mimeType, dialogTitle });
+      if (video.is_encrypted === 1) {
+        // The decrypted copy sits in the vault-tmp dir: sweep it on a timer
+        // even if the app never backgrounds.
+        scheduleShareTempSweep();
+      }
       return 'ok';
     } catch {
       // FileProvider cannot expose that path -> copy to cache and share the copy.
@@ -108,7 +136,9 @@ export async function shareVideoFile(
       // resolves when the sheet returns, but the app the user picked may still
       // be reading the file (a big video copied into WhatsApp); deleting it
       // then pulled the file out from under the receiver. The age-gated sweep
-      // in SHARE_TEMP_DIR_NAME collects it 5 minutes after the app backgrounds.
+      // in SHARE_TEMP_DIR_NAME collects it 5 minutes after the app backgrounds
+      // — and the timer covers sessions that never background.
+      scheduleShareTempSweep();
       return 'ok';
     }
   } catch (error) {

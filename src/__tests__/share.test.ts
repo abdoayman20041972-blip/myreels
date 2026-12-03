@@ -67,6 +67,11 @@ jest.mock('../services/videoCrypto', () => ({
   })),
 }));
 
+const mockVaultSweep = jest.fn();
+jest.mock('../services/vaultCrypto', () => ({
+  sweepVaultTempFiles: () => mockVaultSweep(),
+}));
+
 jest.mock('expo-sharing', () => {
   const sharing = {
     isAvailableAsync: jest.fn(async () => true),
@@ -154,6 +159,29 @@ describe('shareVideoFile (V-11 — content:// cache-copy fallback)', () => {
     // …and it is never deleted when the sheet returns (WhatsApp may still
     // be reading it).
     expect(mockDeleted).toEqual([]);
+  });
+
+  it('review fix: a temp sweep runs ~6 minutes after a share (long foreground sessions)', async () => {
+    (jest.requireMock('expo-sharing') as { __firstCallDone: boolean }).__firstCallDone = true;
+    jest.useFakeTimers();
+    try {
+      const outcome = await shareVideoFile(
+        makeVideo({
+          storage: 'private',
+          is_encrypted: 1,
+          uri: 'file:///doc/myreels-vault/100.mrlv',
+        }),
+        { dialogTitle: 'share' },
+      );
+      expect(outcome).toBe('ok');
+      expect(mockVaultSweep).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(5 * 60_000);
+      expect(mockVaultSweep).not.toHaveBeenCalled(); // receiver may still read
+      jest.advanceTimersByTime(60_000);
+      expect(mockVaultSweep).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('L6: the cache copy is left for the 5-minute sweep, never deleted on return', async () => {
