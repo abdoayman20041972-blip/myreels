@@ -298,7 +298,13 @@ describe('deleteVideosCounted (L13 — the count is what really happened)', () =
   it('does not count ids that are not in the library', async () => {
     mockLibraryVideos.set('p1', makeVideo({ id: 'p1', storage: 'private' }));
     const r = await deleteVideosCounted(['p1', 'ghost']);
-    expect(r).toEqual({ outcome: 'ok', deleted: 1, total: 2 });
+    expect(r).toEqual({ outcome: 'ok', deleted: 1, total: 1 });
+  });
+
+  it('a selection of only ghost ids is not a partial delete', async () => {
+    const r = await deleteVideosCounted(['ghost-a', 'ghost-b']);
+    expect(r).toEqual({ outcome: 'ok', deleted: 0, total: 0 });
+    expect(r.deleted < r.total).toBe(false);
   });
 
   it('a denied dialog deleted nothing', async () => {

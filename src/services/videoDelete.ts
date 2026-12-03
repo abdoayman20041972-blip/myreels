@@ -69,7 +69,9 @@ export async function deleteVideosCounted(
   videoIds: string[],
   onProgress?: DeleteProgress,
 ): Promise<DeleteResult> {
-  const asked = videoIds.length;
+  // `total` counts only ids that resolve to a library video; a stale id in the
+  // selection is skipped below and must not make a clean delete read as partial.
+  let asked = 0;
   const result = (outcome: DeleteOutcome, deleted: number): DeleteResult => ({
     outcome,
     deleted,
@@ -86,6 +88,7 @@ export async function deleteVideosCounted(
     if (!v) {
       continue;
     }
+    asked += 1;
     if (v.storage === 'private') {
       privateIds.push(id);
     } else {
