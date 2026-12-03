@@ -6,6 +6,8 @@ import { useUiStore } from '@/state/uiStore';
 import { useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { loadFacadeEnabled, saveFacadeEnabled } from '@/services/facadeSettings';
+import { hasCustomFacadeKey } from '@/services/facadeKey';
+import { DEFAULT_FACADE_KEY } from '@/domain/facadeKeyRules';
 import { strings } from '@/ui/strings.ar';
 import { colors, fonts, fontSizes, spacing, tints } from '@/ui/theme';
 import { getAppIcon, isAppIconSupported, setAppIcon, type AppIconKey } from '@/services/appIcon';
@@ -26,11 +28,25 @@ export function AppIconSection(): React.JSX.Element {
   const showToast = useUiStore((s) => s.showToast);
   const supported = isAppIconSupported();
   const [current, setCurrent] = useState<AppIconKey>(() => getAppIcon());
+  // The key shown in the instructions is the LIVE one: the default only while
+  // no custom key is set. It can never go stale in the copy.
+  const [customKey, setCustomKey] = useState(false);
+  useEffect(() => {
+    void hasCustomFacadeKey().then(setCustomKey);
+  }, []);
   const facadeOn = useFacadeStore((s) => s.enabled);
   const lockReady = useSettingsStore((s) => s.appLockEnabled && s.appLockMethod != null);
   useEffect(() => {
     void loadFacadeEnabled();
   }, []);
+
+  const keyLabel = customKey ? strings.facadeHowOwnKey : DEFAULT_FACADE_KEY;
+  const howSteps = [
+    strings.facadeHowKey(keyLabel),
+    strings.facadeHowCalculator(keyLabel),
+    strings.facadeHowNotes(keyLabel),
+    strings.facadeHowWeather(keyLabel),
+  ];
 
   const choose = (key: AppIconKey): void => {
     if (key === current) {
@@ -68,7 +84,7 @@ export function AppIconSection(): React.JSX.Element {
         onValueChange={lockReady ? (on) => void saveFacadeEnabled(on) : undefined}
       />
       {facadeOn && lockReady
-        ? [strings.facadeHowCalculator, strings.facadeHowNotes, strings.facadeHowWeather].map(
+        ? howSteps.map(
             (t) => (
               <Text
                 key={t}
