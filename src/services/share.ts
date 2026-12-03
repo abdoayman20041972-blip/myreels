@@ -4,7 +4,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
 import { decryptVideoForShare } from './videoCrypto';
-import { sweepVaultTempFiles } from './vaultCrypto';
+import { sweepShareTempFiles } from './vaultCrypto';
 import { sanitizeFilename } from '../domain/filename';
 
 /**
@@ -54,7 +54,9 @@ function scheduleShareTempSweep(): void {
   }
   const timer = setTimeout(() => {
     shareTempSweepTimer = null;
-    sweepVaultTempFiles();
+    // Scoped to the vault-tmp dir: the general sweep also ages out viewer /
+    // thumbnail caches, which is unsafe without purging the live viewer first.
+    sweepShareTempFiles();
   }, 6 * 60_000);
   // Node-style timers (jest): never keep the process alive for this.
   (timer as unknown as { unref?: () => void }).unref?.();

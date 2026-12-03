@@ -69,7 +69,7 @@ jest.mock('../services/videoCrypto', () => ({
 
 const mockVaultSweep = jest.fn();
 jest.mock('../services/vaultCrypto', () => ({
-  sweepVaultTempFiles: () => mockVaultSweep(),
+  sweepShareTempFiles: () => mockVaultSweep(),
 }));
 
 jest.mock('expo-sharing', () => {
