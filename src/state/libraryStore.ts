@@ -455,8 +455,30 @@ function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
  *
  * The in-memory store is published ONCE at the end, so callers never observe
  * a half-updated Map.
+ *
+ * Full-review fix 1 — moves are SERIALIZED (finding 13): two overlapping
+ * moves (a single hide racing a bulk hide, two screens at once) used to run
+ * interleaved — both could copy the same gallery row and stack their system
+ * delete dialogs. A shared queue runs one move at a time, exactly like the
+ * watchTimeQueue below. Sync does NOT take this queue on purpose: its
+ * writes are guarded per-row instead (videosRepo applySync/relinkMove check
+ * storage = 'gallery'), so a long move never stalls a sync and a sync can
+ * never overwrite a row a move just made private.
  */
-async function moveVideosToArea(
+let moveQueue: Promise<unknown> = Promise.resolve();
+
+function moveVideosToArea(
+  videoIds: readonly string[],
+  area: 'vault' | 'private',
+  onProgress?: BulkProgress,
+): Promise<BulkMoveOutcome> {
+  const run = moveQueue.then(() => moveVideosToAreaInner(videoIds, area, onProgress));
+  // The queue itself must never reject (a failed move must not block the next).
+  moveQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function moveVideosToAreaInner(
   videoIds: readonly string[],
   area: 'vault' | 'private',
   onProgress?: BulkProgress,

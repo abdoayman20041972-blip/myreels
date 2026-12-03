@@ -78,18 +78,28 @@ export async function applySync(db: SQLiteDatabase, payload: SyncPayload): Promi
       );
     }
     for (const v of payload.updates) {
+      // Full-review fix 1 — the plan was diffed against GALLERY rows only,
+      // but a hide/app-only move can flip a row to 'private' between the
+      // diff and this transaction. Writing the gallery scan over such a row
+      // would re-point it at the gallery file the move is about to delete,
+      // losing the video from the app. The storage guard makes the write a
+      // no-op in that race; the private row keeps pointing at its sandbox
+      // copy (the next sync re-reads and publishes the true state anyway).
       await db.runAsync(
         `UPDATE videos SET
            uri = ?, folder_id = ?, duration_ms = ?, width = ?, height = ?,
            size_bytes = CASE WHEN file_modified_at IS ? THEN size_bytes ELSE NULL END,
            file_modified_at = ?,
            is_missing = 0
-         WHERE id = ?`,
+         WHERE id = ? AND storage = 'gallery'`,
         [v.uri, v.folder_id, v.duration_ms, v.width, v.height, v.file_modified_at, v.file_modified_at, v.id],
       );
     }
     for (const id of payload.missingIds) {
-      await db.runAsync(`UPDATE videos SET is_missing = 1 WHERE id = ?`, [id]);
+      // Same race as above: never flag a row that just became private — its
+      // file lives in the sandbox, outside the MediaStore scan, and its real
+      // missing state comes from the disk check in mediaSync.runSync.
+      await db.runAsync(`UPDATE videos SET is_missing = 1 WHERE id = ? AND storage = 'gallery'`, [id]);
     }
   });
 }
@@ -122,7 +132,12 @@ export async function relinkMove(
 ): Promise<void> {
   await db.withTransactionAsync(async () => {
     const old = await getVideoById(db, oldId);
-    if (!old) {
+    // Full-review fix 1 — same race as applySync: the relink was planned
+    // against a gallery row. If a move made it private meanwhile, relinking
+    // would DELETE the private row (its sandbox file orphaned) and recreate
+    // a gallery row for a file the move may be deleting. Skip instead; the
+    // next sync re-plans from the true state.
+    if (!old || old.storage !== 'gallery') {
       return;
     }
     await db.runAsync(
