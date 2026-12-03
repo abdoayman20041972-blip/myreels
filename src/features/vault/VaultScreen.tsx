@@ -1,4 +1,5 @@
 import { appAlert } from '@/ui/appDialog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -195,8 +196,8 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       setPickerVisible(false);
       setBusy(true);
       setBusyProgress(null);
-      void importPhotosToVault(picks, (done, total) => setBusyProgress({ done, total })).then(
-        (outcome) => {
+      void importPhotosToVault(picks, (done, total) => setBusyProgress({ done, total }))
+        .then((outcome) => {
           finishImport();
           if (outcome.denied) {
             showToast(strings.vaultImportDeniedToast);
@@ -223,8 +224,17 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
               strings.vaultImportTooLargeToast.replace('%1', String(outcome.leftUnencrypted)),
             );
           }
-        },
-      );
+        })
+        // Full-review fix 7 — a thrown import used to leave the busy bar up
+        // forever with no message at all.
+        .catch((error: unknown) => {
+          appendErrorLog({
+            message: `[vault] image import threw: ${error instanceof Error ? error.message : String(error)}`,
+            at: Date.now(),
+          });
+          finishImport();
+          showToast(strings.vaultImportFailedToast);
+        });
     },
     [finishImport, showToast],
   );

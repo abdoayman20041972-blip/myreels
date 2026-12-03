@@ -1,4 +1,5 @@
 import { appAlert } from '@/ui/appDialog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -234,10 +235,20 @@ export default function UserFolderScreen() {
           text: strings.delete,
           style: 'destructive',
           onPress: () => {
-            void deleteUserFolder(folderId).then(() => {
-              showToast(strings.folderDeletedToast);
-              router.back();
-            });
+            void deleteUserFolder(folderId)
+              .then(() => {
+                showToast(strings.folderDeletedToast);
+                router.back();
+              })
+              // Full-review fix 7 — a failed delete used to vanish silently:
+              // no toast, no error log, and the screen just stayed open.
+              .catch((error: unknown) => {
+                appendErrorLog({
+                  message: `[user-folder] delete threw: ${error instanceof Error ? error.message : String(error)}`,
+                  at: Date.now(),
+                });
+                showToast(strings.deleteFailedToast);
+              });
           },
         },
       ],

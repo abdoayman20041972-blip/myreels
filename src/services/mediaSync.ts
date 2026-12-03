@@ -82,7 +82,7 @@ function assetToScanInput(
 
 async function collectAssets(
   onProgress?: (found: number) => void,
-): Promise<Map<string, CollectedEntry>> {
+): Promise<{ collected: Map<string, CollectedEntry>; totalVideoCount: number | null }> {
   const albums = await MediaLibrary.getAlbumsAsync({ includeSmartAlbums: false });
   const collected = new Map<string, CollectedEntry>();
   let found = 0;
@@ -156,13 +156,26 @@ async function collectAssets(
     }
   }
   onProgress?.(collected.size);
-  return collected;
+  return { collected, totalVideoCount };
 }
 
 async function runSync(onProgress?: (found: number) => void): Promise<SyncResult> {
   const db = await openDatabase();
-  const collected = await collectAssets(onProgress);
+  const { collected, totalVideoCount } = await collectAssets(onProgress);
   const allRows = await videosRepo.getAllVideos(db);
+  // Full-review fix 7 — scan-sanity guard. An EMPTY collection while the
+  // library probe still reports videos means the scan failed silently
+  // (MediaStore hiccup, OEM provider bug): fail the sync honestly instead
+  // of flagging every gallery row missing. A PARTIAL collection (some
+  // videos unseen) still applies its inserts/updates, but its missing-flags
+  // are dropped — flagging from an incomplete scan would hide videos that
+  // are fine (soft-missing only, but wrong).
+  if (collected.size === 0 && (totalVideoCount ?? 0) > 0) {
+    throw new Error(
+      `scan returned 0 assets while MediaStore reports ${String(totalVideoCount)} videos`,
+    );
+  }
+  const scanComplete = totalVideoCount == null || collected.size >= totalVideoCount;
   // v2.4: private rows (link downloads + the hidden vault) live in the app
   // sandbox — the MediaStore scan can never see them, so they MUST stay out
   // of the diff or they would all be flagged missing on every sync.
@@ -211,6 +224,13 @@ async function runSync(onProgress?: (found: number) => void): Promise<SyncResult
   // Pure diff (domain/syncDiff.ts): inserts / updates / soft-missing / relinks.
   const trashedIds = new Set((await trashRepo.getTrashItems(db)).map((t) => t.video_id));
   const plan = planSync(collected, existing, trashedIds);
+  if (!scanComplete && plan.missingIds.length > 0) {
+    appendErrorLog({
+      message: `[mediaSync] partial scan (${collected.size}/${String(totalVideoCount)} videos): ${plan.missingIds.length} missing-flags dropped`,
+      at: Date.now(),
+    });
+    plan.missingIds = [];
+  }
 
   // v3.2 — LEAK GUARD (root fix for the Google-Photos exposure): a live
   // gallery asset that is the ORIGINAL of a private row (the batch delete
