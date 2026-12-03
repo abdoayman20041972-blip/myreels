@@ -657,6 +657,10 @@ function AppLockPatternScreen({
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  // 8.1.2 — L17: the device key store did not answer is a different, honest
+  // message (never counted as a wrong pattern), as the password screen
+  // already says at its own error line.
+  const [unreadable, setUnreadable] = useState(false);
   const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
   const locked = lockRemainingMs > 0;
   const [shake] = useState(() => new Animated.Value(0));
@@ -673,6 +677,7 @@ function AppLockPatternScreen({
     ]).start();
     setTimeout(() => {
       setError(false);
+      setUnreadable(false);
       setAttempt((n) => n + 1); // fresh grid for the retry
     }, 650);
   };
@@ -710,6 +715,9 @@ function AppLockPatternScreen({
       if (err instanceof VerifyTimeoutError) {
         appendErrorLog({ message: '[appLock] pattern verify watchdog fired (12s)' });
       }
+      if (err instanceof PepperUnavailableError) {
+        setUnreadable(true);
+      }
       showError();
     } finally {
       setBusy(false);
@@ -728,7 +736,9 @@ function AppLockPatternScreen({
         />
       </Animated.View>
       {error ? (
-        <Text style={styles.errorText}>‏{strings.lockPatternWrong}</Text>
+        <Text style={styles.errorText}>
+          ‏{unreadable ? strings.keystoreUnreadable : strings.lockPatternWrong}
+        </Text>
       ) : locked ? (
         <Text style={styles.errorText}>
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
