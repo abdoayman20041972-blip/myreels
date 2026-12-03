@@ -2,7 +2,7 @@
   "expo": {
     "name": "Weather",
     "slug": "my-reels-",
-    "version": "8.1.1",
+    "version": "8.1.2",
     "orientation": "portrait",
     "icon": "./assets/app-icons/ic_alias_weather.png",
     "scheme": "myreels",
@@ -14,7 +14,7 @@
       "package": "com.abdo.myreels",
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
-      "versionCode": 115,
+      "versionCode": 116,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_MEDIA_LOCATION",
