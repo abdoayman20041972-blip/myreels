@@ -335,6 +335,7 @@ function AppLockPinScreen({
   const accent = useAccent();
   const [digits, setDigits] = useState('');
   const [phase, setPhase] = useState<'idle' | 'verifying' | 'error'>('idle');
+  const [unreadable, setUnreadable] = useState(false);
   const [lockRemainingMs, setLockRemainingMs] = useLockoutCountdown();
   const [busySeconds, setBusySeconds] = useState(0);
   const locked = lockRemainingMs > 0;
@@ -371,6 +372,7 @@ function AppLockPinScreen({
     ]).start();
     setTimeout(() => {
       setPhase('idle');
+      setUnreadable(false);
       setDigits('');
     }, 650);
   };
@@ -409,6 +411,9 @@ function AppLockPinScreen({
     } catch (error) {
       if (error instanceof VerifyTimeoutError) {
         appendErrorLog({ message: '[appLock] PIN verify watchdog fired (12s) — UI recovered' });
+      }
+      if (error instanceof PepperUnavailableError) {
+        setUnreadable(true);
       }
       showError();
     }
@@ -470,7 +475,9 @@ function AppLockPinScreen({
         })}
       </Animated.View>
       {phase === 'error' ? (
-        <Text style={styles.errorText}>‏{strings.appPinWrong}</Text>
+        <Text style={styles.errorText}>
+          ‏{unreadable ? strings.keystoreUnreadable : strings.appPinWrong}
+        </Text>
       ) : locked ? (
         <Text style={styles.errorText}>
           {strings.pwLockoutShort.replace('%1', String(Math.ceil(lockRemainingMs / 1000)))}
