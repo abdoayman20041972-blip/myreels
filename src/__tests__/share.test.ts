@@ -13,27 +13,38 @@ import type { VideoRow } from '../data/types';
  * ContentResolver-backed copyAsync is the documented fallback.
  */
 
+/** L6 — every path the share flow deleted (must stay empty now). */
+const mockDeleted: string[] = [];
+
 jest.mock('expo-file-system', () => {
   class FakeFile {
     uri = '';
-    constructor(_parent?: unknown, name?: string) {
-      this.uri = `file:///cache/myreels-share/${name ?? 'x'}`;
+    constructor(parent?: unknown, name?: string) {
+      const base =
+        typeof parent === 'string' ? parent : ((parent as { uri?: string })?.uri ?? 'file:///cache');
+      this.uri = name ? `${base}/${name}` : base;
     }
     copy(): void {
       throw new Error('content:// uri is not a sandbox path');
     }
     delete(): void {
-      /* best effort */
+      mockDeleted.push(this.uri);
     }
   }
   class FakeDirectory {
+    uri: string;
     exists = true;
+    constructor(parent: unknown, name: string) {
+      const base =
+        typeof parent === 'string' ? parent : ((parent as { uri?: string })?.uri ?? 'file:///cache');
+      this.uri = `${base}/${name}`;
+    }
     create(): void {}
   }
   return {
     File: FakeFile,
     Directory: FakeDirectory,
-    Paths: { cache: '/cache' },
+    Paths: { cache: 'file:///cache' },
   };
 });
 
@@ -95,6 +106,7 @@ function makeVideo(overrides: Partial<VideoRow>): VideoRow {
 describe('shareVideoFile (V-11 — content:// cache-copy fallback)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockDeleted.length = 0;
     (Sharing as unknown as { __firstCallDone: boolean }).__firstCallDone = false;
   });
 
@@ -109,5 +121,18 @@ describe('shareVideoFile (V-11 — content:// cache-copy fallback)', () => {
     expect(Sharing.shareAsync).toHaveBeenCalledTimes(2);
     const secondUri = (Sharing.shareAsync as jest.Mock).mock.calls[1][0] as string;
     expect(secondUri.startsWith('file://')).toBe(true);
+  });
+
+  it('L6: the cache copy is left for the 5-minute sweep, never deleted on return', async () => {
+    // Force the FileProvider failure again (the module namespace is read-only,
+    // so the flag is reset through the mock object itself).
+    (jest.requireMock('expo-sharing') as { __firstCallDone: boolean }).__firstCallDone = false;
+    await expect(shareVideoFile(makeVideo({}), { dialogTitle: 'share' })).resolves.toBe('ok');
+
+    const secondUri = (Sharing.shareAsync as jest.Mock).mock.calls[1][0] as string;
+    // The copy sits in the dir the age-gated vault temp sweep owns…
+    expect(secondUri).toContain('/myreels-vault-tmp/');
+    // …and the receiving app is never yanked out from under.
+    expect(mockDeleted).toEqual([]);
   });
 });

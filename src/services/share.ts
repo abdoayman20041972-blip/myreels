@@ -11,6 +11,14 @@ import { sanitizeFilename } from '../domain/filename';
  * The original file is never touched; a cache copy is used as fallback.
  */
 
+/**
+ * L6 (review) — the cache directory the age-gated temp sweep owns
+ * (sweepVaultTempFiles: everything at boot, anything older than 5 minutes when
+ * the app backgrounds). The share copy lives here so that sweep — not the
+ * moment the sheet returns — decides when it can go.
+ */
+const SHARE_TEMP_DIR_NAME = 'myreels-vault-tmp';
+
 const MIME_BY_EXT: Record<string, string> = {
   mp4: 'video/mp4',
   mkv: 'video/x-matroska',
@@ -75,7 +83,7 @@ export async function shareVideoFile(
       return 'ok';
     } catch {
       // FileProvider cannot expose that path -> copy to cache and share the copy.
-      const cacheDir = new Directory(Paths.cache, 'myreels-share');
+      const cacheDir = new Directory(Paths.cache, SHARE_TEMP_DIR_NAME);
       if (!cacheDir.exists) {
         cacheDir.create({ idempotent: true });
       }
@@ -92,16 +100,13 @@ export async function shareVideoFile(
       } else {
         await new File(localUri).copy(copy);
       }
-      try {
-        await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });
-        return 'ok';
-      } finally {
-        try {
-          copy.delete();
-        } catch {
-          /* best effort */
-        }
-      }
+      await Sharing.shareAsync(copy.uri, { mimeType, dialogTitle });
+      // L6 (review) — the copy is NOT deleted here any more. shareAsync
+      // resolves when the sheet returns, but the app the user picked may still
+      // be reading the file (a big video copied into WhatsApp); deleting it
+      // then pulled the file out from under the receiver. The age-gated sweep
+      // in SHARE_TEMP_DIR_NAME collects it 5 minutes after the app backgrounds.
+      return 'ok';
     }
   } catch (error) {
     if (__DEV__) {

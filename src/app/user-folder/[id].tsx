@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { AddVideosToFolderSheet } from '@/features/folders/AddVideosToFolderSheet';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { usableFolderVideoIds } from '@/domain/userFolders';
@@ -153,14 +154,26 @@ export default function UserFolderScreen() {
     selection.selectAll(folderVideos.map((v) => v.id));
   }, [selection, folderVideos]);
 
+  // M7 (review) — both bulk actions below cleared the busy overlay only in
+  // .then, so a rejected promise (an openDatabase outage, a repo throw) left
+  // the screen frozen with the spinner up until the app restarted. They now
+  // end with the same guard the folder screen's delete/restore use.
   const bulkRemoveFromFolder = useCallback(() => {
     const n = selectedIds.length;
     setBusy(true);
-    void removeFromUserFolder(folderId, selectedIds).then(() => {
-      setBusy(false);
-      selection.exit();
-      showToast(strings.removeFromFolderToast.replace('%1', String(n)));
-    });
+    void removeFromUserFolder(folderId, selectedIds)
+      .then(() => {
+        setBusy(false);
+        selection.exit();
+        showToast(strings.removeFromFolderToast.replace('%1', String(n)));
+      })
+      .catch(
+        guardBulkFailure('remove-from-folder', () => {
+          setBusy(false);
+          selection.exit();
+          showToast(strings.bulkFailedToast);
+        }),
+      );
   }, [selectedIds, folderId, removeFromUserFolder, selection, showToast]);
 
   const bulkDelete = useCallback(() => {
@@ -172,17 +185,25 @@ export default function UserFolderScreen() {
         style: 'destructive',
         onPress: () => {
           setBusy(true);
-          void deleteVideosFromDevice(selectedIds).then((outcome) => {
-            setBusy(false);
-            selection.exit();
-            if (outcome === 'ok') {
-              showToast(`${strings.deleteDoneToast} (${n})`);
-            } else if (outcome === 'denied') {
-              showToast(strings.deleteDeniedToast);
-            } else {
-              showToast(strings.deleteFailedToast);
-            }
-          });
+          void deleteVideosFromDevice(selectedIds)
+            .then((outcome) => {
+              setBusy(false);
+              selection.exit();
+              if (outcome === 'ok') {
+                showToast(`${strings.deleteDoneToast} (${n})`);
+              } else if (outcome === 'denied') {
+                showToast(strings.deleteDeniedToast);
+              } else {
+                showToast(strings.deleteFailedToast);
+              }
+            })
+            .catch(
+              guardBulkFailure('delete', () => {
+                setBusy(false);
+                selection.exit();
+                showToast(strings.deleteFailedToast);
+              }),
+            );
         },
       },
     ]);
