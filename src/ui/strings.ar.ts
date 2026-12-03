@@ -737,9 +737,6 @@ export const strings = {
   leakFixDeniedToast: 'تم الإلغاء — النسخ الأصلية ما زالت في المعرض',
   leakRecoveredToast: 'اكتمل تنظيف %1 نسخة أصلية متبقية من المعرض',
 
-  // v3.2 — edge gestures (brightness / volume)
-  edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
-
   // v3.5 — app-private vaults (الصور الخاصة)
   vaultImagesTitle: 'الصور الخاصة',
   vaultSubtitlePrivate: 'داخل التطبيق فقط',

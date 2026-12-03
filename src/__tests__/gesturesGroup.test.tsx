@@ -32,10 +32,11 @@ describe('GesturesGroup — split switch + explained cheatsheet (S-08)', () => {
     });
   });
 
-  it('renders BOTH section cards: the toggle and the guide', async () => {
+  it('renders the guide card only — the edge-gesture card is gone', async () => {
     const screen = await render(<GesturesGroup />);
-    expect(screen.getByText(strings.gesturesSection)).toBeTruthy();
     expect(screen.getByText(strings.gesturesGuideSection)).toBeTruthy();
+    expect(screen.queryByText(strings.gesturesSection)).toBeNull();
+    expect(findSwitches(screen)).toHaveLength(0);
   });
 
   it('each of the four gesture rows explains what it DOES in the player', async () => {
@@ -48,20 +49,5 @@ describe('GesturesGroup — split switch + explained cheatsheet (S-08)', () => {
     expect(screen.getByText(strings.gestureSeekDesc)).toBeTruthy();
     expect(screen.getByText(strings.gesturePinchTitle)).toBeTruthy();
     expect(screen.getByText(strings.gesturePinchDesc)).toBeTruthy();
-  });
-
-  it('the edge-gesture toggle still switches the setting', async () => {
-    // Not call-through: the real setter would hit the fake db (openDatabase
-    // is mocked with a bare object) — this test only proves the WIRING.
-    const spy = jest
-      .spyOn(useSettingsStore.getState(), 'setEdgeGesturesEnabled')
-      .mockImplementation(async () => {});
-    const screen = await render(<GesturesGroup />);
-    const edgeSwitch = findSwitches(screen)[0];
-    expect(edgeSwitch).toBeTruthy();
-    expect(edgeSwitch.props.accessibilityState).toEqual({ checked: true });
-    fireEvent(edgeSwitch, 'valueChange', false);
-    expect(spy).toHaveBeenCalledWith(false);
-    spy.mockRestore();
   });
 });
