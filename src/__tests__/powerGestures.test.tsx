@@ -1,15 +1,9 @@
 import { render, act, cleanup } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import type { GestureType } from 'react-native-gesture-handler';
-import { VolumeManager } from 'react-native-volume-manager';
 import { PowerGestureLayer } from '../features/feed/PowerGestureLayer';
 import { createFeedStore, FeedStoreContext } from '../state/feedStore';
 import { useGestureOverlayStore } from '../state/gestureOverlayStore';
-import {
-  canBeginHoldBoost,
-  canBeginSeekDrag,
-  isCurrentEdgeRead,
-} from '../domain/gestureGates';
+import { canBeginHoldBoost, canBeginSeekDrag } from '../domain/gestureGates';
 import type { VideoPlayer } from 'expo-video';
 
 /**
@@ -17,15 +11,11 @@ import type { VideoPlayer } from 'expo-video';
  * "the long-press 2x never triggers; brightness and volume do nothing".
  *
  * Root cause 1 (hold): the power gestures were composed as
- * Exclusive(seek, edgeDrag, longPress). RNGH's Exclusive is ORDERED —
+ * Exclusive(seek, hold). RNGH's Exclusive is ORDERED —
  * "Every group gets to wait for all groups before it"
  * (handlers/gestures/gestureComposition.ts) — so the long-press could only
  * activate after the seek pan FAILED, and a still finger never fails a pan.
  * The hold was structurally dead on hardware.
- *
- * Root cause 2 (edge): the gestures lived inside the FlatList items, so a
- * vertical edge drag lost the race against the native pager ScrollView
- * (child handlers get ACTION_CANCEL once the scroll intercepts).
  *
  * These tests render the REAL PowerGestureLayer with a spy on
  * GestureDetector and assert the fixed STRUCTURE, because unit tests could
@@ -88,103 +78,32 @@ function asComposed(g: unknown): ComposedLike {
   return g as ComposedLike;
 }
 
-/** The edge pan = Simultaneous(Exclusive(edge, seek), hold).gestures[0][0]. */
-function edgeGestureOf(): { handlers: Record<string, (event?: unknown) => void> } {
-  const sim = asComposed(capturedGesture);
-  const [drags] = sim.gestures as unknown[];
-  const [edge] = asComposed(drags).gestures as unknown[];
-  return edge as unknown as { handlers: Record<string, (event?: unknown) => void> };
-}
-
 async function renderLayer() {
   const store = createFeedStore();
   const players = new Map<number, VideoPlayer>([[0, mockPlayer()]]);
-  const edgeRef = { current: undefined as GestureType | undefined };
   const utils = await render(
     <FeedStoreContext.Provider value={store}>
-      <PowerGestureLayer players={players} edgeRef={edgeRef}>
+      <PowerGestureLayer players={players}>
         <Text>feed</Text>
       </PowerGestureLayer>
     </FeedStoreContext.Provider>,
   );
-  return { store, players, edgeRef, utils };
-}
-
-/** Lay the layer out (the edge zones need a real width) and drive a VOLUME
- *  edge drag through the REAL worklet path: touchesDown in the right-edge
- *  zone → a 20 dp downward move (activates) → onStart/onUpdate/onFinalize. */
-async function beginVolumeEdgeDrag(utils: Awaited<ReturnType<typeof render>>) {
-  const root = utils.getByTestId('power-gesture-root');
-  await act(async () => {
-    root.props.onLayout({ nativeEvent: { layout: { width: 360, height: 640 } } });
-  });
-  const edge = edgeGestureOf();
-  const stateManager = { fail: jest.fn(), activate: jest.fn() };
-  const fire = (name: string, event?: unknown): void => {
-    // The worklet callbacks formally take (event, stateManager); the touch
-    // handlers need both, the phase handlers ignore them.
-    (edge.handlers[name] as unknown as (...args: unknown[]) => void)?.(
-      event,
-      stateManager,
-    );
-  };
-  await act(async () => {
-    fire('onTouchesDown', { allTouches: [{ x: 355, y: 300 }] });
-    fire('onTouchesMove', { allTouches: [{ x: 355, y: 280 }] });
-  });
-  expect(stateManager.activate).toHaveBeenCalled();
-  await act(async () => {
-    fire('onStart');
-  });
-  return edge;
+  return { store, players, utils };
 }
 
 describe('PowerGestureLayer composition (v3.6 gesture fix)', () => {
-  it('keeps the long-press OUTSIDE the drags\' Exclusive chain', async () => {
+  it('keeps the long-press OUTSIDE the seek drag (Simultaneous, not Exclusive)', async () => {
     await renderLayer();
-    // gesture = Simultaneous(Exclusive(edge, seek), longPress)
+    // gesture = Simultaneous(seek, longPress). The edge drag is gone (v8.1.1),
+    // so no Exclusive drag group is left for the pager to wait on.
     const sim = asComposed(capturedGesture);
     expect(Array.isArray(sim.gestures)).toBe(true);
-    const [drags, hold] = sim.gestures as unknown[];
-    expect(drags).toBeDefined();
+    expect(sim.gestures?.length).toBe(2);
+    const [seek, hold] = sim.gestures as unknown[];
+    expect(seek).toBeDefined();
     expect(hold).toBeDefined();
-    // The drags group is Exclusive(edgeDrag, seek): exactly two children.
-    const dragsComposed = asComposed(drags);
-    expect(dragsComposed.gestures?.length).toBe(2);
-    // The hold must NOT be inside the Exclusive group (the v3.5 bug).
-    expect(dragsComposed.gestures).not.toContain(hold);
-  });
-
-  it('puts the edge drag FIRST in the Exclusive group (the pager waits for it)', async () => {
-    const { edgeRef } = await renderLayer();
-    // The REAL GestureDetector initializes the tree (which populates
-    // withRef refs); the spy above skips that, so do it by hand.
-    (capturedGesture as { initialize?: () => void }).initialize?.();
-    const sim = asComposed(capturedGesture);
-    const [drags] = sim.gestures as unknown[];
-    const [first] = asComposed(drags).gestures as unknown[];
-    // withRef() populated the feed's edge ref with exactly that first child.
-    expect(edgeRef.current).toBeDefined();
-    expect(first).toBe(edgeRef.current);
-  });
-
-  it('v4.0: the edge drag decides on the UI THREAD (zero scroll latency)', async () => {
-    // The pager natively WAITS for the edge gesture (waitFor). If its
-    // activation logic ever goes back to the JS thread — runOnJS(true) or
-    // a non-worklet callback — every touch in the feed pays a JS hop
-    // before the scroll may start (the v3.6 "somewhat bad scrolling").
-    const { edgeRef } = await renderLayer();
-    (capturedGesture as { initialize?: () => void }).initialize?.();
-    const edge = edgeRef.current as unknown as {
-      config?: { runOnJS?: boolean };
-      handlers?: { isWorklet?: boolean[] };
-    };
-    expect(edge.config?.runOnJS).not.toBe(true);
-    // Every registered callback must be a worklet (RNGH runs the gesture on
-    // the UI thread only when NONE of them is a plain JS function).
-    const isWorklet = edge.handlers?.isWorklet ?? [];
-    expect(isWorklet.length).toBeGreaterThan(0);
-    expect(isWorklet.includes(false)).toBe(false);
+    // The hold must NOT be inside a drag group (the v3.5 bug).
+    expect(asComposed(seek).gestures).toBeUndefined();
   });
 
   it('the hold window outlives the tap window (no tap+boost double fire)', async () => {
@@ -217,11 +136,10 @@ describe('PowerGestureLayer composition (v3.6 gesture fix)', () => {
  * pinch; NEITHER may become a seek scrub or a hold-to-boost.
  */
 describe('zoom gate (V-05 — seek/hold refuse to start while zoomed)', () => {
-  /** The seek pan = Simultaneous(Exclusive(edge, seek), hold).gestures[0][1]. */
+  /** The seek pan = Simultaneous(seek, hold).gestures[0]. */
   function seekGestureOf(): { config: { maxPointers?: number }; handlers: Record<string, () => void> } {
     const sim = asComposed(capturedGesture);
-    const [drags] = sim.gestures as unknown[];
-    const [, seek] = asComposed(drags).gestures as unknown[];
+    const [seek] = sim.gestures as unknown[];
     return seek as unknown as {
       config: { maxPointers?: number };
       handlers: Record<string, () => void>;
@@ -306,122 +224,9 @@ describe('zoom gate (V-05 — seek/hold refuse to start while zoomed)', () => {
     expect(canBeginSeekDrag(false, false)).toBe(true);
     expect(canBeginSeekDrag(true, false)).toBe(false); // a boost owns the touch
     expect(canBeginSeekDrag(false, true)).toBe(false); // zoomed
-    expect(canBeginHoldBoost(false, false, false)).toBe(true);
-    expect(canBeginHoldBoost(true, false, false)).toBe(false);
-    expect(canBeginHoldBoost(false, true, false)).toBe(false);
-    expect(canBeginHoldBoost(false, false, true)).toBe(false); // zoomed
-    expect(isCurrentEdgeRead(3, 3)).toBe(true);
-    expect(isCurrentEdgeRead(3, 4)).toBe(false); // stale read
-  });
-});
-
-/**
- * v6.10.x (تقرير المرحلة 4، V-07) — the edge-drag race fixes.
- *
- * The base reads (volume/brightness) are async; a drag that finalized used
- * to let its late resolution (or the 0.5 placeholder) poison the NEXT
- * drag's baseline. The volume read is DEFERRED here so each test controls
- * exactly when (and in what order) the reads resolve.
- */
-describe('edge drag sequencing (V-07 — stale reads and state resets)', () => {
-  let getVolume: jest.Mock;
-  let setVolume: jest.Mock;
-  let deferreds: Array<(v: { volume: number }) => void>;
-
-  beforeEach(() => {
-    getVolume = VolumeManager.getVolume as jest.Mock;
-    setVolume = VolumeManager.setVolume as jest.Mock;
-    deferreds = [];
-    getVolume.mockImplementation(() => new Promise((res) => deferreds.push(res)));
-  });
-
-  afterEach(() => {
-    // v6.10.x — explicit teardown: the layer's async base reads can outlive
-    // the assertions; a dangling tree poisons the NEXT render's act scope.
-    cleanup();
-    getVolume.mockImplementation(async () => ({ volume: 0.5 }));
-  });
-
-  it('a finalize BEFORE the base read resolves applies NOTHING (no 0.5 slam)', async () => {
-    const { utils } = await renderLayer();
-    setVolume.mockClear();
-
-    // Drag #1 activates on the RIGHT-edge zone (volume) with its read still
-    // pending (D1) — finalizing now must NOT slam the system volume to the
-    // 0.5 placeholder (deep-audit P0-3, kept green by this regression).
-    const edge = await beginVolumeEdgeDrag(utils);
-    expect(deferreds.length).toBe(1);
-    await act(async () => {
-      edge.handlers.onFinalize?.();
-    });
-    expect(setVolume).not.toHaveBeenCalled();
-
-    // The late resolution belongs to a finalized drag — dropped by the seq
-    // guard, so it still applies nothing afterwards.
-    deferreds[0]({ volume: 0.5 });
-    await act(async () => {});
-    expect(setVolume).not.toHaveBeenCalled();
-  });
-
-  it('a LATE resolution from a finalized drag never writes the next drag\'s baseline', async () => {
-    const { utils } = await renderLayer();
-
-    // Drag #1: activate and finalize while its read (D1) is still pending.
-    const edge1 = await beginVolumeEdgeDrag(utils);
-    expect(deferreds.length).toBe(1);
-    await act(async () => {
-      edge1.handlers.onFinalize?.();
-    });
-
-    // Drag #2 activates and starts its OWN read (D2). The STALE D1 from
-    // the finalized drag #1 is still in flight.
-    const edge2 = await beginVolumeEdgeDrag(utils);
-    expect(deferreds.length).toBe(2);
-
-    // The FRESH read resolves first (real volume 0.2)…
-    deferreds[1]({ volume: 0.2 });
-    await act(async () => {});
-    // …and THEN the stale drag-#1 read lands (0.9). Pre-fix it overwrote
-    // the baseline mid-drag; the seq guard must drop it.
-    deferreds[0]({ volume: 0.9 });
-    await act(async () => {});
-
-    setVolume.mockClear();
-    await act(async () => {
-      // Half the track height upward from the FRESH 0.2 base = 0.7.
-      edge2.handlers.onUpdate?.({ translationY: -320 });
-      edge2.handlers.onFinalize?.();
-    });
-    const calls = setVolume.mock.calls.map((c) => c[0] as number);
-    expect(calls.length).toBeGreaterThan(0);
-    for (const value of calls) {
-      expect(value).toBeCloseTo(0.7, 5); // NEVER the poisoned 1.0 (0.9 + 0.5)
-    }
-  });
-
-  it('changing the active video mid-drag clears the edge state (no zombie writes)', async () => {
-    const { utils, store } = await renderLayer();
-
-    // A live volume drag: the fresh base loads, a real value applies.
-    const edge = await beginVolumeEdgeDrag(utils);
-    deferreds[0]({ volume: 0.5 });
-    await act(async () => {});
-    setVolume.mockClear();
-    await act(async () => {
-      edge.handlers.onUpdate?.({ translationY: -320 });
-    });
-    expect(setVolume).toHaveBeenCalled(); // live drag writes
-
-    // The video changes underneath (delete/hide/queue rebuild): the reset
-    // must kill the mode so late moves write NOTHING further.
-    setVolume.mockClear();
-    await act(async () => {
-      store.getState().setActiveIndex(1);
-    });
-    await act(async () => {
-      edge.handlers.onUpdate?.({ translationY: -320 });
-    });
-    expect(setVolume).not.toHaveBeenCalled();
+    expect(canBeginHoldBoost(false, false)).toBe(true);
+    expect(canBeginHoldBoost(true, false)).toBe(false); // a seek drag owns the touch
+    expect(canBeginHoldBoost(false, true)).toBe(false); // zoomed
   });
 });
 
@@ -448,14 +253,12 @@ describe('v7.3.3 polish', () => {
 
 describe('touch lock (8.0.1, tested by tests)', () => {
   function gestures(): {
-    edge: { config: { enabled?: boolean } };
     seek: { config: { enabled?: boolean } };
     hold: { config: { enabled?: boolean }; handlers: Record<string, () => void> };
   } {
     const sim = asComposed(capturedGesture);
-    const [drags, hold] = sim.gestures as unknown[];
-    const [edge, seek] = asComposed(drags).gestures as unknown[];
-    return { edge, seek, hold } as never;
+    const [seek, hold] = sim.gestures as unknown[];
+    return { seek, hold } as never;
   }
 
   afterEach(async () => {
@@ -465,20 +268,18 @@ describe('touch lock (8.0.1, tested by tests)', () => {
     });
   });
 
-  it('hold, seek and edge drag are enabled normally and disabled while locked', async () => {
+  it('hold and seek are enabled normally and disabled while locked', async () => {
     const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
     await renderLayer();
     const open = gestures();
     expect(open.hold.config.enabled).not.toBe(false);
     expect(open.seek.config.enabled).not.toBe(false);
-    expect(open.edge.config.enabled).not.toBe(false);
     await act(async () => {
       useUiStore.getState().setTouchLocked(true);
     });
     const locked = gestures();
     expect(locked.hold.config.enabled).toBe(false);
     expect(locked.seek.config.enabled).toBe(false);
-    expect(locked.edge.config.enabled).toBe(false);
     await act(async () => {
       useUiStore.getState().setTouchLocked(false);
     });
@@ -506,12 +307,11 @@ describe('touch lock (8.0.1, tested by tests)', () => {
   });
 });
 
-describe('touch lock mid-gesture: seek, edge drag, zoom and idle (L5, L7)', () => {
+describe('touch lock mid-gesture: seek, zoom and idle (L5, L7)', () => {
   const { useUiStore } = require('../state/uiStore') as typeof import('../state/uiStore');
   function seekOf(): { handlers: Record<string, () => void> } {
     const sim = asComposed(capturedGesture);
-    const [drags] = sim.gestures as unknown[];
-    const [, seek] = asComposed(drags).gestures as unknown[];
+    const [seek] = sim.gestures as unknown[];
     return seek as never;
   }
   afterEach(async () => {
@@ -548,17 +348,6 @@ describe('touch lock mid-gesture: seek, edge drag, zoom and idle (L5, L7)', () =
     expect(store.getState().scrollEnabled).toBe(true);
     expect(player.scrubbingModeOptions).toEqual({ scrubbingModeEnabled: false });
     expect(player.play).toHaveBeenCalled();
-  });
-
-  it('L7 edge drag: locking mid-drag frees the pager', async () => {
-    const { store, utils } = await renderLayer();
-    store.getState().openFeed({ scope: 'general', orderedIds: ['v1'] });
-    await beginVolumeEdgeDrag(utils);
-    expect(store.getState().scrollEnabled).toBe(false);
-    await act(async () => {
-      useUiStore.getState().setTouchLocked(true);
-    });
-    expect(store.getState().scrollEnabled).toBe(true);
   });
 
   it('L5: with nothing in flight the lock does not touch the pager', async () => {

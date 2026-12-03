@@ -58,7 +58,7 @@ Everything below is covered by jest where logic is concerned. These checks need 
 ## 7b. 8.0.1 fixes (device only)
 - [ ] Notes sheet: open a video's notes, tap the input. The sheet sits flush on the keyboard, no strip of video between them (try twice, also after closing and reopening the sheet).
 - [ ] Mute button (top-left): one tap mutes at once, the second tap unmutes at once, also two fast taps in a row.
-- [ ] Lock button: while locked the feed does not scroll, taps, double tap, pinch, long press and edge drags do nothing, and like, notes, speed, share, more and mute do nothing. The hide button still works. Hide everything while locked: the lock button and the restore (eye) button stay; unlock works. The back key does nothing while locked.
+- [ ] Lock button: while locked the feed does not scroll, taps, double tap, pinch and long press do nothing, and like, notes, speed, share, more and mute do nothing. The hide button still works. Hide everything while locked: the lock button and the restore (eye) button stay; unlock works. The back key does nothing while locked.
 - [ ] Lock, then background the app until the app lock shows: after unlocking, the feed is not touch-locked.
 - [ ] Lock in the middle of holding for 2x speed or scrubbing: the speed goes back to normal and the video plays on.
 - [ ] Launcher icon is the previous icon (black tile, gradient R). If the old new-style icon still shows, reboot the launcher or reinstall.

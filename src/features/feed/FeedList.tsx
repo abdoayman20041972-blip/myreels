@@ -8,7 +8,6 @@ import {
 import { isPageAligned } from '@/domain/pageAligned';
 import { clampPageIndex } from '@/domain/pagerClamp';
 import { LegacyFlatList as RNGHFlatList } from 'react-native-gesture-handler';
-import type { GestureType } from 'react-native-gesture-handler';
 import type { VideoPlayer } from 'expo-video';
 import type { PlayerRegistry } from './types';
 import { VideoItem } from './VideoItem';
@@ -30,17 +29,10 @@ import { newWindowOwner, setWindow } from '@/services/playbackWindow';
  *   (lower the constant to 2 on weak devices),
  * - frozen queue; EndOfFeedCard after the last item.
  *
- * v3.6 — the pager is RNGH's FlatList and its scroll handler WAITS for the
- * edge-drag gesture of the PowerGestureLayer that wraps it. That single
- * relation is what makes brightness/volume drags win natively: while an
- * edge-zone touch is pending, the pager is blocked from intercepting the
- * touch stream, so the edge drag always beats the ScrollView (the v3.5
- * report: "volume and brightness do nothing").
- *
- * v4.0 — the edge zones are a thin strip and the zone decision runs as
- * worklets on the UI thread, so this wait is resolved NATIVELY in the same
- * frame for every non-edge touch: paging feels exactly like a bare
- * FlatList, and only deliberate edge drags ever block the scroll.
+ * v3.6 — the pager is RNGH's LegacyFlatList. It used to WAIT for the power
+ * layer's edge drag (waitFor); v8.1.1 removed the edge brightness/volume
+ * control, so nothing waits any more. The wrapper itself stays: swapping the
+ * pager out is a separate change with its own scroll behaviour to test.
  */
 const END_SENTINEL = '__end_of_feed__';
 
@@ -116,8 +108,6 @@ export function FeedList({
 
   const [itemHeight, setItemHeight] = useState(0);
   const listRef = useRef<RNGHFlatList<string> | null>(null);
-  // v3.6 — the pager's scroll waits for the edge gesture of the power layer.
-  const edgeGestureRef = useRef<GestureType | undefined>(undefined);
 
   // New seed (start over) -> jump back to the first item.
   useEffect(() => {
@@ -364,10 +354,9 @@ export function FeedList({
       }}
     >
       {itemHeight > 0 ? (
-        <PowerGestureLayer players={players} edgeRef={edgeGestureRef}>
+        <PowerGestureLayer players={players}>
           <RNGHFlatList
             ref={listRef}
-            waitFor={[edgeGestureRef]}
             data={data}
             keyExtractor={(item) => (item === END_SENTINEL ? END_SENTINEL : item)}
             renderItem={renderItem}
