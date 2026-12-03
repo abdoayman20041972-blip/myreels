@@ -36,8 +36,12 @@ describe('trash rules', () => {
   });
   it('maps a uri back to its private area', () => {
     expect(areaFromUri('file:///d/myreels-vault/a.mp4')).toBe('vault');
-    expect(areaFromUri('file:///d/myreels-downloads/a.mp4')).toBe('downloads');
     expect(areaFromUri('file:///d/myreels-private/a.mp4')).toBe('private');
     expect(areaFromUri('file:///other/a.mp4')).toBe('private');
+  });
+  it('L7: never answers with the area the boot purge wipes', () => {
+    // myreels-downloads is deleted at every boot, so a restore that landed
+    // there looked successful and was gone by the next launch.
+    expect(areaFromUri('file:///d/myreels-downloads/a.mp4')).toBe('private');
   });
 });

@@ -29,13 +29,18 @@ export function expiredTrashItems(items: readonly TrashItem[], now: number): Tra
 }
 
 /** Which private area a private file belonged to, from its uri. A restored
- *  private file goes back where it came from (vault stays hidden). */
-export function areaFromUri(uri: string): 'vault' | 'downloads' | 'private' {
+ *  private file goes back where it came from (vault stays hidden).
+ *
+ *  L7 (review) — 'downloads' is never a landing area any more.
+ *  legacyDownloadRemoval.purgeLegacyDownloads() deletes the myreels-downloads
+ *  directory at EVERY boot (the download feature is gone), so a restore that
+ *  answered 'downloads' moved the file into a folder the next launch wiped:
+ *  the restore reported success and the video was gone by morning. Files from
+ *  that dead area land in 'private' (app-only, still visible in the reels),
+ *  which is the area a download lived in anyway. */
+export function areaFromUri(uri: string): 'vault' | 'private' {
   if (uri.includes('/myreels-vault/')) {
     return 'vault';
-  }
-  if (uri.includes('/myreels-downloads/')) {
-    return 'downloads';
   }
   return 'private';
 }
