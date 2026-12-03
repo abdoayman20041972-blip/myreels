@@ -270,6 +270,15 @@ function HiddenFolderScreenInner() {
         )}
       </View>
 
+      {/* Full-review fix 5 — no export and allowBackup=false: uninstall,
+          clear data or a new phone loses the vault; say it plainly. */}
+      {!selection.active && allowed ? (
+        <View style={styles.lossWarningRow}>
+          <Icon name="warning-outline" size={16} color={colors.textSecondary} />
+          <Text style={styles.lossWarningText}>{strings.vaultLossWarning}</Text>
+        </View>
+      ) : null}
+
       {/* 8.1.2 — L16: nothing renders before the guard allows the session. The
           grid used to be drawn unconditionally, so a deep link or a state
           restore could flash hidden thumbnails for a frame before the bounce
@@ -337,6 +346,20 @@ const styles = StyleSheet.create({
     marginStart: -spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  lossWarningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  lossWarningText: {
+    flex: 1,
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    includeFontPadding: false,
   },
   headerInfo: {
     flex: 1,

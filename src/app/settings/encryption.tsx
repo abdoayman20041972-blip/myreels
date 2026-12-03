@@ -83,6 +83,11 @@ function EncryptionBody() {
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <EncryptionStatusCard limit={limit} />
+        {/* Full-review fix 5 — no export and allowBackup=false: uninstall,
+            clear data or a new phone loses the vault; say it plainly. */}
+        <View style={styles.card}>
+          <Text style={styles.note}>{strings.vaultLossWarning}</Text>
+        </View>
         <View style={styles.card}>
           <Pressable
             onPress={toggleAuto}

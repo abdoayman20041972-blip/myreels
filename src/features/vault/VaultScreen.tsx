@@ -371,6 +371,13 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         </Pressable>
       </View>
 
+      {/* Full-review fix 5 — no export and allowBackup=false: the user must
+          read once that uninstall / clear data / a new phone loses the vault. */}
+      <View style={styles.lossWarningRow}>
+        <Icon name="warning-outline" size={16} color={colors.textSecondary} />
+        <Text style={styles.lossWarningText}>{strings.vaultLossWarning}</Text>
+      </View>
+
       {entries.length === 0 ? (
         <View style={styles.emptyWrap}>
           <Icon
@@ -867,6 +874,19 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xl,
   },
   subtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+  },
+  lossWarningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  lossWarningText: {
+    flex: 1,
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,

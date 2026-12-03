@@ -397,6 +397,9 @@ export const strings = {
   accentColor: 'لون التمييز',
   storageUsedLabel: 'المساحة المستخدمة',
   vaultProtectedTitle: 'خزنتك محمية',
+  // Full-review fix 5 — no export exists and allowBackup is false: say it plainly.
+  vaultLossWarning:
+    'تنبيه مهم: حذف التطبيق أو مسح بياناته أو الانتقال لهاتف جديد يعني فقدان الخزنة وكل ما فيها نهائيًا — لا توجد نسخة احتياطية',
   showActionLabels: 'عرض أسماء الأزرار',
   showFolderChip: 'عرض اسم المجلد',
   showFilename: 'عرض اسم الفيديو',
