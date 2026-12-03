@@ -236,7 +236,8 @@ export async function copyGalleryFileToPrivate(
 }
 
 type GalleryDeleteOutcome = {
-  /** Ids confirmed gone (or reasonably assumed gone) from MediaStore. */
+  /** Ids confirmed gone from MediaStore — or unverifiable while the delete
+   *  call itself positively confirmed the batch (M4). */
   deleted: string[];
   /** Ids still alive in MediaStore — callers holding private copies must
    *  roll back exactly THESE and keep every other copy (v5.7). */
@@ -261,20 +262,24 @@ export async function deleteFromGalleryWithSurvivors(
   if (assetIds.length === 0) {
     return { deleted: [], survivors: [] };
   }
-  // H-02 (تقرير المرحلة 6) — whether the DELETE call itself failed decides
-  // how an UNVERIFIABLE probe is read below (see survivingAssetIds).
-  let deleteCallFailed = false;
+  // M4 (review) — whether the DELETE call POSITIVELY CONFIRMED the batch
+  // decides how an UNVERIFIABLE probe is read below (see survivingAssetIds).
+  // `deleteAssetsAsync` is documented as "fulfils with true if the assets
+  // were successfully deleted", so only an explicit `true` is a confirmation:
+  // false, a throw, or anything else (undefined from an OEM wrapper, a
+  // non-boolean native bridge) leaves every probe-throwing id a SURVIVOR.
+  let deleteConfirmed = false;
   try {
     const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
-    if (ok === false) {
-      deleteCallFailed = true;
+    if (ok === true) {
+      deleteConfirmed = true;
+    } else {
       appendErrorLog({
-        message: '[privateStore] deleteAssetsAsync returned false (batch silently failed)',
+        message: `[privateStore] deleteAssetsAsync did not confirm the delete (returned ${String(ok)})`,
         at: Date.now(),
       });
     }
   } catch (error) {
-    deleteCallFailed = true;
     // Which ids died before the throw is answered by the re-query below —
     // the batch is NOT assumed all-or-nothing.
     appendErrorLog({
@@ -282,7 +287,7 @@ export async function deleteFromGalleryWithSurvivors(
       at: Date.now(),
     });
   }
-  const survivors = await survivingAssetIds(assetIds, deleteCallFailed);
+  const survivors = await survivingAssetIds(assetIds, deleteConfirmed);
   const survivorSet = new Set(survivors);
   const deleted = assetIds.filter((id) => !survivorSet.has(id));
   if (survivors.length > 0) {
@@ -340,13 +345,16 @@ export async function deleteFromGallery(assetIds: string[]): Promise<void> {
  *  Now:
  *  - resolves `null`, or an asset flagged trashed → DELETED (deterministic);
  *  - resolves a live asset → SURVIVOR;
- *  - THROWS → SURVIVOR when the delete call itself failed (nothing proves
- *    the asset is gone — roll back, per «لا ادعاء خصوصية غير محققة»), and
- *    DELETED when the delete call SUCCEEDED — keeping the v5.7
- *    anti-rollback rule (a flaky probe must never roll back a REAL delete
- *    and destroy the user's only copy; the sync leak-guard owns that
- *    follow-up). */
-async function survivingAssetIds(assetIds: string[], deleteCallFailed: boolean): Promise<string[]> {
+ *  - THROWS → SURVIVOR unless the delete call POSITIVELY CONFIRMED the batch
+ *    (M4 — «لا ادعاء خصوصية غير محققة»: a probe that cannot answer is not an
+ *    answer, so an unverifiable asset is never counted as deleted on the
+ *    strength of a delete call that merely "did not fail").
+ *
+ *    The one exception is a batch the API explicitly confirmed (`true`): there
+ *    the v5.7 anti-rollback rule still wins, because a flaky probe must never
+ *    roll back a REAL delete and destroy the user's only copy — the sync
+ *    leak-guard owns any survivor that hides. */
+async function survivingAssetIds(assetIds: string[], deleteConfirmed: boolean): Promise<string[]> {
   if (assetIds.length === 0) {
     return [];
   }
@@ -364,9 +372,9 @@ async function survivingAssetIds(assetIds: string[], deleteCallFailed: boolean):
         }
         return null; // trashed = deleted as far as every gallery app is concerned
       } catch {
-        // The QUERY itself failed (EXIF/permission/IO). Unverifiable: the
-        // delete call's own outcome breaks the tie (see the doc above).
-        return deleteCallFailed ? id : null;
+        // The QUERY itself failed (EXIF/permission/IO). Unverifiable: only a
+        // delete call that confirmed the batch may read this as deleted.
+        return deleteConfirmed ? null : id;
       }
     }),
   );

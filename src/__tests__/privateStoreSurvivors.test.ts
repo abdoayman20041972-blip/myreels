@@ -14,9 +14,10 @@ import { deleteFromGalleryWithSurvivors } from '../services/privateStore';
  * The fixed contract:
  *  - resolves null / trashed              → deleted (deterministic);
  *  - resolves a live asset                → survivor;
- *  - THROWS + the delete call FAILED      → survivor (roll back — nothing
- *    proves the asset is gone);
- *  - THROWS + the delete call SUCCEEDED   → deleted (the v5.7
+ *  - THROWS + no POSITIVE delete confirmation (threw, false, undefined) →
+ *    survivor (M4: nothing proves the asset is gone, so it is not counted
+ *    as deleted);
+ *  - THROWS + the delete call resolved `true` → deleted (the v5.7
  *    anti-rollback rule: a flaky probe must never roll back a REAL delete
  *    and destroy the user's only copy; the sync leak-guard owns the
  *    follow-up).
@@ -55,6 +56,18 @@ describe('H-02: unverifiable probes after a FAILED delete are survivors', () => 
     const outcome = await deleteFromGalleryWithSurvivors(['11', '12']);
 
     expect(outcome.survivors).toEqual(['11', '12']);
+    expect(outcome.deleted).toEqual([]);
+  });
+
+  it('a delete call that never confirmed (resolved undefined) + broken probes → SURVIVORS', async () => {
+    // M4 — `deleteAssetsAsync` only confirms with an explicit `true`. An OEM
+    // wrapper that resolves nothing is not proof that any asset is gone.
+    mockMediaLibrary.deleteAssetsAsync.mockResolvedValue(undefined);
+    mockMediaLibrary.getAssetInfoAsync.mockRejectedValue(new Error('EXIF read failed'));
+
+    const outcome = await deleteFromGalleryWithSurvivors(['71']);
+
+    expect(outcome.survivors).toEqual(['71']);
     expect(outcome.deleted).toEqual([]);
   });
 
