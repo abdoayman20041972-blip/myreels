@@ -786,7 +786,15 @@ export const VideoItem = memo(function VideoItem({
               : playerErrorDetail
           }
           onRemove={() => {
-            void deleteVideosFromDevice([videoId]).then(() => onSkip());
+            // 8.1.2 — L9: every other delete path (FeedScreen's sheet) also
+            // drops the id from the queue. Without it the queue kept a dead
+            // entry, which rendered as a blank page.
+            void deleteVideosFromDevice([videoId]).then((outcome) => {
+              if (outcome === 'ok') {
+                feedStore.getState().removeFromQueue(videoId);
+              }
+              onSkip();
+            });
           }}
           onSkip={onSkip}
           onRetry={() => {
