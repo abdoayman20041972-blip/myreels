@@ -718,6 +718,7 @@ export const strings = {
   deleteDoneToast: 'تم نقل الفيديو إلى سلة المهملات',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',
+  deletePartialToast: 'نُقل %1 من %2 إلى سلة المهملات، والباقي لم يُحذف وما زال في مكانه',
 
   // Permission screen
   allowVideos: 'السماح بالوصول للفيديوهات',

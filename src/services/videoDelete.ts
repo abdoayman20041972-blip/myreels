@@ -42,6 +42,11 @@ import { trashGalleryVideo, trashPrivateVideo, undoTrashItem } from './trash';
 
 type DeleteOutcome = 'ok' | 'denied' | 'error';
 
+/** L13 (review) — what a delete REALLY did, so a toast never reports the size
+ *  of the selection: `deleted` videos went to the trash, `total` were asked
+ *  for. Anything not deleted is still on the device, untouched. */
+export type DeleteResult = { outcome: DeleteOutcome; deleted: number; total: number };
+
 /** v3.0 — progress reporter for bulk deletes (drives the busy bar). */
 type DeleteProgress = (done: number, total: number) => void;
 
@@ -55,8 +60,23 @@ export async function deleteVideosFromDevice(
   videoIds: string[],
   onProgress?: DeleteProgress,
 ): Promise<DeleteOutcome> {
+  return (await deleteVideosCounted(videoIds, onProgress)).outcome;
+}
+
+/** Same delete, reporting how many videos were actually moved to the trash.
+ *  Ids that are not in the library are skipped and not counted. */
+export async function deleteVideosCounted(
+  videoIds: string[],
+  onProgress?: DeleteProgress,
+): Promise<DeleteResult> {
+  const asked = videoIds.length;
+  const result = (outcome: DeleteOutcome, deleted: number): DeleteResult => ({
+    outcome,
+    deleted,
+    total: asked,
+  });
   if (videoIds.length === 0) {
-    return 'ok';
+    return result('ok', 0);
   }
   const videos = libraryStore.getState().videos;
   const galleryIds: string[] = [];
@@ -73,7 +93,7 @@ export async function deleteVideosFromDevice(
     }
   }
   if (privateIds.length === 0 && galleryIds.length === 0) {
-    return 'ok';
+    return result('ok', 0);
   }
 
   const db = await openDatabase();
@@ -126,7 +146,7 @@ export async function deleteVideosFromDevice(
       for (const item of trashedGallery) {
         await undoTrashItem(item);
       }
-      return 'denied';
+      return result('denied', 0);
     }
     try {
       // Verified delete: refuses to resolve while any target is still alive
@@ -144,7 +164,7 @@ export async function deleteVideosFromDevice(
       for (const item of trashedGallery) {
         await undoTrashItem(item);
       }
-      return 'denied';
+      return result('denied', 0);
     }
   }
 
@@ -196,7 +216,7 @@ export async function deleteVideosFromDevice(
     for (const item of trashedPrivate) {
       await undoTrashItem(item);
     }
-    return 'error';
+    return result('error', 0);
   }
   // The files already sit in the trash (7 days); nothing is unlinked here.
   libraryStore.getState().markVideosMissing(missingIds);
@@ -215,5 +235,6 @@ export async function deleteVideosFromDevice(
       videoIds: movedPrivateIds,
     });
   }
-  return trashFailed ? 'error' : 'ok';
+  const deletedCount = movedPrivateIds.length + galleryIds.length;
+  return result(trashFailed ? 'error' : 'ok', deletedCount);
 }

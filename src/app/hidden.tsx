@@ -14,7 +14,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
@@ -158,20 +160,14 @@ function HiddenFolderScreenInner() {
         onPress: () => {
           setBulkBusy(true);
           setBulkProgress(null);
-          void deleteVideosFromDevice(selectedIds, (done, total) =>
+          void deleteVideosCounted(selectedIds, (done, total) =>
             setBulkProgress({ done, total }),
           )
-            .then((outcome) => {
+            .then((result) => {
               setBulkBusy(false);
               setBulkProgress(null);
               selection.exit();
-              if (outcome === 'ok') {
-                showToast(`${strings.deleteDoneToast} (${n})`);
-              } else if (outcome === 'denied') {
-                showToast(strings.deleteDeniedToast);
-              } else {
-                showToast(strings.deleteFailedToast);
-              }
+              showToast(deleteToastText(result, deleteToastStrings));
             })
             .catch(
               guardBulkFailure('delete', () => {

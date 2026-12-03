@@ -8,7 +8,9 @@ import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ensureVideoSizes } from '@/services/videoSizes';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { computeSpaceUsage, formatBytes } from '@/domain/spaceAnalyzer';
 import { displayVideoName } from '@/domain/displayName';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
@@ -41,14 +43,8 @@ export default function StorageAnalyzer() {
         text: strings.delete,
         style: 'destructive',
         onPress: () => {
-          void deleteVideosFromDevice([id]).then((outcome) => {
-            showToast(
-              outcome === 'ok'
-                ? strings.deleteDoneToast
-                : outcome === 'denied'
-                  ? strings.deleteDeniedToast
-                  : strings.deleteFailedToast,
-            );
+          void deleteVideosCounted([id]).then((result) => {
+            showToast(deleteToastText(result, deleteToastStrings));
           });
         },
       },

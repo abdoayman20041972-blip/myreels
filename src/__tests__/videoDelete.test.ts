@@ -1,4 +1,4 @@
-import { deleteVideosFromDevice } from '../services/videoDelete';
+import { deleteVideosFromDevice, deleteVideosCounted } from '../services/videoDelete';
 
 /**
  * v6.10.x (تقرير المرحلة 4، V-06) — deletion safety:
@@ -258,5 +258,58 @@ describe('deleteVideosFromDevice (V-06 — DB-first ordering + error outcome)', 
     });
     await deleteVideosFromDevice(['p3']);
     expect(mockDiscardHeld).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteVideosCounted (L13 — the count is what really happened)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettingsMap = new Map();
+    markMissing = videosRepo.markMissing as unknown as jest.Mock;
+    mockMarkVideosMissing = jest.fn();
+    mockLibraryVideos = new Map<string, unknown>();
+    mockTrashGallery.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
+    mockTrashPrivate.mockReset().mockImplementation(async (v: { id: string }) => ({ video_id: v.id }));
+    mockUndoTrash.mockReset().mockResolvedValue(undefined);
+    (deleteFromGallery as unknown as jest.Mock).mockReset();
+    (openDatabase as unknown as jest.Mock).mockResolvedValue({
+      __fake: true,
+      withTransactionAsync: jest.fn(async (body: () => Promise<void>) => {
+        await body();
+      }),
+    });
+  });
+
+  it('counts only the videos that moved: one private move failed, so 2 of 3', async () => {
+    for (const id of ['p1', 'p2', 'p3']) {
+      mockLibraryVideos.set(id, makeVideo({ id, storage: 'private' }));
+    }
+    mockTrashPrivate.mockImplementation(async (v: { id: string }) => {
+      if (v.id === 'p2') {
+        throw new Error('no space');
+      }
+      return { video_id: v.id };
+    });
+    const r = await deleteVideosCounted(['p1', 'p2', 'p3']);
+    expect(r).toEqual({ outcome: 'error', deleted: 2, total: 3 });
+    expect(mockMarkVideosMissing).toHaveBeenCalledWith(['p1', 'p3']);
+  });
+
+  it('does not count ids that are not in the library', async () => {
+    mockLibraryVideos.set('p1', makeVideo({ id: 'p1', storage: 'private' }));
+    const r = await deleteVideosCounted(['p1', 'ghost']);
+    expect(r).toEqual({ outcome: 'ok', deleted: 1, total: 2 });
+  });
+
+  it('a denied dialog deleted nothing', async () => {
+    mockLibraryVideos.set('g1', makeVideo({ id: 'g1', storage: 'gallery' }));
+    (deleteFromGallery as unknown as jest.Mock).mockRejectedValue(new Error('denied'));
+    const r = await deleteVideosCounted(['g1']);
+    expect(r).toEqual({ outcome: 'denied', deleted: 0, total: 1 });
+  });
+
+  it('deleteVideosFromDevice keeps returning the bare outcome', async () => {
+    mockLibraryVideos.set('p1', makeVideo({ id: 'p1', storage: 'private' }));
+    expect(await deleteVideosFromDevice(['p1'])).toBe('ok');
   });
 });

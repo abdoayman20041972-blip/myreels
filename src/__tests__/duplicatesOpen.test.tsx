@@ -10,7 +10,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
-jest.mock('../services/videoDelete', () => ({ deleteVideosFromDevice: jest.fn() }));
+jest.mock('../services/videoDelete', () => ({
+  deleteVideosFromDevice: jest.fn(),
+  deleteVideosCounted: jest.fn(),
+}));
 const mkRow = (id: string): VideoRow =>
   ({ id, folder_id: 'f1', filename: `${id}.mp4`, custom_name: null, size_bytes: 10, duration_ms: 5, file_created_at: 1, added_to_library_at: 1 }) as unknown as VideoRow;
 jest.mock('../services/duplicateScan', () => ({

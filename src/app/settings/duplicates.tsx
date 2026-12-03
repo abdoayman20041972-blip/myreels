@@ -7,7 +7,9 @@ import { strings } from '@/ui/strings.ar';
 import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { startDuplicateScan, type ScanHandle, type ScanProgress } from '@/services/duplicateScan';
 import { extraIds, type DuplicateGroup } from '@/domain/duplicates';
 import { formatBytes } from '@/domain/spaceAnalyzer';
@@ -55,15 +57,9 @@ export default function DuplicatesScreen() {
         text: strings.dupDeleteExtras,
         style: 'destructive',
         onPress: () => {
-          void deleteVideosFromDevice(ids).then((outcome) => {
-            showToast(
-              outcome === 'ok'
-                ? strings.deleteDoneToast
-                : outcome === 'denied'
-                  ? strings.deleteDeniedToast
-                  : strings.deleteFailedToast,
-            );
-            if (outcome === 'ok') {
+          void deleteVideosCounted(ids).then((result) => {
+            showToast(deleteToastText(result, deleteToastStrings));
+            if (result.outcome === 'ok') {
               const gone = new Set(ids);
               setGroups(
                 (cur) =>

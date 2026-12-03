@@ -16,7 +16,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
@@ -185,17 +187,11 @@ export default function UserFolderScreen() {
         style: 'destructive',
         onPress: () => {
           setBusy(true);
-          void deleteVideosFromDevice(selectedIds)
-            .then((outcome) => {
+          void deleteVideosCounted(selectedIds)
+            .then((result) => {
               setBusy(false);
               selection.exit();
-              if (outcome === 'ok') {
-                showToast(`${strings.deleteDoneToast} (${n})`);
-              } else if (outcome === 'denied') {
-                showToast(strings.deleteDeniedToast);
-              } else {
-                showToast(strings.deleteFailedToast);
-              }
+              showToast(deleteToastText(result, deleteToastStrings));
             })
             .catch(
               guardBulkFailure('delete', () => {
