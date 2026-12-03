@@ -545,7 +545,10 @@ export const strings = {
   facadeKeyErrSave: 'تعذر الحفظ، حاول مرة أخرى',
   facadeKeySavedToast: 'تم تغيير مفتاح الدخول',
   facadeKeyResetToast: 'رجع مفتاح الدخول للافتراضي',
-  lockPasswordReservedFacade: 'كلمة السر دي محجوزة: 123 بتُستخدم لفتح شاشة القفل من الواجهة الوهمية، اختار كلمة سر غيرها',
+  // 8.1.2 — the message hardcoded 123 (the DEFAULT entry key only, and the
+  // key is changeable). It now names the entry key itself, not a literal.
+  lockPasswordReservedFacade:
+    'كلمة السر دي هي مفتاح الدخول للواجهة الوهمية، فمينفعش تتستخدم ككلمة سر — هتتلخبط مع الدخول. غيّر مفتاح الدخول من «مفتاح الدخول» أو اختار كلمة سر غيرها',
   lockPasswordConfirmNew: 'أعد إدخال كلمة السر الجديدة',
   lockPasswordWrong: 'كلمة السر غير صحيحة',
   lockPasswordUnlock: 'فتح',
