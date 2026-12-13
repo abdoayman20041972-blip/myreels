@@ -25,16 +25,31 @@ on:
 permissions:
   contents: write
 
-# v7.3.x — one build at a time. Every code push to main queues a 30-60 min
-# local build and all runs upload to the SAME release tag with --clobber;
-# overlapping runs raced each other and burned runner hours. A newer push
-# cancels the older in-flight build (the newest commit always wins).
-concurrency:
-  group: eas-build
-  cancel-in-progress: true
-
+# 8.1.2 — concurrency is keyed by the release version tag (v<app.json version>)
+# on the build job, with cancel-in-progress false. Runs that would publish the
+# same release asset (a branch dispatch and a main push at the same version)
+# queue one after the other instead of clobbering each other or cancelling a
+# release build; different versions never block each other. The version is read
+# by the small `prep` job because a group expression cannot read app.json.
+# 8.2.0 — this block was missing from main (the 8.1.2/8.1.3 line never merged),
+# so main was still on the older single-group rule that CANCELLED a second
+# in-flight build. Ported back so the universal and the arm64 build can follow
+# each other safely.
 jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: prep
+    concurrency:
+      group: eas-build-v${{ needs.prep.outputs.version }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 160
     steps:
