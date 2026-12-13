@@ -8,9 +8,6 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
-import { useFolderOverridesStore } from '@/state/folderOverridesStore';
-import { useLibraryStore } from '@/state/libraryStore';
-import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { isUserFolderNameTaken, sanitizeUserFolderName } from '@/domain/userFolders';
 import { useAccent } from '@/ui/useAccent';
@@ -21,11 +18,10 @@ import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/them
  * row has a three-dots menu: rename (the existing rename sheet) and move
  * up / down. Touches user folders only: no videos, files or encryption.
  *
- * 8.2.0 — a second section, «مجلدات الجهاز»: the gallery albums the sync
- * builds. Same menu (rename / move up / move down), stored as settings keys
- * keyed by album id (data/folderOverrideRepo), because the sync re-derives
- * every display_name on each scan and would wipe a name kept in `folders`.
- * Both are display-only: a video's folder never changes.
+ * 8.2.0 — the DEVICE folders («مجلدات الجهاز») are NOT here any more: he
+ * renames them from the ⋮ on their own card and reorders them by dragging the
+ * card on the folders screen. Their names/order still live in the same
+ * settings keys (data/folderOverrideRepo) and are still display-only.
  */
 export default function FolderOrderScreen(): React.JSX.Element {
   const router = useRouter();
@@ -39,44 +35,6 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const menuIndex = folders.findIndex((f) => f.id === menuId);
   const menuFolder = menuIndex >= 0 ? folders[menuIndex] : null;
   const renameFolder = folders.find((f) => f.id === renameId) ?? null;
-
-  // 8.2.0 — «مجلدات الجهاز». The default order here is alphabetical (the
-  // grid keeps its unseen-first sort until he actually saves an order).
-  const libraryFolders = useLibraryStore((s) => s.folders);
-  const deviceNames = useFolderOverridesStore((s) => s.names);
-  const deviceOrder = useFolderOverridesStore((s) => s.order);
-  const [deviceMenuId, setDeviceMenuId] = useState<string | null>(null);
-  const [deviceRenameId, setDeviceRenameId] = useState<string | null>(null);
-
-  const deviceFolders = useMemo(() => {
-    const list = Array.from(libraryFolders.values())
-      .map((f) => ({ id: f.id, name: folderDisplayName(f.id, f.display_name, deviceNames) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    return orderFolders(list, deviceOrder);
-  }, [libraryFolders, deviceNames, deviceOrder]);
-
-  const deviceMenuIndex = deviceFolders.findIndex((f) => f.id === deviceMenuId);
-  const deviceMenuFolder = deviceMenuIndex >= 0 ? deviceFolders[deviceMenuIndex] : null;
-  const deviceRenameFolder = deviceFolders.find((f) => f.id === deviceRenameId) ?? null;
-
-  const moveDevice = useCallback(
-    (id: string, direction: 'up' | 'down') => {
-      setDeviceMenuId(null);
-      void useFolderOverridesStore
-        .getState()
-        .moveFolder(
-          id,
-          direction,
-          deviceFolders.map((f) => f.id),
-        )
-        .then((ok) => {
-          if (!ok) {
-            showToast(strings.folderSaveFailed);
-          }
-        });
-    },
-    [deviceFolders, showToast],
-  );
 
   const move = useCallback((id: string, direction: 'up' | 'down') => {
     setMenuId(null);
@@ -132,32 +90,6 @@ export default function FolderOrderScreen(): React.JSX.Element {
             </View>
           </>
         )}
-        {deviceFolders.length > 0 ? (
-          <>
-            <Text style={styles.sectionTitle}>{strings.deviceFoldersSection}</Text>
-            <Text style={styles.note}>{strings.folderOrderNote}</Text>
-            <View style={styles.card}>
-              {deviceFolders.map((f) => (
-                <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
-                  <IconChip name="folder" size={20} side={40} tint={accent} />
-                  <Text style={styles.name} numberOfLines={1}>
-                    {f.name}
-                  </Text>
-                  <Pressable
-                    onPress={() => setDeviceMenuId(f.id)}
-                    style={styles.dots}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
-                    testID={`device-folder-menu-${f.id}`}
-                  >
-                    <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          </>
-        ) : null}
       </ScrollView>
 
       <Sheet visible={menuFolder != null} onClose={() => setMenuId(null)}>
@@ -228,71 +160,6 @@ export default function FolderOrderScreen(): React.JSX.Element {
         onClose={() => setRenameId(null)}
       />
 
-      {/* 8.2.0 — the device-folder menu: same actions, separate state so the
-          two sections never share an open sheet. */}
-      <Sheet visible={deviceMenuFolder != null} onClose={() => setDeviceMenuId(null)}>
-        <SheetHandle />
-        {deviceMenuFolder ? (
-          <View>
-            <Text style={styles.menuTitle} numberOfLines={1}>
-              {deviceMenuFolder.name}
-            </Text>
-            <Pressable
-              style={styles.menuItem}
-              onPress={() => {
-                setDeviceRenameId(deviceMenuFolder.id);
-                setDeviceMenuId(null);
-              }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.menuText}>{strings.folderMenuRename}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.menuItem, deviceMenuIndex === 0 && styles.menuDisabled]}
-              disabled={deviceMenuIndex === 0}
-              onPress={() => moveDevice(deviceMenuFolder.id, 'up')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: deviceMenuIndex === 0 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveUp}</Text>
-            </Pressable>
-            <Pressable
-              style={[
-                styles.menuItem,
-                deviceMenuIndex === deviceFolders.length - 1 && styles.menuDisabled,
-              ]}
-              disabled={deviceMenuIndex === deviceFolders.length - 1}
-              onPress={() => moveDevice(deviceMenuFolder.id, 'down')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: deviceMenuIndex === deviceFolders.length - 1 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveDown}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </Sheet>
-
-      {/* Name only: a device folder has no icon of its own. */}
-      <FolderMetaSheet
-        visible={deviceRenameFolder != null}
-        title={strings.renameFolder}
-        initialName={deviceRenameFolder?.name ?? ''}
-        initialIcon="folder"
-        submitLabel={strings.confirm}
-        showIconPicker={false}
-        onSubmit={(name) => {
-          const target = deviceRenameFolder;
-          if (!target) {
-            return;
-          }
-          setDeviceRenameId(null);
-          void useFolderOverridesStore
-            .getState()
-            .renameFolder(target.id, name)
-            .then((ok) => showToast(ok ? strings.folderRenamedToast : strings.folderSaveFailed));
-        }}
-        onClose={() => setDeviceRenameId(null)}
-      />
     </View>
   );
 }
