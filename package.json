@@ -18,7 +18,6 @@
     "@noble/hashes": "^2.4.0",
     "expo": "~58.0.21",
     "expo-asset": "^58.0.21",
-    "expo-brightness": "~58.0.2",
     "expo-build-properties": "~58.0.11",
     "expo-constants": "~58.0.14",
     "expo-crypto": "~58.0.7",

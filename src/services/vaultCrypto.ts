@@ -46,6 +46,20 @@ import { encryptedDataMayExist } from './encryptedDataProbe';
 
 const KEY_ALIAS = 'myreels.vault.master.v1';
 
+/** Byte equality for two buffers of any length (a mismatch in length is a
+ *  mismatch — no prefix comparison). */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** 8.0.0 — the master key cannot be read and replacing it would orphan
  *  encrypted data. Retryable: nothing was changed. */
 export class KeyUnavailableError extends Error {
@@ -233,7 +247,8 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
   }
   const temp = new File(dirUri, `${finalName}.tmp`);
   try {
-    await temp.write(await encryptBytes(await source.bytes()));
+    const plain = await source.bytes();
+    await temp.write(await encryptBytes(plain));
     // v5.7 — verify the magic by reading just the HEADER, not the whole
     // ciphertext: the old full re-read meant a ~3x file-size memory peak
     // (plain + sealed + verify buffers) on a 50 MB entry.
@@ -250,6 +265,21 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
     }
     if (!temp.exists || !headOk) {
       throw new Error('ciphertext verify failed');
+    }
+    // L5 (review) — a header is 5 bytes: a truncated or half-written
+    // ciphertext passed that check and the plaintext was then deleted, which
+    // is the one way this path can lose a photo. Decrypt what was actually
+    // written and compare it byte for byte with the plaintext we started from
+    // — the same proof the video path uses (verifyAgainstSource). A failed
+    // GCM tag or a short payload both throw out of decryptBytes.
+    let roundTrip: Uint8Array;
+    try {
+      roundTrip = await decryptBytes(await temp.bytes());
+    } catch {
+      throw new Error('ciphertext verify failed (unreadable)');
+    }
+    if (!sameBytes(roundTrip, plain)) {
+      throw new Error('ciphertext verify failed (round-trip mismatch)');
     }
     await temp.move(target);
     source.delete();

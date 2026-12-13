@@ -55,7 +55,14 @@ import { Icon } from '@/ui/Icon';
 import { BottomScrim, TopScrim } from '@/ui/Scrim';
 import { strings } from '@/ui/strings.ar';
 import { useAccent } from '@/ui/useAccent';
-import { playerColors as colors, spacing, absoluteFill, feedLayout } from '@/ui/theme';
+import {
+  playerColors as colors,
+  spacing,
+  absoluteFill,
+  feedLayout,
+  fonts,
+  fontSizes,
+} from '@/ui/theme';
 import { motionMs, motionSpring } from '@/ui/reduceMotion';
 
 /**
@@ -70,6 +77,8 @@ const KEEP_AWAKE_TAG = 'feed-active';
 /** v4.1 — mid-playback stall indicator: sub-350ms buffering blips (common on
  * local files right after a seek) must not flash a spinner. */
 const STALL_INDICATOR_DELAY_MS = 350;
+/** 8.1.2 — how long the touch-lock hint stays up after the lock engages. */
+const LOCK_HINT_MS = 2200;
 
 /** Phase 5 — double-tap like burst: icon size and its centering offset. */
 const HEART_ICON_SIZE = 84;
@@ -120,6 +129,10 @@ export const VideoItem = memo(function VideoItem({
   // (scroll, gestures, buttons), except the hide button. It no longer hides them.
   const cleanMode = useUiStore((s) => s.cleanMode);
   const touchLocked = useUiStore((s) => s.touchLocked);
+  // 8.1.2 — L2: `touchLockedHint` was never rendered anywhere, so nothing told
+  // the user the dead-looking controls were locked on purpose. Shown briefly
+  // when the lock engages.
+  const [lockHint, setLockHint] = useState(false);
   // v2.1: nothing plays or sounds while the app lock overlay is up.
   const locked = useLockStore((s) => s.locked);
   // v6.10.x (V-03) — PiP may only arm while THIS screen is the focused one:
@@ -765,6 +778,16 @@ export const VideoItem = memo(function VideoItem({
     [burstHeart, videoId],
   );
 
+  useEffect(() => {
+    if (!touchLocked) {
+      setLockHint(false);
+      return undefined;
+    }
+    setLockHint(true);
+    const t = setTimeout(() => setLockHint(false), LOCK_HINT_MS);
+    return () => clearTimeout(t);
+  }, [touchLocked]);
+
   // v3.6 — hold-to-boost, the horizontal seek and the edge brightness/
   // volume drags live in the feed-level PowerGestureLayer now (they drive
   // the ACTIVE player through the screen's registry); the "2x" pill and
@@ -786,7 +809,15 @@ export const VideoItem = memo(function VideoItem({
               : playerErrorDetail
           }
           onRemove={() => {
-            void deleteVideosFromDevice([videoId]).then(() => onSkip());
+            // 8.1.2 — L9: every other delete path (FeedScreen's sheet) also
+            // drops the id from the queue. Without it the queue kept a dead
+            // entry, which rendered as a blank page.
+            void deleteVideosFromDevice([videoId]).then((outcome) => {
+              if (outcome === 'ok') {
+                feedStore.getState().removeFromQueue(videoId);
+              }
+              onSkip();
+            });
           }}
           onSkip={onSkip}
           onRetry={() => {
@@ -940,6 +971,12 @@ export const VideoItem = memo(function VideoItem({
           ) : null}
         </>
       ) : null}
+
+      {lockHint ? (
+        <View style={styles.lockHint} pointerEvents="none">
+          <Text style={styles.lockHintText}>{strings.touchLockedHint}</Text>
+        </View>
+      ) : null}
     </View>
   );
 });
@@ -991,6 +1028,23 @@ const styles = StyleSheet.create({
     height: HEART_ICON_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  lockHint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '42%',
+    alignItems: 'center',
+  },
+  lockHintText: {
+    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    overflow: 'hidden',
   },
   progressWrap: {
     position: 'absolute',

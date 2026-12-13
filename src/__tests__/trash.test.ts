@@ -1,6 +1,8 @@
 import {
+  MAX_PLAUSIBLE_CLOCK_STEP_MS,
   TRASH_RETENTION_MS,
   areaFromUri,
+  clockLooksJumped,
   expiredTrashItems,
   trashDaysLeft,
   trashRemainingMs,
@@ -36,8 +38,24 @@ describe('trash rules', () => {
   });
   it('maps a uri back to its private area', () => {
     expect(areaFromUri('file:///d/myreels-vault/a.mp4')).toBe('vault');
-    expect(areaFromUri('file:///d/myreels-downloads/a.mp4')).toBe('downloads');
     expect(areaFromUri('file:///d/myreels-private/a.mp4')).toBe('private');
     expect(areaFromUri('file:///other/a.mp4')).toBe('private');
+  });
+  it('L12: a moved wall clock is not time passing', () => {
+    // First run / no usable reading is not a jump.
+    expect(clockLooksJumped(0, t0)).toBe(false);
+    expect(clockLooksJumped(Number.NaN, t0)).toBe(false);
+    // An ordinary gap (the phone was off overnight) is fine.
+    expect(clockLooksJumped(t0, t0 + 20 * 60 * 60 * 1000)).toBe(false);
+    expect(clockLooksJumped(t0, t0 + MAX_PLAUSIBLE_CLOCK_STEP_MS)).toBe(false);
+    // A forward jump — the one that used to empty the 7-day trash at boot.
+    expect(clockLooksJumped(t0, t0 + 30 * 86_400_000)).toBe(true);
+    // And a backwards one.
+    expect(clockLooksJumped(t0, t0 - 60_000)).toBe(true);
+  });
+  it('L7: never answers with the area the boot purge wipes', () => {
+    // myreels-downloads is deleted at every boot, so a restore that landed
+    // there looked successful and was gone by the next launch.
+    expect(areaFromUri('file:///d/myreels-downloads/a.mp4')).toBe('private');
   });
 });

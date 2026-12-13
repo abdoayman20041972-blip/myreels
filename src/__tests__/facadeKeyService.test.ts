@@ -169,18 +169,19 @@ describe('123 key: long press path', () => {
   });
 });
 
-describe('facadeSecretMatches (side-effect-free probe)', () => {
+describe('facadeSecretMatches (local probe that counts a wrong try)', () => {
   beforeEach(() => setup('password'));
 
-  it('real and decoy match; wrong does not; nothing is spent, counted or opened', async () => {
+  it('real and decoy match without counting; a wrong secret counts one failure', async () => {
     arm();
     mockEval.mockResolvedValue('real');
     expect(await facadeSecretMatches('realsecret1')).toBe(true);
     mockEval.mockResolvedValue('decoy');
     expect(await facadeSecretMatches('decoysecret1')).toBe(true);
+    expect(mockRegister).not.toHaveBeenCalled();
     mockEval.mockResolvedValue('fail');
     expect(await facadeSecretMatches('Alexandria')).toBe(false);
-    expect(mockRegister).not.toHaveBeenCalled();
+    expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(mockReset).not.toHaveBeenCalled();
     expect(mockEnter).not.toHaveBeenCalled();
     expect(useLockStore.getState().locked).toBe(true);

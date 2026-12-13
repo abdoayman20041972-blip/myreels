@@ -49,7 +49,7 @@ import { strings } from '@/ui/strings.ar';
  */
 type Props = {
   lockMethod: string | null;
-  onTrySecret?: (text: string, opts?: { countFailure?: boolean }) => Promise<boolean>;
+  onTrySecret?: (text: string) => Promise<boolean>;
   /** Side-effect-free "is this the lock secret?" (swallows it when unarmed). */
   onProbeSecret?: (text: string) => Promise<boolean>;
   onReveal?: () => void;
@@ -173,12 +173,14 @@ export function WeatherFacade({
       return;
     }
     if (citySearchIsPasswordProbe(lockMethod, text) && onTrySecret) {
-      // Silent local check first: with the key armed a match unlocks (real
-      // or decoy); without it a match is swallowed like a search with no
-      // result. Either way the text never reaches the network. A mismatch is
-      // an ordinary search.
+      // Local check FIRST, always: with the key armed it is a real try (a
+      // match opens, a mismatch spends the shared lockout); without it a
+      // silent check that also spends the lockout on a mismatch. A match
+      // never reaches the network. A mismatch then continues as an ordinary
+      // city search, so the disguise still behaves like a weather app - the
+      // guessing is what the lockout closes, not the search.
       if (facadeKeyArmed()) {
-        if (await onTrySecret(text, { countFailure: false })) {
+        if (await onTrySecret(text)) {
           setQuery('');
           return;
         }

@@ -14,10 +14,11 @@ import { colors, fonts, fontSizes, radius, softShadow, spacing, tints, withAlpha
  * error-log row are gone (the log is sent from the settings tab alone).
  */
 export function AboutGroup(): React.JSX.Element {
-  // The pinned fallbacks mirror the shipped app.json for the pathological
-  // case where Constants is unavailable.
-  const version = Constants.expoConfig?.version ?? '7.1.9';
-  const build = Constants.expoConfig?.android?.versionCode ?? 61;
+  // 8.1.2 — L15: the fallbacks were frozen numbers from an old release
+  // («7.1.9» / 61), so a pathological read would have shown a version this
+  // app never had. A neutral dash is honest; a stale version is not.
+  const version = Constants.expoConfig?.version ?? '—';
+  const build = Constants.expoConfig?.android?.versionCode ?? '—';
 
   return (
     <>

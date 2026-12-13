@@ -44,6 +44,7 @@ export const strings = {
   facadeNotesEmpty: 'لا توجد ملاحظات بعد',
   facadeNotesNew: 'ملاحظة جديدة',
   facadeNotesSave: 'حفظ',
+  facadeNotesClose: 'إغلاق',
   facadeNotesDelete: 'حذف',
   facadeNotesSearch: 'بحث في الملاحظات',
   facadeNotesPinned: 'المثبتة',
@@ -68,16 +69,19 @@ export const strings = {
   facadeWeatherNoResults: 'لا توجد نتائج',
   facadeWeatherOffline: 'لا يوجد اتصال',
   appIconNote:
-    'يغيّر الأيقونة والاسم على الشاشة الرئيسية. عند تفعيل «واجهة التمويه» يفتح التطبيق على تطبيق وهمي يعمل فعلًا (آلة حاسبة أو ملاحظات أو طقس) ولا يظهر التطبيق الحقيقي إلا بعد إدخال سرّك. يبقى باسمه الحقيقي في إعدادات الجوال وفي قائمة التطبيقات الأخيرة قد يظهر اسمه، وقد يتأخر تغيير الأيقونة لحظات. لا يمس بياناتك أو إعداداتك.',
+    'الأيقونة والاسم على الشاشة الرئيسية هما المكان الوحيد الذي يعمل فيه التمويه. عند تفعيل «واجهة التمويه» يفتح التطبيق على تطبيق وهمي يعمل فعلًا (آلة حاسبة أو ملاحظات أو طقس) ولا يظهر التطبيق الحقيقي إلا بعد إدخال مفتاح الدخول ثم سرّك. في إعدادات الجوال يظهر دائمًا باسم «Weather»، وقد يتأخر تغيير الأيقونة لحظات. لا يمس بياناتك أو إعداداتك.',
   facadeToggle: 'واجهة التمويه',
   facadeToggleHint: 'تحتاج قفلًا مفعّلًا. تعود الواجهة فور الخروج من التطبيق.',
   facadeHowTitle: 'كيف تدخل التطبيق الحقيقي',
-  facadeHowCalculator:
-    'الآلة الحاسبة: اكتب رمز PIN ثم اضغط =. بديل لكل أنواع القفل (شاشة القفل): اكتب 13 × 12 ثم = مرة واحدة ثم ضغطة مطوّلة على =.',
-  facadeHowNotes:
-    'الملاحظات: ملاحظة جديدة عنوانها سرّك وبدون نص ثم حفظ. بديل (شاشة القفل): اكتب 123 في ملاحظة جديدة واحفظ ثم ضغطة مطوّلة على أيقونة الملاحظات.',
-  facadeHowWeather:
-    'الطقس: مع قفل PIN اكتب الرمز في خانة البحث عن مدينة ثم أرسل. بديل لكل أنواع القفل (شاشة القفل): اكتب 123 في خانة المدينة وأرسل ثم ضغطة مطوّلة على أيقونة الطقس الكبيرة.',
+  facadeHowOwnKey: 'مفتاحك',
+  facadeHowKey: (key: string) =>
+    `كل دخول يبدأ بمفتاح الدخول: اكتب ${key} أولًا. المفتاح يتغيّر من «مفتاح الدخول» في الإعدادات، وكل محاولة تستهلكه، فاكتبه من جديد في كل مرة.`,
+  facadeHowCalculator: (key: string) =>
+    `الآلة الحاسبة: اكتب ${key} ثم اضغط = (خطوة المفتاح). بعدها اكتب سرّك: رمز PIN ثم =، أو ضغطة مطوّلة على = لكلمة السر أو النمط.`,
+  facadeHowNotes: (key: string) =>
+    `الملاحظات: ملاحظة جديدة عنوانها ${key} وبدون نص ثم حفظ (خطوة المفتاح). بعدها ملاحظة جديدة عنوانها سرّك وبدون نص ثم حفظ.`,
+  facadeHowWeather: (key: string) =>
+    `الطقس: اكتب ${key} في خانة البحث عن مدينة وأرسل (خطوة المفتاح). بعدها اكتب سرّك في نفس الخانة وأرسل.`,
   facadeNeedsLock: 'فعّل قفل التطبيق أولًا',
   appIconUnsupported: 'هذه الميزة تحتاج النسخة الجديدة من التطبيق.',
   appIconDefault: 'الأصلي (My Reels)',
@@ -456,6 +460,10 @@ export const strings = {
   showHiddenInFolders: 'إظهار المجلد الخفي في المجلدات',
   openHiddenFolder: 'فتح المجلد الخفي',
   hiddenPassword: 'كلمة سر المجلد',
+  // 8.1.2 — the set/change/remove flows used to toast the bare «تأكيد».
+  hiddenPwSetToast: 'تم تعيين كلمة سر المجلد',
+  hiddenPwChangedToast: 'تم تغيير كلمة سر المجلد',
+  hiddenPwRemovedToast: 'تم إزالة كلمة سر المجلد',
   setPassword: 'تعيين كلمة سر',
   changePassword: 'تغيير كلمة السر',
   removePassword: 'إزالة كلمة السر',
@@ -544,7 +552,10 @@ export const strings = {
   facadeKeyErrSave: 'تعذر الحفظ، حاول مرة أخرى',
   facadeKeySavedToast: 'تم تغيير مفتاح الدخول',
   facadeKeyResetToast: 'رجع مفتاح الدخول للافتراضي',
-  lockPasswordReservedFacade: 'كلمة السر دي محجوزة: 123 بتُستخدم لفتح شاشة القفل من الواجهة الوهمية، اختار كلمة سر غيرها',
+  // 8.1.2 — the message hardcoded 123 (the DEFAULT entry key only, and the
+  // key is changeable). It now names the entry key itself, not a literal.
+  lockPasswordReservedFacade:
+    'كلمة السر دي هي مفتاح الدخول للواجهة الوهمية، فمينفعش تتستخدم ككلمة سر — هتتلخبط مع الدخول. غيّر مفتاح الدخول من «مفتاح الدخول» أو اختار كلمة سر غيرها',
   lockPasswordConfirmNew: 'أعد إدخال كلمة السر الجديدة',
   lockPasswordWrong: 'كلمة السر غير صحيحة',
   lockPasswordUnlock: 'فتح',
@@ -683,13 +694,18 @@ export const strings = {
   dupNone: 'لا توجد فيديوهات مكررة',
   // 8.2.0 — files the scan could not read: they were never compared.
   dupUnreadable: 'تعذّرت قراءة %1 ملف، فلم تُقارن — قد توجد تكرارات لم تظهر',
-  dupCopies: 'نسخ',
+  // L14 — counted-noun forms for the group header: 2 → «نسختان», 3-10 →
+  // «3 نسخ», 11+ → «11 نسخة». Consumed via pluralizeCount() (the header used to
+  // print «2 نسخ»).
+  dupCopiesForms: { one: 'نسخة واحدة', two: 'نسختان', few: 'نسخ', many: 'نسخة' },
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
   dupDeleteExtras: 'حذف النسخ الزائدة',
   dupDeleteAll: 'حذف كل النسخ الزائدة',
   dupDeleteTitle: 'حذف النسخ الزائدة؟',
-  dupDeleteBody: 'سيُنقل %1 فيديو إلى سلة المحذوفات.',
+  // L14 — %1 is pluralizeCount(n, videosCountForms): «فيديو واحد», «فيديوهان»,
+  // «3 فيديوهات», «11 فيديو» (the old «سيُنقل 5 فيديو» broke the counted-noun rule).
+  dupDeleteBody: 'هيتم نقل %1 إلى سلة المحذوفات.',
   trashTitle: 'سلة المحذوفات',
   trashNote:
     'الفيديوهات المحذوفة تبقى هنا 7 أيام ثم تُمسح نهائيًا. تستهلك مساحة داخل التطبيق خلال هذه المدة.',
@@ -711,12 +727,13 @@ export const strings = {
   spaceOthers: 'مجلدات أخرى',
   spaceTop10: 'أكبر 10 فيديوهات',
   spaceMeasuring: 'جارٍ قياس الأحجام',
-  deleteVideoConfirmTitle: 'حذف من الجهاز',
+  deleteVideoConfirmTitle: 'حذف الفيديو؟',
   deleteVideoConfirmBody:
-    'سيُحذف ملف الفيديو نهائيًا من الجهاز، ويبقى سجله (التعليقات والإعجاب) داخل التطبيق. لا يمكن التراجع.',
-  deleteDoneToast: 'تم حذف الفيديو من الجهاز',
+    'سينتقل الفيديو إلى سلة المهملات ويبقى فيها ٧ أيام، ويمكنك استرجاعه منها في أي وقت خلالها. بعد ٧ أيام يُحذف نهائيًا. يبقى سجله (التعليقات والإعجاب) داخل التطبيق.',
+  deleteDoneToast: 'تم نقل الفيديو إلى سلة المهملات',
   deleteDeniedToast: 'تم إلغاء الحذف',
   deleteFailedToast: 'تعذر حذف الفيديو',
+  deletePartialToast: 'نُقل %1 من %2 إلى سلة المهملات، والباقي لم يُحذف وما زال في مكانه',
 
   // Permission screen
   allowVideos: 'السماح بالوصول للفيديوهات',
@@ -728,6 +745,11 @@ export const strings = {
   limitedAccessBanner: 'لديك وصول محدد لجزء من الفيديوهات فقط',
   preparing: 'جارٍ التهيئة…',
   errorDetails: 'تفاصيل الخطأ (للمطوّر)',
+  errorUnexpectedTitle: 'حصل خطأ غير متوقع',
+  errorUnexpectedBody:
+    'اقفل التطبيق وافتحه تاني. لو الخطأ اتكرر، ابعت سجل الأخطاء من هنا عشان نعرف سببه.',
+  errorDetailsShow: 'عرض التفاصيل التقنية',
+  errorDetailsHide: 'إخفاء التفاصيل التقنية',
   sendErrorLog: 'إرسال سجل الأخطاء',
   errorLogEmptyToast: 'لا يوجد سجل أخطاء بعد — لا شيء لمشاركته',
   // v6.10.2 (S-11) — the share FAILED on a non-empty log: a separate
@@ -760,9 +782,6 @@ export const strings = {
   leakOriginalDeletedToast: 'تم حذف النسخة الأصلية من المعرض',
   leakOriginalA11y: 'فتح النسخة الأصلية في تطبيق المعرض',
   appOnlyLeakBadgeA11y: 'خاص بالتطبيق — نسخته الأصلية ما زالت في المعرض',
-
-  // v3.2 — edge gestures (brightness / volume)
-  edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',
 
   // v3.5 — app-private vaults (الصور الخاصة)
   vaultImagesTitle: 'الصور الخاصة',

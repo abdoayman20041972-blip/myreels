@@ -33,6 +33,8 @@ type FsEntry = {
 const mockFiles = new Map<string, FsEntry>();
 const mockWriteFailures = new Set<string>();
 const mockCorruptReads = new Set<string>();
+/** L5 — uris whose write lands TRUNCATED (header intact, body cut short). */
+const mockShortWrites = new Set<string>();
 
 function put(uri: string, entry: FsEntry): void {
   mockFiles.set(uri, entry);
@@ -85,7 +87,9 @@ jest.mock('expo-file-system', () => {
         typeof data === 'string'
           ? new Uint8Array([...data].map((c) => c.charCodeAt(0) & 0xff))
           : data;
-      mockFiles.set(this.uri, { bytes: asBytes, size: asBytes.length, modificationTime: Date.now() });
+      // L5 — a short write: the magic header survives, the payload does not.
+      const stored = mockShortWrites.has(this.uri) ? asBytes.slice(0, 20) : asBytes;
+      mockFiles.set(this.uri, { bytes: stored, size: stored.length, modificationTime: Date.now() });
     }
     open(): { readBytesSync: (n: number) => Uint8Array; close: () => void } {
       const uri = this.uri;
@@ -167,6 +171,7 @@ beforeEach(() => {
   mockFiles.clear();
   mockWriteFailures.clear();
   mockCorruptReads.clear();
+  mockShortWrites.clear();
 });
 
 describe('seal-path failure injection (encryptVaultFileAt)', () => {
@@ -198,6 +203,20 @@ describe('seal-path failure injection (encryptVaultFileAt)', () => {
 
     expect(new File(`${IMAGES_DIR}/photo.jpg.mrlc.tmp`).exists).toBe(false);
     expect(new File(sourceUri).exists).toBe(true);
+  });
+
+  it('a TRUNCATED ciphertext (header intact) rejects and keeps the plaintext', async () => {
+    const sourceUri = seedPlaintextPhoto();
+    // The write lands short: the 5-byte magic is there, the rest is gone.
+    mockShortWrites.add(`${IMAGES_DIR}/photo.jpg.mrlc.tmp`);
+
+    await expect(encryptVaultFileAt(sourceUri)).rejects.toThrow('ciphertext verify failed');
+
+    // Before L5 only the header was checked, so this "succeeded" and then
+    // deleted the plaintext — the only copy.
+    expect(new File(sourceUri).exists).toBe(true);
+    expect(new File(`${IMAGES_DIR}/photo.jpg.mrlc`).exists).toBe(false);
+    expect(new File(`${IMAGES_DIR}/photo.jpg.mrlc.tmp`).exists).toBe(false);
   });
 
   it('NEVER overwrites an interrupted earlier run’s final ciphertext', async () => {

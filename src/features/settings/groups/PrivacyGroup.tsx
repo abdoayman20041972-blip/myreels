@@ -615,9 +615,16 @@ export function PrivacyGroup(): React.JSX.Element {
         mode={pwMode ?? 'set'}
         onClose={() => setPwMode(null)}
         onDone={(ok) => {
+          const done = pwMode ?? 'set';
           setPwMode(null);
           if (ok) {
-            showToast(strings.confirm);
+            showToast(
+              done === 'change'
+                ? strings.hiddenPwChangedToast
+                : done === 'remove'
+                  ? strings.hiddenPwRemovedToast
+                  : strings.hiddenPwSetToast,
+            );
           }
         }}
       />

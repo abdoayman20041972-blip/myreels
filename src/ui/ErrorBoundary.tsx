@@ -11,22 +11,30 @@ type Props = PropsWithChildren<{
 type State = {
   hasError: boolean;
   details: string | null;
+  /** 8.1.2 — the raw trace is collapsed until the small details tap. */
+  showDetails: boolean;
 };
 
 /**
  * Root error boundary (plan 7): recovers instead of crashing.
  *
- * On top of the plain retry UI it now captures the actual error (message +
- * stack + component stack), shows it on screen in a selectable monospace block
- * and appends it to a shareable log file. Reason: release-only render errors
- * on a physical device cannot be reproduced in Jest (native layer is mocked
- * there), so the boundary itself must surface the evidence.
+ * 8.1.2 — the copy is its own, not the player's: it used to say «تعذر تشغيل
+ * هذا الفيديو» + «جارٍ التهيئة…» (the video error card's words) for every
+ * error in the tree, and the second line never finished. It now says what
+ * happened (an unexpected error), what to do (close and reopen), and what to
+ * send if it repeats.
+ *
+ * It still captures the actual error (message + stack + component stack) and
+ * appends it to a shareable log file. Reason: release-only render errors on a
+ * physical device cannot be reproduced in Jest (native layer is mocked there),
+ * so the boundary itself must surface the evidence. The raw trace sits behind
+ * a small details tap now instead of filling the screen.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { hasError: false, details: null };
+  state: State = { hasError: false, details: null, showDetails: false };
 
   static getDerivedStateFromError(): State {
-    return { hasError: true, details: null };
+    return { hasError: true, details: null, showDetails: false };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -45,8 +53,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = (): void => {
-    this.setState({ hasError: false, details: null });
+    this.setState({ hasError: false, details: null, showDetails: false });
     this.props.onReset?.();
+  };
+
+  private toggleDetails = (): void => {
+    this.setState((s) => ({ showDetails: !s.showDetails }));
   };
 
   private handleShare = (): void => {
@@ -59,12 +71,19 @@ export class ErrorBoundary extends Component<Props, State> {
     }
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>{strings.playError}</Text>
-        <Text style={styles.body}>{strings.preparing}</Text>
+        <Text style={styles.title}>{strings.errorUnexpectedTitle}</Text>
+        <Text style={styles.body}>{strings.errorUnexpectedBody}</Text>
         <Pressable style={styles.button} onPress={this.handleReset} hitSlop={8}>
           <Text style={styles.buttonText}>{strings.retry}</Text>
         </Pressable>
         {this.state.details ? (
+          <Pressable onPress={this.toggleDetails} hitSlop={8} accessibilityRole="button">
+            <Text style={styles.detailsToggle}>
+              {this.state.showDetails ? strings.errorDetailsHide : strings.errorDetailsShow}
+            </Text>
+          </Pressable>
+        ) : null}
+        {this.state.details && this.state.showDetails ? (
           <>
             <Text style={styles.detailsLabel}>{strings.errorDetails}</Text>
             <ScrollView style={styles.detailsScroll} contentContainerStyle={styles.detailsContent}>
@@ -115,6 +134,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+  },
+  detailsToggle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.sm,
+    textDecorationLine: 'underline',
+    paddingVertical: spacing.sm,
   },
   detailsLabel: {
     color: colors.textSecondary,

@@ -7,9 +7,12 @@ import { strings } from '@/ui/strings.ar';
 import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { startDuplicateScan, type ScanHandle, type ScanProgress } from '@/services/duplicateScan';
 import { extraIds, type DuplicateGroup } from '@/domain/duplicates';
+import { pluralizeCount } from '@/domain/arabicPlural';
 import { formatBytes } from '@/domain/spaceAnalyzer';
 import { displayVideoName } from '@/domain/displayName';
 import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
@@ -53,21 +56,15 @@ export default function DuplicatesScreen() {
     if (ids.length === 0) {
       return;
     }
-    appAlert(strings.dupDeleteTitle, strings.dupDeleteBody.replace('%1', String(ids.length)), [
+    appAlert(strings.dupDeleteTitle, strings.dupDeleteBody.replace('%1', pluralizeCount(ids.length, strings.videosCountForms)), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.dupDeleteExtras,
         style: 'destructive',
         onPress: () => {
-          void deleteVideosFromDevice(ids).then((outcome) => {
-            showToast(
-              outcome === 'ok'
-                ? strings.deleteDoneToast
-                : outcome === 'denied'
-                  ? strings.deleteDeniedToast
-                  : strings.deleteFailedToast,
-            );
-            if (outcome === 'ok') {
+          void deleteVideosCounted(ids).then((result) => {
+            showToast(deleteToastText(result, deleteToastStrings));
+            if (result.outcome === 'ok') {
               const gone = new Set(ids);
               setGroups(
                 (cur) =>
@@ -128,7 +125,7 @@ export default function DuplicatesScreen() {
         {groups?.map((g) => (
           <View key={g.key} style={styles.card}>
             <Text style={styles.meta}>
-              {g.videos.length} {strings.dupCopies} · {formatBytes(g.videos[0].size_bytes ?? 0)}
+              {pluralizeCount(g.videos.length, strings.dupCopiesForms)} · {formatBytes(g.videos[0].size_bytes ?? 0)}
             </Text>
             {g.videos.map((v) => {
               const keep = v.id === g.keepId;

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { SelectionBar, type SelectionAction } from '@/features/folders/SelectionBar';
 import { useVideoSelection } from '@/features/folders/useVideoSelection';
+import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { AddVideosToFolderSheet } from '@/features/folders/AddVideosToFolderSheet';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { usableFolderVideoIds } from '@/domain/userFolders';
@@ -15,7 +16,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
@@ -153,14 +156,26 @@ export default function UserFolderScreen() {
     selection.selectAll(folderVideos.map((v) => v.id));
   }, [selection, folderVideos]);
 
+  // M7 (review) — both bulk actions below cleared the busy overlay only in
+  // .then, so a rejected promise (an openDatabase outage, a repo throw) left
+  // the screen frozen with the spinner up until the app restarted. They now
+  // end with the same guard the folder screen's delete/restore use.
   const bulkRemoveFromFolder = useCallback(() => {
     const n = selectedIds.length;
     setBusy(true);
-    void removeFromUserFolder(folderId, selectedIds).then(() => {
-      setBusy(false);
-      selection.exit();
-      showToast(strings.removeFromFolderToast.replace('%1', String(n)));
-    });
+    void removeFromUserFolder(folderId, selectedIds)
+      .then(() => {
+        setBusy(false);
+        selection.exit();
+        showToast(strings.removeFromFolderToast.replace('%1', String(n)));
+      })
+      .catch(
+        guardBulkFailure('remove-from-folder', () => {
+          setBusy(false);
+          selection.exit();
+          showToast(strings.bulkFailedToast);
+        }),
+      );
   }, [selectedIds, folderId, removeFromUserFolder, selection, showToast]);
 
   const bulkDelete = useCallback(() => {
@@ -172,17 +187,19 @@ export default function UserFolderScreen() {
         style: 'destructive',
         onPress: () => {
           setBusy(true);
-          void deleteVideosFromDevice(selectedIds).then((outcome) => {
-            setBusy(false);
-            selection.exit();
-            if (outcome === 'ok') {
-              showToast(`${strings.deleteDoneToast} (${n})`);
-            } else if (outcome === 'denied') {
-              showToast(strings.deleteDeniedToast);
-            } else {
-              showToast(strings.deleteFailedToast);
-            }
-          });
+          void deleteVideosCounted(selectedIds)
+            .then((result) => {
+              setBusy(false);
+              selection.exit();
+              showToast(deleteToastText(result, deleteToastStrings));
+            })
+            .catch(
+              guardBulkFailure('delete', () => {
+                setBusy(false);
+                selection.exit();
+                showToast(strings.deleteFailedToast);
+              }),
+            );
         },
       },
     ]);

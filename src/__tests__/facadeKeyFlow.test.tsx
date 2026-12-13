@@ -163,6 +163,15 @@ describe('weather: key in the SEARCH box, then the secret', () => {
     expect(searchCities).toHaveBeenCalledWith('Alexandria');
   });
 
+  it('password lock: a wrong secret counts a failure and then searches as a city', async () => {
+    setup('password');
+    mockRegister.mockClear();
+    await render(<WeatherFacade lockMethod="password" {...props} />);
+    await search('wrongsecret1');
+    expect(mockRegister).toHaveBeenCalledTimes(1);
+    expect(searchCities).toHaveBeenCalledWith('wrongsecret1');
+  });
+
   it('password lock: 123 then the password opens', async () => {
     setup('password');
     await render(<WeatherFacade lockMethod="password" {...props} />);

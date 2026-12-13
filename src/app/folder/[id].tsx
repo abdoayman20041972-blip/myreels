@@ -29,7 +29,9 @@ import { folderDisplayName } from '@/domain/folderOverrides';
 import { useDecoyStore } from '@/state/decoyStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
-import { deleteVideosFromDevice } from '@/services/videoDelete';
+import { deleteVideosCounted } from '@/services/videoDelete';
+import { deleteToastText } from '@/domain/deleteToast';
+import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, accentInk } from '@/ui/useAccent';
@@ -202,17 +204,30 @@ export default function FolderDetailScreen() {
           onPress: () => {
             setBulkBusy(true);
             setBulkProgress(null);
-            void run((done, total) => setBulkProgress({ done, total })).then((outcome) => {
-              setBulkBusy(false);
-              setBulkProgress(null);
-              selection.exit();
-              onDone(outcome);
-            });
+            // M7 (review) — the busy bar used to be cleared only in .then: a
+            // move that REJECTED (an openDatabase outage, a repo throw) left
+            // «تجهيز…» up and the screen frozen until the app restarted.
+            // Same last link as delete/restore on this screen.
+            void run((done, total) => setBulkProgress({ done, total }))
+              .then((outcome) => {
+                setBulkBusy(false);
+                setBulkProgress(null);
+                selection.exit();
+                onDone(outcome);
+              })
+              .catch(
+                guardBulkFailure('move', () => {
+                  setBulkBusy(false);
+                  setBulkProgress(null);
+                  selection.exit();
+                  showToast(strings.bulkFailedToast);
+                }),
+              );
           },
         },
       ]);
     },
-    [selection],
+    [selection, showToast],
   );
 
   const bulkMakeAppOnly = useCallback(() => {
@@ -308,20 +323,14 @@ export default function FolderDetailScreen() {
         onPress: () => {
           setBulkBusy(true);
           setBulkProgress(null);
-          void deleteVideosFromDevice(selectedIds, (done, total) =>
+          void deleteVideosCounted(selectedIds, (done, total) =>
             setBulkProgress({ done, total }),
           )
-            .then((outcome) => {
+            .then((result) => {
               setBulkBusy(false);
               setBulkProgress(null);
               selection.exit();
-              if (outcome === 'ok') {
-                showToast(`${strings.deleteDoneToast} (${n})`);
-              } else if (outcome === 'denied') {
-                showToast(strings.deleteDeniedToast);
-              } else {
-                showToast(strings.deleteFailedToast);
-              }
+              showToast(deleteToastText(result, deleteToastStrings));
             })
             .catch(
               guardBulkFailure('delete', () => {

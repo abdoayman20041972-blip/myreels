@@ -445,16 +445,23 @@ export async function importPhotosToVault(
 
 /** Exports a vault file back into the phone gallery (un-hide). v4.2 —
  *  encrypted entries are decrypted to an app-cache temp file first (the
- *  gallery needs a real file), and the temp is wiped right after.
+ *  gallery needs a real file).
  *  H-10 note (تقرير المرحلة 6): the IMMEDIATE delete is safe HERE only
  *  because createAssetAsync fully copies the file into MediaStore before
  *  it resolves — unlike the share sheet, whose receiver may still be
- *  reading when shareAsync resolves. */
+ *  reading when shareAsync resolves.
+ *  M3 (review) — "fully copies" is now PROVEN, not assumed:
+ *  exportPrivateToGallery reads the new asset back and compares its size, so
+ *  the temp is dropped only after a verified export. On any failure the temp
+ *  stays (the vault entry itself is never touched) and the age-gated vault
+ *  temp sweep owns it. */
 export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
   let tempUri: string | null = null;
+  let verified = false;
   try {
     tempUri = await decryptToTempFile(uri);
     await exportPrivateToGallery(tempUri);
+    verified = true;
     return true;
   } catch (error) {
     appendErrorLog({
@@ -463,7 +470,7 @@ export async function exportVaultEntryToGallery(uri: string): Promise<boolean> {
     });
     return false;
   } finally {
-    if (tempUri != null && tempUri !== uri) {
+    if (verified && tempUri != null && tempUri !== uri) {
       deleteTempFile(tempUri);
     }
   }

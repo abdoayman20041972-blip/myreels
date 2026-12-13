@@ -173,6 +173,26 @@ describe('v5.7 — partial gallery delete keeps confirmed-deleted copies (bulk a
     expect(state.videos.get('g2')?.is_private).toBe(1);
   });
 
+  it('vault: a rollback transaction that dies does not reject the bulk move (M7)', async () => {
+    seedStore([makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' })]);
+    (priv.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: [],
+      survivors: ['g1'],
+    });
+    // The DB dies exactly when the rollback runs.
+    mockFakeDb.withTransactionAsync.mockRejectedValueOnce(new Error('db closed'));
+
+    // 8.2.0 — PORTED to the VAULT path: an app-only survivor no longer rolls
+    // back, so the vault is the path that still has a rollback to die in.
+    // Before M7 this rejected out of the store: the screen's busy bar (cleared
+    // only in .then) stayed up and the caller got no outcome at all.
+    const outcome = await useLibraryStore.getState().hideVideosBulk(['g1']);
+
+    expect(outcome).toMatchObject({ moved: 0, failed: 1, denied: true });
+    // Nothing was published as hidden: the DB row is still a gallery row.
+    expect(useLibraryStore.getState().videos.get('g1')).toMatchObject({ storage: 'gallery' });
+  });
+
   it('vault: the same survivors still roll back — a hidden row is never left hidden-but-visible', async () => {
     seedStore([
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' }),
