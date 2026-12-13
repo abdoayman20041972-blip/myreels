@@ -64,6 +64,11 @@ type UserFoldersState = {
    *  order (settings key only). false = edge, busy or the save failed (the
    *  list is unchanged then). */
   moveUserFolder: (folderId: string, direction: 'up' | 'down') => Promise<boolean>;
+  /**
+   * 8.2.0 — saves a WHOLE visible order (the drag-and-drop drop on the folders
+   * grid). false = busy or the save failed; the list is unchanged then.
+   */
+  saveOrder: (ids: readonly string[]) => Promise<boolean>;
   /** G-02 — a relink changed a video's asset id (file moved/renamed on the
    *  device, or an app-only video returned to the gallery): swap the id
    *  inside every folder's ordered membership so «مجلداتي» never silently
@@ -237,6 +242,31 @@ export const useUserFoldersStore = create<UserFoldersState>()((set, get) => ({
       return;
     }
     set({ userFolders: get().userFolders.filter((f) => f.id !== folderId) });
+  },
+
+  saveOrder: async (ids) => {
+    // 8.2.0 — the drag-and-drop drop: the whole visible order, persisted to the
+    // same key the up/down path writes (real and decoy stay separate).
+    if (movingFolder) {
+      return false;
+    }
+    const decoy = isDecoySession();
+    movingFolder = true;
+    try {
+      await saveUserFolderOrder(decoy, [...ids]);
+    } catch (error) {
+      logFolderFailure('save order', error);
+      return false;
+    } finally {
+      movingFolder = false;
+    }
+    const all = get().userFolders;
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const reordered = all
+      .filter((f) => rank.has(f.id))
+      .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+    set({ userFolders: [...reordered, ...all.filter((f) => !rank.has(f.id))] });
+    return true;
   },
 
   moveUserFolder: async (folderId, direction) => {

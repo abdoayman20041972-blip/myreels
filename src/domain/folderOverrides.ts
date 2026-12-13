@@ -153,3 +153,26 @@ export function moveFolderId(
   next.splice(target, 0, moved);
   return next;
 }
+
+/**
+ * 8.2.0 — moves one entry of an ordered id list to a new index (drag and drop
+ * on the folders grid). Returns null when nothing would change: same index,
+ * an out-of-range index, or an id that is not in the list. Pure, so the drop
+ * math is unit-tested without any gesture.
+ */
+export function reorderIds(
+  ids: readonly string[],
+  from: number,
+  to: number,
+): string[] | null {
+  if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) {
+    return null;
+  }
+  const next = [...ids];
+  const [moved] = next.splice(from, 1);
+  if (moved == null) {
+    return null;
+  }
+  next.splice(to, 0, moved);
+  return next;
+}
