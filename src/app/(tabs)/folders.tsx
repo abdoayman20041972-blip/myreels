@@ -25,8 +25,6 @@ import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
-  PSEUDO_ALL,
-  PSEUDO_ENCRYPTED,
   PSEUDO_LIKED,
   computeFolderCounts,
   computePseudoCounts,
@@ -129,28 +127,16 @@ export default function FoldersTab() {
     };
     const list: FolderCardEntry[] = [
       {
-        id: PSEUDO_ALL,
-        title: strings.allVideos,
-        counts: pseudo.all,
-        variant: 'all',
-      },
-      {
         id: PSEUDO_LIKED,
         title: strings.liked,
         counts: pseudo.liked,
         variant: 'liked',
       },
     ];
-    // The automatic «المشفرة» folder: ALWAYS present (even with zero encrypted
-    // videos), never in a decoy session.
-    if (!decoyActive) {
-      list.push({
-        id: PSEUDO_ENCRYPTED,
-        title: strings.encryptedFolder,
-        counts: pseudo.encrypted,
-        variant: 'encrypted',
-      });
-    }
+    // 8.2.0 — the «كل الفيديوهات» and «المشفرة» cards are GONE (his request):
+    // the mixed feed is the home tab, and the encrypted videos stay reachable
+    // in their own folder's «فيديوهات خاصة بالتطبيق» section and in each
+    // video's More sheet.
     // v3.5 — the app-private vaults: filled ONLY by their in-screen add
     // button, never scanned into the reels feed. A decoy session has no
     // private-photos card at all (not even an empty one).
@@ -648,13 +634,8 @@ export default function FoldersTab() {
                     entry.variant === 'folder' ? (previewsByFolder[entry.id] ?? []) : undefined
                   }
                   onPress={() => {
-                    if (entry.id === PSEUDO_ALL) {
-                      // Pseudo folder for the general feed = home tab.
-                      router.push('/');
-                    } else if (entry.id === PSEUDO_LIKED) {
+                    if (entry.id === PSEUDO_LIKED) {
                       router.push('/feed/liked');
-                    } else if (entry.id === PSEUDO_ENCRYPTED) {
-                      router.push('/folder/encrypted');
                     } else if (entry.id === 'vault-images') {
                       router.push('/vault/images');
                     } else if (entry.id === 'hidden') {
