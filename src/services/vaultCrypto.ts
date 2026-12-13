@@ -276,7 +276,27 @@ export async function writeEncryptedThumb(
   sourceUri: string,
   entryFinalName: string,
 ): Promise<boolean> {
-  const dirUri = sourceUri.slice(0, sourceUri.lastIndexOf('/'));
+  return writeEncryptedThumbInto(
+    sourceUri,
+    sourceUri.slice(0, sourceUri.lastIndexOf('/')),
+    entryFinalName,
+  );
+}
+
+/**
+ * 8.2.0 — the same seal with the target directory given explicitly, so a
+ * thumbnail can be built for an ALREADY encrypted entry: the source is the
+ * small decrypted display JPEG (in the cache dir) and the target is the vault
+ * directory the entry lives in. Without it the backfill in
+ * services/vaultThumbs had nowhere to write (the source's own directory is
+ * the cache dir, which is wiped).
+ */
+export async function writeEncryptedThumbInto(
+  sourceUri: string,
+  targetDirUri: string,
+  entryFinalName: string,
+): Promise<boolean> {
+  const dirUri = targetDirUri;
   const target = new File(dirUri, thumbNameOf(entryFinalName));
   try {
     const rendered = await manipulateAsync(sourceUri, [{ resize: { width: THUMB_WIDTH_PX } }], {
