@@ -675,6 +675,8 @@ export const strings = {
   dupScanning: 'جارٍ الفحص',
   dupStopped: 'تم إيقاف الفحص. النتائج جزئية.',
   dupNone: 'لا توجد فيديوهات مكررة',
+  // 8.2.0 — files the scan could not read: they were never compared.
+  dupUnreadable: 'تعذّرت قراءة %1 ملف، فلم تُقارن — قد توجد تكرارات لم تظهر',
   dupCopies: 'نسخ',
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
@@ -697,7 +699,9 @@ export const strings = {
   trashRestoredToast: 'تم الاسترجاع',
   trashFailedToast: 'تعذر الاسترجاع',
   spaceAnalyzerTitle: 'محلل المساحة',
-  spaceTotal: 'إجمالي ما يستهلكه التطبيق',
+  // 8.2.0 — the old label promised the app's whole footprint; the number is
+  // the library's visible videos only (no vault, no trash, no parked files).
+  spaceTotal: 'إجمالي مساحة فيديوهات المكتبة',
   spaceOthers: 'مجلدات أخرى',
   spaceTop10: 'أكبر 10 فيديوهات',
   spaceMeasuring: 'جارٍ قياس الأحجام',
