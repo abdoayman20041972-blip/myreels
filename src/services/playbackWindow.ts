@@ -2,6 +2,7 @@ import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
 import { hasEnoughSpace } from '@/domain/videoCrypto';
 import { useLockStore } from '@/state/lockStore';
+import { useDecoyStore } from '@/state/decoyStore';
 import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
@@ -72,6 +73,35 @@ export const WIND_DOWN_MAX_MS = 3000;
 
 const IDLE: WindowSnap = { uri: null, phase: 'idle', progress: 0 };
 
+/**
+ * 8.2.0 — WARM BEFORE THE PASSWORD.
+ *
+ * The first video he is likely to open is decrypted while the lock screen is
+ * still up, so the password buys him a video that starts at once instead of a
+ * progress bar. Decryption is PREPARATION ONLY: while locked, nothing else
+ * may decrypt, nothing is demanded, and playback is still behind the gate.
+ *
+ * The plaintext is treated as radioactive:
+ *  - at most WARM_MAX entries, and only through the normal canPrefetch budget;
+ *  - wiped on a force wipe, on the FIRST decoy-session moment (its id may be a
+ *    private/hidden video a decoy session must never show), and after a few
+ *    wrong unlock attempts;
+ *  - after the password it survives only until a feed claims it (the ready
+ *    copy is reused, which is the whole point) or WARM_GRACE_MS passes.
+ */
+const WARM_MAX = 2;
+const WARM_GRACE_MS = 90_000;
+
+let warmItems: Item[] = [];
+let warmTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearWarmTimer(): void {
+  if (warmTimer) {
+    clearTimeout(warmTimer);
+    warmTimer = null;
+  }
+}
+
 const entries = new Map<string, Entry>();
 const owners = new Map<number, Item[]>();
 const demands = new Map<string, string>();
@@ -126,6 +156,11 @@ function teardown(e: Entry): void {
 }
 
 function desired(): Item[] {
+  // Locked: the warm entries are the ONLY thing allowed to decrypt. Everything
+  // else (a feed's window, a demand) is ignored until the password is in.
+  if (isLocked()) {
+    return [...warmItems];
+  }
   const out: Item[] = [];
   const seen = new Set<string>();
   const add = (item: Item): void => {
@@ -139,6 +174,12 @@ function desired(): Item[] {
   }
   for (const list of owners.values()) {
     list.forEach(add);
+  }
+  // After the password: the warm entries stay in the window until a real feed
+  // window claims them (same id + encUri keeps the ready copy) or the grace
+  // timer drops them.
+  for (const item of warmItems) {
+    add(item);
   }
   return out;
 }
@@ -291,7 +332,7 @@ function dropAll(): void {
 }
 
 function pump(): void {
-  if (isLocked()) {
+  if (isLocked() && warmItems.length === 0) {
     if (entries.size > 0) {
       dropAll();
     }
@@ -418,6 +459,13 @@ export function newWindowOwner(): number {
 
 /** A feed's window, in priority order (encrypted rows only). */
 export function setWindow(owner: number, items: Item[]): void {
+  if (items.length > 0 && warmItems.length > 0) {
+    // The feed is here and it owns the window now. A warm copy that is in its
+    // list keeps its id + encUri and survives as the READY first video; the
+    // rest is evicted by the normal leave-the-window rule below.
+    warmItems = [];
+    clearWarmTimer();
+  }
   if (items.length === 0) {
     owners.delete(owner);
   } else {
@@ -470,8 +518,41 @@ export function subscribeWindow(id: string | null, cb: () => void): () => void {
   };
 }
 
+/**
+ * 8.2.0 — decrypt these while the lock screen is still up (preparation only).
+ * Capped at WARM_MAX; the normal budget rule (canPrefetch) still decides
+ * whether a copy is made at all.
+ */
+export function warmBeforeUnlock(items: readonly Item[]): void {
+  clearWarmTimer();
+  const seen = new Set<string>();
+  warmItems = [];
+  for (const item of items) {
+    if (warmItems.length >= WARM_MAX) {
+      break;
+    }
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      warmItems.push({ id: item.id, encUri: item.encUri });
+    }
+  }
+  pump();
+}
+
+/** Drops the warm flag AND its plaintext (teardown deletes the file). */
+export function clearWarmBeforeUnlock(): void {
+  clearWarmTimer();
+  if (warmItems.length === 0) {
+    return;
+  }
+  warmItems = [];
+  pump();
+}
+
 /** test hook */
 export function resetPlaybackWindowForTests(): void {
+  clearWarmTimer();
+  warmItems = [];
   dropAll();
   owners.clear();
   demands.clear();
@@ -480,8 +561,31 @@ export function resetPlaybackWindowForTests(): void {
 
 onForceWipe(() => {
   // the files are already gone: forget them; refill only while unlocked
+  clearWarmTimer();
+  warmItems = [];
   dropAll();
   pump();
 });
 
-useLockStore.subscribe(() => pump());
+// A decoy session must never inherit the real session's plaintext: the warm
+// target may be a private/hidden video the decoy is supposed to hide. Wipe it
+// the moment the decoy starts, before anything else in that session runs.
+useDecoyStore.subscribe((state) => {
+  if (state.active) {
+    clearWarmBeforeUnlock();
+  }
+});
+
+useLockStore.subscribe(() => {
+  if (!isLocked() && warmItems.length > 0) {
+    // The password is in: the copy stays usable for the feed, but only for a
+    // bounded grace period in case he never opens it.
+    clearWarmTimer();
+    warmTimer = setTimeout(() => {
+      warmTimer = null;
+      warmItems = [];
+      pump();
+    }, WARM_GRACE_MS);
+  }
+  pump();
+});

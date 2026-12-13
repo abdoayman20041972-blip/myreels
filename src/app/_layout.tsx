@@ -57,6 +57,7 @@ import {
 import { startReduceMotionWatcher } from '@/ui/reduceMotion';
 import { clearShareCache } from '@/services/share';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
+import { warmFirstVideoBeforeUnlock } from '@/services/warmBeforeUnlock';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
   clearDecryptedUriCache,
@@ -172,7 +173,15 @@ export default function RootLayout() {
           // only reader, and it hydrated itself).
           await useLeakStore.getState().hydrate();
           await clearShareCache();
+          // 8.2.0 — the boot wipe runs FIRST, then the warm-up. Warming before
+          // it would be undone by it: the boot clean deletes every decrypted
+          // temp (and a forced wipe also fires the listeners that drop the
+          // window), so the file the warm-up just started writing would be the
+          // first thing it removed.
           cleanPlaybackTemp();
+          // Decryption only: the plaintext is prepared behind the lock screen,
+          // and nothing plays or makes a sound until the password is in.
+          warmFirstVideoBeforeUnlock();
           startSyncListeners();
           // v3.5 — vault listing for the folders-tab cards (photos/files).
           // Pure sandbox directory reads: no scanner, no auto-import — the

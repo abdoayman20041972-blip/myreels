@@ -41,13 +41,16 @@ jest.mock('../services/videoCrypto', () => ({
 }));
 
 import {
+  clearWarmBeforeUnlock,
   demand,
   getWindowSnapshot,
   newWindowOwner,
   resetPlaybackWindowForTests,
   setWindow,
+  warmBeforeUnlock,
 } from '../services/playbackWindow';
 import { useLockStore } from '../state/lockStore';
+import { useDecoyStore } from '../state/decoyStore';
 
 const it3 = (id: string) => ({ id, encUri: `enc://${id}` });
 const flush = async () => {
@@ -443,5 +446,93 @@ describe('playbackWindow', () => {
       setWindow(owner, [it3('a'), it3('b')]);
       expect(mockCalls.map((c) => c.id)).toEqual(['a']);
     });
+  });
+});
+
+describe('8.2.0 — warm before the password', () => {
+  beforeEach(() => {
+    resetPlaybackWindowForTests();
+    mockCalls.length = 0;
+    mockDeleted.length = 0;
+    mockSizes.clear();
+    mockFree = 50 * 1024 * 1024 * 1024;
+    useDecoyStore.setState({ active: false });
+    useLockStore.setState({ locked: false });
+  });
+
+  afterEach(() => {
+    // also clears the post-unlock grace timer
+    resetPlaybackWindowForTests();
+    useDecoyStore.setState({ active: false });
+  });
+
+  it('decrypts the warm target while LOCKED, and a feed window is ignored', async () => {
+    useLockStore.setState({ locked: true });
+    // A window that arrives while locked must NOT decrypt anything.
+    setWindow(newWindowOwner(), [it3('b'), it3('c')]);
+    expect(mockCalls).toHaveLength(0);
+
+    warmBeforeUnlock([it3('a')]);
+    expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+    await finish(mockCalls[0]);
+    // Prepared, but nothing is playing: it is a ready copy, not a demand.
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+  });
+
+  it('clearing the flag wipes the plaintext', async () => {
+    useLockStore.setState({ locked: true });
+    warmBeforeUnlock([it3('a')]);
+    const first = mockCalls[0];
+    await finish(first);
+
+    clearWarmBeforeUnlock();
+
+    expect(mockDeleted).toContain(`plain://a-${first.seq}`);
+    expect(getWindowSnapshot('a').phase).toBe('idle');
+  });
+
+  it('a decoy session wipes it the moment it starts', async () => {
+    useLockStore.setState({ locked: true });
+    warmBeforeUnlock([it3('a')]);
+    const first = mockCalls[0];
+    await finish(first);
+
+    useDecoyStore.getState().setActive(true);
+
+    expect(mockDeleted).toContain(`plain://a-${first.seq}`);
+    expect(getWindowSnapshot('a').phase).toBe('idle');
+  });
+
+  it('caps the warm set at two and keeps the ready copy through the unlock', async () => {
+    useLockStore.setState({ locked: true });
+    warmBeforeUnlock([it3('a'), it3('b'), it3('c')]);
+    // one decrypt at a time, and the third id never enters the window
+    expect(mockCalls.map((c) => c.id)).toEqual(['a']);
+    await finish(mockCalls[0]);
+    expect(mockCalls.map((c) => c.id)).toEqual(['a', 'b']);
+    const second = mockCalls[1];
+    await finish(second);
+    expect(mockCalls).toHaveLength(2);
+
+    // The password is in: the ready copy survives (that is the point of the
+    // warm-up) instead of being evicted by the next pump.
+    useLockStore.setState({ locked: false });
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+
+    // The feed's own window then owns the window: 'a' is in it and keeps its
+    // copy, 'b' is not and is dropped.
+    setWindow(newWindowOwner(), [it3('a')]);
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+    expect(mockDeleted).toContain(`plain://b-${second.seq}`);
+  });
+
+  it('respects the budget: a warm target that cannot fit is never decrypted', async () => {
+    useLockStore.setState({ locked: true });
+    mockSizes.set('enc://a', 900 * 1024 * 1024);
+    mockFree = 100 * 1024 * 1024;
+
+    warmBeforeUnlock([it3('a')]);
+
+    expect(mockCalls).toHaveLength(0);
   });
 });
