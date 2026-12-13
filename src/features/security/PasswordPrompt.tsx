@@ -259,8 +259,10 @@ export function PasswordPrompt({ visible, mode, onClose, onDone }: PasswordPromp
   // H-18 — raw lengths gate the submit button (spaces count as content).
   const canSubmit = !locked && (isEntry ? value.length > 0 : value.length > 0 && confirm.length > 0);
 
+  // 8.2.0 — inline, same reason as the password sheet: a Modal window never
+  // sees the keyboard that the focused field raises in the main window.
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift measureGap={false}>
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline measureGap={false}>
       {/* v7.0.6 — the panel rides just above the keyboard via the Sheet's
           keyboardLift translate; padding inside the panel used to push the
           bottom rows past the modal's maxHeight on short screens. */}

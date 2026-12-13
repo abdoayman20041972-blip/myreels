@@ -337,8 +337,10 @@ export function PasswordSheet({
       ? draft.trim().length > 0
       : false;
 
+  // 8.2.0 — inline: the keyboard belongs to the app window, not to a Modal
+  // Dialog window, so this sheet can actually see it and lift above it.
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift measureGap={false}>
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline measureGap={false}>
       <View style={styles.wrap}>
         <SheetHandle />
         <Text style={styles.title}>{titleFor()}</Text>
