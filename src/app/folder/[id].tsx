@@ -453,13 +453,15 @@ export default function FolderDetailScreen() {
             </Text>
             {/* v3.0 — live cap indicator so "why can't I select more" is
                 never a mystery. */}
-            <Text style={styles.subtitle}>
+            <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="middle">
               {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
             </Text>
           </View>
           <Pressable
             style={[styles.selectToggle, { borderColor: accent }]}
             onPress={() => (allSelected ? selection.selectAll([]) : selectAllInGrid())}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel={allSelected ? strings.clearSelection : strings.selectAll}
           >
             <Icon
@@ -467,7 +469,11 @@ export default function FolderDetailScreen() {
               size={18}
               color={accent}
             />
-            <Text style={[styles.selectToggleText, { color: accentInk(accent) }]}>
+            <Text
+              style={[styles.selectToggleText, { color: accentInk(accent) }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -489,7 +495,7 @@ export default function FolderDetailScreen() {
             <Text style={styles.title} numberOfLines={1}>
               {title}
             </Text>
-            <Text style={styles.subtitle}>
+            <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="middle">
               {pluralizeCount(counts.total, strings.videosCountForms)} · {counts.unseen}{' '}
               {strings.unseenCount}
             </Text>
@@ -506,7 +512,9 @@ export default function FolderDetailScreen() {
             accessibilityLabel={strings.play}
           >
             <Icon name="play" size={18} color={accent} />
-            <Text style={styles.playText}>{strings.play}</Text>
+            <Text style={styles.playText} numberOfLines={1} ellipsizeMode="tail">
+              {strings.play}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -661,6 +669,10 @@ const styles = StyleSheet.create({
     color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
+    // 8.2.0 — one line, shrinks before it can push the row off-screen.
+    flexShrink: 1,
+    includeFontPadding: false,
+    lineHeight: 20,
   },
   selectToggle: {
     flexDirection: 'row',
@@ -671,10 +683,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     minHeight: 40,
     justifyContent: 'center',
+    // 8.2.0 — the pill keeps its size but can never be drawn past the screen
+    // edge: it is the LAST child of the header row, so in RTL an overflowing
+    // row clipped its left edge and cut the label.
+    flexShrink: 0,
+    maxWidth: '46%',
   },
   selectToggleText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    // 8.2.0 — one line, shortens with an ellipsis instead of being clipped,
+    // and an explicit line box so Arabic descenders (كل/تحديد) are never cut.
+    flexShrink: 1,
+    includeFontPadding: false,
+    lineHeight: 18,
   },
   filterRow: {
     flexDirection: 'row',
