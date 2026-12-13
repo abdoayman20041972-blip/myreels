@@ -4,8 +4,13 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
-import { sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
-import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
+import { moveInSection, sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import {
+  loadFolderManualOrder,
+  loadFolderSort,
+  saveFolderManualOrder,
+  saveFolderSort,
+} from '@/data/folderSortRepo';
 import { openDatabase } from '@/data/db';
 import { getWatchTotals } from '@/data/videosRepo';
 import { ensureVideoSizes } from '@/services/videoSizes';
@@ -72,6 +77,10 @@ export default function FolderDetailScreen() {
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<FolderSortMode>('newest');
+  // 8.2.0 — his own order for this folder ('manual'). Loaded next to the sort
+  // mode and kept when he switches the sort away: only the up/down buttons
+  // ever change it.
+  const [manualOrder, setManualOrder] = useState<string[]>([]);
   const [sortSheet, setSortSheet] = useState(false);
   const [watchTotals, setWatchTotals] = useState<ReadonlyMap<string, number>>(new Map());
   // A fresh seed on every open: «عشوائي» reshuffles each time the folder opens.
@@ -81,6 +90,11 @@ export default function FolderDetailScreen() {
     void loadFolderSort(folderId).then((m) => {
       if (alive) {
         setSort(m);
+      }
+    });
+    void loadFolderManualOrder(folderId).then((order) => {
+      if (alive) {
+        setManualOrder(order);
       }
     });
     return () => {
@@ -134,10 +148,14 @@ export default function FolderDetailScreen() {
       filtered = list.filter((v) => v.liked === 1);
     }
     return {
-      folderVideos: sortFolderVideos(filtered, sort, { watchTotals, seed: shuffleSeed }),
+      folderVideos: sortFolderVideos(filtered, sort, {
+        watchTotals,
+        seed: shuffleSeed,
+        manualOrder,
+      }),
       counts: { total, unseen },
     };
-  }, [videos, folderId, filter, sort, watchTotals, shuffleSeed]);
+  }, [videos, folderId, filter, sort, watchTotals, shuffleSeed, manualOrder]);
 
   const title =
     folderId === PSEUDO_ENCRYPTED
@@ -408,6 +426,34 @@ export default function FolderDetailScreen() {
     },
     [router, folderId, folderVideos],
   );
+  // 8.2.0 — manual order, one step at a time, inside the video's OWN section
+  // (the grid is sectioned regular-then-app-only, so a position only means a
+  // position in its section). The saved order is the displayed order, so the
+  // two always round-trip.
+  const moveManual = useCallback(
+    (videoId: string, direction: -1 | 1) => {
+      const displayed = folderVideos.map((v) => v.id);
+      const { regular, appOnly } = partitionAppOnly(folderVideos);
+      const section = (regular.some((v) => v.id === videoId) ? regular : appOnly).map((v) => v.id);
+      const next = moveInSection(displayed, section, videoId, direction);
+      if (!next) {
+        return; // first/last of its section — nothing to save
+      }
+      setManualOrder(next);
+      void saveFolderManualOrder(folderId, next).catch(() => {
+        showToast(strings.sortSaveFailedToast);
+      });
+    },
+    [folderVideos, folderId, showToast],
+  );
+  const manualMove = useMemo(
+    () => ({
+      onUp: (videoId: string) => moveManual(videoId, -1),
+      onDown: (videoId: string) => moveManual(videoId, 1),
+    }),
+    [moveManual],
+  );
+
   const handleVideoLongPress = useCallback(
     (videoId: string) => {
       // Enter selection ONCE; a long-press while already selecting must
@@ -578,6 +624,7 @@ export default function FolderDetailScreen() {
               : styles.gridWrap
           }
           separateAppOnly
+          manualMove={sort === 'manual' ? manualMove : null}
         />
       )}
 

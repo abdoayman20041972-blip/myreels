@@ -42,6 +42,8 @@ describe('sortFolderVideos', () => {
     expect(parseFolderSortMode('largest')).toBe('largest');
     expect(parseFolderSortMode('bogus')).toBe('newest');
     expect(parseFolderSortMode(null)).toBe('newest');
-    expect(FOLDER_SORT_OPTIONS.length).toBe(9);
+    // 8.2.0 — 'manual' is the tenth mode (his own up/down order).
+    expect(FOLDER_SORT_OPTIONS.length).toBe(10);
+    expect(parseFolderSortMode('manual')).toBe('manual');
   });
 });

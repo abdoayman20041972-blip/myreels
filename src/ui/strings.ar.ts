@@ -309,6 +309,12 @@ export const strings = {
   a11yTouchUnlock: 'اضغط لفتح القفل',
   touchLockedHint: 'الشاشة مقفلة، اضغط على القفل للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
+  // 8.2.0 — per-folder manual order (up/down buttons, never drag).
+  sortManual: 'يدوي (ترتيبك)',
+  manualMoveUp: 'تحريك لأعلى',
+  manualMoveDown: 'تحريك لأسفل',
+  manualOrderHint: 'رتّب الفيديوهات بالسهمين — الترتيب يُحفظ لهذا المجلد',
+  sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
   // Playback gestures (Phase 6)

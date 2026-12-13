@@ -105,7 +105,7 @@ describe('leakStore.openOriginal', () => {
 
   it('hands the original to the gallery app when one accepts it', async () => {
     const canOpen = jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 
     const outcome = await useLeakStore.getState().openOriginal(entry);
 
