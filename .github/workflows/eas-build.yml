@@ -119,8 +119,13 @@ jobs:
             --output "dist/MyReels-v${version}.apk"
           ls -lh "dist/MyReels-v${version}.apk"
 
+      # 8.2.0 — artifact storage on this account is FULL ("Unable to upload any
+      # new artifacts"), and a failing upload used to SKIP the release step
+      # below, throwing away a perfectly good APK with the runner. The release
+      # asset is the delivery path that matters; the artifact is a convenience.
       - name: Upload the APK (workflow artifact)
         if: steps.dedup.outputs.skip != 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: myreels-apk
@@ -129,7 +134,8 @@ jobs:
           retention-days: 90
 
       - name: Attach the APK to a GitHub release
-        if: steps.dedup.outputs.skip != 'true'
+        # always(): a failed artifact upload (quota) must never cost the APK.
+        if: always() && steps.dedup.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
