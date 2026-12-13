@@ -19,6 +19,7 @@ import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { ContinueCard } from '@/features/library/ContinueCard';
 import { filterFolderEntries, likedFolderIdsOf, type LibraryFilter } from '@/domain/libraryFilter';
+import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { computeFolderPreviews } from '@/domain/folderPreviews';
 import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
@@ -32,6 +33,7 @@ import {
   useLibraryStore,
 } from '@/state/libraryStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
@@ -97,6 +99,9 @@ export default function FoldersTab() {
   const showToast = useUiStore((s) => s.showToast);
   // v6.5 — user-created folders («مجلداتي») + the search-suggestion settings.
   const userFolders = useVisibleUserFolders();
+  // 8.2.0 — the user's names and order for the DEVICE folders (display only).
+  const folderNames = useFolderOverridesStore((s) => s.names);
+  const folderOrder = useFolderOverridesStore((s) => s.order);
   // v6.5.1 — hide the «مجلداتي» row until the folder store hydrated (same
   // flash-guard as the library above).
   const userFoldersHydrated = useUserFoldersStore((s) => s.hydrated);
@@ -174,7 +179,8 @@ export default function FoldersTab() {
       .filter((entry) => entry.counts.total > 0) // zero visible videos -> hidden
       .map((entry) => ({
         id: entry.folder.id,
-        title: entry.folder.display_name,
+        // 8.2.0 — the user's name wins; the sync's display_name is the fallback.
+        title: folderDisplayName(entry.folder.id, entry.folder.display_name, folderNames),
         counts: entry.counts,
         variant: 'folder' as const,
       }));
@@ -184,8 +190,10 @@ export default function FoldersTab() {
       }
       return a.title.localeCompare(b.title, 'ar');
     });
-    return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages]);
+    // 8.2.0 — a saved order (Settings > ترتيب المجلدات) wins over that sort;
+    // folders it does not mention keep it, so nothing disappears.
+    return [...list, ...orderFolders(real, folderOrder)];
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages, folderNames, folderOrder]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);

@@ -69,12 +69,15 @@ export function FolderMetaForm({
   submitLabel,
   onSubmit,
   onBack,
+  showIconPicker = true,
 }: {
   initialName?: string;
   initialIcon?: UserFolderIcon;
   submitLabel: string;
   onSubmit: (name: string, icon: UserFolderIcon) => void;
   onBack?: () => void;
+  /** 8.2.0 — device folders have no icon of their own: name only. */
+  showIconPicker?: boolean;
 }): React.JSX.Element {
   const [name, setName] = useState(initialName);
   const [icon, setIcon] = useState<UserFolderIcon>(initialIcon);
@@ -91,8 +94,12 @@ export function FolderMetaForm({
         returnKeyType="done"
         accessibilityLabel={strings.createFolderNamePlaceholder}
       />
-      <Text style={styles.iconLabel}>{strings.createFolderIconLabel}</Text>
-      <FolderIconGrid selected={icon} onSelect={setIcon} />
+      {showIconPicker ? (
+        <>
+          <Text style={styles.iconLabel}>{strings.createFolderIconLabel}</Text>
+          <FolderIconGrid selected={icon} onSelect={setIcon} />
+        </>
+      ) : null}
       <View style={styles.formActions}>
         {onBack ? (
           <Pressable style={styles.ghostButton} onPress={onBack} accessibilityRole="button">
@@ -122,6 +129,7 @@ export function FolderMetaSheet({
   submitLabel,
   onSubmit,
   onClose,
+  showIconPicker = true,
 }: {
   visible: boolean;
   title: string;
@@ -130,6 +138,8 @@ export function FolderMetaSheet({
   submitLabel: string;
   onSubmit: (name: string, icon: UserFolderIcon) => void;
   onClose: () => void;
+  /** 8.2.0 — hide the icon grid for the device-folder rename. */
+  showIconPicker?: boolean;
 }): React.JSX.Element | null {
   return (
     <Sheet visible={visible} onClose={onClose} keyboardLift>
@@ -143,6 +153,7 @@ export function FolderMetaSheet({
         initialIcon={initialIcon}
         submitLabel={submitLabel}
         onSubmit={onSubmit}
+        showIconPicker={showIconPicker}
       />
     </Sheet>
   );

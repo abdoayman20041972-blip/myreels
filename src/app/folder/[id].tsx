@@ -19,6 +19,8 @@ import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
 import { PSEUDO_ENCRYPTED, useLibraryStore } from '@/state/libraryStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
+import { folderDisplayName } from '@/domain/folderOverrides';
 import { useDecoyStore } from '@/state/decoyStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
@@ -104,6 +106,8 @@ export default function FolderDetailScreen() {
   const selection = useVideoSelection();
 
   const folder = folders.get(folderId);
+  // 8.2.0 — the user's folder name, when he renamed this device folder.
+  const folderNames = useFolderOverridesStore((s) => s.names);
 
   // v5.6 — ONE pass over the library builds the visible list AND the
   // header counts (the screen used to scan every video twice).
@@ -138,7 +142,9 @@ export default function FolderDetailScreen() {
   const title =
     folderId === PSEUDO_ENCRYPTED
       ? strings.encryptedFolder
-      : (folder?.display_name ?? strings.unsorted);
+      : folder
+        ? folderDisplayName(folder.id, folder.display_name, folderNames)
+        : strings.unsorted;
 
   // ---- v2.5 bulk operations ----
 

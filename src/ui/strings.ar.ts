@@ -258,6 +258,7 @@ export const strings = {
   removeFromFolder: 'إزالة من المجلد',
   removeFromFolderToast: 'أُزيل %1 فيديو من المجلد',
   renameFolder: 'إعادة تسمية المجلد',
+  deviceFoldersSection: 'مجلدات الجهاز',
   folderOrderTitle: 'ترتيب المجلدات',
   folderOrderEmpty: 'لا توجد مجلدات بعد',
   folderOrderNote: 'اضغط على النقاط الثلاث لتغيير الاسم أو نقل المجلد لأعلى أو لأسفل.',

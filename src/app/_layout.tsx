@@ -17,6 +17,7 @@ import { colors, isDark } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -159,6 +160,8 @@ export default function RootLayout() {
           // v6.5 — user-created folders («مجلداتي») hydrate right after the
           // library: their membership rows reference video ids only.
           await useUserFoldersStore.getState().hydrate();
+          // 8.2.0 — the user's names/order for the device folders.
+          await useFolderOverridesStore.getState().hydrate();
           await clearShareCache();
           cleanPlaybackTemp();
           startSyncListeners();

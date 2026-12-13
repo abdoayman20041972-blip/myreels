@@ -37,6 +37,8 @@ import {
 } from '@/domain/pip';
 import { shouldResumePlayback } from '@/domain/resumeAudio';
 import { isLibraryVisible } from '@/domain/visibility';
+import { folderDisplayName } from '@/domain/folderOverrides';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { removePlayerIfCurrent } from '@/domain/playerRegistry';
 import { strings } from '@/ui/strings.ar';
 import { TouchLock } from './TouchLock';
@@ -499,9 +501,14 @@ function FeedScreenInner({
   const sheetVideo = useLibraryStore((s) =>
     sheetVideoId ? (s.videos.get(sheetVideoId) ?? null) : null,
   );
-  const sheetFolderName = useLibraryStore((s) =>
-    sheetVideo ? (s.folders.get(sheetVideo.folder_id)?.display_name ?? null) : null,
+  const sheetFolderRow = useLibraryStore((s) =>
+    sheetVideo ? (s.folders.get(sheetVideo.folder_id) ?? null) : null,
   );
+  // 8.2.0 — the user's device-folder name wins in the More sheet's folder row.
+  const folderNames = useFolderOverridesStore((s) => s.names);
+  const sheetFolderName = sheetFolderRow
+    ? folderDisplayName(sheetFolderRow.id, sheetFolderRow.display_name, folderNames)
+    : null;
   const libraryHasVideos = useLibraryStore((s) => {
     for (const v of s.videos.values()) {
       if (isLibraryVisible(v)) {
