@@ -51,7 +51,10 @@ const LISTENER_DEBOUNCE_MS = 1500;
  *  one is skipped (a media-change event always overrides immediately):
  *  cold start + AppState transitions + the boot-time gallery operations used
  *  to queue two/three FULL MediaStore re-paginations back to back. */
-const FOCUS_SYNC_MIN_INTERVAL_MS = 30_000;
+/** 8.2.0 — the floor for a foreground re-sync, and it only runs at all when a
+ *  media change is pending (minutes, not seconds: the scan used to run on
+ *  nearly every return to the app). */
+const FOREGROUND_SYNC_FLOOR_MS = 2 * 60_000;
 
 let syncing = false;
 let followUpRequested = false;
@@ -336,11 +339,16 @@ export function startSyncListeners(): void {
     if (state !== 'active') {
       return;
     }
-    // v5.7 — skip reflex re-syncs when the last completed one is fresh and
-    // no media change is waiting (the MediaLibrary listener below always
-    // wins instantly). AppState fires 'active' during cold-boot transitions
-    // too, which used to double/triple the full scan.
-    if (!mediaChangePending && Date.now() - lastSyncFinishedAt < FOCUS_SYNC_MIN_INTERVAL_MS) {
+    // 8.2.0 — NO blanket foreground re-scan (his complaint: «فحص المعرض» shows
+    // up nearly every time he comes back). A return to the foreground only
+    // syncs when the gallery ACTUALLY changed (the MediaLibrary listener set
+    // the flag) and at most once per FOREGROUND_SYNC_FLOOR_MS, so a burst of
+    // encryption deletes settles into one scan instead of a loop. The debounced
+    // media listener and pull-to-refresh still sync immediately.
+    if (!mediaChangePending) {
+      return;
+    }
+    if (Date.now() - lastSyncFinishedAt < FOREGROUND_SYNC_FLOOR_MS) {
       return;
     }
     void syncLibrary();
