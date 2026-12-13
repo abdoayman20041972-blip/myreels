@@ -17,6 +17,9 @@ import { colors, isDark } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
+import { useSelectionCapStore } from '@/state/selectionCapStore';
+import { useLeakStore } from '@/state/leakStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -54,6 +57,7 @@ import {
 import { startReduceMotionWatcher } from '@/ui/reduceMotion';
 import { clearShareCache } from '@/services/share';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
+import { warmFirstVideoBeforeUnlock } from '@/services/warmBeforeUnlock';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
   clearDecryptedUriCache,
@@ -159,8 +163,25 @@ export default function RootLayout() {
           // v6.5 — user-created folders («مجلداتي») hydrate right after the
           // library: their membership rows reference video ids only.
           await useUserFoldersStore.getState().hydrate();
+          // 8.2.0 — the user's names/order for the device folders.
+          await useFolderOverridesStore.getState().hydrate();
+          // 8.2.0 — the multi-select batch size.
+          await useSelectionCapStore.getState().hydrate();
+          // 8.2.0 — the gallery-leak registry: the folder grid's amber shield
+          // and the video's More sheet both read it, so it must be loaded
+          // before the first screen draws (the folders banner used to be the
+          // only reader, and it hydrated itself).
+          await useLeakStore.getState().hydrate();
           await clearShareCache();
+          // 8.2.0 — the boot wipe runs FIRST, then the warm-up. Warming before
+          // it would be undone by it: the boot clean deletes every decrypted
+          // temp (and a forced wipe also fires the listeners that drop the
+          // window), so the file the warm-up just started writing would be the
+          // first thing it removed.
           cleanPlaybackTemp();
+          // Decryption only: the plaintext is prepared behind the lock screen,
+          // and nothing plays or makes a sound until the password is in.
+          warmFirstVideoBeforeUnlock();
           startSyncListeners();
           // v3.5 — vault listing for the folders-tab cards (photos/files).
           // Pure sandbox directory reads: no scanner, no auto-import — the

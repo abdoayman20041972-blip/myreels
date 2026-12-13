@@ -278,6 +278,14 @@ function useLockoutCountdown(): [number, (ms: number) => void] {
 /** Records a wrong attempt; hands back the fresh cooldown. */
 function registerFailure(): number {
   const next = useSettingsStore.getState().registerAppLockFailure();
+  // 8.2.0 — a few wrong tries and the pre-unlock plaintext is wiped: the warm
+  // copy exists for the person who knows the secret, nobody else. The FORCED
+  // clean does both halves through the existing wipe listeners (the temp file
+  // goes, and playbackWindow drops the warm entry with it), so the lock screen
+  // needs no new import and no new dependency on the window.
+  if (useSettingsStore.getState().appLockFails >= 3) {
+    cleanPlaybackTemp(null, true);
+  }
   return next.lockedUntil > 0 ? pwLockRemainingFromNow(next.lockedUntil) : 0;
 }
 

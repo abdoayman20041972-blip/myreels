@@ -19,19 +19,19 @@ import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { ContinueCard } from '@/features/library/ContinueCard';
 import { filterFolderEntries, likedFolderIdsOf, type LibraryFilter } from '@/domain/libraryFilter';
+import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { computeFolderPreviews } from '@/domain/folderPreviews';
 import { pickContinueVideo } from '@/domain/continueWatching';
 import { LeakBanner } from '@/features/library/LeakBanner';
 import { useHiddenAccess } from '@/features/security/useHiddenAccess';
 import {
-  PSEUDO_ALL,
-  PSEUDO_ENCRYPTED,
   PSEUDO_LIKED,
   computeFolderCounts,
   computePseudoCounts,
   useLibraryStore,
 } from '@/state/libraryStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useVaultStore } from '@/state/vaultStore';
 import { syncLibrary } from '@/services/mediaSync';
@@ -97,6 +97,9 @@ export default function FoldersTab() {
   const showToast = useUiStore((s) => s.showToast);
   // v6.5 — user-created folders («مجلداتي») + the search-suggestion settings.
   const userFolders = useVisibleUserFolders();
+  // 8.2.0 — the user's names and order for the DEVICE folders (display only).
+  const folderNames = useFolderOverridesStore((s) => s.names);
+  const folderOrder = useFolderOverridesStore((s) => s.order);
   // v6.5.1 — hide the «مجلداتي» row until the folder store hydrated (same
   // flash-guard as the library above).
   const userFoldersHydrated = useUserFoldersStore((s) => s.hydrated);
@@ -124,28 +127,16 @@ export default function FoldersTab() {
     };
     const list: FolderCardEntry[] = [
       {
-        id: PSEUDO_ALL,
-        title: strings.allVideos,
-        counts: pseudo.all,
-        variant: 'all',
-      },
-      {
         id: PSEUDO_LIKED,
         title: strings.liked,
         counts: pseudo.liked,
         variant: 'liked',
       },
     ];
-    // The automatic «المشفرة» folder: ALWAYS present (even with zero encrypted
-    // videos), never in a decoy session.
-    if (!decoyActive) {
-      list.push({
-        id: PSEUDO_ENCRYPTED,
-        title: strings.encryptedFolder,
-        counts: pseudo.encrypted,
-        variant: 'encrypted',
-      });
-    }
+    // 8.2.0 — the «كل الفيديوهات» and «المشفرة» cards are GONE (his request):
+    // the mixed feed is the home tab, and the encrypted videos stay reachable
+    // in their own folder's «فيديوهات خاصة بالتطبيق» section and in each
+    // video's More sheet.
     // v3.5 — the app-private vaults: filled ONLY by their in-screen add
     // button, never scanned into the reels feed. A decoy session has no
     // private-photos card at all (not even an empty one).
@@ -174,7 +165,8 @@ export default function FoldersTab() {
       .filter((entry) => entry.counts.total > 0) // zero visible videos -> hidden
       .map((entry) => ({
         id: entry.folder.id,
-        title: entry.folder.display_name,
+        // 8.2.0 — the user's name wins; the sync's display_name is the fallback.
+        title: folderDisplayName(entry.folder.id, entry.folder.display_name, folderNames),
         counts: entry.counts,
         variant: 'folder' as const,
       }));
@@ -184,8 +176,10 @@ export default function FoldersTab() {
       }
       return a.title.localeCompare(b.title, 'ar');
     });
-    return [...list, ...real];
-  }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages]);
+    // 8.2.0 — a saved order (Settings > ترتيب المجلدات) wins over that sort;
+    // folders it does not mention keep it, so nothing disappears.
+    return [...list, ...orderFolders(real, folderOrder)];
+  }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages, folderNames, folderOrder]);
 
   const rescan = useCallback(async () => {
     setRescanning(true);
@@ -640,13 +634,8 @@ export default function FoldersTab() {
                     entry.variant === 'folder' ? (previewsByFolder[entry.id] ?? []) : undefined
                   }
                   onPress={() => {
-                    if (entry.id === PSEUDO_ALL) {
-                      // Pseudo folder for the general feed = home tab.
-                      router.push('/');
-                    } else if (entry.id === PSEUDO_LIKED) {
+                    if (entry.id === PSEUDO_LIKED) {
                       router.push('/feed/liked');
-                    } else if (entry.id === PSEUDO_ENCRYPTED) {
-                      router.push('/folder/encrypted');
                     } else if (entry.id === 'vault-images') {
                       router.push('/vault/images');
                     } else if (entry.id === 'hidden') {

@@ -38,6 +38,7 @@ import {
   thumbUriFor,
 } from '@/services/vaultCrypto';
 import { THUMB_WIDTH_PX } from '@/domain/vaultCrypto';
+import { backfillVaultThumbs, withThumbSlot } from '@/services/vaultThumbs';
 import {
   type VaultKind,
 } from '@/domain/mediaVault';
@@ -85,6 +86,9 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   // horizontal drag belongs to the photo pan, not to page flipping).
   const [viewerZoomed, setViewerZoomed] = useState(false);
   const migratedRef = useRef(false);
+  // 8.2.0 — bumped after a thumbnail backfill so the cells that were rendered
+  // with the slow full-photo fallback re-read their (now cheap) thumbnail.
+  const [thumbEpoch, setThumbEpoch] = useState(0);
 
   // v6.1 — the pager's index is COMMITTED on the parent (single source of
   // truth): a swipe settles on exactly the adjacent photo (one page max per
@@ -131,6 +135,14 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   useFocusEffect(
     useCallback(() => {
       refresh(kind);
+      // 8.2.0 — a few missing thumbnails per visit, sequentially (see
+      // services/vaultThumbs): the grid stops falling back to decrypting
+      // whole photos, which is what made this screen slow.
+      void backfillVaultThumbs(useVaultStore.getState().images).then((made) => {
+        if (made > 0) {
+          setThumbEpoch((epoch) => epoch + 1);
+        }
+      });
       if (!migratedRef.current) {
         migratedRef.current = true;
         void migrateVaultToEncrypted(kind).then((result) => {
@@ -326,10 +338,10 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         accessibilityRole="button"
         accessibilityLabel={item.filename}
       >
-        <VaultThumb entry={item} />
+        <VaultThumb entry={item} epoch={thumbEpoch} />
       </Pressable>
     ),
-    [confirmDelete, openViewer],
+    [confirmDelete, openViewer, thumbEpoch],
   );
 
   return (
@@ -499,7 +511,7 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 /** v4.2 — grid cell for an (encrypted) photo: decrypts the small
  *  .thumb.mrlc sibling to an in-memory data URI; falls back to decrypting
  *  the full photo when the thumbnail is missing (legacy/failed render). */
-function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
+function VaultThumb({ entry, epoch }: { entry: VaultEntry; epoch: number }): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -507,8 +519,13 @@ function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
     let cancelled = false;
     setUri(null);
     setFailed(false);
-    decryptToDataUri(thumbUriFor(entry.uri))
-      .catch(() => decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX))
+    // 8.2.0 — one of THUMB_CONCURRENCY slots: a fast scroll used to fire every
+    // cell's decrypt at once.
+    withThumbSlot(() =>
+      decryptToDataUri(thumbUriFor(entry.uri)).catch(() =>
+        decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX),
+      ),
+    )
       .then((data) => {
         if (!cancelled) {
           setUri(data);
@@ -522,7 +539,7 @@ function VaultThumb({ entry }: { entry: VaultEntry }): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [entry.uri]);
+  }, [entry.uri, epoch]);
 
   if (failed) {
     return (

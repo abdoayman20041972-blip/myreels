@@ -4,8 +4,13 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
-import { sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
-import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
+import { moveInSection, sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import {
+  loadFolderManualOrder,
+  loadFolderSort,
+  saveFolderManualOrder,
+  saveFolderSort,
+} from '@/data/folderSortRepo';
 import { openDatabase } from '@/data/db';
 import { getWatchTotals } from '@/data/videosRepo';
 import { ensureVideoSizes } from '@/services/videoSizes';
@@ -19,6 +24,8 @@ import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
 import { PSEUDO_ENCRYPTED, useLibraryStore } from '@/state/libraryStore';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
+import { folderDisplayName } from '@/domain/folderOverrides';
 import { useDecoyStore } from '@/state/decoyStore';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { useUiStore } from '@/state/uiStore';
@@ -70,6 +77,10 @@ export default function FolderDetailScreen() {
   const commentCounts = useLibraryStore((s) => s.commentCounts);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<FolderSortMode>('newest');
+  // 8.2.0 — his own order for this folder ('manual'). Loaded next to the sort
+  // mode and kept when he switches the sort away: only the up/down buttons
+  // ever change it.
+  const [manualOrder, setManualOrder] = useState<string[]>([]);
   const [sortSheet, setSortSheet] = useState(false);
   const [watchTotals, setWatchTotals] = useState<ReadonlyMap<string, number>>(new Map());
   // A fresh seed on every open: «عشوائي» reshuffles each time the folder opens.
@@ -79,6 +90,11 @@ export default function FolderDetailScreen() {
     void loadFolderSort(folderId).then((m) => {
       if (alive) {
         setSort(m);
+      }
+    });
+    void loadFolderManualOrder(folderId).then((order) => {
+      if (alive) {
+        setManualOrder(order);
       }
     });
     return () => {
@@ -104,6 +120,8 @@ export default function FolderDetailScreen() {
   const selection = useVideoSelection();
 
   const folder = folders.get(folderId);
+  // 8.2.0 — the user's folder name, when he renamed this device folder.
+  const folderNames = useFolderOverridesStore((s) => s.names);
 
   // v5.6 — ONE pass over the library builds the visible list AND the
   // header counts (the screen used to scan every video twice).
@@ -130,15 +148,21 @@ export default function FolderDetailScreen() {
       filtered = list.filter((v) => v.liked === 1);
     }
     return {
-      folderVideos: sortFolderVideos(filtered, sort, { watchTotals, seed: shuffleSeed }),
+      folderVideos: sortFolderVideos(filtered, sort, {
+        watchTotals,
+        seed: shuffleSeed,
+        manualOrder,
+      }),
       counts: { total, unseen },
     };
-  }, [videos, folderId, filter, sort, watchTotals, shuffleSeed]);
+  }, [videos, folderId, filter, sort, watchTotals, shuffleSeed, manualOrder]);
 
   const title =
     folderId === PSEUDO_ENCRYPTED
       ? strings.encryptedFolder
-      : (folder?.display_name ?? strings.unsorted);
+      : folder
+        ? folderDisplayName(folder.id, folder.display_name, folderNames)
+        : strings.unsorted;
 
   // ---- v2.5 bulk operations ----
 
@@ -149,7 +173,7 @@ export default function FolderDetailScreen() {
   // v3.0 — toast once when the 20-cap rejects a tap.
   useEffect(() => {
     if (selection.limitReached) {
-      showToast(strings.selectionLimitToast);
+      showToast(strings.selectionLimitToast.replace('%1', String(selection.maxCount)));
       selection.clearLimitReached();
     }
   }, [selection, selection.limitReached, selection.clearLimitReached, showToast]);
@@ -402,6 +426,34 @@ export default function FolderDetailScreen() {
     },
     [router, folderId, folderVideos],
   );
+  // 8.2.0 — manual order, one step at a time, inside the video's OWN section
+  // (the grid is sectioned regular-then-app-only, so a position only means a
+  // position in its section). The saved order is the displayed order, so the
+  // two always round-trip.
+  const moveManual = useCallback(
+    (videoId: string, direction: -1 | 1) => {
+      const displayed = folderVideos.map((v) => v.id);
+      const { regular, appOnly } = partitionAppOnly(folderVideos);
+      const section = (regular.some((v) => v.id === videoId) ? regular : appOnly).map((v) => v.id);
+      const next = moveInSection(displayed, section, videoId, direction);
+      if (!next) {
+        return; // first/last of its section — nothing to save
+      }
+      setManualOrder(next);
+      void saveFolderManualOrder(folderId, next).catch(() => {
+        showToast(strings.sortSaveFailedToast);
+      });
+    },
+    [folderVideos, folderId, showToast],
+  );
+  const manualMove = useMemo(
+    () => ({
+      onUp: (videoId: string) => moveManual(videoId, -1),
+      onDown: (videoId: string) => moveManual(videoId, 1),
+    }),
+    [moveManual],
+  );
+
   const handleVideoLongPress = useCallback(
     (videoId: string) => {
       // Enter selection ONCE; a long-press while already selecting must
@@ -447,13 +499,15 @@ export default function FolderDetailScreen() {
             </Text>
             {/* v3.0 — live cap indicator so "why can't I select more" is
                 never a mystery. */}
-            <Text style={styles.subtitle}>
+            <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="middle">
               {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
             </Text>
           </View>
           <Pressable
             style={[styles.selectToggle, { borderColor: accent }]}
             onPress={() => (allSelected ? selection.selectAll([]) : selectAllInGrid())}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel={allSelected ? strings.clearSelection : strings.selectAll}
           >
             <Icon
@@ -461,7 +515,11 @@ export default function FolderDetailScreen() {
               size={18}
               color={accent}
             />
-            <Text style={[styles.selectToggleText, { color: accentInk(accent) }]}>
+            <Text
+              style={[styles.selectToggleText, { color: accentInk(accent) }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -483,7 +541,7 @@ export default function FolderDetailScreen() {
             <Text style={styles.title} numberOfLines={1}>
               {title}
             </Text>
-            <Text style={styles.subtitle}>
+            <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="middle">
               {pluralizeCount(counts.total, strings.videosCountForms)} · {counts.unseen}{' '}
               {strings.unseenCount}
             </Text>
@@ -500,7 +558,9 @@ export default function FolderDetailScreen() {
             accessibilityLabel={strings.play}
           >
             <Icon name="play" size={18} color={accent} />
-            <Text style={styles.playText}>{strings.play}</Text>
+            <Text style={styles.playText} numberOfLines={1} ellipsizeMode="tail">
+              {strings.play}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -564,6 +624,7 @@ export default function FolderDetailScreen() {
               : styles.gridWrap
           }
           separateAppOnly
+          manualMove={sort === 'manual' ? manualMove : null}
         />
       )}
 
@@ -655,6 +716,10 @@ const styles = StyleSheet.create({
     color: colors.onInk,
     fontFamily: fonts.bold,
     fontSize: fontSizes.md,
+    // 8.2.0 — one line, shrinks before it can push the row off-screen.
+    flexShrink: 1,
+    includeFontPadding: false,
+    lineHeight: 20,
   },
   selectToggle: {
     flexDirection: 'row',
@@ -665,10 +730,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     minHeight: 40,
     justifyContent: 'center',
+    // 8.2.0 — the pill keeps its size but can never be drawn past the screen
+    // edge: it is the LAST child of the header row, so in RTL an overflowing
+    // row clipped its left edge and cut the label.
+    flexShrink: 0,
+    maxWidth: '46%',
   },
   selectToggleText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
+    // 8.2.0 — one line, shortens with an ellipsis instead of being clipped,
+    // and an explicit line box so Arabic descenders (كل/تحديد) are never cut.
+    flexShrink: 1,
+    includeFontPadding: false,
+    lineHeight: 18,
   },
   filterRow: {
     flexDirection: 'row',

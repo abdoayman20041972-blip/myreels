@@ -2,10 +2,15 @@
  * v2.6 — per-video «خاص بالتطبيق» (app-only) + bulk multi-select marks.
  *
  * Covers the shared bulk engine (moveVideosToArea) through its public store
- * actions: the one-dialog-for-the-batch gallery deletion, the rollback on
- * denial, the keep-folder_id invariant, the hide/unhide round-trip that
- * preserves the mark, restore-to-library and the feed visibility of
- * app-only rows (they stay in their folder).
+ * actions: the one-dialog-for-the-batch gallery deletion, the keep-folder_id
+ * invariant, the hide/unhide round-trip that preserves the mark,
+ * restore-to-library and the feed visibility of app-only rows (they stay in
+ * their folder).
+ *
+ * 8.2.0 — a denied/surviving gallery delete no longer rolls an app-only row
+ * back (the VAULT still does; stores.test.ts pins that): the row keeps the
+ * mark and its sandbox copy, and the exposed original is registered in the
+ * leak registry for him to delete himself.
  */
 
 import * as videosRepo from '../data/videosRepo';
@@ -58,6 +63,14 @@ jest.mock('expo-media-library/legacy', () => ({
 jest.mock('../services/permissions', () => ({
   hasVideoPermission: jest.fn(async () => true),
 }));
+
+// 8.2.0 — an app-only move whose gallery delete left survivors now registers
+// the surviving original in the leak registry instead of rolling the row
+// back. Mocked (not the real store) so the suite never opens a database.
+jest.mock('../state/leakStore', () => {
+  const addLeaks = jest.fn(async () => {});
+  return { useLeakStore: { getState: () => ({ addLeaks }) }, __addLeaks: addLeaks };
+});
 
 jest.mock('../services/privateStore', () => {
   let assetCounter = 0;
@@ -226,7 +239,7 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
     });
   });
 
-  it('a denied system dialog rolls the whole gallery part back to the original folder', async () => {
+  it('a denied system dialog keeps the videos app-only and registers the exposed originals', async () => {
     seedStore([
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
       makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4', folder_id: 'cam' }),
@@ -238,28 +251,44 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
-    expect(outcome.denied).toBe(true);
-    expect(outcome.moved).toBe(0);
-    expect(videosRepo.revertToGallery).toHaveBeenCalledTimes(2);
-    expect(videosRepo.revertToGallery).toHaveBeenCalledWith(fakeDb, 'g1', {
-      uri: 'file://g1.mp4',
-      filename: 'g1.mp4',
-      isHidden: false,
-      folderId: 'cam',
-    });
-    expect(privateStore.deletePrivateFile).toHaveBeenCalledWith('file://private/g1.mp4');
-    expect(privateStore.deletePrivateFile).toHaveBeenCalledWith('file://private/g2.mp4');
-    // Nothing changed in memory.
+    // 8.2.0 — app-only is the OPPOSITE of the vault on survivors: the row
+    // stays app-only, the sandbox copy stays (it may be the only copy), and
+    // the surviving gallery original is what he deletes himself.
+    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(videosRepo.revertToGallery).not.toHaveBeenCalled();
+    expect(privateStore.deletePrivateFile).not.toHaveBeenCalled();
+    // The originals are registered by id: a private row keeps its own
+    // MediaStore asset id, so the row's id IS the surviving original.
+    const leakStore = jest.requireMock('../state/leakStore');
+    expect(leakStore.__addLeaks).toHaveBeenCalledTimes(1);
+    expect(leakStore.__addLeaks).toHaveBeenCalledWith([
+      { videoId: 'g1', assetId: 'g1', by: 'id' },
+      { videoId: 'g2', assetId: 'g2', by: 'id' },
+    ]);
+    // Both rows stay app-only in their own folder.
     const state = useLibraryStore.getState();
     expect(state.videos.get('g1')).toMatchObject({
-      storage: 'gallery',
+      storage: 'private',
+      is_private: 1,
       folder_id: 'cam',
-      uri: 'file://g1.mp4',
+      uri: 'file://private/g1.mp4',
     });
-    expect(state.videos.get('g2')?.storage).toBe('gallery');
+    expect(state.videos.get('g2')).toMatchObject({
+      storage: 'private',
+      is_private: 1,
+      folder_id: 'cam',
+      uri: 'file://private/g2.mp4',
+    });
   });
 
-  it('a mixed batch: a vault move commits even when the gallery dialog is denied', async () => {
+  it('no leak is registered when every original really was deleted', async () => {
+    seedStore([makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' })]);
+    await useLibraryStore.getState().markVideosAppOnlyBulk(['g1']);
+    const leakStore = jest.requireMock('../state/leakStore');
+    expect(leakStore.__addLeaks).not.toHaveBeenCalled();
+  });
+
+  it('a mixed batch: the sandbox move commits and the gallery row stays app-only on a denial', async () => {
     seedStore([
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
       makeVideo({
@@ -272,19 +301,21 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
     ]);
     (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
       deleted: [],
-      survivors: ['g1', 'g2'],
+      survivors: ['g1'],
     });
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['d1', 'g1']);
 
-    // The download moved (rename, no dialog); the gallery row rolled back.
-    expect(outcome.moved).toBe(1);
-    expect(outcome.denied).toBe(true);
+    // The download moved (rename, no dialog); the gallery row keeps the mark
+    // and its copy, and its exposed original is registered (8.2.0).
+    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
     expect(privateStore.moveWithinPrivate).toHaveBeenCalledWith(
       'file://downloads/d1.mp4',
       'd1.mp4',
       'private',
     );
+    const leakStore = jest.requireMock('../state/leakStore');
+    expect(leakStore.__addLeaks).toHaveBeenCalledWith([{ videoId: 'g1', assetId: 'g1', by: 'id' }]);
     const state = useLibraryStore.getState();
     expect(state.videos.get('d1')).toMatchObject({
       storage: 'private',
@@ -293,7 +324,11 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
       folder_id: 'downloads',
       uri: 'file://private/d1.mp4',
     });
-    expect(state.videos.get('g1')?.storage).toBe('gallery');
+    expect(state.videos.get('g1')).toMatchObject({
+      storage: 'private',
+      is_private: 1,
+      uri: 'file://private/g1.mp4',
+    });
   });
 
   it('rows already marked app-only are no-ops', async () => {
@@ -358,13 +393,16 @@ describe('setVideoAppOnly (single video from the reels More sheet)', () => {
     expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('no-op');
   });
 
-  it('denial maps to the denied outcome', async () => {
+  it('a surviving original still reports ok — the video is app-only with a leak', async () => {
     seedStore([makeVideo()]);
     (privateStore.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
       deleted: [],
       survivors: ['v1'],
     });
-    expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('denied');
+    expect(await useLibraryStore.getState().setVideoAppOnly('v1')).toBe('ok');
+    expect(videosRepo.revertToGallery).not.toHaveBeenCalled();
+    const leakStore = jest.requireMock('../state/leakStore');
+    expect(leakStore.__addLeaks).toHaveBeenCalledWith([{ videoId: 'v1', assetId: 'v1', by: 'id' }]);
   });
 });
 

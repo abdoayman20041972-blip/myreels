@@ -25,6 +25,8 @@ export default function DuplicatesScreen() {
   const [running, setRunning] = useState(false);
   const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
   const [stopped, setStopped] = useState(false);
+  // 8.2.0 — how many files the scan could not read (they were not compared).
+  const [unreadable, setUnreadable] = useState(0);
 
   useEffect(() => () => handle.current?.cancel(), []);
 
@@ -32,8 +34,10 @@ export default function DuplicatesScreen() {
     setGroups(null);
     setStopped(false);
     setRunning(true);
-    handle.current = startDuplicateScan(setProgress, (found, cancelled) => {
+    setUnreadable(0);
+    handle.current = startDuplicateScan(setProgress, (found, cancelled, unreadableCount) => {
       setGroups(found);
+      setUnreadable(unreadableCount);
       setStopped(cancelled);
       setRunning(false);
       setProgress(null);
@@ -108,6 +112,11 @@ export default function DuplicatesScreen() {
           </Pressable>
         )}
         {stopped ? <Text style={styles.note}>{strings.dupStopped}</Text> : null}
+        {unreadable > 0 ? (
+          <Text style={styles.note}>
+            {strings.dupUnreadable.replace('%1', String(unreadable))}
+          </Text>
+        ) : null}
         {groups !== null && groups.length === 0 && !running ? (
           <Text style={styles.note}>{strings.dupNone}</Text>
         ) : null}

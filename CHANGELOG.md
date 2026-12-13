@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.2.0 (versionCode 115)
+
+Folder control, the vault grid's speed, and the selection cap. No change to the MRLV format, the master key, trash or key-mode code.
+- **Device folders can be renamed and reordered** (Settings > ترتيب المجلدات > «مجلدات الجهاز»). Both are stored as settings keys keyed by album id, because the sync re-derives every display_name on each scan. Display only: a folder's identity stays its album id, so renaming «إنستجرام» still sends new Instagram videos into that same folder.
+- **The «كل الفيديوهات» and «المشفرة» cards are gone.** The mixed feed is the home tab; encrypted videos stay in their folder's «فيديوهات خاصة بالتطبيق» section and in each video's More sheet.
+- **«الصور الخاصة» loads faster.** Missing encrypted thumbnails are backfilled (up to 10 per visit) so the grid stops decrypting whole photos to show a cell, and thumbnail decrypts are limited to two at a time instead of one per visible cell.
+- **The selection cap is his**: Settings > المكتبة > «حد التحديد في المرة» (5 / 10 / 20 / 40 / 50, default 20). «تحديد الكل» selects exactly that many and no longer raises a limit toast.
+- **The «تحديد الكل» pill can no longer be clipped**: bounded single-line label with an explicit line box, and both header subtitles stay on one line.
+- Duplicate scan reports files it could not read instead of looking like a clean result; the space analyzer's total is labelled for what it measures.
+- **«خاص بالتطبيق» survives a failed gallery delete.** When the system dialog leaves an original in the gallery, the video now STAYS app-only with its in-app copy kept (it may be his only copy), and the surviving original is registered so he deletes it himself (amber shield badge + a row in the video's More sheet). The hidden folder is unchanged: it still rolls the whole gallery part back, because a hidden video whose original survived must not stay hidden here while every other app still sees it.
+- **A folder can keep HIS order (the tenth sort):** «يدوي (ترتيبك)» in the sort sheet. The order is set with an up/down pair on each cell (no drag), saved per folder under its own settings key, so switching the sort away from manual keeps it. A new video lands at the TOP of a manually ordered folder, and because the folder grid is sectioned (regular, then «خاص بالتطبيق») a position only ever means a position inside its own section.
+- **The exposed original is visible at a glance:** the shield badge on that app-only cell turns amber, and the video's More sheet gets a row naming the original whose action opens it in the gallery app so he deletes it himself. The app's own verified delete (one system dialog, MediaStore-confirmed) is only the fallback when no gallery app will take the asset, and a denial is never retried. No automatic retry anywhere.
+- **The first video is decrypted before the password.** While the lock screen is up, the app prepares the one video he is most likely to open («أكمل المشاهدة», else the newest encrypted) so playback starts at once after the password instead of waiting on a progress bar. Decryption is preparation only: nothing plays and no sound starts before he is in, and at most two videos are prepared under the usual size budget. The plaintext is wiped on a force wipe, on the first moment of a decoy session, and after three wrong unlock attempts; after the password it is reused by the feed, and dropped within 90 seconds if no feed claims it.
+- Every one of these is device-unverified until the 8.2.0 APK is installed.
+
 ## 8.1.0 (versionCode 114)
 
 Two device-feedback fixes on 8.0.4. No change to the MRLV format, the master key, trash or key-mode code.

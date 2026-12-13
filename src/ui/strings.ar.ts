@@ -258,6 +258,7 @@ export const strings = {
   removeFromFolder: 'إزالة من المجلد',
   removeFromFolderToast: 'أُزيل %1 فيديو من المجلد',
   renameFolder: 'إعادة تسمية المجلد',
+  deviceFoldersSection: 'مجلدات الجهاز',
   folderOrderTitle: 'ترتيب المجلدات',
   folderOrderEmpty: 'لا توجد مجلدات بعد',
   folderOrderNote: 'اضغط على النقاط الثلاث لتغيير الاسم أو نقل المجلد لأعلى أو لأسفل.',
@@ -308,6 +309,12 @@ export const strings = {
   a11yTouchUnlock: 'اضغط لفتح القفل',
   touchLockedHint: 'الشاشة مقفلة، اضغط على القفل للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
+  // 8.2.0 — per-folder manual order (up/down buttons, never drag).
+  sortManual: 'يدوي (ترتيبك)',
+  manualMoveUp: 'تحريك لأعلى',
+  manualMoveDown: 'تحريك لأسفل',
+  manualOrderHint: 'رتّب الفيديوهات بالسهمين — الترتيب يُحفظ لهذا المجلد',
+  sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
   // Playback gestures (Phase 6)
@@ -645,7 +652,9 @@ export const strings = {
 
   // v3.0 — 20-per-batch selection cap
   selectionLimitLabel: 'الحد %1 فيديو في المرة',
-  selectionLimitToast: 'الحد الأقصى ٢٠ فيديو في المرة — أنجز هذه المجموعة ثم حدد التالية',
+  selectionCapLabel: 'حد التحديد في المرة',
+  selectionCapHint: 'عدد الفيديوهات التي يحددها زر «تحديد الكل» في كل مرة',
+  selectionLimitToast: 'الحد الأقصى %1 فيديو في المرة — أنجز هذه المجموعة ثم حدد التالية',
 
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',
@@ -672,6 +681,8 @@ export const strings = {
   dupScanning: 'جارٍ الفحص',
   dupStopped: 'تم إيقاف الفحص. النتائج جزئية.',
   dupNone: 'لا توجد فيديوهات مكررة',
+  // 8.2.0 — files the scan could not read: they were never compared.
+  dupUnreadable: 'تعذّرت قراءة %1 ملف، فلم تُقارن — قد توجد تكرارات لم تظهر',
   dupCopies: 'نسخ',
   dupKeep: 'يبقى',
   dupWillDelete: 'سيُحذف',
@@ -694,7 +705,9 @@ export const strings = {
   trashRestoredToast: 'تم الاسترجاع',
   trashFailedToast: 'تعذر الاسترجاع',
   spaceAnalyzerTitle: 'محلل المساحة',
-  spaceTotal: 'إجمالي ما يستهلكه التطبيق',
+  // 8.2.0 — the old label promised the app's whole footprint; the number is
+  // the library's visible videos only (no vault, no trash, no parked files).
+  spaceTotal: 'إجمالي مساحة فيديوهات المكتبة',
   spaceOthers: 'مجلدات أخرى',
   spaceTop10: 'أكبر 10 فيديوهات',
   spaceMeasuring: 'جارٍ قياس الأحجام',
@@ -736,6 +749,17 @@ export const strings = {
   leakFixedToast: 'تمت إزالة %1 نسخة مكشوفة من المعرض',
   leakFixDeniedToast: 'تم الإلغاء — النسخ الأصلية ما زالت في المعرض',
   leakRecoveredToast: 'اكتمل تنظيف %1 نسخة أصلية متبقية من المعرض',
+  // 8.2.0 — ONE exposed original, from the video's More sheet: hand it to the
+  // gallery app so he deletes it himself, with the app's own verified delete
+  // as the fallback.
+  leakOriginalRow: 'النسخة الأصلية في المعرض',
+  leakOriginalRowHint:
+    '‏«%1» ما زالت ظاهرة في معرض الهاتف. افتحها من تطبيق المعرض واحذفها بنفسك — النسخة داخل التطبيق تبقى كما هي',
+  leakOriginalOpenedToast: 'حُذفت من المعرض؟ ارجع للتطبيق وسيزول التنبيه',
+  leakOriginalGoneToast: 'النسخة الأصلية لم تعد موجودة — حُدِّث التنبيه',
+  leakOriginalDeletedToast: 'تم حذف النسخة الأصلية من المعرض',
+  leakOriginalA11y: 'فتح النسخة الأصلية في تطبيق المعرض',
+  appOnlyLeakBadgeA11y: 'خاص بالتطبيق — نسخته الأصلية ما زالت في المعرض',
 
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',

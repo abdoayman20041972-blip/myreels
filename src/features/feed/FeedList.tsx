@@ -20,6 +20,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { feedLayout } from '@/ui/theme';
 import { windowIndices } from '@/domain/decryptWindow';
+import { folderDisplayName } from '@/domain/folderOverrides';
+import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { newWindowOwner, setWindow } from '@/services/playbackWindow';
 
 /**
@@ -88,6 +90,8 @@ export function FeedList({
   const touchLocked = useUiStore((s) => s.touchLocked);
   const scrollEnabled = feedScrollEnabled && !touchLocked;
   const foldersMap = useLibraryStore((s) => s.folders);
+  // 8.2.0 — the user's device-folder names follow into the feed's folder chip.
+  const folderNames = useFolderOverridesStore((s) => s.names);
   const videosMap = useLibraryStore((s) => s.videos);
 
   const screenFocused = useFeedStore((s) => s.screenFocused);
@@ -154,9 +158,10 @@ export function FeedList({
       if (!video) {
         return null;
       }
-      return foldersMap.get(video.folder_id)?.display_name ?? null;
+      const folder = foldersMap.get(video.folder_id);
+      return folder ? folderDisplayName(folder.id, folder.display_name, folderNames) : null;
     },
-    [foldersMap, videosMap],
+    [foldersMap, videosMap, folderNames],
   );
 
   // Page the current drag started on (null for programmatic scrolls, which

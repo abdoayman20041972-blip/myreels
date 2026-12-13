@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { MAX_SELECTION_CAP } from '@/domain/selectionCap';
+import { useSelectionCapStore } from '@/state/selectionCapStore';
 
 /**
  * v2.5 — multi-select state for video grids.
@@ -21,9 +23,12 @@ import { useCallback, useMemo, useState } from 'react';
  * anchor in «خاص بالتطبيق» -> that section fills the batch first, and the
  * same for regular videos.
  */
-export const MAX_SELECTION = 20;
+export const MAX_SELECTION = MAX_SELECTION_CAP;
 
 export function useVideoSelection() {
+  // 8.2.0 — the cap is the user's now (Settings > المكتبة, default 20). The
+  // constant above stays as the hard ceiling for callers and tests.
+  const cap = useSelectionCapStore((s) => s.cap);
   const [active, setActive] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [limitReached, setLimitReached] = useState(false);
@@ -52,7 +57,7 @@ export function useVideoSelection() {
         next.delete(id);
         return next;
       }
-      if (prev.size >= MAX_SELECTION) {
+      if (prev.size >= cap) {
         // Full batch: reject the tap and tell the screen (toast once).
         setLimitReached(true);
         return prev;
@@ -62,12 +67,15 @@ export function useVideoSelection() {
       next.add(id);
       return next;
     });
-  }, []);
+  }, [cap]);
 
   const selectAll = useCallback((ids: readonly string[]) => {
-    setLimitReached(ids.length > MAX_SELECTION);
-    setSelected(new Set(ids.slice(0, MAX_SELECTION)));
-  }, []);
+    // 8.2.0 — «تحديد الكل» takes EXACTLY the cap and says nothing: the header
+    // count already shows how many are selected. The old version raised the
+    // limit toast here, which read as an error for a deliberate action.
+    setLimitReached(false);
+    setSelected(new Set(ids.slice(0, cap)));
+  }, [cap]);
 
   /** Clears the limit flag after the screen showed its toast. */
   const clearLimitReached = useCallback(() => setLimitReached(false), []);
@@ -79,7 +87,7 @@ export function useVideoSelection() {
       active,
       selected,
       count: selected.size,
-      maxCount: MAX_SELECTION,
+      maxCount: cap,
       limitReached,
       anchorId,
       onToggle,
@@ -100,6 +108,7 @@ export function useVideoSelection() {
       selectAll,
       isSelected,
       clearLimitReached,
+      cap,
     ],
   );
 }
