@@ -743,6 +743,17 @@ export const strings = {
   leakFixedToast: 'تمت إزالة %1 نسخة مكشوفة من المعرض',
   leakFixDeniedToast: 'تم الإلغاء — النسخ الأصلية ما زالت في المعرض',
   leakRecoveredToast: 'اكتمل تنظيف %1 نسخة أصلية متبقية من المعرض',
+  // 8.2.0 — ONE exposed original, from the video's More sheet: hand it to the
+  // gallery app so he deletes it himself, with the app's own verified delete
+  // as the fallback.
+  leakOriginalRow: 'النسخة الأصلية في المعرض',
+  leakOriginalRowHint:
+    '‏«%1» ما زالت ظاهرة في معرض الهاتف. افتحها من تطبيق المعرض واحذفها بنفسك — النسخة داخل التطبيق تبقى كما هي',
+  leakOriginalOpenedToast: 'حُذفت من المعرض؟ ارجع للتطبيق وسيزول التنبيه',
+  leakOriginalGoneToast: 'النسخة الأصلية لم تعد موجودة — حُدِّث التنبيه',
+  leakOriginalDeletedToast: 'تم حذف النسخة الأصلية من المعرض',
+  leakOriginalA11y: 'فتح النسخة الأصلية في تطبيق المعرض',
+  appOnlyLeakBadgeA11y: 'خاص بالتطبيق — نسخته الأصلية ما زالت في المعرض',
 
   // v3.2 — edge gestures (brightness / volume)
   edgeGesturesSetting: 'التحكم بالحافة (إضاءة وصوت)',

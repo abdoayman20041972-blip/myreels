@@ -5,12 +5,13 @@ import { Icon } from '@/ui/Icon';
 import { hapticSuccess } from '@/ui/haptics';
 import { strings } from '@/ui/strings.ar';
 import { useAccent, withAlpha } from '@/ui/useAccent';
-import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
+import { brandViolet, colors, fonts, fontSizes, hitTarget, radius, spacing, tints } from '@/ui/theme';
 import { formatClock } from '@/domain/seekGestures';
 import { videoDisplayDate } from '@/domain/timestamp';
 import type { VideoRow } from '@/data/types';
 import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
+import { useLeakStore } from '@/state/leakStore';
 import { useDecoyStore } from '@/state/decoyStore';
 import { formatBytes } from '@/domain/spaceAnalyzer';
 import { encryptedSizeFor } from '@/domain/videoCrypto';
@@ -147,6 +148,46 @@ export function MoreSheet({
       hapticSuccess();
     }
     setRenaming(false);
+  };
+
+  // 8.2.0 — is THIS video's gallery original still exposed? (An app-only move
+  // whose system delete left the original behind registers it in the leak
+  // registry.) Read straight from the store: the row below is the one place
+  // he can act on it for a single video.
+  const leakedOriginal = useLeakStore((s) =>
+    video ? (s.leaks.find((l) => l.videoId === video.id) ?? null) : null,
+  );
+
+  const runLeakedOriginal = (): void => {
+    if (!leakedOriginal) {
+      return;
+    }
+    const entry = leakedOriginal;
+    // Close first: the gallery app takes over the screen, and a sheet left
+    // open behind it would come back on top of the video he just handled.
+    onClose();
+    void useLeakStore
+      .getState()
+      .openOriginal(entry)
+      .then((outcome) => {
+        const toast = useUiStore.getState().showToast;
+        if (outcome === 'opened') {
+          toast(strings.leakOriginalOpenedToast);
+        } else if (outcome === 'deleted') {
+          toast(strings.leakOriginalDeletedToast);
+        } else if (outcome === 'gone') {
+          toast(strings.leakOriginalGoneToast);
+        } else if (outcome === 'denied') {
+          toast(strings.leakFixDeniedToast);
+        } else if (outcome === 'no-permission') {
+          toast(strings.bulkNoPermissionToast);
+        } else {
+          toast(strings.deleteFailedToast);
+        }
+      })
+      .catch(() => {
+        useUiStore.getState().showToast(strings.deleteFailedToast);
+      });
   };
 
   const isHidden = video?.is_hidden === 1;
@@ -315,6 +356,26 @@ export function MoreSheet({
           </Text>
         </Pressable>
       ) : null}
+      {/* 8.2.0 — the surviving gallery original of an app-only video. The
+          action opens the ORIGINAL in the gallery app so he deletes it
+          himself; the app's own verified delete is only the fallback when no
+          app will take that asset. A decoy session never sees it. */}
+      {leakedOriginal && !decoyActive && video ? (
+        <Pressable
+          style={styles.option}
+          onPress={runLeakedOriginal}
+          accessibilityRole="button"
+          accessibilityLabel={strings.leakOriginalA11y}
+        >
+          <Icon name="alert-circle-outline" size={22} color={tints.amber} />
+          <View style={styles.optionBody}>
+            <Text style={styles.optionText}>{strings.leakOriginalRow}</Text>
+            <Text style={styles.optionSub} numberOfLines={2}>
+              {strings.leakOriginalRowHint.replace('%1', video.custom_name ?? video.filename)}
+            </Text>
+          </View>
+        </Pressable>
+      ) : null}
       {/* v6.6 — DESTRUCTIVE ZONE: a divider fences «حذف من الجهاز» off from
           the safe actions above, and the row itself wears the warning red
           (icon + label) so a slip of the thumb can't mistake it for a plain
@@ -412,6 +473,16 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+  },
+  /** 8.2.0 — the leak row's two-line body (title + the original's name). */
+  optionBody: {
+    flex: 1,
+    gap: 2,
+  },
+  optionSub: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
   },
   /** v6.6 — the destructive delete row. */
   optionTextDanger: {

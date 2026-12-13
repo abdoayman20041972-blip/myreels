@@ -12,11 +12,12 @@ import {
 } from 'react-native';
 import { Icon } from '@/ui/Icon';
 import { useAccent, accentInk } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay } from '@/ui/theme';
+import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay, tints } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { EncryptedThumb } from '@/ui/EncryptedThumb';
 import { watchedFraction } from '@/domain/watchedProgress';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useLeakStore } from '@/state/leakStore';
 import { formatClock } from '@/domain/seekGestures';
 import { partitionAppOnly } from '@/domain/videoSort';
 import { strings } from '@/ui/strings.ar';
@@ -93,11 +94,14 @@ function ThumbCell({
   counts,
   selectable,
   selected,
+  leaked,
 }: {
   video: VideoRow;
   counts: Record<string, number>;
   selectable: boolean;
   selected: boolean;
+  /** 8.2.0 — this app-only video's gallery original survived the delete. */
+  leaked: boolean;
 }): React.JSX.Element {
   const [state, setState] = useState<ThumbState>({ uri: null, failed: false });
   const accent = useAccent();
@@ -162,8 +166,11 @@ function ThumbCell({
         <View style={[styles.unseenDot, { backgroundColor: accent }]} />
       ) : null}
       {video.is_private === 1 && !selectable ? (
-        <View style={styles.appOnlyPill} pointerEvents="none">
-          <Icon name="shield-checkmark" size={12} color={accent} />
+        // 8.2.0 — the shield turns AMBER when the original is still in the
+        // phone gallery: the video is app-only, but another app can still see
+        // it. The More sheet owns the fix (open the original, delete it).
+        <View style={[styles.appOnlyPill, leaked && styles.appOnlyPillWarn]} pointerEvents="none">
+          <Icon name="shield-checkmark" size={12} color={leaked ? tints.amber : accent} />
         </View>
       ) : null}
       {video.is_encrypted === 1 && !selectable ? (
@@ -204,6 +211,7 @@ const GridCell = memo(function GridCell({
   counts,
   selectable,
   selected,
+  leaked,
   onPress,
   onLongPress,
 }: {
@@ -211,9 +219,11 @@ const GridCell = memo(function GridCell({
   counts: Record<string, number>;
   selectable: boolean;
   selected: boolean;
+  leaked: boolean;
   onPress: (videoId: string) => void;
   onLongPress?: ((videoId: string) => void) | null;
 }): React.JSX.Element {
+  const label = video.custom_name ?? video.filename;
   return (
     <Pressable
       style={styles.cellWrap}
@@ -221,9 +231,15 @@ const GridCell = memo(function GridCell({
       onLongPress={onLongPress ? () => onLongPress(video.id) : undefined}
       delayLongPress={350}
       accessibilityRole="button"
-      accessibilityLabel={video.custom_name ?? video.filename}
+      accessibilityLabel={leaked ? `${label} — ${strings.appOnlyLeakBadgeA11y}` : label}
     >
-      <ThumbCell video={video} counts={counts} selectable={selectable} selected={selected} />
+      <ThumbCell
+        video={video}
+        counts={counts}
+        selectable={selectable}
+        selected={selected}
+        leaked={leaked}
+      />
     </Pressable>
   );
 });
@@ -258,6 +274,10 @@ export function VideoGrid({
   separateAppOnly = false,
 }: VideoGridProps): React.JSX.Element {
   const selecting = selection?.active === true;
+  // 8.2.0 — app-only videos whose gallery original survived (the leak
+  // registry is hydrated at boot and rewritten by every media sync).
+  const leaks = useLeakStore((s) => s.leaks);
+  const leakIds = useMemo(() => new Set(leaks.map((l) => l.videoId)), [leaks]);
 
   // v4.1 — chunk into rows (of GRID_COLUMNS) so a full-width divider can sit
   // between the two groups. Keys come from the row's first video id, so a
@@ -298,6 +318,7 @@ export function VideoGrid({
               counts={commentCounts}
               selectable={selecting}
               selected={selecting && selection ? selection.isSelected(video.id) : false}
+              leaked={leakIds.has(video.id)}
               onPress={selecting && selection ? selection.onToggle : onVideoPress}
               onLongPress={onVideoLongPress}
             />
@@ -305,7 +326,7 @@ export function VideoGrid({
         </View>
       );
     },
-    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts],
+    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts, leakIds],
   );
 
   const keyExtractor = useCallback((item: GridRow) => item.key, []);
@@ -456,6 +477,11 @@ const styles = StyleSheet.create({
     backgroundColor: overlay.dimStrong,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: overlay.ringSoft,
+  },
+  /** 8.2.0 — the warning variant: the original is still in the gallery. */
+  appOnlyPillWarn: {
+    borderColor: tints.amber,
+    borderWidth: 1,
   },
   noteBadge: {
     position: 'absolute',

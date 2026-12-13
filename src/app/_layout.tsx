@@ -19,6 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { useSelectionCapStore } from '@/state/selectionCapStore';
+import { useLeakStore } from '@/state/leakStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -165,6 +166,11 @@ export default function RootLayout() {
           await useFolderOverridesStore.getState().hydrate();
           // 8.2.0 — the multi-select batch size.
           await useSelectionCapStore.getState().hydrate();
+          // 8.2.0 — the gallery-leak registry: the folder grid's amber shield
+          // and the video's More sheet both read it, so it must be loaded
+          // before the first screen draws (the folders banner used to be the
+          // only reader, and it hydrated itself).
+          await useLeakStore.getState().hydrate();
           await clearShareCache();
           cleanPlaybackTemp();
           startSyncListeners();
