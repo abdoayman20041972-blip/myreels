@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.2.0 (versionCode 115)
+
+Folder control, the vault grid's speed, and the selection cap. No change to the MRLV format, the master key, trash or key-mode code.
+- **Device folders can be renamed and reordered** (Settings > ترتيب المجلدات > «مجلدات الجهاز»). Both are stored as settings keys keyed by album id, because the sync re-derives every display_name on each scan. Display only: a folder's identity stays its album id, so renaming «إنستجرام» still sends new Instagram videos into that same folder.
+- **The «كل الفيديوهات» and «المشفرة» cards are gone.** The mixed feed is the home tab; encrypted videos stay in their folder's «فيديوهات خاصة بالتطبيق» section and in each video's More sheet.
+- **«الصور الخاصة» loads faster.** Missing encrypted thumbnails are backfilled (up to 10 per visit) so the grid stops decrypting whole photos to show a cell, and thumbnail decrypts are limited to two at a time instead of one per visible cell.
+- **The selection cap is his**: Settings > المكتبة > «حد التحديد في المرة» (5 / 10 / 20 / 40 / 50, default 20). «تحديد الكل» selects exactly that many and no longer raises a limit toast.
+- **The «تحديد الكل» pill can no longer be clipped**: bounded single-line label with an explicit line box, and both header subtitles stay on one line.
+- Duplicate scan reports files it could not read instead of looking like a clean result; the space analyzer's total is labelled for what it measures.
+- Every one of these is device-unverified until the 8.2.0 APK is installed.
+
 ## 8.1.0 (versionCode 114)
 
 Two device-feedback fixes on 8.0.4. No change to the MRLV format, the master key, trash or key-mode code.
