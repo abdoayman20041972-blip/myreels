@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -7,6 +7,9 @@ import { useUiStore } from '@/state/uiStore';
 import { SettingsSection } from '@/features/settings/SettingsSection';
 import { SettingRow } from '@/features/settings/SettingRow';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
+import { SegmentedControl } from '@/features/settings/SegmentedControl';
+import { SELECTION_CAP_CHOICES, type SelectionCap } from '@/domain/selectionCap';
+import { useSelectionCapStore } from '@/state/selectionCapStore';
 import { syncLibrary } from '@/services/mediaSync';
 import { openSystemSettings, readVideoPermission } from '@/services/permissions';
 import { useDecoyStore } from '@/state/decoyStore';
@@ -29,6 +32,8 @@ import { colors, fonts, fontSizes, radius, spacing, tints } from '@/ui/theme';
  */
 export function LibraryGroup(): React.JSX.Element {
   const router = useRouter();
+  // 8.2.0 — the multi-select batch size.
+  const selectionCap = useSelectionCapStore((s) => s.cap);
   const showToast = useUiStore((s) => s.showToast);
   const accent = useAccent();
   const permission = useSettingsStore((s) => s.permission);
@@ -163,6 +168,16 @@ export function LibraryGroup(): React.JSX.Element {
           {rescanning ? strings.rescaning : strings.rescan}
         </Text>
       </Pressable>
+      {/* 8.2.0 — the multi-select batch size («تحديد الكل» selects this many). */}
+      <View style={styles.capBlock}>
+        <Text style={styles.capLabel}>{strings.selectionCapLabel}</Text>
+        <SegmentedControl
+          options={SELECTION_CAP_CHOICES.map((n) => ({ value: n, label: String(n) }))}
+          selected={selectionCap}
+          onSelect={(n) => void useSelectionCapStore.getState().setCap(n as SelectionCap)}
+        />
+        <Text style={styles.capHint}>{strings.selectionCapHint}</Text>
+      </View>
       {/* v6.10.2 (S-09) — the permission block's three states:
           - denied: status + «إصلاح الوصول» + «فتح إعدادات النظام»;
           - LIMITED (Android 14+ partial grant): status + «توسيع التحديد» +
@@ -213,9 +228,25 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  rescanText: {
+  rescanText: {    color: colors.text,
+    fontFamily: fonts.semiBold,
+    fontSize: fontSizes.md,
+  },
+  /** 8.2.0 — the «حد التحديد» block: label, the five choices, one hint line. */
+  capBlock: {
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  capLabel: {
     color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.md,
+  },
+  capHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
   },
 });

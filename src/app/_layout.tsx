@@ -18,6 +18,7 @@ import { openDatabase } from '@/data/db';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
+import { useSelectionCapStore } from '@/state/selectionCapStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -162,6 +163,8 @@ export default function RootLayout() {
           await useUserFoldersStore.getState().hydrate();
           // 8.2.0 — the user's names/order for the device folders.
           await useFolderOverridesStore.getState().hydrate();
+          // 8.2.0 — the multi-select batch size.
+          await useSelectionCapStore.getState().hydrate();
           await clearShareCache();
           cleanPlaybackTemp();
           startSyncListeners();

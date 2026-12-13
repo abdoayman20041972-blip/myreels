@@ -646,7 +646,9 @@ export const strings = {
 
   // v3.0 — 20-per-batch selection cap
   selectionLimitLabel: 'الحد %1 فيديو في المرة',
-  selectionLimitToast: 'الحد الأقصى ٢٠ فيديو في المرة — أنجز هذه المجموعة ثم حدد التالية',
+  selectionCapLabel: 'حد التحديد في المرة',
+  selectionCapHint: 'عدد الفيديوهات التي يحددها زر «تحديد الكل» في كل مرة',
+  selectionLimitToast: 'الحد الأقصى %1 فيديو في المرة — أنجز هذه المجموعة ثم حدد التالية',
 
   // Hidden-folder biometric unlock (v2.2)
   hiddenUnlockPrompt: 'افتح المجلد الخفي',

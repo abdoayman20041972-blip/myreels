@@ -155,7 +155,7 @@ export default function FolderDetailScreen() {
   // v3.0 — toast once when the 20-cap rejects a tap.
   useEffect(() => {
     if (selection.limitReached) {
-      showToast(strings.selectionLimitToast);
+      showToast(strings.selectionLimitToast.replace('%1', String(selection.maxCount)));
       selection.clearLimitReached();
     }
   }, [selection, selection.limitReached, selection.clearLimitReached, showToast]);
