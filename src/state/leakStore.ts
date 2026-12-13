@@ -29,6 +29,9 @@ type LeakState = {
   hydrate: () => Promise<void>;
   /** Replace-semantics update (called by mediaSync after each scan). */
   setLeaks: (leaks: LeakEntry[]) => Promise<void>;
+  /** 8.2.0 — ADD entries the move itself just produced (app-only survivors).
+   *  Merged by assetId and persisted; the next sync replaces the whole list. */
+  addLeaks: (leaks: readonly LeakEntry[]) => Promise<void>;
   /** The one-tap fix: delete the leaked originals from the phone gallery. */
   fixLeaks: () => Promise<LeakFixOutcome>;
 };
@@ -51,6 +54,26 @@ export const useLeakStore = create<LeakState>()((set, get) => ({
     set({ leaks });
     const db = await openDatabase();
     await setGalleryLeaks(db, leaks);
+  },
+
+  addLeaks: async (leaks) => {
+    if (leaks.length === 0) {
+      return;
+    }
+    // Merge, deduped by assetId (the same surviving original can be reported
+    // twice — by id now, by fingerprint on the next sync). The newer entry
+    // wins for the same asset: it is the same file, re-described.
+    const byAsset = new Map<string, LeakEntry>();
+    for (const entry of get().leaks) {
+      byAsset.set(entry.assetId, entry);
+    }
+    for (const entry of leaks) {
+      byAsset.set(entry.assetId, entry);
+    }
+    const merged = Array.from(byAsset.values());
+    set({ leaks: merged });
+    const db = await openDatabase();
+    await setGalleryLeaks(db, merged);
   },
 
   fixLeaks: async () => {

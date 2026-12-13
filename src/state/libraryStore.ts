@@ -20,6 +20,8 @@ import * as privateStore from '../services/privateStore';
 import { visibleRows } from '../domain/decoy';
 import { isDecoySession } from './decoyStore';
 import { materializePlain } from '../services/videoCrypto';
+import { useLeakStore } from './leakStore';
+import type { LeakEntry } from '../domain/leakScan';
 import { journalPendingDeletes, removePendingDeletes } from '../services/deleteRecovery';
 import { hasVideoPermission } from '../services/permissions';
 import { appendErrorLog } from '../ui/errorLog';
@@ -42,7 +44,9 @@ type PrivateMoveOutcome = 'ok' | 'no-op' | 'denied' | 'no-permission' | 'error';
 type BulkMoveOutcome = {
   /** rows that ended up in the target state */
   moved: number;
-  /** the (single) system delete dialog was denied — the gallery part rolled back */
+  /** the (single) system delete dialog was denied — the gallery part rolled
+   *  back. VAULT only: an app-only survivor stays app-only (8.2.0), so an
+   *  app-only batch never reports a denial. */
   denied: boolean;
   /** per-file copy/move failures */
   failed: number;
@@ -401,8 +405,10 @@ function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
  *    and loses nothing), each row is flipped to private, and only THEN are the
  *    gallery originals removed with a SINGLE deleteAssetsAsync call — ONE
  *    system confirm dialog for the whole batch (Android 13+). A denial rolls
- *    the gallery part completely back; the already-committed sandbox moves
- *    stay moved.
+ *    the gallery part completely back for the VAULT; for the APP-ONLY mark
+ *    (8.2.0) a surviving original keeps the row app-only and is registered
+ *    as a leak for him to delete himself. The already-committed sandbox moves
+ *    stay moved either way.
  *
  * v2.6: the target folder NEVER changes — an app-only video stays in its
  * folder (is_private=1 is a mark, not a move between folders).
@@ -452,6 +458,9 @@ async function moveVideosToArea(
   };
 
   const pendingUpdates = new Map<string, VideoRow>();
+  // 8.2.0 — surviving originals of APP-ONLY moves, registered as leaks once
+  // the batch is done (see the survivors branch below).
+  const leaks: LeakEntry[] = [];
   const galleryCopies: {
     id: string;
     original: VideoRow;
@@ -561,21 +570,37 @@ async function moveVideosToArea(
       // Copies whose original is CONFIRMED gone keep their private state —
       // deleting those would destroy the user's only remaining copy — and
       // only the SURVIVORS roll back to their gallery rows.
+      //
+      // 8.2.0 — THE TWO DESTINATIONS DIFFER ON SURVIVORS (his choice):
+      //  - VAULT (hidden): a survivor still rolls back, exactly as before. A
+      //    hidden video whose original survived must never stay hidden here
+      //    while it is still visible in every other app — that is the
+      //    privacy lie the rollback exists to prevent.
+      //  - APP-ONLY (private): the survivor keeps the row app-only AND keeps
+      //    the sandbox copy, and the surviving original is registered as a
+      //    leak so HE deletes it from the gallery himself (the shield badge
+      //    turns amber and the video's More sheet offers the original). The
+      //    copy is his only guaranteed copy, so it is never deleted here.
       const outcome = await privateStore.deleteFromGalleryWithSurvivors(
         galleryCopies.map((g) => g.id),
       );
       await removePendingDeletes(galleryCopies.map((g) => g.id));
       const survivorIds = new Set(outcome.survivors);
       const keepPrivate = galleryCopies.filter((g) => !survivorIds.has(g.id));
-      const rollBack = galleryCopies.filter((g) => survivorIds.has(g.id));
+      const survivors = galleryCopies.filter((g) => survivorIds.has(g.id));
       result.moved += keepPrivate.length;
-      if (rollBack.length > 0) {
+      if (survivors.length > 0 && area === 'private') {
+        result.moved += survivors.length;
+        leaks.push(
+          ...survivors.map((g): LeakEntry => ({ videoId: g.id, assetId: g.id, by: 'id' })),
+        );
+      } else if (survivors.length > 0) {
         // Full denial keeps the old "denied" signal (nothing moved);
         // a partial failure counts the survivors as per-file failures.
         result.denied = keepPrivate.length === 0;
-        result.failed += rollBack.length;
+        result.failed += survivors.length;
         await db.withTransactionAsync(async () => {
-          for (const g of rollBack) {
+          for (const g of survivors) {
             await videosRepo.revertToGallery(db, g.id, {
               uri: g.original.uri,
               filename: g.original.filename,
@@ -595,6 +620,16 @@ async function moveVideosToArea(
       videos.set(id, v);
     }
     setState({ videos });
+  }
+  if (leaks.length > 0) {
+    // The rows are already private and their copies already committed, so a
+    // registry failure must not fail the move — it only costs the warning
+    // until the next sync finds the same originals again.
+    try {
+      await useLeakStore.getState().addLeaks(leaks);
+    } catch (error) {
+      logMoveFailure(`move-to-${area}(leaks)`, error);
+    }
   }
   return result;
 }

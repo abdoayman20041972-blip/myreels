@@ -95,6 +95,10 @@ jest.mock('../services/permissions', () => ({
   requestVideoPermission: jest.fn(async () => null),
   openSystemSettings: jest.fn(),
 }));
+jest.mock('../state/leakStore', () => {
+  const addLeaks = jest.fn(async () => {});
+  return { useLeakStore: { getState: () => ({ addLeaks }) }, __addLeaks: addLeaks };
+});
 jest.mock('../ui/errorLog', () => ({
   appendErrorLog: jest.fn(),
   errorLogEntries: jest.fn(() => []),
@@ -105,12 +109,17 @@ jest.mock('../ui/errorLog', () => ({
 
 describe('v5.7 — partial gallery delete keeps confirmed-deleted copies (bulk app-only)', () => {
   const priv = jest.requireMock('../services/privateStore');
+  const leak = jest.requireMock('../state/leakStore');
 
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('keeps the copies of deleted originals and rolls back ONLY the survivors', async () => {
+  // 8.2.0 — THE SURVIVOR BRANCH SERVES BOTH DESTINATIONS, and they differ:
+  // app-only keeps the row + copy and registers a leak; the vault still rolls
+  // back (a hidden video whose original survived must not stay hidden).
+
+  it('app-only: keeps EVERY copy, leaves both rows app-only and registers the survivor', async () => {
     seedStore([
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4', folder_id: 'cam' }),
       makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4', folder_id: 'cam' }),
@@ -123,29 +132,25 @@ describe('v5.7 — partial gallery delete keeps confirmed-deleted copies (bulk a
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
-    // g1 moved for real; g2 failed per-file; NOT a denial (something moved).
-    expect(outcome.moved).toBe(1);
-    expect(outcome.failed).toBe(1);
-    expect(outcome.denied).toBe(false);
-    // The survivor rolled back to its gallery row…
-    expect(videosRepo.revertToGallery).toHaveBeenCalledTimes(1);
-    expect(videosRepo.revertToGallery).toHaveBeenCalledWith(mockFakeDb, 'g2', {
-      uri: 'file://g2.mp4',
-      filename: 'g2.mp4',
-      isHidden: false,
-      folderId: 'cam',
-    });
-    // …and ONLY the survivor's copy was deleted. Deleting g1's copy too is
-    // the data-loss bug this pins.
-    expect(priv.deletePrivateFile).toHaveBeenCalledTimes(1);
-    expect(priv.deletePrivateFile).toHaveBeenCalledWith('file://private/g2.mp4');
-    // In memory: g1 private, g2 gallery.
+    // Both rows are app-only now: nothing rolled back, nothing failed.
+    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(videosRepo.revertToGallery).not.toHaveBeenCalled();
+    // The copies stay: g2's sandbox copy may be his only copy.
+    expect(priv.deletePrivateFile).not.toHaveBeenCalled();
+    // Only the survivor is registered — g1's original is really gone.
+    expect(leak.__addLeaks).toHaveBeenCalledTimes(1);
+    expect(leak.__addLeaks).toHaveBeenCalledWith([{ videoId: 'g2', assetId: 'g2', by: 'id' }]);
     const state = useLibraryStore.getState();
     expect(state.videos.get('g1')).toMatchObject({ storage: 'private', is_private: 1 });
-    expect(state.videos.get('g2')).toMatchObject({ storage: 'gallery' });
+    expect(state.videos.get('g2')).toMatchObject({
+      storage: 'private',
+      is_private: 1,
+      folder_id: 'cam',
+      uri: 'file://private/g2.mp4',
+    });
   });
 
-  it('full denial keeps the old signal (nothing moved, everything rolls back)', async () => {
+  it('app-only: a full denial is not a denial — every row stays app-only with its original registered', async () => {
     seedStore([
       makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' }),
       makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4' }),
@@ -157,7 +162,41 @@ describe('v5.7 — partial gallery delete keeps confirmed-deleted copies (bulk a
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
-    expect(outcome).toMatchObject({ moved: 0, failed: 2, denied: true });
-    expect(priv.deletePrivateFile).toHaveBeenCalledTimes(2);
+    expect(outcome).toMatchObject({ moved: 2, failed: 0, denied: false });
+    expect(priv.deletePrivateFile).not.toHaveBeenCalled();
+    expect(leak.__addLeaks).toHaveBeenCalledWith([
+      { videoId: 'g1', assetId: 'g1', by: 'id' },
+      { videoId: 'g2', assetId: 'g2', by: 'id' },
+    ]);
+    const state = useLibraryStore.getState();
+    expect(state.videos.get('g1')?.is_private).toBe(1);
+    expect(state.videos.get('g2')?.is_private).toBe(1);
+  });
+
+  it('vault: the same survivors still roll back — a hidden row is never left hidden-but-visible', async () => {
+    seedStore([
+      makeVideo({ id: 'g1', filename: 'g1.mp4', uri: 'file://g1.mp4' }),
+      makeVideo({ id: 'g2', filename: 'g2.mp4', uri: 'file://g2.mp4' }),
+    ]);
+    (priv.deleteFromGalleryWithSurvivors as jest.Mock).mockResolvedValueOnce({
+      deleted: ['g1'],
+      survivors: ['g2'],
+    });
+
+    const outcome = await useLibraryStore.getState().hideVideosBulk(['g1', 'g2']);
+
+    expect(outcome).toMatchObject({ moved: 1, failed: 1, denied: false });
+    expect(videosRepo.revertToGallery).toHaveBeenCalledTimes(1);
+    expect(videosRepo.revertToGallery).toHaveBeenCalledWith(mockFakeDb, 'g2', {
+      uri: 'file://g2.mp4',
+      filename: 'g2.mp4',
+      isHidden: false,
+      folderId: 'f1',
+    });
+    expect(priv.deletePrivateFile).toHaveBeenCalledTimes(1);
+    expect(priv.deletePrivateFile).toHaveBeenCalledWith('file://vault/g2.mp4');
+    // The vault never registers a leak here: it rolled the row back instead.
+    expect(leak.__addLeaks).not.toHaveBeenCalled();
+    expect(useLibraryStore.getState().videos.get('g2')).toMatchObject({ storage: 'gallery' });
   });
 });

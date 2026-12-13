@@ -9,6 +9,7 @@ Folder control, the vault grid's speed, and the selection cap. No change to the 
 - **The selection cap is his**: Settings > المكتبة > «حد التحديد في المرة» (5 / 10 / 20 / 40 / 50, default 20). «تحديد الكل» selects exactly that many and no longer raises a limit toast.
 - **The «تحديد الكل» pill can no longer be clipped**: bounded single-line label with an explicit line box, and both header subtitles stay on one line.
 - Duplicate scan reports files it could not read instead of looking like a clean result; the space analyzer's total is labelled for what it measures.
+- **«خاص بالتطبيق» survives a failed gallery delete.** When the system dialog leaves an original in the gallery, the video now STAYS app-only with its in-app copy kept (it may be his only copy), and the surviving original is registered so he deletes it himself (amber shield badge + a row in the video's More sheet). The hidden folder is unchanged: it still rolls the whole gallery part back, because a hidden video whose original survived must not stay hidden here while every other app still sees it.
 - Every one of these is device-unverified until the 8.2.0 APK is installed.
 
 ## 8.1.0 (versionCode 114)
