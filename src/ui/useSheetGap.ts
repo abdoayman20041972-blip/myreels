@@ -200,3 +200,37 @@ export function useFloatingKeyboard(enabled: boolean): boolean {
   }, [enabled]);
   return enabled && floating;
 }
+
+/**
+ * 8.2.0 — the keyboard's height in dp, 0 while it is closed.
+ *
+ * A lifted sheet needs this because KeyboardStickyView only sets POSITION: it
+ * slides the panel up by the keyboard, but the panel keeps its old size, so a
+ * panel taller than the space left above the keyboard hangs off the top of the
+ * screen (and its content, sized to the panel, is what gets clipped). The cap
+ * the caller derives from this number is what makes the sheet SIZE to the room
+ * it actually has.
+ *
+ * Android reports the height INCLUDING the navigation bar, so callers must not
+ * add the inset again. If the window already resized (adjustResize), the root
+ * is smaller AND this is non-zero; the cap takes the smaller of the two, which
+ * over-shrinks at worst (the body scrolls) and never clips.
+ */
+export function useKeyboardHeightPx(enabled: boolean): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!enabled || !KeyboardEvents?.addListener) {
+      return undefined;
+    }
+    const show = KeyboardEvents.addListener(SHOW_EVT, (e) => {
+      setHeight(typeof e?.height === 'number' ? e.height : 0);
+    });
+    const hide = KeyboardEvents.addListener(HIDE_EVT, () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+      setHeight(0);
+    };
+  }, [enabled]);
+  return enabled ? height : 0;
+}

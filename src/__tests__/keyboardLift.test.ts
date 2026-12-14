@@ -1,4 +1,5 @@
-import { keyboardLiftFor } from '../domain/keyboardLift';
+import {
+  sheetMaxHeight, keyboardLiftFor } from '../domain/keyboardLift';
 
 describe('keyboard lift', () => {
   it('lifts by the full keyboard extent when the panel ends at the screen bottom', () => {
@@ -110,3 +111,34 @@ describe('8.0.3 device readings (realme C25Y, Android 11, dp; tested by tests)',
   });
 });
 
+
+/**
+ * 8.2.0 — the keyboard-lifted sheet's height cap. StickyView sets position
+ * only, so the cap is what keeps the last row (the «تأكيد» button, or the name
+ * field under it) on screen instead of hanging off the top.
+ */
+describe('sheetMaxHeight', () => {
+  it('uses the usual 82% when the keyboard is closed', () => {
+    expect(sheetMaxHeight({ rootHeight: 800, keyboardHeight: 0 })).toBeCloseTo(656);
+  });
+
+  it('shrinks to the space above the keyboard, minus a top margin', () => {
+    expect(sheetMaxHeight({ rootHeight: 800, keyboardHeight: 300 })).toBe(476);
+  });
+
+  it('never grows past 82% just because the keyboard is small', () => {
+    expect(sheetMaxHeight({ rootHeight: 800, keyboardHeight: 50 })).toBeCloseTo(656);
+  });
+
+  it('keeps a usable floor in a tiny window (the body scrolls instead)', () => {
+    expect(sheetMaxHeight({ rootHeight: 400, keyboardHeight: 380 })).toBe(160);
+  });
+
+  it('has no opinion before the root has been measured', () => {
+    expect(sheetMaxHeight({ rootHeight: 0, keyboardHeight: 300 })).toBeNull();
+  });
+
+  it('treats a junk keyboard height as closed', () => {
+    expect(sheetMaxHeight({ rootHeight: 800, keyboardHeight: Number.NaN })).toBeCloseTo(656);
+  });
+});

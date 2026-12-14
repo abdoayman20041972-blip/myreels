@@ -81,3 +81,33 @@ export function sheetReferenceHeight(screenHeight: number, windowHeight: number,
   }
   return screenHeight;
 }
+
+/**
+ * 8.2.0 — how tall a keyboard-lifted sheet may be.
+ *
+ * KeyboardStickyView only sets POSITION: it slides the panel up by the
+ * keyboard but leaves its size alone, so a panel taller than the room above
+ * the keyboard hangs off the top and its last rows are clipped at the bottom.
+ * The cap is the smaller of the sheet's usual 82% of the screen and the space
+ * actually left above the keyboard, never below a floor (a tiny window still
+ * shows a usable, scrollable sheet).
+ *
+ * `keyboardHeight` is the height Android reports, which already includes the
+ * navigation bar — callers must not add the inset again. If the window already
+ * resized for the keyboard, this over-shrinks at worst (the body scrolls).
+ */
+export function sheetMaxHeight(input: {
+  rootHeight: number;
+  keyboardHeight: number;
+  topMargin?: number;
+  floor?: number;
+}): number | null {
+  const { rootHeight, keyboardHeight } = input;
+  const topMargin = input.topMargin ?? 24;
+  const floor = input.floor ?? 160;
+  if (!Number.isFinite(rootHeight) || rootHeight <= 0) {
+    return null;
+  }
+  const spaceAbove = rootHeight - Math.max(0, Number.isFinite(keyboardHeight) ? keyboardHeight : 0) - topMargin;
+  return Math.max(floor, Math.min(rootHeight * 0.82, spaceAbove));
+}

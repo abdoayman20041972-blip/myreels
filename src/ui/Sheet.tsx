@@ -1,4 +1,12 @@
-import { useEffect, useRef, type ComponentRef, type PropsWithChildren, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type PropsWithChildren,
+  type RefObject,
+} from 'react';
 import {
   BackHandler,
   Modal,
@@ -7,6 +15,7 @@ import {
   StyleSheet,
   View,
   type DimensionValue,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
@@ -14,7 +23,8 @@ import { absoluteFill, colors, radius } from './theme';
 import { strings } from './strings.ar';
 import { ToastHost } from './Toast';
 import { useBottomInset } from './useBottomInset';
-import { useFloatingKeyboard, useSheetGap, useStickyTranslate } from './useSheetGap';
+import { sheetMaxHeight } from '@/domain/keyboardLift';
+import { useFloatingKeyboard, useKeyboardHeightPx, useSheetGap, useStickyTranslate } from './useSheetGap';
 
 /** Bottom padding while the keyboard is up: the keyboard already covers the
  *  system inset, so the usual 24 + inset left a ~60dp blank band between the
@@ -101,6 +111,14 @@ export function Sheet({
   // below the 82% cap, so no overflow is expected (device-unverified).
   const gapBelow = useSheetGap(panelRef, keyboardLift && visible && measureGap, readTranslate);
   const floatingKb = useFloatingKeyboard(keyboardLift && visible);
+  // 8.2.0 — KeyboardStickyView sets POSITION, not size. A panel taller than the
+  // space above the keyboard therefore hangs off the top and its last rows are
+  // clipped at the bottom edge. The cap below sizes it to the room it has.
+  const keyboardPx = useKeyboardHeightPx(keyboardLift && visible);
+  const [rootHeight, setRootHeight] = useState(0);
+  const onRootLayout = useCallback((event: LayoutChangeEvent) => {
+    setRootHeight(event.nativeEvent.layout.height);
+  }, []);
   const openedOffset = floatingKb ? 0 : 24 + bottomInset - KEYBOARD_PADDING + gapBelow;
   openedRef.current = openedOffset;
   useEffect(() => {
@@ -132,6 +150,12 @@ export function Sheet({
     children
   );
 
+  // The visible space the panel may occupy: the root's own height, minus the
+  // keyboard when it is up, minus a small top margin (domain/keyboardLift).
+  const cap = keyboardLift
+    ? sheetMaxHeight({ rootHeight, keyboardHeight: keyboardPx })
+    : null;
+
   const panel = (
     <View
       ref={panelRef}
@@ -140,6 +164,7 @@ export function Sheet({
       style={[
         styles.sheet,
         height != null && { height },
+        cap != null && { maxHeight: cap },
         { paddingBottom: 24 + bottomInset },
       ]}
     >
@@ -171,7 +196,7 @@ export function Sheet({
 
   if (inline) {
     return (
-      <View ref={wrapRef} style={styles.inlineRoot} collapsable={false}>
+      <View ref={wrapRef} onLayout={onRootLayout} style={styles.inlineRoot} collapsable={false}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
       </View>
@@ -196,7 +221,7 @@ export function Sheet({
           root HERE gives the dialog its own — but ONLY for the sheets that
           ask for it (`gestures`): v7.0.0 stopped wrapping the text-input
           sheets (comments, rename, folders, password) in it. */}
-      <Root style={styles.root}>
+      <Root style={styles.root} onLayout={onRootLayout}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={strings.close} />
         {lifted}
         {/* Deep-audit P1-2 — Android renders this Modal in its own system

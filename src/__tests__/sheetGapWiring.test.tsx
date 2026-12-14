@@ -11,6 +11,8 @@ jest.mock('../ui/useSheetGap', () => ({
     return enabled ? mockGap : 0;
   },
   useFloatingKeyboard: () => mockFloating,
+  // 8.2.0 — the panel's height cap reads this; 0 = keyboard closed.
+  useKeyboardHeightPx: () => 0,
   useStickyTranslate: () => () => null,
 }));
 const mockSticky: { offset?: { closed?: number; opened?: number } }[] = [];
