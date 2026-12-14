@@ -1,5 +1,6 @@
 import { useDecoyStore } from '../state/decoyStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { wipeVaultThumbDiskCache } from './vaultThumbCache';
 
 /**
  * Prompt 5 — entering / leaving a decoy session.
@@ -10,6 +11,9 @@ import { useLibraryStore } from '../state/libraryStore';
  */
 export async function enterDecoySession(): Promise<void> {
   useDecoyStore.getState().setActive(true);
+  // 8.2.0 — the prepared plaintext thumbnail cache must not outlive the real
+  // session: a decoy session starts from an empty one.
+  wipeVaultThumbDiskCache();
   await useLibraryStore.getState().hydrate();
   useDecoyStore.getState().bumpEpoch();
 }

@@ -15,6 +15,12 @@ import { AppDialogHost } from '@/ui/AppDialogHost';
 import { ToastHost } from '@/ui/Toast';
 import { colors, isDark } from '@/ui/theme';
 import { openDatabase } from '@/data/db';
+import { getSetting } from '@/data/settingsRepo';
+import {
+  DISK_CACHE_SETTING_KEY,
+  setVaultThumbDiskCacheEnabled,
+  wipeVaultThumbDiskCache,
+} from '@/services/vaultThumbCache';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useUserFoldersStore } from '@/state/userFoldersStore';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
@@ -174,6 +180,17 @@ export default function RootLayout() {
           // only reader, and it hydrated itself).
           await useLeakStore.getState().hydrate();
           await clearShareCache();
+          // 8.2.0 — the prepared plaintext thumbnail cache for «الصور الخاصة»
+          // (OFF by default): nothing plaintext survives a process death, so
+          // the boot wipes it and then honours the one settings flag.
+          wipeVaultThumbDiskCache();
+          try {
+            const db = await openDatabase();
+            const flag = await getSetting(db, DISK_CACHE_SETTING_KEY);
+            setVaultThumbDiskCacheEnabled(flag === '1');
+          } catch {
+            // no flag = off
+          }
           // 8.2.0 — the boot wipe runs FIRST, then the warm-up. Warming before
           // it would be undone by it: the boot clean deletes every decrypted
           // temp (and a forced wipe also fires the listeners that drop the

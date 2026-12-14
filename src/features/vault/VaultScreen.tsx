@@ -39,7 +39,8 @@ import {
   thumbUriFor,
 } from '@/services/vaultCrypto';
 import { THUMB_WIDTH_PX } from '@/domain/vaultCrypto';
-import { backfillVaultThumbs, withThumbSlot } from '@/services/vaultThumbs';
+import { getCachedVaultThumb, putCachedVaultThumb } from '@/services/vaultThumbCache';
+import { prefetchVaultThumbs, saveVaultThumb, sweepVaultThumbs, withThumbSlot } from '@/services/vaultThumbs';
 import {
   type VaultKind,
 } from '@/domain/mediaVault';
@@ -136,10 +137,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
   useFocusEffect(
     useCallback(() => {
       refresh(kind);
-      // 8.2.0 — a few missing thumbnails per visit, sequentially (see
-      // services/vaultThumbs): the grid stops falling back to decrypting
-      // whole photos, which is what made this screen slow.
-      void backfillVaultThumbs(useVaultStore.getState().images).then((made) => {
+      // 8.2.0 — a FEW missing thumbnails per visit was not enough on his
+      // library (10 per visit never catches up), so the screen now starts the
+      // full background sweep (services/vaultThumbs): every encrypted photo
+      // gets its thumbnail, one at a time, yielding to the visible cells and
+      // stopping on lock.
+      void sweepVaultThumbs(useVaultStore.getState().images).then((made) => {
         if (made > 0) {
           setThumbEpoch((epoch) => epoch + 1);
         }
@@ -346,6 +349,23 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 
   // ---- grids ----
 
+  // 8.2.0 — the viewable window is the prefetch anchor (see the FlatList).
+  const onImagesViewable = useCallback(
+    ({ viewableItems }: ViewableInfo): void => {
+      let last = -1;
+      for (const item of viewableItems) {
+        if (item.index != null && item.index > last) {
+          last = item.index;
+        }
+      }
+      if (last < 0) {
+        return;
+      }
+      prefetchVaultThumbs(entries.slice(last + 1, last + 13));
+    },
+    [entries],
+  );
+
   const renderImageCell = useCallback(
     ({ item, index }: { item: VaultEntry; index: number }) => (
       <Pressable
@@ -434,6 +454,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           initialNumToRender={9}
           maxToRenderPerBatch={6}
           windowSize={5}
+          // 8.2.0 — prefetch the NEXT screenful: the thumbnails of the two
+          // rows below the last visible one are decrypted into the memory
+          // cache before he scrolls there, so the next rows arrive without a
+          // spinner. Only entries that already have a thumbnail (a missing
+          // one belongs to the background sweep).
+          onViewableItemsChanged={onImagesViewable}
         />
       )}
 
@@ -535,6 +561,12 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
 /** v4.2 — grid cell for an (encrypted) photo: decrypts the small
  *  .thumb.mrlc sibling to an in-memory data URI; falls back to decrypting
  *  the full photo when the thumbnail is missing (legacy/failed render). */
+/** The exact shape FlatList hands to onViewableItemsChanged (derived, so it
+ *  can never drift from the RN version in use). */
+type ViewableInfo = Parameters<
+  NonNullable<React.ComponentProps<typeof FlatList>['onViewableItemsChanged']>
+>[0];
+
 function VaultThumb({ entry, epoch }: { entry: VaultEntry; epoch: number }): React.JSX.Element {
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -543,17 +575,34 @@ function VaultThumb({ entry, epoch }: { entry: VaultEntry; epoch: number }): Rea
     let cancelled = false;
     setUri(null);
     setFailed(false);
+    // 8.2.0 — prepared disk cache (OFF unless he says yes): a cached 480 px
+    // JPEG shows with no decrypt at all.
+    const cachedFile = getCachedVaultThumb(entry.uri);
+    if (cachedFile) {
+      setUri(cachedFile);
+      return undefined;
+    }
     // 8.2.0 — one of THUMB_CONCURRENCY slots: a fast scroll used to fire every
     // cell's decrypt at once.
-    withThumbSlot(() =>
-      decryptToDataUri(thumbUriFor(entry.uri)).catch(() =>
-        decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX),
-      ),
-    )
-      .then((data) => {
+    // 8.2.0 — and when the thumbnail is MISSING, the expensive fallback (full
+    // decrypt + resize) now KEEPS its result as the thumbnail, so a photo is
+    // slow to look at exactly once instead of on every visit.
+    withThumbSlot(async (): Promise<{ data: string; save: string | null }> => {
+      try {
+        return { data: await decryptToDataUri(thumbUriFor(entry.uri)), save: null };
+      } catch {
+        const display = await decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX);
+        return { data: display, save: display };
+      }
+    })
+      .then((result) => {
         if (!cancelled) {
-          setUri(data);
+          setUri(result.data);
         }
+        if (result.save) {
+          void saveVaultThumb(entry, result.save);
+        }
+        void putCachedVaultThumb(entry.uri, result.data);
       })
       .catch(() => {
         if (!cancelled) {
