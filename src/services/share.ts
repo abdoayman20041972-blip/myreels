@@ -3,7 +3,8 @@ import * as LegacyFileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import type { VideoRow } from '../data/types';
-import { materializePlain } from './videoCrypto';
+import { decryptVideoForShare } from './videoCrypto';
+import { sweepShareTempFiles } from './vaultCrypto';
 import { sanitizeFilename } from '../domain/filename';
 
 /**
@@ -38,6 +39,30 @@ function mimeForFilename(filename: string): string {
 
 type ShareOutcome = 'ok' | 'unavailable' | 'error' | 'no-space';
 
+let shareTempSweepTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Review fix — the age-gated sweep (5-minute grace) only ran at boot and on
+ * backgrounding, so a share copy could sit in cache forever in a long
+ * foreground session. Schedule a sweep ~6 minutes after each share (past
+ * the grace window, so a receiver still reading keeps its file); a new
+ * share replaces the timer so back-to-back shares sweep once.
+ */
+function scheduleShareTempSweep(): void {
+  if (shareTempSweepTimer !== null) {
+    clearTimeout(shareTempSweepTimer);
+  }
+  const timer = setTimeout(() => {
+    shareTempSweepTimer = null;
+    // Scoped to the vault-tmp dir: the general sweep also ages out viewer /
+    // thumbnail caches, which is unsafe without purging the live viewer first.
+    sweepShareTempFiles();
+  }, 6 * 60_000);
+  // Node-style timers (jest): never keep the process alive for this.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  shareTempSweepTimer = timer;
+}
+
 type ShareOptions = {
   /** Title shown in the system share sheet (UI string owned by the caller). */
   dialogTitle?: string;
@@ -48,7 +73,6 @@ export async function shareVideoFile(
   options: ShareOptions = {},
 ): Promise<ShareOutcome> {
   const dialogTitle = options.dialogTitle ?? 'share';
-  let releasePlain: () => void = () => undefined;
   try {
     if (!(await Sharing.isAvailableAsync())) {
       return 'unavailable';
@@ -62,12 +86,16 @@ export async function shareVideoFile(
     // the cache-copy path below handles whatever FileProvider cannot expose.
     let localUri = video.uri;
     if (video.is_encrypted === 1) {
-      const plain = await materializePlain(video);
+      // Full-review fix 4 — the decrypted copy goes to the AGE-GATED
+      // vault-tmp dir and is NOT deleted when the sheet returns: the app
+      // the user picked may still be reading it (a big video copied into
+      // WhatsApp), and the background wipe force-cleans the playback dir.
+      // sweepVaultTempFiles owns its lifetime (5-minute grace).
+      const plain = await decryptVideoForShare(video);
       if (!plain.ok) {
         return plain.reason === 'no-space' ? 'no-space' : 'error';
       }
       localUri = plain.uri;
-      releasePlain = plain.release;
     }
     if (video.storage !== 'private') {
       try {
@@ -80,6 +108,11 @@ export async function shareVideoFile(
 
     try {
       await Sharing.shareAsync(localUri, { mimeType, dialogTitle });
+      if (video.is_encrypted === 1) {
+        // The decrypted copy sits in the vault-tmp dir: sweep it on a timer
+        // even if the app never backgrounds.
+        scheduleShareTempSweep();
+      }
       return 'ok';
     } catch {
       // FileProvider cannot expose that path -> copy to cache and share the copy.
@@ -105,7 +138,9 @@ export async function shareVideoFile(
       // resolves when the sheet returns, but the app the user picked may still
       // be reading the file (a big video copied into WhatsApp); deleting it
       // then pulled the file out from under the receiver. The age-gated sweep
-      // in SHARE_TEMP_DIR_NAME collects it 5 minutes after the app backgrounds.
+      // in SHARE_TEMP_DIR_NAME collects it 5 minutes after the app backgrounds
+      // — and the timer covers sessions that never background.
+      scheduleShareTempSweep();
       return 'ok';
     }
   } catch (error) {
@@ -113,8 +148,6 @@ export async function shareVideoFile(
       console.error('[share] failed', error);
     }
     return 'error';
-  } finally {
-    releasePlain();
   }
 }
 

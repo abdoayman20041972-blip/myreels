@@ -51,6 +51,7 @@ import {
 } from '../services/playbackWindow';
 import { useLockStore } from '../state/lockStore';
 import { useDecoyStore } from '../state/decoyStore';
+import { useWarmStore } from '../state/warmStore';
 
 const it3 = (id: string) => ({ id, encUri: `enc://${id}` });
 const flush = async () => {
@@ -477,6 +478,17 @@ describe('8.2.0 — warm before the password', () => {
     await finish(mockCalls[0]);
     // Prepared, but nothing is playing: it is a ready copy, not a demand.
     expect(getWindowSnapshot('a').phase).toBe('ready');
+  });
+
+  it('publishes what the lock screen shows: decrypting, then ready, then idle', async () => {
+    useLockStore.setState({ locked: true });
+    warmBeforeUnlock([it3('a')]);
+    // The lock screen's line appears while the copy is being made.
+    expect(useWarmStore.getState()).toMatchObject({ id: 'a', phase: 'decrypting' });
+    await finish(mockCalls[0]);
+    expect(useWarmStore.getState().phase).toBe('ready');
+    clearWarmBeforeUnlock();
+    expect(useWarmStore.getState()).toMatchObject({ id: null, phase: 'idle' });
   });
 
   it('clearing the flag wipes the plaintext', async () => {

@@ -84,10 +84,16 @@ async function rollBackGalleryCopies(
           isHidden: g.original.is_hidden === 1,
           folderId: g.original.folder_id,
         });
-        privateStore.deletePrivateFile(g.copy.uri);
-        pendingUpdates.delete(g.id);
       }
     });
+    // Full-review fix 2 — the sandbox copies are deleted only AFTER the
+    // revert committed. Deleting them inside the transaction meant a DB
+    // failure rolled the rows back to private while their files — the only
+    // remaining copies — were already gone.
+    for (const g of copies) {
+      privateStore.deletePrivateFile(g.copy.uri);
+      pendingUpdates.delete(g.id);
+    }
   } catch (error) {
     const err = toError(error);
     appendErrorLog({
@@ -461,8 +467,46 @@ function bulkToSingleOutcome(o: BulkMoveOutcome): PrivateMoveOutcome {
  *
  * The in-memory store is published ONCE at the end, so callers never observe
  * a half-updated Map.
+ *
+ * Full-review fix 1 — moves are SERIALIZED (finding 13): two overlapping
+ * moves (a single hide racing a bulk hide, two screens at once) used to run
+ * interleaved — both could copy the same gallery row and stack their system
+ * delete dialogs. A shared queue runs one move at a time, exactly like the
+ * watchTimeQueue below. Sync does NOT take this queue on purpose: its
+ * writes are guarded per-row instead (videosRepo applySync/relinkMove check
+ * storage = 'gallery'), so a long move never stalls a sync and a sync can
+ * never overwrite a row a move just made private.
  */
-async function moveVideosToArea(
+let moveQueue: Promise<unknown> = Promise.resolve();
+
+type VideosHiddenListener = (ids: readonly string[]) => void;
+const videosHiddenListeners = new Set<VideosHiddenListener>();
+
+/**
+ * Encryption default change — videoEncryption subscribes here (the opposite
+ * import direction would be a libraryStore <-> videoEncryption cycle) to
+ * encrypt videos the moment they are hidden. Fires after a move-to-vault
+ * batch commits, with only the ids that actually moved.
+ */
+export function onVideosHidden(listener: VideosHiddenListener): () => void {
+  videosHiddenListeners.add(listener);
+  return () => {
+    videosHiddenListeners.delete(listener);
+  };
+}
+
+function moveVideosToArea(
+  videoIds: readonly string[],
+  area: 'vault' | 'private',
+  onProgress?: BulkProgress,
+): Promise<BulkMoveOutcome> {
+  const run = moveQueue.then(() => moveVideosToAreaInner(videoIds, area, onProgress));
+  // The queue itself must never reject (a failed move must not block the next).
+  moveQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function moveVideosToAreaInner(
   videoIds: readonly string[],
   area: 'vault' | 'private',
   onProgress?: BulkProgress,
@@ -657,6 +701,19 @@ async function moveVideosToArea(
       await useLeakStore.getState().addLeaks(leaks);
     } catch (error) {
       logMoveFailure(`move-to-${area}(leaks)`, error);
+    }
+  }
+  // 8.1.x (full-review) — every committed entry of a VAULT move is newly
+  // hidden (no-ops and rollbacks never reach pendingUpdates): the
+  // encrypt-on-hide queue listens here.
+  if (hidden && pendingUpdates.size > 0 && videosHiddenListeners.size > 0) {
+    const hiddenIds = [...pendingUpdates.keys()];
+    for (const listener of videosHiddenListeners) {
+      try {
+        listener(hiddenIds);
+      } catch {
+        // A listener must never break the move itself.
+      }
     }
   }
   return result;

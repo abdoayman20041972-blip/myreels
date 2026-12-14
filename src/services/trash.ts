@@ -199,8 +199,10 @@ export async function purgeExpiredTrash(now: number = Date.now()): Promise<numbe
 }
 
 /** Records this launch's reading and answers whether the clock jumped since the
- *  last one. Bookkeeping failures never block the purge — they only cost the
- *  guard for this launch. */
+ *  last one. Full-review fix 6 — a bookkeeping failure now SKIPS the purge:
+ *  with no trustworthy previous reading there is no way to tell a real 7-day
+ *  gap from a moved clock, and a wrong purge is irreversible. Skipping costs
+ *  one launch. */
 async function clockJumpedSinceLastPurge(
   db: Awaited<ReturnType<typeof openDatabase>>,
   now: number,
@@ -217,7 +219,7 @@ async function clockJumpedSinceLastPurge(
     });
     return true;
   } catch (error) {
-    logFail('clock check failed (purge allowed)', error);
-    return false;
+    logFail('clock check failed (purge skipped)', error);
+    return true;
   }
 }

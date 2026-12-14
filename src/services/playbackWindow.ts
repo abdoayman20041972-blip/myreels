@@ -1,8 +1,10 @@
+import { AppState } from 'react-native';
 import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
 import { hasEnoughSpace } from '@/domain/videoCrypto';
 import { useLockStore } from '@/state/lockStore';
 import { useDecoyStore } from '@/state/decoyStore';
+import { useWarmStore } from '@/state/warmStore';
 import { hasEncryptedThumb, makeEncryptedThumb } from '@/services/encryptedThumbs';
 import { appendErrorLog } from '@/ui/errorLog';
 import { privateFileExists } from '@/services/privateStore';
@@ -94,6 +96,26 @@ const WARM_GRACE_MS = 90_000;
 
 let warmItems: Item[] = [];
 let warmTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * 8.2.0 — publish the warm state so the LOCK SCREEN can show that the first
+ * video is being prepared (he could not tell it was happening at all). The
+ * gate reads state/warmStore, never this module.
+ */
+function publishWarm(): void {
+  const id = warmItems[0]?.id ?? null;
+  if (!id) {
+    useWarmStore.getState().setWarm(null, 'idle');
+    return;
+  }
+  const entry = entries.get(id);
+  const phase =
+    entry?.status === 'ready'
+      ? 'ready'
+      : entry?.status === 'running' || entry?.status === 'queued'
+        ? 'decrypting'
+        : 'idle';
+  useWarmStore.getState().setWarm(id, phase);
+}
 
 function clearWarmTimer(): void {
   if (warmTimer) {
@@ -135,6 +157,9 @@ function publish(e: Entry): void {
   }
   e.snap = snap;
   notify(e.id);
+  if (warmItems.some((w) => w.id === e.id)) {
+    publishWarm();
+  }
 }
 
 function clearWait(e: Entry): void {
@@ -329,13 +354,28 @@ function dropAll(): void {
     e.snap = IDLE;
     notify(e.id);
   }
+  publishWarm();
 }
+
+// Full-review fix 4 — backgrounding force-wipes the decrypted temps now.
+// While backgrounded the window must NOT refill (that would re-decrypt the
+// plaintext the wipe just removed); it refills on the return to active.
+let appInForeground = AppState.currentState !== 'background';
+AppState.addEventListener('change', (state) => {
+  appInForeground = state !== 'background';
+  if (appInForeground) {
+    pump();
+  }
+});
 
 function pump(): void {
   if (isLocked() && warmItems.length === 0) {
     if (entries.size > 0) {
       dropAll();
     }
+    return;
+  }
+  if (!appInForeground) {
     return;
   }
   const want = desired();
@@ -536,6 +576,7 @@ export function warmBeforeUnlock(items: readonly Item[]): void {
       warmItems.push({ id: item.id, encUri: item.encUri });
     }
   }
+  publishWarm();
   pump();
 }
 
@@ -546,6 +587,7 @@ export function clearWarmBeforeUnlock(): void {
     return;
   }
   warmItems = [];
+  publishWarm();
   pump();
 }
 

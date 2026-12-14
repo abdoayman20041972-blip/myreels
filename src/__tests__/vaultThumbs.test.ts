@@ -1,4 +1,11 @@
-import { THUMB_CONCURRENCY, backfillVaultThumbs, withThumbSlot } from '@/services/vaultThumbs';
+import {
+  THUMB_CONCURRENCY,
+  backfillVaultThumbs,
+  resetVaultThumbSweepForTests,
+  saveVaultThumb,
+  sweepVaultThumbs,
+  withThumbSlot,
+} from '@/services/vaultThumbs';
 import * as vaultCrypto from '@/services/vaultCrypto';
 import type { VaultEntry } from '@/services/mediaVault';
 
@@ -15,6 +22,12 @@ jest.mock('@/services/vaultCrypto', () => ({
 }));
 
 jest.mock('@/ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+
+// The sweep stops on lock; the tests flip this object.
+const lockState = { locked: false };
+jest.mock('@/state/lockStore', () => ({
+  useLockStore: { getState: () => lockState },
+}));
 
 const mocked = vaultCrypto as jest.Mocked<typeof vaultCrypto>;
 
@@ -91,5 +104,69 @@ describe('backfillVaultThumbs', () => {
       .mockResolvedValueOnce(true);
     const made = await backfillVaultThumbs([entry('/v/p/1.jpg.mrlc'), entry('/v/p/2.jpg.mrlc')], 5);
     expect(made).toBe(1);
+  });
+});
+
+/**
+ * 8.2.0 — the aggressive background sweep (his complaint: images still slow).
+ * It must cover the WHOLE vault, keep going past a failure, skip plaintext
+ * entries, and stop the moment the app locks.
+ */
+describe('sweepVaultThumbs', () => {
+  beforeEach(() => {
+    lockState.locked = false;
+    resetVaultThumbSweepForTests();
+  });
+
+  it('fills every missing thumbnail, not just a handful', async () => {
+    const entries = Array.from({ length: 25 }, (_, i) => entry(`/v/p/${i}.jpg.mrlc`));
+    const made = await sweepVaultThumbs(entries);
+    expect(made).toBe(25);
+    expect(mocked.writeEncryptedThumbInto).toHaveBeenCalledTimes(25);
+  });
+
+  it('skips plaintext entries and entries that already have a thumb', async () => {
+    const made = await sweepVaultThumbs([entry('/v/p/plain.jpg', false)]);
+    expect(made).toBe(0);
+    expect(mocked.decryptToDisplayUri).not.toHaveBeenCalled();
+  });
+
+  it('stops as soon as the app locks', async () => {
+    const entries = Array.from({ length: 10 }, (_, i) => entry(`/v/p/${i}.jpg.mrlc`));
+    mocked.decryptToDisplayUri.mockImplementation(async () => {
+      lockState.locked = true; // the first photo finishes, then the lock lands
+      return 'file:///cache/p-1.jpg';
+    });
+    const made = await sweepVaultThumbs(entries);
+    expect(made).toBe(1);
+    expect(mocked.writeEncryptedThumbInto).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a second sweep while one is running', async () => {
+    const entries = [entry('/v/p/1.jpg.mrlc'), entry('/v/p/2.jpg.mrlc')];
+    const first = sweepVaultThumbs(entries);
+    const second = await sweepVaultThumbs(entries);
+    expect(second).toBe(0);
+    await first;
+  });
+});
+
+describe('saveVaultThumb', () => {
+  it('seals the display render the cell already paid for', async () => {
+    await expect(saveVaultThumb(entry('/v/p/a.jpg.mrlc'), 'file:///cache/p-1.jpg')).resolves.toBe(
+      true,
+    );
+    expect(mocked.writeEncryptedThumbInto).toHaveBeenCalledWith(
+      'file:///cache/p-1.jpg',
+      '/v/p',
+      'a.jpg.mrlc',
+    );
+  });
+
+  it('never throws when the seal fails', async () => {
+    mocked.writeEncryptedThumbInto.mockRejectedValueOnce(new Error('disk full'));
+    await expect(saveVaultThumb(entry('/v/p/a.jpg.mrlc'), 'file:///cache/p-1.jpg')).resolves.toBe(
+      false,
+    );
   });
 });

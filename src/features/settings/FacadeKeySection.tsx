@@ -120,7 +120,9 @@ export function FacadeKeySection(): React.JSX.Element | null {
         testID="facade-key-row"
         last
       />
-      <Sheet visible={open} onClose={() => setOpen(false)} keyboardLift>
+      {/* 8.2.0 — inline: same keyboard/window mismatch as the other
+          text-input sheets. */}
+      <Sheet visible={open} onClose={() => setOpen(false)} keyboardLift inline>
         <View style={styles.wrap}>
           <SheetHandle />
           <Text style={styles.title}>{strings.facadeKeyTitle}</Text>

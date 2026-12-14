@@ -9,9 +9,14 @@ import type { VideoRow } from '@/data/types';
  * 8.2.0 — which video to decrypt before the password.
  *
  * «أكمل المشاهدة» is what he usually opens first, so that is the pick when it
- * is an ENCRYPTED video; otherwise the newest encrypted one (the feed's own
- * default order). A non-encrypted candidate is skipped: there is nothing to
- * prepare for it, the gallery file plays as it is.
+ * is an ENCRYPTED video; otherwise the newest encrypted one. A non-encrypted
+ * candidate is skipped: there is nothing to prepare for it, the gallery file
+ * plays as it is.
+ *
+ * 8.2.0 — BEST EFFORT, and honest about it: the general feed keeps its
+ * per-open random order (his choice), so which video it opens first cannot be
+ * known in advance. This prepares a likely video, not a guaranteed one, and
+ * nothing in the UI claims the first video is ready.
  *
  * Pure and exported so the choice is unit-tested on its own.
  */

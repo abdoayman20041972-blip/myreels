@@ -10,7 +10,9 @@ import {
 } from '../domain/videoCrypto';
 import { toError } from '../domain/toError';
 import { appendErrorLog } from '../ui/errorLog';
-import { useLibraryStore } from '../state/libraryStore';
+import { onVideosHidden, useLibraryStore } from '../state/libraryStore';
+import { useUiStore } from '../state/uiStore';
+import { strings } from '../ui/strings.ar';
 import { deletePrivateFile } from './privateStore';
 import { holdFile } from './originalHold';
 import { dropThumbnail } from './thumbnails';
@@ -22,7 +24,8 @@ import { decryptVideoFile, encryptVideoFile } from './videoCrypto';
  *
  * Order (no-loss guarantee): thumbnail kept -> encrypt to .part -> verify
  * byte-for-byte against the original -> rename -> the DB row is switched ONLY
- * if it still points at the original file -> the original is deleted LAST.
+ * if it still points at the original file -> the original is PARKED in the
+ * hold folder immediately after the switch (deleted only by the hold sweep).
  * Any failure leaves the original and the row untouched.
  */
 
@@ -46,7 +49,7 @@ export async function setEncryptLimit(bytes: number): Promise<void> {
 
 const AUTO_ENCRYPT_KEY = 'auto_encrypt_enabled';
 
-/** Automatic boot-time encryption is OFF unless the user turned it on. */
+/** Boot-time sweep of app-only videos: still OFF unless the user turned it on. */
 export async function getAutoEncryptEnabled(): Promise<boolean> {
   try {
     const db = await openDatabase();
@@ -54,6 +57,35 @@ export async function getAutoEncryptEnabled(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const HIDDEN_ENCRYPT_KEY = 'hidden_encrypt_enabled';
+
+/**
+ * Encrypt a video as part of hiding it. OFF unless he turns it on.
+ *
+ * 8.2.0 — the branch shipped this ON by default; he asked for it to be merged
+ * WITHOUT changing how the app behaves today, so an untouched install hides
+ * exactly as before and encrypts nothing until he flips the toggle himself.
+ * The scope stays what was approved: NEWLY hidden videos only, no migration
+ * and no re-encryption of anything already in the library — which is also why
+ * this is a separate setting from the boot sweep above (flipping THAT default
+ * would encrypt the existing app-only library).
+ */
+export async function getHiddenEncryptEnabled(): Promise<boolean> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, HIDDEN_ENCRYPT_KEY);
+    return raw === null ? false : raw === '1';
+  } catch {
+    // A dead DB cannot encrypt anyway; report off rather than pretend.
+    return false;
+  }
+}
+
+export async function setHiddenEncryptEnabled(on: boolean): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, HIDDEN_ENCRYPT_KEY, on ? '1' : '0');
 }
 
 export async function setAutoEncryptEnabled(on: boolean): Promise<void> {
@@ -117,14 +149,27 @@ export async function encryptVideoRow(
     // encryption (older builds generated one right before encrypting; the
     // grid now shows the lock placeholder for encrypted rows).
     dropThumbnail(id);
+    // PARK FIRST, right after the row switch: the plaintext original must
+    // not sit outside the hold folder while a thumbnail is built (a kill in
+    // that window used to leave it exposed until the orphan sweep). The
+    // original is PARKED (never deleted here); if parking fails it simply
+    // stays where it is (the orphan sweep also parks, never deletes).
+    const parkedUri = holdFile(oldUri, id);
     // A thumbnail stored ENCRYPTED (memory-only when shown) so folders still
-    // show a frame; the plain original is still here until holdFile below.
-    // Best effort: a failure just leaves the lock placeholder.
-    await makeEncryptedThumb(id, oldUri);
-    // LAST: only after the row points at the encrypted file. The original is
-    // PARKED in the hold folder (never deleted here); if parking fails it
-    // simply stays where it is (the orphan sweep also parks, never deletes).
-    holdFile(oldUri, id);
+    // show a frame, made from the parked copy (or the still-in-place
+    // original when parking failed). Best effort: a failure just leaves the
+    // lock placeholder. makeEncryptedThumb swallows its own errors (returns
+    // false); the try/catch is defensive honesty — the row IS encrypted at
+    // this point, so a thumbnail throw must NEVER surface as an 'error'
+    // outcome the drain would count as "not encrypted".
+    try {
+      await makeEncryptedThumb(id, parkedUri ?? oldUri);
+    } catch (error) {
+      appendErrorLog({
+        message: `[videoEncryption] thumbnail after encrypt threw for ${id}: ${toError(error).message}`,
+        at: Date.now(),
+      });
+    }
     return 'ok';
   } catch (error) {
     const err = toError(error);
@@ -268,6 +313,186 @@ export async function autoEncryptSweep(): Promise<SweepResult> {
   }
   return out;
 }
+
+/**
+ * Pending encrypt-on-hide ids. Persisted (JSON array in settings) so a kill
+ * mid-pass never loses them: the boot pass (resumeHiddenEncryptQueue) reads
+ * ONLY this list, which is how old media stays untouched - the pass can
+ * never reach anything that was not hidden while the feature was on.
+ */
+const PENDING_HIDDEN_KEY = 'hidden_encrypt_pending_ids';
+const pendingHiddenIds = new Set<string>();
+let drainingHidden = false;
+let hiddenDrainAgain = false;
+
+async function loadPendingHiddenIds(): Promise<void> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, PENDING_HIDDEN_KEY);
+    if (!raw) {
+      return;
+    }
+    for (const id of JSON.parse(raw) as string[]) {
+      pendingHiddenIds.add(id);
+    }
+  } catch {
+    // An unreadable queue starts this run empty; the persisted copy stands.
+  }
+}
+
+async function persistPendingHiddenIds(): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await setSetting(db, PENDING_HIDDEN_KEY, JSON.stringify([...pendingHiddenIds]));
+  } catch {
+    // The next enqueue re-persists; worst case a boot retries a finished id
+    // and encryptVideoRow skips it as already-encrypted. Never a data risk.
+  }
+}
+
+/**
+ * Encryption default change — videos hidden from now on are encrypted as
+ * part of the hide itself. Uses the same chunked engine as everything else
+ * (.part -> byte-verify -> row switch -> original PARKED, never deleted
+ * here), so a huge file streams chunk by chunk and a mid-way failure leaves
+ * the original untouched. Respects the user's size limit: an over-limit
+ * video is hidden but left unencrypted with a toast, never attempted and
+ * failed halfway. Only videos hidden AFTER this change are covered; the
+ * sweep below still skips already-hidden rows, so nothing old is migrated.
+ *
+ * Drain-until-empty: a hide that lands while a pass is running is queued
+ * into the same set (the pass picks it up; hiddenDrainAgain closes the
+ * window between the loop ending and the flag clearing), and a failed id
+ * STAYS queued for the next pass. Nothing is silently dropped.
+ */
+async function drainHiddenEncryptQueue(): Promise<void> {
+  if (drainingHidden) {
+    hiddenDrainAgain = true;
+    return;
+  }
+  drainingHidden = true;
+  let encrypted = 0;
+  let skippedLarge = 0;
+  let failed = 0;
+  let noSpace = false;
+  try {
+    do {
+      hiddenDrainAgain = false;
+      await loadPendingHiddenIds();
+      if (!useLibraryStore.getState().hydrated) {
+        // Review: before hydration the store has no rows, so the !row check
+        // below would throw ids away as "gone" when they are just not loaded.
+        // Leave the whole queue for the post-hydration boot pass.
+        break;
+      }
+      const limit = await getEncryptLimit();
+      const attempted = new Set<string>();
+      for (;;) {
+        // Re-checked per item, not once per pass: turning the toggle off
+        // mid-run stops the rest NOW instead of after the current batch.
+        if (!(await getHiddenEncryptEnabled())) {
+          break; // everything left stays queued for later
+        }
+        const id = [...pendingHiddenIds].find((x) => !attempted.has(x));
+        if (id === undefined) {
+          break;
+        }
+        attempted.add(id);
+        const row = useLibraryStore.getState().videos.get(id);
+        if (
+          !row ||
+          row.storage !== 'private' ||
+          row.is_hidden !== 1 ||
+          row.is_encrypted === 1 ||
+          row.is_missing === 1
+        ) {
+          // Gone, unhidden, or finished elsewhere: leave the queue cleanly.
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+          continue;
+        }
+        let size: number | null = null;
+        try {
+          size = new File(row.uri).size ?? null;
+        } catch {
+          size = null;
+        }
+        if (!shouldAutoEncrypt(size, limit)) {
+          skippedLarge += 1;
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+          continue;
+        }
+        const outcome = await encryptVideoRow(id);
+        if (outcome === 'ok') {
+          encrypted += 1;
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+        } else if (outcome === 'changed' || outcome === 'skipped') {
+          pendingHiddenIds.delete(id);
+          await persistPendingHiddenIds();
+        } else {
+          // error / no-space: STAYS queued so a later pass retries it.
+          failed += 1;
+          if (outcome === 'no-space') {
+            noSpace = true;
+            break; // no point trying the rest
+          }
+        }
+      }
+    } while (hiddenDrainAgain);
+  } finally {
+    drainingHidden = false;
+  }
+  const showToast = useUiStore.getState().showToast;
+  if (encrypted > 0) {
+    showToast(strings.hiddenEncryptedToast.replace('%1', String(encrypted)));
+  }
+  if (skippedLarge > 0) {
+    showToast(strings.hiddenEncryptSkippedToast.replace('%1', String(skippedLarge)));
+  }
+  if (noSpace) {
+    showToast(strings.encryptionNoSpaceToast);
+  } else if (failed > 0) {
+    // Names exactly how many were left unencrypted; they stay queued.
+    showToast(strings.hiddenEncryptFailedToast.replace('%1', String(failed)));
+  }
+}
+
+/** Enqueue freshly hidden ids and drain. The hide listener calls this. */
+export async function encryptNewlyHiddenVideos(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) {
+    return;
+  }
+  // Review: hiding while the toggle is OFF must not queue. The settings copy
+  // says hiding then moves the video without encryption, so a later toggle-on
+  // must not encrypt it retroactively. The queue is only for failures and
+  // no-space from passes that ran while the feature was ON.
+  if (!(await getHiddenEncryptEnabled())) {
+    return;
+  }
+  await loadPendingHiddenIds();
+  for (const id of ids) {
+    pendingHiddenIds.add(id);
+  }
+  await persistPendingHiddenIds();
+  await drainHiddenEncryptQueue();
+}
+
+/**
+ * Boot pass: finish ids persisted by an interrupted pass. Reads ONLY the
+ * persisted queue — it can never touch anything not hidden while the
+ * feature was on, so no existing media is ever migrated. Also the right
+ * call when the user turns the toggle back on.
+ */
+export async function resumeHiddenEncryptQueue(): Promise<void> {
+  await drainHiddenEncryptQueue();
+}
+
+// Subscribed at module scope: the hide itself triggers the encryption pass.
+onVideosHidden((ids) => {
+  void encryptNewlyHiddenVideos(ids);
+});
 
 /**
  * Boot-time, idempotent, silent: delete cached thumbnails of encrypted rows.

@@ -11,6 +11,16 @@ export const strings = {
   encryptionAutoTitle: 'التشفير التلقائي عند فتح التطبيق',
   encryptionAutoOff: 'متوقف (الافتراضي). التشفير يتم فقط عند الضغط على «شفّر الآن».',
   encryptionAutoOn: 'مفعّل: يُشفَّر تلقائيًا بعد فتح التطبيق.',
+  hiddenEncryptToggleTitle: 'تشفير الفيديوهات عند إخفائها',
+  // 8.2.0 — the default is OFF (he asked for the merge not to change how the
+  // app behaves today), so the ON line can no longer call itself the default.
+  hiddenEncryptOn: 'مفعّل: أي فيديو تخفيه من الآن يُشفَّر فور إخفائه.',
+  hiddenEncryptOff: 'متوقف (الافتراضي): الإخفاء ينقل الفيديو إلى الخزنة دون تشفير.',
+  encryptionHiddenNote:
+    'الفيديوهات التي تخفيها من الآن تُشفَّر تلقائيًا. ما أخفيته قبل ذلك يبقى كما هو دون تغيير. فقدان مفتاح التشفير (حذف التطبيق أو مسح بياناته) يعني فقدان الفيديوهات المشفّرة نهائيًا.',
+  hiddenEncryptedToast: 'شُفّر %1 فيديو أُخفي حديثًا',
+  hiddenEncryptSkippedToast: '%1 فيديو أكبر من حد التشفير — أُخفي لكنه غير مشفّر',
+  hiddenEncryptFailedToast: 'تعذّر تشفير %1 فيديو أُخفي — بقي مخفيًا لكنه غير مشفّر',
   encryptionRunNow: 'شفّر الآن',
   encryptionStatusLine: 'مشفّر %1 من %2',
   encryptionStatusNone: 'لا توجد فيديوهات خاصة بالتطبيق',
@@ -317,7 +327,14 @@ export const strings = {
   sortManual: 'يدوي (ترتيبك)',
   manualMoveUp: 'تحريك لأعلى',
   manualMoveDown: 'تحريك لأسفل',
-  manualOrderHint: 'رتّب الفيديوهات بالسهمين — الترتيب يُحفظ لهذا المجلد',
+  // 8.2.0 — the lock screen says a video is being prepared, so the warm-up is
+  // visible instead of silent. NOT "the first video": the feed's order is
+  // random per open, so this is preparation, not a promise.
+  preparingFirstVideo: 'جارٍ تجهيز فيديو…',
+  manualOrderHint: 'رتّب بالسهمين أو اسحب الفيديو إلى مكانه — الترتيب يُحفظ لهذا المجلد',
+  // 8.2.0 — drag: a long press lifts the cell (a long press that never moves
+  // still enters multi-select, as before).
+  manualDragHint: 'اضغط مطوّلًا واسحب لتحريك الفيديو',
   sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 
@@ -404,6 +421,9 @@ export const strings = {
   accentColor: 'لون التمييز',
   storageUsedLabel: 'المساحة المستخدمة',
   vaultProtectedTitle: 'خزنتك محمية',
+  // Full-review fix 5 — no export exists and allowBackup is false: say it plainly.
+  vaultLossWarning:
+    'تنبيه مهم: حذف التطبيق أو مسح بياناته أو الانتقال لهاتف جديد يعني فقدان الخزنة وكل ما فيها نهائيًا — لا توجد نسخة احتياطية',
   showActionLabels: 'عرض أسماء الأزرار',
   showFolderChip: 'عرض اسم المجلد',
   showFilename: 'عرض اسم الفيديو',
@@ -801,6 +821,8 @@ export const strings = {
   vaultImportPartialToast: 'نُقلت %1 وأخفقت %2 — الصور التي أخفقت بقيت في المعرض',
   vaultImportDeniedToast: 'تم إلغاء النقل — بقيت الصور في المعرض كما هي ولم يتغير شيء',
   vaultImportFailedToast: 'تعذّر نقل الصور المختارة',
+  vaultImportTooLargeToast:
+    '%1 صورة أكبر من ٥٠ ميجابايت — نُقلت إلى داخل التطبيق لكنها غير مشفّرة (حماية من توقف التطبيق)',
   vaultDeleteConfirmTitle: 'حذف نهائي',
   vaultDeleteDoneToast: 'تم الحذف نهائيًا',
   vaultDeleteFailedToast: 'تعذّر الحذف',

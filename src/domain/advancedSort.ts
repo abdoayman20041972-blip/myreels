@@ -86,6 +86,52 @@ export function moveInSection(
   return next;
 }
 
+/**
+ * 8.2.0 — DRAG: put `id` where `targetId` sits, inside their shared section.
+ *
+ * Same rules as moveInSection (the folder grid is sectioned, so a position
+ * only means a position inside its own section) but it jumps straight to the
+ * drop position instead of one neighbour. The section's own slots are the only
+ * ones rewritten, so the other section keeps its exact places.
+ *
+ * Returns null when the move is meaningless (same id, ids in different
+ * sections, an id that is not in the section) — the caller saves nothing then.
+ */
+export function moveToInSection(
+  list: readonly string[],
+  section: readonly string[],
+  id: string,
+  targetId: string,
+): string[] | null {
+  if (id === targetId) {
+    return null;
+  }
+  const from = section.indexOf(id);
+  const to = section.indexOf(targetId);
+  if (from < 0 || to < 0) {
+    return null;
+  }
+  const slots: number[] = [];
+  for (const sectionId of section) {
+    const slot = list.indexOf(sectionId);
+    if (slot < 0) {
+      return null;
+    }
+    slots.push(slot);
+  }
+  const reordered = [...section];
+  const [moved] = reordered.splice(from, 1);
+  if (moved == null) {
+    return null;
+  }
+  reordered.splice(to, 0, moved);
+  const next = [...list];
+  slots.forEach((slot, index) => {
+    next[slot] = reordered[index] as string;
+  });
+  return next;
+}
+
 /** Small deterministic PRNG (mulberry32), so a seed gives a fixed shuffle. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

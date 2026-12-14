@@ -141,8 +141,13 @@ export function FolderMetaSheet({
   /** 8.2.0 — hide the icon grid for the device-folder rename. */
   showIconPicker?: boolean;
 }): React.JSX.Element | null {
+  // 8.2.0 — `inline` is the actual fix for the confirm button hiding under
+  // the keyboard: a Modal sheet is its own Dialog window and the keyboard
+  // belongs to the MAIN window, so the lift math never saw it (that is what the
+  // 8.1.0 note means by "Modal sheets are not measured"). The comments sheet
+  // has worked all along because it passes inline.
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift>
+    <Sheet visible={visible} onClose={onClose} keyboardLift inline>
       <SheetHandle />
       <Text style={styles.title}>{title}</Text>
       {/* key: each OPEN re-seeds the form from the CURRENT props (a fresh

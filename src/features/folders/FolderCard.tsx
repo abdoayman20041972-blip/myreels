@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Icon } from '@/ui/Icon';
 import { FolderCover } from '@/features/folders/FolderCover';
 import type { VideoRow } from '@/data/types';
 import { IconChip } from '@/ui/IconChip';
@@ -62,6 +63,8 @@ type FolderCardProps = {
   /** Up to 3 newest videos: shown as the cover (real folders only). */
   previews?: VideoRow[];
   onPress: () => void;
+  /** 8.2.0 — the card's own three-dots menu (rename), top-left corner. */
+  onMenuPress?: (() => void) | null;
 };
 
 export function FolderCard({
@@ -71,6 +74,7 @@ export function FolderCard({
   countForms,
   previews,
   onPress,
+  onMenuPress,
 }: FolderCardProps): React.JSX.Element {
   const tint = TINTS[variant];
   const forms = countForms ?? strings.videosCountForms;
@@ -92,6 +96,20 @@ export function FolderCard({
       accessibilityLabel={`${title}${showCount ? `: ${countLabel}` : ''}`}
     >
       {variant === 'folder' && previews ? <FolderCover previews={previews} /> : null}
+      {/* 8.2.0 — the ⋮ lives ON the card (his request: rename where he sees
+          the folder, not in Settings). It is its own Pressable with a hitSlop,
+          so a tap on it can never open the folder. */}
+      {onMenuPress ? (
+        <Pressable
+          style={styles.menuButton}
+          onPress={onMenuPress}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={`${strings.renameFolder}: ${title}`}
+        >
+          <Icon name="ellipsis-vertical" size={16} color={colors.textSecondary} />
+        </Pressable>
+      ) : null}
       <View style={styles.topRow}>
         {/* v6.8.2 — the shared IconChip: follows «شكل خلفيات الأيقونات» and
             caps its glyph at ~60% of the 42dp side under the large scale. */}
@@ -140,6 +158,19 @@ const styles = StyleSheet.create({
   cardPressed: {
     backgroundColor: colors.elevated,
     transform: [{ scale: 0.985 }],
+  },
+  /** 8.2.0 — top-LEFT corner of the card, above the cover. */
+  menuButton: {
+    position: 'absolute',
+    top: spacing.xs,
+    left: spacing.xs,
+    zIndex: 2,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)',
   },
   topRow: {
     flexDirection: 'row',

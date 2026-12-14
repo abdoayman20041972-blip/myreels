@@ -4,7 +4,12 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
-import { moveInSection, sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import {
+  moveInSection,
+  moveToInSection,
+  sortFolderVideos,
+  type FolderSortMode,
+} from '@/domain/advancedSort';
 import {
   loadFolderManualOrder,
   loadFolderSort,
@@ -455,12 +460,32 @@ export default function FolderDetailScreen() {
     },
     [folderVideos, folderId, showToast],
   );
+  // 8.2.0 — drag: one drop = one save, straight to the dropped position.
+  // Same section rule as the buttons (the grid is sectioned, so a position
+  // only means a position inside the video's own section).
+  const dropManual = useCallback(
+    (videoId: string, targetVideoId: string) => {
+      const displayed = folderVideos.map((v) => v.id);
+      const { regular, appOnly } = partitionAppOnly(folderVideos);
+      const section = (regular.some((v) => v.id === videoId) ? regular : appOnly).map((v) => v.id);
+      const next = moveToInSection(displayed, section, videoId, targetVideoId);
+      if (!next) {
+        return; // dropped where it already was — nothing to save
+      }
+      setManualOrder(next);
+      void saveFolderManualOrder(folderId, next).catch(() => {
+        showToast(strings.sortSaveFailedToast);
+      });
+    },
+    [folderVideos, folderId, showToast],
+  );
   const manualMove = useMemo(
     () => ({
       onUp: (videoId: string) => moveManual(videoId, -1),
       onDown: (videoId: string) => moveManual(videoId, 1),
+      onDrop: dropManual,
     }),
-    [moveManual],
+    [moveManual, dropManual],
   );
 
   const handleVideoLongPress = useCallback(
@@ -613,6 +638,11 @@ export default function FolderDetailScreen() {
         </View>
       ) : null}
 
+      {/* 8.2.0 — manual order: say how it works (buttons AND drag). */}
+      {sort === 'manual' && !selection.active ? (
+        <Text style={styles.manualHint}>{strings.manualOrderHint}</Text>
+      ) : null}
+
       {/* v3.0 — the grid virtualizes itself (FlatList inside); no outer
           ScrollView anymore, so 10,000 videos cost like 30. */}
       {folderVideos.length === 0 ? (
@@ -743,16 +773,27 @@ const styles = StyleSheet.create({
     // edge: it is the LAST child of the header row, so in RTL an overflowing
     // row clipped its left edge and cut the label.
     flexShrink: 0,
-    maxWidth: '46%',
+    // 8.2.0 — a little more room than the old 46%: «تحديد الكل» and
+    // «إلغاء التحديد» both need to fit on one line at large font scales.
+    maxWidth: '54%',
   },
   selectToggleText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
-    // 8.2.0 — one line, shortens with an ellipsis instead of being clipped,
-    // and an explicit line box so Arabic descenders (كل/تحديد) are never cut.
+    // 8.2.0 — one line that shortens with an ellipsis instead of being cut.
+    // NO forced line box and NO includeFontPadding:false here. The fixed
+    // 18 dp box was shorter than the font's own ascent+descent, so the hamza
+    // and the descenders of «إلغاء التحديد» were drawn outside it and clipped
+    // — at larger font scales the box never grew with the text. The font's
+    // own metrics now set the box, in both states of the pill.
     flexShrink: 1,
-    includeFontPadding: false,
-    lineHeight: 18,
+  },
+  manualHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
   },
   filterRow: {
     flexDirection: 'row',

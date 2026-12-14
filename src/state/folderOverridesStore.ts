@@ -43,6 +43,11 @@ type FolderOverridesState = {
     direction: 'up' | 'down',
     visibleIds: readonly string[],
   ) => Promise<boolean>;
+  /**
+   * 8.2.0 — saves a WHOLE order (the drag-and-drop drop on the folders grid).
+   * false = the write failed and the stored order is unchanged.
+   */
+  saveOrder: (ids: readonly string[]) => Promise<boolean>;
 };
 
 function logFolderOverrideFailure(where: string, error: unknown): void {
@@ -83,6 +88,18 @@ export const useFolderOverridesStore = create<FolderOverridesState>()((set, get)
       return false;
     }
     set({ names: { ...get().names, [folderId]: clean } });
+    return true;
+  },
+
+  saveOrder: async (ids) => {
+    const clean = ids.filter((id, index) => id !== '' && ids.indexOf(id) === index);
+    try {
+      await saveFolderOrder(clean);
+    } catch (error) {
+      logFolderOverrideFailure('save order', error);
+      return false;
+    }
+    set({ order: clean });
     return true;
   },
 

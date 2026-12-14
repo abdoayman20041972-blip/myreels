@@ -114,10 +114,12 @@ export function AddVideosToFolderSheet({
     return null;
   }
 
+  // 8.2.0 — inline: its search field raises the keyboard in the main window,
+  // so a Modal sheet could not lift above it.
   return (
     /* v6.5.2 — same fixed-height fix as CreateFolderSheet: the flex:1 grid
        needs a definite panel height or it collapses to zero on Android. */
-    <Sheet visible onClose={onClose} height="80%">
+    <Sheet visible onClose={onClose} height="80%" keyboardLift inline>
       <SheetHandle />
       <Text style={styles.title}>{strings.userFolderAddVideos}</Text>
 

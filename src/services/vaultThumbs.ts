@@ -1,8 +1,14 @@
 import { File } from 'expo-file-system';
 import { THUMB_WIDTH_PX } from '../domain/vaultCrypto';
 import type { VaultEntry } from './mediaVault';
-import { decryptToDisplayUri, thumbUriFor, writeEncryptedThumbInto } from './vaultCrypto';
+import {
+  decryptToDataUri,
+  decryptToDisplayUri,
+  thumbUriFor,
+  writeEncryptedThumbInto,
+} from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
+import { useLockStore } from '../state/lockStore';
 
 /**
  * 8.2.0 — the «الصور الخاصة» grid's two speed fixes, both about the
@@ -22,8 +28,13 @@ import { appendErrorLog } from '../ui/errorLog';
  *    so the queue never starves the cells the user is looking at.
  */
 
-/** How many decrypts may run at once (grid thumbs + backfill together). */
-export const THUMB_CONCURRENCY = 2;
+/**
+ * How many decrypts may run at once (grid thumbs + backfill together).
+ * 8.2.0 — 3, not 2: he still found «الصور الخاصة» slow, and two slots left
+ * the grid waiting behind its own backfill. Still bounded on purpose: every
+ * decrypt reads a whole file into JS memory.
+ */
+export const THUMB_CONCURRENCY = 3;
 
 /** Default number of missing thumbnails one screen visit will build. */
 export const THUMB_BACKFILL_LIMIT = 10;
@@ -104,4 +115,98 @@ export async function backfillVaultThumbs(
     }
   }
   return made;
+}
+
+/**
+ * 8.2.0 — THE FALLBACK NO LONGER THROWS ITS WORK AWAY.
+ *
+ * When a cell had no stored thumbnail it decrypted the FULL photo and rendered
+ * a THUMB_WIDTH_PX display file — and then dropped it. The next visit paid the
+ * same seconds again, which is why "10 thumbnails per visit" never caught up
+ * on an older library. This seals that exact render as the cell's thumbnail,
+ * so one slow look at a photo makes it cheap forever.
+ */
+export async function saveVaultThumb(entry: VaultEntry, displayUri: string): Promise<boolean> {
+  try {
+    const slash = entry.uri.lastIndexOf('/');
+    const ok = await withThumbSlot(() =>
+      writeEncryptedThumbInto(displayUri, entry.uri.slice(0, slash), entry.uri.slice(slash + 1)),
+    );
+    return ok;
+  } catch (error) {
+    appendErrorLog({
+      message: `[vaultThumbs] could not keep the thumbnail: ${(error as Error).message}`,
+      at: Date.now(),
+    });
+    return false;
+  }
+}
+
+let sweeping = false;
+
+/**
+ * 8.2.0 — the AGGRESSIVE background sweep: fill every missing thumbnail in the
+ * vault, not just the handful the grid happened to render. Runs in the
+ * background (one photo at a time, yielding between photos so the cells he is
+ * looking at keep their slots), stops the moment the app locks, and never
+ * throws. Safe to call on every focus: it returns at once when a sweep is
+ * already running, and an entry that already has its thumbnail is skipped.
+ */
+export async function sweepVaultThumbs(entries: readonly VaultEntry[]): Promise<number> {
+  if (sweeping) {
+    return 0;
+  }
+  sweeping = true;
+  let made = 0;
+  try {
+    for (const entry of entries) {
+      if (useLockStore.getState().locked) {
+        break;
+      }
+      if (!entry.encrypted || hasVaultThumb(entry.uri)) {
+        continue;
+      }
+      try {
+        const displayUri = await withThumbSlot(() =>
+          decryptToDisplayUri(entry.uri, THUMB_WIDTH_PX),
+        );
+        if (await saveVaultThumb(entry, displayUri)) {
+          made += 1;
+        }
+      } catch (error) {
+        appendErrorLog({
+          message: `[vaultThumbs] sweep failed: ${(error as Error).message}`,
+          at: Date.now(),
+        });
+      }
+      // Breathe: the grid's own cells must win the slots.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+  } finally {
+    sweeping = false;
+  }
+  return made;
+}
+
+/** Test hook: lets a test start a sweep from a clean state. */
+export function resetVaultThumbSweepForTests(): void {
+  sweeping = false;
+}
+
+/**
+ * 8.2.0 — prefetch the NEXT screenful: the thumbnails of the cells just below
+ * the visible ones are decrypted into the memory cache before he scrolls, so
+ * the next rows appear without a spinner. Only entries that already HAVE a
+ * thumbnail are prefetched (a missing one belongs to the sweep, which is
+ * slower by design).
+ */
+export function prefetchVaultThumbs(entries: readonly VaultEntry[]): void {
+  for (const entry of entries) {
+    if (!entry.encrypted || !hasVaultThumb(entry.uri)) {
+      continue;
+    }
+    void withThumbSlot(() =>
+      decryptToDataUri(thumbUriFor(entry.uri)).catch(() => null),
+    ).catch(() => undefined);
+  }
 }
