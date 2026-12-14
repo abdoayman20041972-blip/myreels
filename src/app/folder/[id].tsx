@@ -4,7 +4,12 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
-import { moveInSection, sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import {
+  moveInSection,
+  moveToInSection,
+  sortFolderVideos,
+  type FolderSortMode,
+} from '@/domain/advancedSort';
 import {
   loadFolderManualOrder,
   loadFolderSort,
@@ -455,12 +460,32 @@ export default function FolderDetailScreen() {
     },
     [folderVideos, folderId, showToast],
   );
+  // 8.2.0 — drag: one drop = one save, straight to the dropped position.
+  // Same section rule as the buttons (the grid is sectioned, so a position
+  // only means a position inside the video's own section).
+  const dropManual = useCallback(
+    (videoId: string, targetVideoId: string) => {
+      const displayed = folderVideos.map((v) => v.id);
+      const { regular, appOnly } = partitionAppOnly(folderVideos);
+      const section = (regular.some((v) => v.id === videoId) ? regular : appOnly).map((v) => v.id);
+      const next = moveToInSection(displayed, section, videoId, targetVideoId);
+      if (!next) {
+        return; // dropped where it already was — nothing to save
+      }
+      setManualOrder(next);
+      void saveFolderManualOrder(folderId, next).catch(() => {
+        showToast(strings.sortSaveFailedToast);
+      });
+    },
+    [folderVideos, folderId, showToast],
+  );
   const manualMove = useMemo(
     () => ({
       onUp: (videoId: string) => moveManual(videoId, -1),
       onDown: (videoId: string) => moveManual(videoId, 1),
+      onDrop: dropManual,
     }),
-    [moveManual],
+    [moveManual, dropManual],
   );
 
   const handleVideoLongPress = useCallback(
@@ -613,6 +638,11 @@ export default function FolderDetailScreen() {
         </View>
       ) : null}
 
+      {/* 8.2.0 — manual order: say how it works (buttons AND drag). */}
+      {sort === 'manual' && !selection.active ? (
+        <Text style={styles.manualHint}>{strings.manualOrderHint}</Text>
+      ) : null}
+
       {/* v3.0 — the grid virtualizes itself (FlatList inside); no outer
           ScrollView anymore, so 10,000 videos cost like 30. */}
       {folderVideos.length === 0 ? (
@@ -753,6 +783,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     includeFontPadding: false,
     lineHeight: 18,
+  },
+  manualHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
   },
   filterRow: {
     flexDirection: 'row',

@@ -331,7 +331,10 @@ export const strings = {
   // visible instead of silent. NOT "the first video": the feed's order is
   // random per open, so this is preparation, not a promise.
   preparingFirstVideo: 'جارٍ تجهيز فيديو…',
-  manualOrderHint: 'رتّب الفيديوهات بالسهمين — الترتيب يُحفظ لهذا المجلد',
+  manualOrderHint: 'رتّب بالسهمين أو اسحب الفيديو إلى مكانه — الترتيب يُحفظ لهذا المجلد',
+  // 8.2.0 — drag: a long press lifts the cell (a long press that never moves
+  // still enters multi-select, as before).
+  manualDragHint: 'اضغط مطوّلًا واسحب لتحريك الفيديو',
   sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 

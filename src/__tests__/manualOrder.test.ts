@@ -11,7 +11,12 @@
  *    from 'manual' keeps it.
  */
 
-import { moveInSection, parseFolderSortMode, sortFolderVideos } from '../domain/advancedSort';
+import {
+  moveInSection,
+  moveToInSection,
+  parseFolderSortMode,
+  sortFolderVideos,
+} from '../domain/advancedSort';
 import { loadFolderManualOrder, saveFolderManualOrder, saveFolderSort } from '../data/folderSortRepo';
 import { runMigrations } from '../data/migrations';
 import { openTestDb, type RealSqliteDb } from './helpers/sqliteDriver';
@@ -120,5 +125,40 @@ describe('folder manual order repo (real SQLite)', () => {
       "INSERT OR REPLACE INTO settings (key, value) VALUES ('folder_manual_orders', '{\"cam\": [1, \"a\", null]}')",
     );
     expect(await loadFolderManualOrder('cam')).toEqual(['a']);
+  });
+});
+
+/**
+ * 8.2.0 — drag-to-reorder lands the video exactly where it was dropped,
+ * inside its own section, and never moves the other section's ids.
+ */
+describe('moveToInSection (drag)', () => {
+  it('jumps several places in one drop', () => {
+    const list = ['a', 'b', 'c', 'd'];
+    expect(moveToInSection(list, list, 'a', 'c')).toEqual(['b', 'c', 'a', 'd']);
+  });
+
+  it('moves upwards as well as downwards', () => {
+    const list = ['a', 'b', 'c', 'd'];
+    expect(moveToInSection(list, list, 'd', 'b')).toEqual(['a', 'd', 'b', 'c']);
+  });
+
+  it('keeps the other section in its exact slots', () => {
+    // regular a,b,c then app-only x,y — a drag inside the app-only section
+    // must not disturb a,b,c.
+    const list = ['a', 'b', 'c', 'x', 'y'];
+    const section = ['x', 'y'];
+    expect(moveToInSection(list, section, 'y', 'x')).toEqual(['a', 'b', 'c', 'y', 'x']);
+  });
+
+  it('refuses a drop across the section divider', () => {
+    const list = ['a', 'b', 'x', 'y'];
+    expect(moveToInSection(list, ['a', 'b'], 'a', 'x')).toBeNull();
+  });
+
+  it('refuses a no-op and unknown ids', () => {
+    const list = ['a', 'b'];
+    expect(moveToInSection(list, list, 'a', 'a')).toBeNull();
+    expect(moveToInSection(list, list, 'a', 'zz')).toBeNull();
   });
 });

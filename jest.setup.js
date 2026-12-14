@@ -65,7 +65,12 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: (fn) => fn(),
   // RNGH's v3 detector reads Reanimated.default.createAnimatedComponent at
   // module scope; an identity wrapper keeps the native detector usable.
-  default: { createAnimatedComponent: (component) => component },
+  // 8.2.0 — Animated.View joined the stub so the drag grids (folders and the
+  // video grid) render in component tests as a plain View.
+  default: {
+    createAnimatedComponent: (component) => component,
+    View: require('react-native').View,
+  },
 }));
 
 /* v4.2 — super-security native modules: hermetic stubs (the real crypto
