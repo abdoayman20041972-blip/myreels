@@ -317,6 +317,9 @@ export const strings = {
   sortManual: 'يدوي (ترتيبك)',
   manualMoveUp: 'تحريك لأعلى',
   manualMoveDown: 'تحريك لأسفل',
+  // 8.2.0 — the lock screen says the first video is being prepared, so the
+  // warm-up is visible instead of silent.
+  preparingFirstVideo: 'جارٍ تجهيز أول فيديو…',
   manualOrderHint: 'رتّب الفيديوهات بالسهمين — الترتيب يُحفظ لهذا المجلد',
   sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',

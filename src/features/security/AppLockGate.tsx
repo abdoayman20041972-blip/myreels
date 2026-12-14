@@ -24,6 +24,7 @@ import { pwLockRemainingFromNow } from '@/domain/vaultCrypto';
 import { withVerifyTimeout, VerifyTimeoutError } from '@/domain/verifyWatchdog';
 import { appendErrorLog } from '@/ui/errorLog';
 import { useLockStore } from '@/state/lockStore';
+import { useWarmStore } from '@/state/warmStore';
 import { facadeCovering, useFacadeStore } from '@/state/facadeStore';
 import { useSettingsStore } from '@/state/settingsStore';
 import { useUiStore } from '@/state/uiStore';
@@ -275,6 +276,23 @@ function useLockoutCountdown(): [number, (ms: number) => void] {
   return [remaining, setRemaining];
 }
 
+/**
+ * 8.2.0 — «جارٍ تجهيز أول فيديو…» while the warm decrypt runs behind the lock
+ * screen. Without it the preparation was completely invisible: he could not
+ * tell whether it happened at all. Silent the moment the copy is ready.
+ */
+function WarmHint(): React.JSX.Element | null {
+  const phase = useWarmStore((s) => s.phase);
+  if (phase !== 'decrypting') {
+    return null;
+  }
+  return (
+    <Text style={styles.warmHint} numberOfLines={1}>
+      {strings.preparingFirstVideo}
+    </Text>
+  );
+}
+
 /** Records a wrong attempt; hands back the fresh cooldown. */
 function registerFailure(): number {
   const next = useSettingsStore.getState().registerAppLockFailure();
@@ -322,6 +340,7 @@ function LockHeader({ message }: { message: string }): React.JSX.Element {
     <>
       <LockLogo />
       <Text style={styles.title}>{strings.appName}</Text>
+      <WarmHint />
       <Text style={styles.message}>{message}</Text>
     </>
   );
@@ -782,6 +801,7 @@ function AppLockBiometricScreen({
     <View style={styles.overlay}>
       <Icon name="lock-closed" size={56} color={accent} />
       <Text style={styles.title}>{strings.appName}</Text>
+      <WarmHint />
       <Text style={styles.message}>{strings.lockedTitle}</Text>
       {biometricAvailable ? (
         /* The prompt itself carries the device-credential fallback (the
@@ -862,6 +882,14 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xl,
     marginTop: -spacing.xs,
     includeFontPadding: false,
+  },
+  /** 8.2.0 — the warm-up line: quiet, never a second title. */
+  warmHint: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+    marginTop: spacing.xs,
+    textAlign: 'center',
   },
   message: {
     color: colors.textSecondary,

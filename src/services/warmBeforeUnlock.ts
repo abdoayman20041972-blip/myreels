@@ -1,4 +1,5 @@
 import { pickContinueVideo } from '@/domain/continueWatching';
+import { generalQueueHeadId } from '@/state/feedStore';
 import { isLibraryVisible } from '@/domain/visibility';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useLockStore } from '@/state/lockStore';
@@ -17,6 +18,15 @@ import type { VideoRow } from '@/data/types';
  */
 export function pickWarmCandidate(videos: Iterable<VideoRow>): VideoRow | null {
   const all = [...videos];
+  // 8.2.0 — THE feed's own first video, computed by the feed (same filter,
+  // same session seed, same hideWatched rule), so the copy that is prepared is
+  // the copy the feed asks for. «أكمل المشاهدة» was a guess that the feed
+  // usually did not honour.
+  const headId = generalQueueHeadId();
+  const head = headId ? all.find((v) => v.id === headId) : undefined;
+  if (head && head.is_encrypted === 1) {
+    return head;
+  }
   const continued = pickContinueVideo(all);
   if (continued && continued.is_encrypted === 1) {
     return continued;
