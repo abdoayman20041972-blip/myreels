@@ -312,7 +312,12 @@ describe('feedStore orderedIds (v6.3 — search results / folder grid order)', (
     expect(store.getState().activeIndex).toBe(0);
   });
 
-  it('an all-gone snapshot falls back to the scope queue instead of an empty feed', () => {
+  it('an all-gone snapshot opens an EMPTY feed, not the scope queue', () => {
+    // 8.2.1 — this used to fall back to the scope rules "rather than showing an
+    // empty feed". That fallback is what made the filters lie: opening the
+    // player from a grid filtered to «غير مشاهد» in a folder where everything
+    // is watched played the WHOLE folder instead, seen videos and all. A list
+    // the caller decided is the list, empty included.
     seedStore([
       makeVideo({ id: 'a', folder_id: 'f1' }),
       makeVideo({ id: 'b', folder_id: 'f1', file_created_at: 200 }),
@@ -323,9 +328,8 @@ describe('feedStore orderedIds (v6.3 — search results / folder grid order)', (
       folderId: 'f1',
       orderedIds: ['deleted-1', 'deleted-2'],
     });
-    // Fallback = scope rules (folder: unseen newest first).
-    expect(store.getState().queue).toEqual(['b', 'a']);
-    expect(store.getState().orderedIds).toBeNull();
+    expect(store.getState().queue).toEqual([]);
+    expect(store.getState().orderedIds).toEqual(['deleted-1', 'deleted-2']);
   });
 
   it('the hidden scope keeps hidden rows in a staged order', () => {

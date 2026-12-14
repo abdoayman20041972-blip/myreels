@@ -146,7 +146,9 @@ function ThumbCell({
   );
 
   return (
-    <View style={styles.cell}>
+    // 8.2.1 — the cell carries its id so a test can read the order the grid
+    // actually RENDERS (that order is what the feed must play).
+    <View style={styles.cell} testID={`video-cell-${video.id}`}>
       {video.is_encrypted === 1 ? (
         <EncryptedThumb videoId={video.id} encUri={video.uri} />
       ) : state.uri ? (

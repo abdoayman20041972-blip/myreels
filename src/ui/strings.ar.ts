@@ -204,6 +204,11 @@ export const strings = {
   // Empty states
   emptyGeneral: 'لا توجد فيديوهات بعد. اسمح بالوصول للمعرض أو أعد فحص المكتبة.',
   emptyFolder: 'لا توجد فيديوهات في هذا المجلد.',
+  // 8.2.1 — an empty FILTER is not an empty folder (the folder screen).
+  emptyFilterGrid:
+    'لا توجد فيديوهات مطابقة لهذا الاختيار. اختر «الكل» من زر الترتيب لعرض كل فيديوهات المجلد.',
+  // 8.2.1 — the same, inside the player, when the staged list was filtered.
+  emptyFilterFeed: 'لا توجد فيديوهات مطابقة لهذا الاختيار.',
   // v4.1 — folder grid section divider (app-only group)
   appOnlySectionTitle: 'فيديوهات خاصة بالتطبيق',
   encryptedFolder: 'المشفرة',

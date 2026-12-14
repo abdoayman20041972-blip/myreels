@@ -4,7 +4,8 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } fro
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SortSheet, SORT_LABELS, FILTER_LABELS } from '@/features/folders/SortSheet';
-import { sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
+import type { FolderSortMode } from '@/domain/advancedSort';
+import { buildFolderGridOrder } from '@/domain/folderGridOrder';
 import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
 import { openDatabase } from '@/data/db';
 import { getWatchTotals } from '@/data/videosRepo';
@@ -15,7 +16,7 @@ import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { partitionAppOnly, prioritizeSelectionIds } from '@/domain/videoSort';
-import { videoMatchesLibraryFilter, type LibraryFilter } from '@/domain/libraryFilter';
+import type { LibraryFilter } from '@/domain/libraryFilter';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
@@ -128,11 +129,13 @@ export default function FolderDetailScreen() {
       }
       list.push(v);
     }
-    // 8.2.0 — the same rule the sort sheet's filter chips read.
-    const filtered: VideoRow[] =
-      filter === 'all' ? list : list.filter((v) => videoMatchesLibraryFilter(v, filter));
     return {
-      folderVideos: sortFolderVideos(filtered, sort, {
+      // 8.2.1 — ONE order for both consumers (domain/folderGridOrder): filter,
+      // sort, then the «خاص بالتطبيق» section last. That is what the grid
+      // RENDERS, so it is what the feed must PLAY: before this, the grid
+      // partitioned the list for display while the feed was staged from the
+      // flat list, and the two orders disagreed in any mixed folder.
+      folderVideos: buildFolderGridOrder(list, filter, sort, {
         watchTotals,
         seed: shuffleSeed,
       }),
@@ -557,7 +560,12 @@ export default function FolderDetailScreen() {
       {/* v3.0 — the grid virtualizes itself (FlatList inside); no outer
           ScrollView anymore, so 10,000 videos cost like 30. */}
       {folderVideos.length === 0 ? (
-        <Text style={styles.empty}>{strings.emptyFolder}</Text>
+        /* 8.2.1 — an empty FILTER is not an empty folder. Saying «this folder
+           has no videos» while a filter is on was the lie he hit: the folder is
+           full, the filter matched nothing. */
+        <Text style={styles.empty}>
+          {filter === 'all' ? strings.emptyFolder : strings.emptyFilterGrid}
+        </Text>
       ) : (
         <VideoGrid
           style={styles.gridFlex}

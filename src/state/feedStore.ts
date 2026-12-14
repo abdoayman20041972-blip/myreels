@@ -145,26 +145,29 @@ export function createFeedStore() {
 
     openFeed: ({ scope, folderId = null, startVideoId = null, orderedIds = null }) => {
       const seed = Date.now();
-      if (orderedIds && orderedIds.length > 0) {
+      if (orderedIds) {
         // v6.3 — EXPLICIT ORDER: the display list IS the playback order.
         // Keep it exactly (drop only gone/unplayable rows) and let the tapped
         // video keep its natural position: play #5 -> #4 before, #6 after.
+        //
+        // 8.2.1 — EMPTY INCLUDED. This used to fall through to the scope rules
+        // when the snapshot came out empty ("rather than showing an empty
+        // feed"), so opening the player from a grid filtered to «غير مشاهد» in
+        // a folder where everything is watched quietly played the WHOLE
+        // folder, seen videos and all. A list the caller decided is the list,
+        // and an empty one is an honest empty feed with its own message.
         const queue = filterOrderedIds(queueVideoMap(), orderedIds, scope);
-        if (queue.length > 0) {
-          set({
-            scope,
-            folderId,
-            queue,
-            seed,
-            startVideoId,
-            orderedIds: [...orderedIds],
-            activeIndex: orderedStartIndex(queue, startVideoId),
-            scrollEnabled: true,
-          });
-          return;
-        }
-        // Everything in the snapshot vanished (mass delete?): fall through
-        // to the scope rules rather than showing an empty feed.
+        set({
+          scope,
+          folderId,
+          queue,
+          seed,
+          startVideoId,
+          orderedIds: [...orderedIds],
+          activeIndex: orderedStartIndex(queue, startVideoId),
+          scrollEnabled: true,
+        });
+        return;
       }
       const videos = useLibraryStore.getState().videos;
       const queueVideos: QueueVideo[] = [];

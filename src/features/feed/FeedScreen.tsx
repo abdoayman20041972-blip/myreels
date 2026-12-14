@@ -509,6 +509,7 @@ function FeedScreenInner({
   const sheetFolderName = sheetFolderRow
     ? folderDisplayName(sheetFolderRow.id, sheetFolderRow.display_name, folderNames)
     : null;
+  const orderedIds = useFeedStore((s) => s.orderedIds);
   const libraryHasVideos = useLibraryStore((s) => {
     for (const v of s.videos.values()) {
       if (isLibraryVisible(v)) {
@@ -519,6 +520,11 @@ function FeedScreenInner({
   });
 
   const emptyMessage = useMemo(() => {
+    // 8.2.1 — the launcher staged a FILTERED list and it came out empty: say
+    // that, instead of «this folder has no videos».
+    if (scope === 'folder' && orderedIds) {
+      return strings.emptyFilterFeed;
+    }
     if (scope === 'liked') {
       return strings.emptyLiked;
     }
@@ -537,7 +543,7 @@ function FeedScreenInner({
       return strings.emptyUnseenGeneral;
     }
     return strings.emptyGeneral;
-  }, [scope, hideWatched, libraryHasVideos]);
+  }, [scope, hideWatched, libraryHasVideos, orderedIds]);
 
   if (!hydrated) {
     return (
