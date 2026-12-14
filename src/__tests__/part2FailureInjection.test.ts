@@ -247,15 +247,26 @@ describe('seal-path failure injection (encryptVaultFileAt)', () => {
     expect(new File(sourceUri).exists).toBe(false);
   });
 
-  it('images are encrypted whatever their size (no cap)', async () => {
-    // IMAGES are encrypted UNCONDITIONALLY (camera photos are bounded) —
-    // the documented policy in shouldEncryptAtRest.
+  it('an image over the cap is NOT encrypted: plaintext kept, no temp left (full-review fix 3)', async () => {
+    // The whole-file seal peaks at ~3x the file size in memory; a big import
+    // used to crash the phone. Over-cap photos stay sandboxed plaintext.
     const bigImage = `${IMAGES_DIR}/huge.jpg`;
     put(bigImage, { bytes: PLAINTEXT, size: MAX_ENCRYPT_BYTES + 1, modificationTime: Date.now() });
 
     const sealed = await encryptVaultFileAt(bigImage);
-    expect(sealed).toBe(`${IMAGES_DIR}/huge.jpg.mrlc`);
+    expect(sealed).toBeNull();
+    expect(new File(bigImage).exists).toBe(true); // the plaintext survives
+    expect(new File(`${IMAGES_DIR}/huge.jpg.mrlc`).exists).toBe(false);
     expect(new File(`${IMAGES_DIR}/huge.jpg.mrlc.tmp`).exists).toBe(false);
+  });
+
+  it('an image exactly AT the cap is still encrypted', async () => {
+    const atCap = `${IMAGES_DIR}/atcap.jpg`;
+    put(atCap, { bytes: PLAINTEXT, size: MAX_ENCRYPT_BYTES, modificationTime: Date.now() });
+
+    const sealed = await encryptVaultFileAt(atCap);
+    expect(sealed).toBe(`${IMAGES_DIR}/atcap.jpg.mrlc`);
+    expect(new File(atCap).exists).toBe(false);
   });
 });
 

@@ -205,11 +205,15 @@ export function FeedList({
       if (itemHeight > 0) {
         const page = Math.round(event.nativeEvent.contentOffset.y / itemHeight);
         dragStartRef.current = page;
-        clearSwipeTimer();
+        // Muse low 2 (400e94f review) — a drag the system cancelled while
+        // muted left swipeMutedRef stale: the next drag re-armed but the
+        // apply branch needs !held, so the outgoing video never muted. A
+        // fresh drag first restores whatever the last one left.
+        restoreSwipeMute();
         swipeArmedRef.current = { index: page, down: true };
       }
     },
-    [itemHeight, clearSwipeTimer],
+    [itemHeight, restoreSwipeMute],
   );
 
   const onScroll = useCallback(
@@ -238,11 +242,15 @@ export function FeedList({
       } else if (held && armed.down && progress < SWIPE_RELEASE_FRACTION) {
         // Finger still down and back near the start: not a swipe after all.
         // Take the mute back but stay armed for the rest of this drag.
+        // Muse low 1 (400e94f review) — same registry guard as
+        // restoreSwipeMute: the player may have been recycled mid-drag.
         swipeMutedRef.current = null;
-        try {
-          held.player.muted = useSettingsStore.getState().muted;
-        } catch (e) {
-          console.warn('swipe mute restore failed', e);
+        if (players.get(held.index) === held.player) {
+          try {
+            held.player.muted = useSettingsStore.getState().muted;
+          } catch (e) {
+            console.warn('swipe mute restore failed', e);
+          }
         }
       }
     },

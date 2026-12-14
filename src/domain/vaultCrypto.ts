@@ -147,8 +147,12 @@ export function imageMimeFor(displayName: string): string {
 
 /** Whether a vault file of this byte size should be encrypted at rest. */
 export function shouldEncryptAtRest(sizeBytes: number): boolean {
-  // Camera photos are bounded; encrypt unconditionally (integrity + privacy).
-  return Number.isFinite(sizeBytes) && sizeBytes > 0;
+  // Full-review fix 3 — the cap above is REAL now (it used to be dead code
+  // while every photo was sealed whole-file, a ~3x-size memory peak that
+  // could kill the app on a big import). An over-cap photo is NOT encrypted:
+  // it stays sandboxed app-private (invisible to every other app) and the
+  // import reports it honestly so the UI can say so.
+  return Number.isFinite(sizeBytes) && sizeBytes > 0 && sizeBytes <= MAX_ENCRYPT_BYTES;
 }
 
 // ── hidden-password lockout (super security) ────────────────────────────────

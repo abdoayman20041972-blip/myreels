@@ -625,6 +625,11 @@ export function purgeViewerDisplayCache(): void {
 const vaultTmpDirName = 'myreels-vault-tmp';
 const vaultTmpDir = new Directory(Paths.cache, vaultTmpDirName);
 
+/** Full-review fix 4 — the video share path drops its decrypted copy here
+ *  too (services/videoCrypto.decryptVideoForShare): the age-gated sweep
+ *  above owns it, never a finally. */
+export const VAULT_TMP_DIR_NAME = vaultTmpDirName;
+
 function ensureVaultTmpDir(): void {
   try {
     if (!vaultTmpDir.exists) {
@@ -724,6 +729,38 @@ export function sweepVaultTempFiles(maxAgeMs: number = 5 * 60_000): void {
   // the same age gate so an in-flight seal is never yanked.
   sweepStaleVaultTemps(new Directory(Paths.document, vaultDirName('images')), maxAgeMs);
   sweepStaleVaultTemps(new Directory(Paths.document, 'myreels-vault-files'), maxAgeMs);
+}
+
+/**
+ * The 6-minute after-share timer sweeps ONLY the share/vault temp dir. The
+ * general sweep above also ages out the VideoThumbnails / ImageManipulator
+ * caches, which is only safe after the caller purges the live viewer caches
+ * (boot and background both do) — the timer has no viewer context, so it
+ * must never touch those (a photo in an open viewer would go blank).
+ */
+export function sweepShareTempFiles(maxAgeMs: number = 5 * 60_000): void {
+  const now = Date.now();
+  try {
+    const dir = new Directory(Paths.cache, vaultTmpDirName);
+    if (!dir.exists) {
+      return;
+    }
+    for (const item of dir.list()) {
+      if (!(item instanceof File)) {
+        continue;
+      }
+      try {
+        const mtime = item.modificationTime ?? item.creationTime ?? 0;
+        if (now - mtime >= maxAgeMs) {
+          item.delete();
+        }
+      } catch {
+        /* stat failed — leave it alone */
+      }
+    }
+  } catch {
+    /* best effort, silent */
+  }
 }
 
 /** The sibling encrypted-thumbnail uri of a vault entry uri (pure path math). */

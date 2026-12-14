@@ -41,6 +41,7 @@ import { cancelHeldDiscards, sweepHeldOriginals } from '@/services/originalHold'
 import {
   autoEncryptSweep,
   getAutoEncryptEnabled,
+  resumeHiddenEncryptQueue,
   purgeEncryptedThumbnails,
 } from '@/services/videoEncryption';
 import { purgeExpiredTrash } from '@/services/trash';
@@ -202,6 +203,11 @@ export default function RootLayout() {
         scheduleBootTask(20000, () => {
           void getAutoEncryptEnabled().then((on) => (on ? autoEncryptSweep() : undefined));
         });
+        // Finish any encrypt-on-hide ids an interrupted pass left queued.
+        // Scoped to the persisted queue: existing media is never migrated.
+        scheduleBootTask(22000, () => {
+          void resumeHiddenEncryptQueue();
+        });
         scheduleBootTask(8000, () => {
           void sweepHeldOriginals();
         });
@@ -322,7 +328,19 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
         clearDecryptedUriCache();
+        // Full-review fix 4 — the viewer's decrypted DISPLAY files used to
+        // survive until the viewer closed or the next boot; backgrounding
+        // purges them like the in-memory layer above.
+        purgeViewerDisplayCache();
         sweepVaultTempFiles();
+        // Full-review fix 4 — decrypted PLAYBACK temps (cache/myreels-play)
+        // used to be wiped only on boot or lock-on-resume. Force-wipe them
+        // here too; the playback window re-decrypts on return, exactly like
+        // after a lock. Exception: a LIVE PiP window keeps playing while
+        // backgrounded, so its temp must stay.
+        if (!isPipLive(Date.now(), useUiStore.getState())) {
+          cleanPlaybackTemp(null, true);
+        }
         cancelHeldDiscards(); // the deferred held-file verification yields to the background
       }
     });

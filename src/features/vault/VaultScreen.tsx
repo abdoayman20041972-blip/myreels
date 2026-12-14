@@ -1,4 +1,5 @@
 import { appAlert } from '@/ui/appDialog';
+import { appendErrorLog } from '@/ui/errorLog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -207,8 +208,8 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
       setPickerVisible(false);
       setBusy(true);
       setBusyProgress(null);
-      void importPhotosToVault(picks, (done, total) => setBusyProgress({ done, total })).then(
-        (outcome) => {
+      void importPhotosToVault(picks, (done, total) => setBusyProgress({ done, total }))
+        .then((outcome) => {
           finishImport();
           if (outcome.denied) {
             showToast(strings.vaultImportDeniedToast);
@@ -228,8 +229,24 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
           } else {
             showToast(strings.vaultImportDoneToast.replace('%1', String(outcome.imported)));
           }
-        },
-      );
+          // Full-review fix 3 — an over-cap photo is imported but left
+          // unencrypted on purpose; say so plainly, never silently.
+          if (outcome.leftUnencrypted > 0) {
+            showToast(
+              strings.vaultImportTooLargeToast.replace('%1', String(outcome.leftUnencrypted)),
+            );
+          }
+        })
+        // Full-review fix 7 — a thrown import used to leave the busy bar up
+        // forever with no message at all.
+        .catch((error: unknown) => {
+          appendErrorLog({
+            message: `[vault] image import threw: ${error instanceof Error ? error.message : String(error)}`,
+            at: Date.now(),
+          });
+          finishImport();
+          showToast(strings.vaultImportFailedToast);
+        });
     },
     [finishImport, showToast],
   );
@@ -374,6 +391,13 @@ export function VaultScreen({ kind }: { kind: VaultKind }): React.JSX.Element {
         >
           <Icon name="add" size={30} color={accent} />
         </Pressable>
+      </View>
+
+      {/* Full-review fix 5 — no export and allowBackup=false: the user must
+          read once that uninstall / clear data / a new phone loses the vault. */}
+      <View style={styles.lossWarningRow}>
+        <Icon name="warning-outline" size={16} color={colors.textSecondary} />
+        <Text style={styles.lossWarningText}>{strings.vaultLossWarning}</Text>
       </View>
 
       {entries.length === 0 ? (
@@ -877,6 +901,19 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xl,
   },
   subtitle: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.sm,
+  },
+  lossWarningRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  lossWarningText: {
+    flex: 1,
     color: colors.textSecondary,
     fontFamily: fonts.regular,
     fontSize: fontSizes.sm,

@@ -17,7 +17,7 @@ import {
   type ReadableBytes,
   type WritableBytes,
 } from '../domain/videoCrypto';
-import { getVaultMasterKey } from './vaultCrypto';
+import { getVaultMasterKey, VAULT_TMP_DIR_NAME } from './vaultCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 
 /**
@@ -512,6 +512,40 @@ let spaceReclaimer: (() => Promise<void>) | null = null;
 /** The playback window registers how to free its decrypted copies. */
 export function setSpaceReclaimer(fn: (() => Promise<void>) | null): void {
   spaceReclaimer = fn;
+}
+
+let shareSeq = 0;
+
+/**
+ * Full-review fix 4 — a decrypted copy FOR SHARING lives in the age-gated
+ * vault-tmp dir (myreels-vault-tmp), NOT in the playback dir: the
+ * lock/background wipe force-cleans myreels-play, and a finally-delete right
+ * after the sheet returns can pull the file from under a receiver still
+ * reading it (a big video copied into WhatsApp). sweepVaultTempFiles owns
+ * this copy's lifetime (in-flight shares younger than 5 minutes survive).
+ * Same .part + verify + rename guarantees as every decrypt.
+ */
+export async function decryptVideoForShare(
+  row: { id: string; uri: string },
+  options?: EngineOptions,
+): Promise<{ ok: true; uri: string } | Exclude<VideoCryptoResult, { ok: true }>> {
+  const dir = new Directory(Paths.cache, VAULT_TMP_DIR_NAME);
+  if (!dir.exists) {
+    dir.create({ idempotent: true });
+  }
+  shareSeq += 1;
+  const safeId = row.id.replace(/[^A-Za-z0-9_-]/g, '_');
+  const target = new File(dir, `share-${safeId}-${Date.now()}-${shareSeq}.mp4`);
+  let result = await decryptVideoFile(row.uri, target.uri, options);
+  if (!result.ok && result.reason === 'no-space' && spaceReclaimer) {
+    try {
+      await spaceReclaimer();
+    } catch {
+      // best effort: the retry below reports the real outcome
+    }
+    result = await decryptVideoFile(row.uri, target.uri, options);
+  }
+  return result.ok ? { ok: true, uri: target.uri } : result;
 }
 
 /**
