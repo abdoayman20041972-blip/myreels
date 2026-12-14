@@ -102,8 +102,16 @@ describe('Sheet + measured band (8.0.2, tested by tests)', () => {
     // 8.2.0 — FolderMetaSheet joined them: on the same phone its rename sheet
     // cut off its last row (the «تأكيد» button, then the name field) with and
     // without the keyboard, which is the identical symptom the password sheets
-    // were opted out for. Any other sheet must keep the 8.0.4 measurement.
-    expect(users).toEqual(['FolderMetaSheet.tsx', 'PasswordPrompt.tsx', 'PasswordSheet.tsx']);
+    // were opted out for. CreateFolderSheet's NAME step joined it for the same
+    // reason: it is the same sheet the rename fix covered, with the same latent
+    // bug (a Modal keyboard the lift never saw). Any other sheet must keep the
+    // 8.0.4 measurement.
+    expect(users).toEqual([
+      'CreateFolderSheet.tsx',
+      'FolderMetaSheet.tsx',
+      'PasswordPrompt.tsx',
+      'PasswordSheet.tsx',
+    ]);
   });
 
   it('sheets without keyboardLift keep their position (band still painted)', async () => {

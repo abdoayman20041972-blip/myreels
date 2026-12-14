@@ -159,7 +159,19 @@ export function CreateFolderSheet({
 
   if (step === 'name') {
     return (
-      <Sheet visible onClose={onClose} keyboardLift>
+      /* 8.2.0 — the NAME step is INLINE, the same remedy the rename sheet
+         (FolderMetaSheet) got: a Modal sheet's keyboard belongs to the main
+         window, so the lift never saw it and whatever sat at the bottom of the
+         panel was clipped. Inline needs a full-area parent, and every caller
+         already mounts this sheet at its screen root (the folders tab, the
+         folder screen, the feed's «إضافة إلى مجلد»), outside any scrolling
+         content. measureGap={false} drops the panel-gap filler that pushed the
+         rename sheet's last row past the edge on his phone; scroll is the
+         safety net; the panel's numeric cap (Sheet, keyboardLift) sizes it to
+         the room above the keyboard. The field and «إنشاء المجلد» stay together
+         at the top of that body, the icon grid after them. ONLY this step
+         changes: the picker below is still a Modal sheet with its fixed 80%. */
+      <Sheet visible onClose={onClose} keyboardLift inline measureGap={false} scroll>
         <SheetHandle />
         <Text style={styles.title}>{strings.createFolderTitle}</Text>
         <Text style={styles.stepHint}>{strings.createFolderNameStep}</Text>
