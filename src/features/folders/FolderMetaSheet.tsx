@@ -70,7 +70,6 @@ export function FolderMetaForm({
   onSubmit,
   onBack,
   showIconPicker = true,
-  actionsFirst = false,
 }: {
   initialName?: string;
   initialIcon?: UserFolderIcon;
@@ -79,17 +78,12 @@ export function FolderMetaForm({
   onBack?: () => void;
   /** 8.2.0 — device folders have no icon of their own: name only. */
   showIconPicker?: boolean;
-  /** 8.2.0 — put the confirm button ABOVE the field. He reported the button
-   *  hidden behind the keyboard even with the inline sheet, and a bottom
-   *  button depends on the lift math being right at his font scale; above the
-   *  field it is never the thing the keyboard covers. */
-  actionsFirst?: boolean;
 }): React.JSX.Element {
   const [name, setName] = useState(initialName);
   const [icon, setIcon] = useState<UserFolderIcon>(initialIcon);
   const clean = sanitizeUserFolderName(name);
   const actions = (
-    <View style={[styles.formActions, actionsFirst && styles.formActionsFirst]}>
+    <View style={styles.formActions}>
       {onBack ? (
         <Pressable style={styles.ghostButton} onPress={onBack} accessibilityRole="button">
           <Text style={styles.ghostButtonText}>{strings.createFolderBack}</Text>
@@ -108,7 +102,6 @@ export function FolderMetaForm({
   );
   return (
     <View>
-      {actionsFirst ? actions : null}
       <TextInput
         style={styles.nameInput}
         value={name}
@@ -119,13 +112,18 @@ export function FolderMetaForm({
         returnKeyType="done"
         accessibilityLabel={strings.createFolderNamePlaceholder}
       />
+      {/* 8.2.0 — the field and «تأكيد» stay TOGETHER, directly under each
+          other; the icon grid comes after them. The sheet scrolls, so a tall
+          grid scrolls instead of pushing the button off-screen — scrolling the
+          whole body would make the button reachable but not visible with the
+          field, which is what he asked for. */}
+      {actions}
       {showIconPicker ? (
         <>
           <Text style={styles.iconLabel}>{strings.createFolderIconLabel}</Text>
           <FolderIconGrid selected={icon} onSelect={setIcon} />
         </>
       ) : null}
-      {actionsFirst ? null : actions}
     </View>
   );
 }
@@ -151,13 +149,25 @@ export function FolderMetaSheet({
   /** 8.2.0 — hide the icon grid for the device-folder rename. */
   showIconPicker?: boolean;
 }): React.JSX.Element | null {
-  // 8.2.0 — `inline` is the actual fix for the confirm button hiding under
-  // the keyboard: a Modal sheet is its own Dialog window and the keyboard
-  // belongs to the MAIN window, so the lift math never saw it (that is what the
-  // 8.1.0 note means by "Modal sheets are not measured"). The comments sheet
-  // has worked all along because it passes inline.
+  // 8.2.0 — the sheet was reported twice for the same thing on the same
+  // phone: the confirm button (then, after moving it, the name field) was cut
+  // off at the sheet's bottom edge. That is EXACTLY the 8.1.0 password-sheet
+  // symptom on this device, and the app's established remedy for it is
+  // `measureGap={false}`: the panel-gap measurement added a filler under the
+  // panel, which pushed the last row past the screen edge. With the filler
+  // gone, the panel sizes to its content and `keyboardLift` (KeyboardStickyView)
+  // rides it above the keyboard, so the field and the button below it are both
+  // on screen. `scroll` is the safety net: if the content still cannot fit
+  // (his font scale plus the icon grid), the sheet scrolls instead of clipping.
   return (
-    <Sheet visible={visible} onClose={onClose} keyboardLift inline>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      keyboardLift
+      inline
+      measureGap={false}
+      scroll
+    >
       <SheetHandle />
       <Text style={styles.title}>{title}</Text>
       {/* key: each OPEN re-seeds the form from the CURRENT props (a fresh
@@ -169,7 +179,6 @@ export function FolderMetaSheet({
         submitLabel={submitLabel}
         onSubmit={onSubmit}
         showIconPicker={showIconPicker}
-        actionsFirst
       />
     </Sheet>
   );
@@ -223,12 +232,6 @@ const styles = StyleSheet.create({
   },
   iconCellSelected: {
     borderWidth: 2,
-  },
-  /** 8.2.0 — the actions row when it sits ABOVE the field (rename sheet). */
-  formActionsFirst: {
-    marginTop: 0,
-    marginBottom: spacing.sm,
-    justifyContent: 'flex-start',
   },
   formActions: {
     flexDirection: 'row',

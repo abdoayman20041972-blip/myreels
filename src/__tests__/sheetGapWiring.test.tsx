@@ -77,7 +77,7 @@ describe('Sheet + measured band (8.0.2, tested by tests)', () => {
     expect(screen.queryByTestId('sheet-bottom-fill')).toBeNull();
   });
 
-  it('only the two password sheets opt out of the measurement', () => {
+  it('only the sheets with the proven device symptom opt out of the measurement', () => {
     const fs = require('fs');
     const path = require('path');
     const dir = path.join(__dirname, '..');
@@ -97,7 +97,11 @@ describe('Sheet + measured band (8.0.2, tested by tests)', () => {
       .filter((f) => fs.readFileSync(f, 'utf8').includes('measureGap={false}'))
       .map((f) => path.basename(f))
       .sort();
-    expect(users).toEqual(['PasswordPrompt.tsx', 'PasswordSheet.tsx']);
+    // 8.2.0 — FolderMetaSheet joined them: on the same phone its rename sheet
+    // cut off its last row (the «تأكيد» button, then the name field) with and
+    // without the keyboard, which is the identical symptom the password sheets
+    // were opted out for. Any other sheet must keep the 8.0.4 measurement.
+    expect(users).toEqual(['FolderMetaSheet.tsx', 'PasswordPrompt.tsx', 'PasswordSheet.tsx']);
   });
 
   it('sheets without keyboardLift keep their position (band still painted)', async () => {
