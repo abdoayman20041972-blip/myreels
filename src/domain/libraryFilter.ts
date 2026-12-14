@@ -1,5 +1,28 @@
 export type LibraryFilter = 'all' | 'unseen' | 'liked';
 
+/** The three choices, in the order the UI shows them. */
+export const LIBRARY_FILTERS: readonly LibraryFilter[] = ['all', 'unseen', 'liked'];
+
+/**
+ * 8.2.0 — the per-video filter of a folder's grid (الكل / غير مشاهد /
+ * المعجب بها). Moved here from the folder screen so the SORT SHEET, which now
+ * carries these three choices, and the grid that applies them read the same
+ * rule instead of two copies of it. Behaviour is exactly the old inline
+ * version: unseen = is_seen 0, liked = liked 1, all = everything.
+ */
+export function videoMatchesLibraryFilter(
+  video: { is_seen: number; liked: number },
+  filter: LibraryFilter,
+): boolean {
+  if (filter === 'unseen') {
+    return video.is_seen === 0;
+  }
+  if (filter === 'liked') {
+    return video.liked === 1;
+  }
+  return true;
+}
+
 type Entry = { id: string; variant: string; counts: { total: number; unseen: number } };
 
 /**

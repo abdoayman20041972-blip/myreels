@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SortSheet, SORT_LABELS } from '@/features/folders/SortSheet';
+import { SortSheet, SORT_LABELS, FILTER_LABELS } from '@/features/folders/SortSheet';
 import { sortFolderVideos, type FolderSortMode } from '@/domain/advancedSort';
 import { loadFolderSort, saveFolderSort } from '@/data/folderSortRepo';
 import { openDatabase } from '@/data/db';
@@ -15,6 +15,7 @@ import { useVideoSelection } from '@/features/folders/useVideoSelection';
 import { guardBulkFailure } from '@/features/folders/bulkGuard';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { partitionAppOnly, prioritizeSelectionIds } from '@/domain/videoSort';
+import { videoMatchesLibraryFilter, type LibraryFilter } from '@/domain/libraryFilter';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount } from '@/domain/arabicPlural';
 import type { VideoRow } from '@/data/types';
@@ -60,8 +61,6 @@ import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme
  * section-aware priority (request #3): the batch fills from the section the
  * long-pressed video lives in first.
  */
-type Filter = 'all' | 'unseen' | 'liked';
-
 export default function FolderDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -72,7 +71,7 @@ export default function FolderDetailScreen() {
   const videos = useLibraryStore((s) => s.videos);
   const folders = useLibraryStore((s) => s.folders);
   const commentCounts = useLibraryStore((s) => s.commentCounts);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<LibraryFilter>('all');
   const [sort, setSort] = useState<FolderSortMode>('newest');
   const [sortSheet, setSortSheet] = useState(false);
   const [watchTotals, setWatchTotals] = useState<ReadonlyMap<string, number>>(new Map());
@@ -129,12 +128,9 @@ export default function FolderDetailScreen() {
       }
       list.push(v);
     }
-    let filtered: VideoRow[] = list;
-    if (filter === 'unseen') {
-      filtered = list.filter((v) => v.is_seen === 0);
-    } else if (filter === 'liked') {
-      filtered = list.filter((v) => v.liked === 1);
-    }
+    // 8.2.0 — the same rule the sort sheet's filter chips read.
+    const filtered: VideoRow[] =
+      filter === 'all' ? list : list.filter((v) => videoMatchesLibraryFilter(v, filter));
     return {
       folderVideos: sortFolderVideos(filtered, sort, {
         watchTotals,
@@ -531,41 +527,25 @@ export default function FolderDetailScreen() {
         </View>
       )}
 
+      {/* 8.2.0 — ONE chip above the grid. The three filter chips that used to
+          sit beside it are gone: they live in the sheet this chip opens, with
+          the sort modes, so both are picked from one place. The chip's label is
+          the live state — the mode, plus the filter whenever it is not «الكل». */}
       {!selection.active ? (
-        <View style={styles.filterRow}>
-          {(
-            [
-              ['all', strings.filterAll],
-              ['unseen', strings.filterUnseen],
-              ['liked', strings.filterLiked],
-            ] as const
-          ).map(([key, label]) => (
-            <Pressable
-              key={key}
-              style={[
-                styles.filterChip,
-                filter === key && styles.filterChipActive,
-                filter === key && { backgroundColor: accent, borderColor: accent },
-              ]}
-              onPress={() => setFilter(key)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filter === key }}
-              accessibilityLabel={label}
-            >
-              <Text style={[styles.filterText, filter === key && styles.filterTextActive]}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-          {/* Phase 5 — sort chip: one tap cycles to the next mode. */}
+        <View style={styles.sortRow}>
           <Pressable
-            style={[styles.filterChip, styles.sortChip]}
+            testID="sort-chip"
+            style={[styles.chip, styles.sortChip]}
             onPress={() => setSortSheet(true)}
             accessibilityRole="button"
-            accessibilityLabel={strings.a11ySortButton}
+            accessibilityLabel={strings.a11ySortAndFilterButton}
           >
             <Icon name="swap-vertical" size={14} color={colors.textSecondary} />
-            <Text style={styles.filterText}>{SORT_LABELS[sort]}</Text>
+            <Text style={styles.chipText} numberOfLines={1}>
+              {filter === 'all'
+                ? SORT_LABELS[sort]
+                : `${SORT_LABELS[sort]} · ${FILTER_LABELS[filter]}`}
+            </Text>
           </Pressable>
         </View>
       ) : null}
@@ -596,11 +576,15 @@ export default function FolderDetailScreen() {
       <SortSheet
         visible={sortSheet}
         current={sort}
+        filter={filter}
         onSelect={(mode) => {
           setSort(mode);
           setSortSheet(false);
           void saveFolderSort(folderId, mode);
         }}
+        // A filter tap keeps the sheet open: the order is usually the next
+        // thing he sets, and the grid behind the sheet is not visible anyway.
+        onFilter={setFilter}
         onClose={() => setSortSheet(false)}
       />
 
@@ -714,14 +698,15 @@ const styles = StyleSheet.create({
     // own metrics now set the box, in both states of the pill.
     flexShrink: 1,
   },
-  filterRow: {
+  // 8.2.0 — one row, one chip (the filter chips moved into the sort sheet).
+  sortRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
   },
-  filterChip: {
+  chip: {
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.lg,
@@ -734,17 +719,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    // A long state («الأكثر تشغيلًا · المعجب بها») shortens instead of pushing
+    // past the screen edge.
+    flexShrink: 1,
   },
-  filterChipActive: {
-    backgroundColor: colors.elevated,
-  },
-  filterText: {
+  chipText: {
     color: colors.textSecondary,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
-  },
-  filterTextActive: {
-    color: colors.onAccent,
+    flexShrink: 1,
   },
   gridWrap: {
     padding: spacing.sm,

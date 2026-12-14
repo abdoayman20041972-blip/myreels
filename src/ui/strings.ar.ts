@@ -323,6 +323,11 @@ export const strings = {
   a11yTouchUnlock: 'اضغط لفتح القفل',
   touchLockedHint: 'الشاشة مقفلة، اضغط على القفل للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
+  // 8.2.0 — the sheet that opens from the sort chip now holds the three
+  // filters too, under these two section labels.
+  sortSheetFilterSection: 'التصفية',
+  sortSheetSortSection: 'الترتيب',
+  a11ySortAndFilterButton: 'تصفية وترتيب الفيديوهات',
   // 8.2.0 — the lock screen says a video is being prepared, so the warm-up is
   // visible instead of silent. NOT "the first video": the feed's order is
   // random per open, so this is preparation, not a promise.
