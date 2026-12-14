@@ -157,12 +157,12 @@ jobs:
           version="$(node -p "require('./app.json').expo.version")"
           apk="dist/MyReels-v${version}.apk"
           sha="$(sha256sum "$apk" | cut -d' ' -f1)"
-          if gh release view "v${version}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "v${version}" "$apk" --clobber --repo "${{ github.repository }}"
+          if gh release view "v${version}-arm64" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "v${version}-arm64" "$apk" --clobber --repo "${{ github.repository }}"
           else
-            gh release create "v${version}" "$apk" \
+            gh release create "v${version}-arm64" "$apk" \
               --target "$GITHUB_SHA" \
-              --title "MyReels v${version}" \
+              --title "MyReels v${version} (arm64-v8a only)" \
               --notes "Automated build of ${GITHUB_SHA:0:7}.
 
           SHA-256: \`$sha\`
@@ -173,6 +173,6 @@ jobs:
           {
             echo "### APK v$version ready"
             echo ""
-            echo "Release: https://github.com/${{ github.repository }}/releases/tag/v${version}"
+            echo "Release: https://github.com/${{ github.repository }}/releases/tag/v${version}-arm64"
             echo "SHA-256: \`$sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
