@@ -4,7 +4,7 @@ import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { useAccent, accentInk } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -126,9 +126,9 @@ export function AddToFolderSheet({
         >
           {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
           <IconChip name="add" size={20} side={40} tint={accent} />
-          <Text style={[styles.rowName, { color: accentInk(accent) }]}>
-            {strings.createFolderTitle}
-          </Text>
+          {/* 8.2.0 — theme text colour: this row has no fill of its own, so
+              the "ink on the accent" black was invisible in dark mode. */}
+          <Text style={styles.rowName}>{strings.createFolderTitle}</Text>
         </Pressable>
       </Sheet>
       {/* Create seeded with the current video → straight to the name step. */}

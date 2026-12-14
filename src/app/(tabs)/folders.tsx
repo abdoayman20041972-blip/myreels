@@ -45,7 +45,7 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { useAccent, accentInk } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { useDebouncedValue } from '@/ui/useDebouncedValue';
 import { useKeyboardLift } from '@/ui/useKeyboardLift';
 import { colors, fonts, fontSizes, radius, spacing, withAlpha } from '@/ui/theme';
@@ -430,7 +430,10 @@ export default function FoldersTab() {
                     accessibilityLabel={strings.a11ySuggestionChip}
                   >
                     <Icon name="search" size={13} color={accent} />
-                    <Text style={[styles.chipText, { color: accentInk(accent) }]} numberOfLines={1}>
+                    {/* 8.2.0 — theme text colour: the chip is a neutral
+                        surface, so the "ink on the accent" black made the
+                        suggestion unreadable in dark mode. */}
+                    <Text style={styles.chipText} numberOfLines={1}>
                       {token}
                     </Text>
                   </Pressable>

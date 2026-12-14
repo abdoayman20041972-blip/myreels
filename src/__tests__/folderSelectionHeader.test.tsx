@@ -4,6 +4,7 @@ import { useLibraryStore } from '../state/libraryStore';
 import { useSelectionCapStore } from '../state/selectionCapStore';
 import type { VideoRow } from '../data/types';
 import { strings } from '../ui/strings.ar';
+import { colors } from '../ui/theme';
 
 /**
  * 8.2.0 — the SELECTION HEADER of the folder screen.
@@ -129,5 +130,18 @@ describe('the selection header shows the cap', () => {
     await fireEvent(screen.getByTestId('cell-v1'), 'longPress');
     await fireEvent.press(screen.getByTestId('cell-v2'));
     expect(screen.getByText('2 محدد من 20')).toBeTruthy();
+  });
+});
+
+describe('the selection header follows the theme', () => {
+  it('«تحديد الكل» takes the theme text colour, not the on-accent black', async () => {
+    await render(<FolderDetailScreen />);
+    await fireEvent(screen.getByTestId('cell-v1'), 'longPress');
+    const label = screen.getByText(strings.selectAll);
+    const flat = Object.assign({}, ...[label.props.style].flat(Infinity).filter(Boolean));
+    expect(flat.color).toBe(colors.text);
+    // The old value was the "ink on the signature colour" black, which was
+    // invisible on the dark page (the pill has no fill, only an accent border).
+    expect(flat.color).not.toBe('#000000');
   });
 });

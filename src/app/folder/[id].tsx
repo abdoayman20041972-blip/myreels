@@ -30,7 +30,7 @@ import { deleteToastText } from '@/domain/deleteToast';
 import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, accentInk } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing } from '@/ui/theme';
 
 /**
@@ -481,11 +481,11 @@ export default function FolderDetailScreen() {
               size={18}
               color={accent}
             />
-            <Text
-              style={[styles.selectToggleText, { color: accentInk(accent) }]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
+            {/* 8.2.0 — the label takes the THEME's text colour. It used to be
+                painted with the "ink on the signature colour" black, but this
+                pill is transparent with only an accent BORDER, so in dark mode
+                black sat on a near-black page: «تحديد الكل» was invisible. */}
+            <Text style={styles.selectToggleText} numberOfLines={1} ellipsizeMode="tail">
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -692,6 +692,10 @@ const styles = StyleSheet.create({
     maxWidth: '54%',
   },
   selectToggleText: {
+    // 8.2.0 — the theme's primary text colour (soft white in dark, ink in
+    // light). The pill has NO fill, only an accent border, so this is the only
+    // colour that reads in both themes.
+    color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
     // 8.2.0 — one line that shortens with an ellipsis instead of being cut.

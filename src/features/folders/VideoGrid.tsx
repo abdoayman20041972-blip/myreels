@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Icon } from '@/ui/Icon';
-import { useAccent, accentInk } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay, tints } from '@/ui/theme';
 import { getThumbnail } from '@/services/thumbnails';
 import { EncryptedThumb } from '@/ui/EncryptedThumb';
@@ -253,7 +253,10 @@ function AppOnlyDivider({ count }: { count: number }): React.JSX.Element {
       <View style={styles.dividerBadge}>
         <Icon name="shield-checkmark" size={14} color={accent} />
         <Text style={styles.dividerText}>{strings.appOnlySectionTitle}</Text>
-        <Text style={[styles.dividerCount, { color: accentInk(accent) }]}>{count}</Text>
+        {/* 8.2.0 — the theme's text colour. The badge is a neutral surface,
+            not an accent fill, so the "ink on the accent" black vanished on it
+            in dark mode. */}
+        <Text style={styles.dividerCount}>{count}</Text>
       </View>
       <View style={styles.dividerLine} />
     </View>
@@ -392,6 +395,7 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.sm,
   },
   dividerCount: {
+    color: colors.text,
     fontFamily: fonts.bold,
     fontSize: fontSizes.sm,
   },

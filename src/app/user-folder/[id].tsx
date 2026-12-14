@@ -23,7 +23,7 @@ import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { Icon, type IconName } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
 import { strings } from '@/ui/strings.ar';
-import { useAccent, accentInk } from '@/ui/useAccent';
+import { useAccent } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, hitTarget, radius, spacing, withAlpha } from '@/ui/theme';
 import type { VideoRow } from '@/data/types';
 
@@ -290,7 +290,10 @@ export default function UserFolderScreen() {
               size={18}
               color={accent}
             />
-            <Text style={[styles.selectToggleText, { color: accentInk(accent) }]}>
+            {/* 8.2.0 — theme text colour: the pill is transparent with an
+                accent border, so the old "ink on the accent" black was
+                invisible in dark mode here too. */}
+            <Text style={styles.selectToggleText}>
               {allSelected ? strings.clearSelection : strings.selectAll}
             </Text>
           </Pressable>
@@ -491,6 +494,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   selectToggleText: {
+    color: colors.text,
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
   },
