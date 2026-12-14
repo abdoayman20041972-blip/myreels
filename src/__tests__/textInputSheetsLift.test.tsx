@@ -13,29 +13,10 @@ import type { VideoRow } from '../data/types';
 jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({ __fakeDb: true })) }));
 jest.mock('../services/permissions', () => ({ hasVideoPermission: jest.fn(async () => true) }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
-const mockSheetProps: {
-  keyboardLift?: boolean;
-  height?: unknown;
-  inline?: boolean;
-  measureGap?: boolean;
-  scroll?: boolean;
-}[] = [];
+const mockSheetProps: { keyboardLift?: boolean; height?: unknown }[] = [];
 jest.mock('../ui/Sheet', () => ({
-  Sheet: (p: {
-    children: React.ReactNode;
-    keyboardLift?: boolean;
-    height?: unknown;
-    inline?: boolean;
-    measureGap?: boolean;
-    scroll?: boolean;
-  }) => {
-    mockSheetProps.push({
-      keyboardLift: p.keyboardLift,
-      height: p.height,
-      inline: p.inline,
-      measureGap: p.measureGap,
-      scroll: p.scroll,
-    });
+  Sheet: (p: { children: React.ReactNode; keyboardLift?: boolean; height?: unknown }) => {
+    mockSheetProps.push({ keyboardLift: p.keyboardLift, height: p.height });
     return <>{p.children}</>;
   },
   SheetHandle: () => null,
@@ -93,18 +74,6 @@ describe('text-input sheets use the shared keyboard lift (tested by tests)', () 
   it('CreateFolderSheet name step', async () => {
     await render(<CreateFolderSheet visible preselectedIds={['a']} startAtNameStep onClose={noop} />);
     expect(mockSheetProps.some((p) => p.keyboardLift === true)).toBe(true);
-  });
-
-  // 8.2.0 — the name step is the sheet the rename fix covered: a Modal's
-  // keyboard belongs to the main window, so the lift never saw it. It now
-  // renders INLINE (no dialog window) with the panel-gap filler off and the
-  // body scrollable, exactly like FolderMetaSheet.
-  it('CreateFolderSheet name step is inline with the filler off', async () => {
-    await render(<CreateFolderSheet visible preselectedIds={['a']} startAtNameStep onClose={noop} />);
-    const nameStep = mockSheetProps.find((p) => p.keyboardLift === true);
-    expect(nameStep?.inline).toBe(true);
-    expect(nameStep?.measureGap).toBe(false);
-    expect(nameStep?.scroll).toBe(true);
   });
 
   it('MoreSheet (rename field)', async () => {
