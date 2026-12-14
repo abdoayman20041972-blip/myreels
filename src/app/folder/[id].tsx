@@ -773,16 +773,20 @@ const styles = StyleSheet.create({
     // edge: it is the LAST child of the header row, so in RTL an overflowing
     // row clipped its left edge and cut the label.
     flexShrink: 0,
-    maxWidth: '46%',
+    // 8.2.0 — a little more room than the old 46%: «تحديد الكل» and
+    // «إلغاء التحديد» both need to fit on one line at large font scales.
+    maxWidth: '54%',
   },
   selectToggleText: {
     fontFamily: fonts.semiBold,
     fontSize: fontSizes.sm,
-    // 8.2.0 — one line, shortens with an ellipsis instead of being clipped,
-    // and an explicit line box so Arabic descenders (كل/تحديد) are never cut.
+    // 8.2.0 — one line that shortens with an ellipsis instead of being cut.
+    // NO forced line box and NO includeFontPadding:false here. The fixed
+    // 18 dp box was shorter than the font's own ascent+descent, so the hamza
+    // and the descenders of «إلغاء التحديد» were drawn outside it and clipped
+    // — at larger font scales the box never grew with the text. The font's
+    // own metrics now set the box, in both states of the pill.
     flexShrink: 1,
-    includeFontPadding: false,
-    lineHeight: 18,
   },
   manualHint: {
     color: colors.textSecondary,
