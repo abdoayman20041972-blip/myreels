@@ -161,16 +161,24 @@ const styles = StyleSheet.create({
   },
   /** 8.2.0 — top-LEFT corner of the card, above the cover. */
   menuButton: {
+    // 8.2.0 — it was a 28% black circle at the card's top-LEFT, i.e. on top of
+    // the cover thumbnails: it rendered, but on a dark theme over a busy photo
+    // it was invisible and he reported it as missing. It is now an opaque
+    // surface chip at the card's END corner with a border and its own
+    // elevation, so nothing in the cover can hide it.
     position: 'absolute',
     top: spacing.xs,
-    left: spacing.xs,
-    zIndex: 2,
+    end: spacing.xs,
+    zIndex: 3,
+    elevation: 3,
     width: 30,
     height: 30,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
   },
   topRow: {
     flexDirection: 'row',

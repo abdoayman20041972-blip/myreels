@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,13 +10,6 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, {
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-} from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { hapticSelect } from '@/ui/haptics';
 import { Icon } from '@/ui/Icon';
 import { useAccent, accentInk } from '@/ui/useAccent';
 import { colors, fonts, fontSizes, radius, spacing, absoluteFill, overlay, tints } from '@/ui/theme';
@@ -60,15 +53,6 @@ import type { VideoRow } from '@/data/types';
 
 const GRID_COLUMNS = 3;
 
-/** 8.2.0 — how long the finger must rest on a cell before the drag takes it. */
-const DRAG_LONG_PRESS_MS = 300;
-/** A press this soon after a drag ends is the drag's own release, not a tap. */
-const DRAG_PRESS_GUARD_MS = 600;
-
-type CellFrame = { x: number; y: number; width: number; height: number };
-/** The mounted cell view (a host component, not the component type). */
-type CellView = React.ComponentRef<typeof View>;
-
 type GridSelection = {
   active: boolean;
   isSelected: (id: string) => boolean;
@@ -96,15 +80,9 @@ type VideoGridProps = {
    * labeled full-width divider between them (folder detail view). The input
    * order inside each group is preserved (it comes from sortVideos). */
   separateAppOnly?: boolean;
-  /** 8.2.0 — manual order: the up/down pair on every cell AND drag-to-place.
-   *  The buttons stay (he asked for both): a long press lifts the cell and the
-   *  drop position is handed to `onDrop`. Omitted outside the manual sort. */
-  manualMove?: {
-    onUp: (videoId: string) => void;
-    onDown: (videoId: string) => void;
-    /** 8.2.0 — drag: put `videoId` where `targetVideoId` sits. */
-    onDrop?: (videoId: string, targetVideoId: string) => void;
-  } | null;
+  /** 8.2.0 — manual order: shows an up/down pair on every cell. Buttons
+   *  only, never drag. Omitted outside the manual sort. */
+  manualMove?: { onUp: (videoId: string) => void; onDown: (videoId: string) => void } | null;
 };
 
 /** One virtualized list item: a row of up to 3 cells, or the divider. */
@@ -258,10 +236,7 @@ function ThumbCell({
 
 /** One grid cell: pressable wrapper + memoized thumbnail content. The memo
  *  comparison is what makes selection cheap — only the cell whose `selected`
- *  flip actually changed re-renders.
- *  8.2.0 — in manual order the same cell also answers a long press with a
- *  drag: the lifted cell follows the finger (shared values, no React render
- *  per frame) and the drop target is resolved by the grid on release. */
+ *  flip actually changed re-renders. */
 const GridCell = memo(function GridCell({
   video,
   counts,
@@ -270,13 +245,6 @@ const GridCell = memo(function GridCell({
   leaked,
   onMoveUp,
   onMoveDown,
-  draggable,
-  dragging,
-  dragStyle,
-  onRegisterView,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
   onPress,
   onLongPress,
 }: {
@@ -287,70 +255,30 @@ const GridCell = memo(function GridCell({
   leaked: boolean;
   onMoveUp?: ((videoId: string) => void) | undefined;
   onMoveDown?: ((videoId: string) => void) | undefined;
-  /** 8.2.0 — manual order: this cell can be picked up and dropped. */
-  draggable: boolean;
-  dragging: boolean;
-  dragStyle: StyleProp<ViewStyle>;
-  onRegisterView?: ((videoId: string, view: CellView | null) => void) | undefined;
-  onDragStart: (videoId: string) => void;
-  onDragMove: (tx: number, ty: number, absX: number, absY: number) => void;
-  onDragEnd: () => void;
   onPress: (videoId: string) => void;
   onLongPress?: ((videoId: string) => void) | null;
 }): React.JSX.Element {
   const label = video.custom_name ?? video.filename;
-  const gesture = useMemo(
-    () =>
-      Gesture.Pan()
-        // The long press separates "open the video" from "move it", and it is
-        // why a normal scroll of the folder still scrolls.
-        .activateAfterLongPress(DRAG_LONG_PRESS_MS)
-        .onStart(() => {
-          runOnJS(onDragStart)(video.id);
-        })
-        .onUpdate((event) => {
-          runOnJS(onDragMove)(event.translationX, event.translationY, event.absoluteX, event.absoluteY);
-        })
-        .onFinalize(() => {
-          runOnJS(onDragEnd)();
-        }),
-    [video.id, onDragStart, onDragMove, onDragEnd],
-  );
-
-  // The grid reads this cell's window frame at drag start to know where a
-  // drop lands; registration is an effect so the ref is already attached.
-  const viewRef = useRef<React.ComponentRef<typeof Animated.View> | null>(null);
-  useEffect(() => {
-    onRegisterView?.(video.id, viewRef.current);
-    return () => onRegisterView?.(video.id, null);
-  }, [video.id, onRegisterView]);
-
-  const body = (
-    <Animated.View
-      ref={viewRef}
-      style={[styles.cellWrap, dragging && styles.cellLifted, dragging && dragStyle]}
+  return (
+    <Pressable
+      style={styles.cellWrap}
+      onPress={() => onPress(video.id)}
+      onLongPress={onLongPress ? () => onLongPress(video.id) : undefined}
+      delayLongPress={350}
+      accessibilityRole="button"
+      accessibilityLabel={leaked ? `${label} — ${strings.appOnlyLeakBadgeA11y}` : label}
     >
-      <Pressable
-        onPress={() => onPress(video.id)}
-        onLongPress={onLongPress && !draggable ? () => onLongPress(video.id) : undefined}
-        delayLongPress={350}
-        accessibilityRole="button"
-        accessibilityLabel={leaked ? `${label} — ${strings.appOnlyLeakBadgeA11y}` : label}
-        accessibilityHint={draggable ? strings.manualDragHint : undefined}
-      >
-        <ThumbCell
-          video={video}
-          counts={counts}
-          selectable={selectable}
-          selected={selected}
-          leaked={leaked}
-          onMoveUp={onMoveUp}
-          onMoveDown={onMoveDown}
-        />
-      </Pressable>
-    </Animated.View>
+      <ThumbCell
+        video={video}
+        counts={counts}
+        selectable={selectable}
+        selected={selected}
+        leaked={leaked}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+      />
+    </Pressable>
   );
-  return draggable ? <GestureDetector gesture={gesture}>{body}</GestureDetector> : body;
 });
 
 /** v4.1 — the full-width divider between the gallery and app-only groups. */
@@ -384,9 +312,6 @@ export function VideoGrid({
   manualMove = null,
 }: VideoGridProps): React.JSX.Element {
   const selecting = selection?.active === true;
-  // 8.2.0 — drag is available in manual order, and only outside multi-select
-  // (a checkmark tap must stay a tap).
-  const draggable = manualMove != null && !selecting;
   // 8.2.0 — app-only videos whose gallery original survived (the leak
   // registry is hydrated at boot and rewritten by every media sync).
   const leaks = useLeakStore((s) => s.leaks);
@@ -417,145 +342,6 @@ export function VideoGrid({
     return out;
   }, [videos, separateAppOnly]);
 
-  // ---- 8.2.0 drag-to-place (manual order only) -------------------------
-  // Why the drop is committed on RELEASE and not live: this grid is a
-  // virtualized list of rows, so a live reorder would move the dragged cell
-  // into a different row and unmount it mid-gesture. Instead the lifted cell
-  // rides on shared values (zero re-renders) and the target cell is resolved
-  // from the frames measured at drag start, then applied once on release.
-  const [dragId, setDragId] = useState<string | null>(null);
-  const dragIdRef = useRef<string | null>(null);
-  const dragMoved = useRef(false);
-  const dragTarget = useRef<string | null>(null);
-  const cellFrames = useRef(new Map<string, CellFrame>());
-  const cellSections = useRef(new Map<string, number>());
-  const cellViews = useRef(new Map<string, CellView | null>());
-  const pressGuardAt = useRef(0);
-  const dragX = useSharedValue(0);
-  const dragY = useSharedValue(0);
-  const dragStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: dragX.value }, { translateY: dragY.value }, { scale: 1.05 }],
-  }));
-
-  const registerCellView = useCallback((videoId: string, view: CellView | null) => {
-    if (view) {
-      cellViews.current.set(videoId, view);
-    } else {
-      cellViews.current.delete(videoId);
-    }
-  }, []);
-
-  const handleDragStart = useCallback(
-    (videoId: string) => {
-      if (!manualMove) {
-        return;
-      }
-      const { regular, appOnly } = separateAppOnly
-        ? partitionAppOnly(videos)
-        : { regular: videos, appOnly: [] as VideoRow[] };
-      const sections = new Map<string, number>();
-      regular.forEach((video) => sections.set(video.id, 0));
-      appOnly.forEach((video) => sections.set(video.id, 1));
-      cellSections.current = sections;
-      const frames = new Map<string, CellFrame>();
-      cellFrames.current = frames;
-      cellViews.current.forEach((view, id) => {
-        view?.measureInWindow((x, y, width, height) => {
-          frames.set(id, { x, y, width, height });
-        });
-      });
-      dragIdRef.current = videoId;
-      dragMoved.current = false;
-      dragTarget.current = null;
-      dragX.value = 0;
-      dragY.value = 0;
-      setDragId(videoId);
-      hapticSelect();
-    },
-    [manualMove, separateAppOnly, videos, dragX, dragY],
-  );
-
-  const handleDragMove = useCallback(
-    (tx: number, ty: number, absX: number, absY: number) => {
-      const id = dragIdRef.current;
-      if (!id) {
-        return;
-      }
-      dragX.value = tx;
-      dragY.value = ty;
-      if (Math.abs(tx) > 4 || Math.abs(ty) > 4) {
-        dragMoved.current = true;
-      }
-      const section = cellSections.current.get(id);
-      const inside: string[] = [];
-      const near: { id: string; dist: number }[] = [];
-      cellFrames.current.forEach((frame, otherId) => {
-        if (otherId === id || cellSections.current.get(otherId) !== section) {
-          return;
-        }
-        if (
-          absX >= frame.x &&
-          absX <= frame.x + frame.width &&
-          absY >= frame.y &&
-          absY <= frame.y + frame.height
-        ) {
-          inside.push(otherId);
-          return;
-        }
-        const dx = absX - (frame.x + frame.width / 2);
-        const dy = absY - (frame.y + frame.height / 2);
-        near.push({ id: otherId, dist: dx * dx + dy * dy });
-      });
-      if (inside.length > 0) {
-        dragTarget.current = inside[0] as string;
-        return;
-      }
-      // Between cells (the 2px gutters, or past the last row): the nearest
-      // same-section cell wins, so a drop always lands somewhere sensible.
-      if (dragMoved.current && near.length > 0) {
-        near.sort((a, b) => a.dist - b.dist);
-        dragTarget.current = (near[0] as { id: string }).id;
-      }
-    },
-    [dragX, dragY],
-  );
-
-  const handleDragEnd = useCallback(() => {
-    const id = dragIdRef.current;
-    if (!id) {
-      return;
-    }
-    const target = dragTarget.current;
-    const moved = dragMoved.current;
-    dragIdRef.current = null;
-    dragTarget.current = null;
-    dragMoved.current = false;
-    dragX.value = 0;
-    dragY.value = 0;
-    setDragId(null);
-    if (!moved) {
-      // A long press that never moved is still the OLD gesture: it enters
-      // multi-select. Nothing about selection was taken away.
-      onVideoLongPress?.(id);
-      return;
-    }
-    pressGuardAt.current = Date.now();
-    if (target && target !== id) {
-      hapticSelect();
-      manualMove?.onDrop?.(id, target);
-    }
-  }, [manualMove, onVideoLongPress, dragX, dragY]);
-
-  const guardedPress = useCallback(
-    (videoId: string) => {
-      if (Date.now() - pressGuardAt.current < DRAG_PRESS_GUARD_MS) {
-        return;
-      }
-      onVideoPress(videoId);
-    },
-    [onVideoPress],
-  );
-
   const renderRow = useCallback(
     ({ item }: { item: GridRow }) => {
       if (item.kind === 'divider') {
@@ -573,36 +359,14 @@ export function VideoGrid({
               leaked={leakIds.has(video.id)}
               onMoveUp={manualMove?.onUp}
               onMoveDown={manualMove?.onDown}
-              draggable={draggable}
-              dragging={dragId === video.id}
-              dragStyle={dragStyle as unknown as StyleProp<ViewStyle>}
-              onRegisterView={registerCellView}
-              onDragStart={handleDragStart}
-              onDragMove={handleDragMove}
-              onDragEnd={handleDragEnd}
-              onPress={selecting && selection ? selection.onToggle : guardedPress}
+              onPress={selecting && selection ? selection.onToggle : onVideoPress}
               onLongPress={onVideoLongPress}
             />
           ))}
         </View>
       );
     },
-    [
-      selecting,
-      selection,
-      guardedPress,
-      onVideoLongPress,
-      commentCounts,
-      leakIds,
-      manualMove,
-      draggable,
-      dragId,
-      dragStyle,
-      registerCellView,
-      handleDragStart,
-      handleDragMove,
-      handleDragEnd,
-    ],
+    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts, leakIds, manualMove],
   );
 
   const keyExtractor = useCallback((item: GridRow) => item.key, []);
@@ -620,11 +384,7 @@ export function VideoGrid({
       maxToRenderPerBatch={5}
       windowSize={5}
       updateCellsBatchingPeriod={40}
-      // 8.2.0 — a lifted cell travels over its neighbours: with clipping on,
-      // Android drops the parts that leave the row, and a scrolling list would
-      // fight the drag for the same finger.
-      removeClippedSubviews={!manualMove}
-      scrollEnabled={dragId == null}
+      removeClippedSubviews
       contentContainerStyle={contentContainerStyle}
       refreshControl={refreshControl ?? undefined}
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
@@ -679,11 +439,6 @@ const styles = StyleSheet.create({
     // Inside a row View: every cell keeps an equal flex share.
     flex: 1 / GRID_COLUMNS,
     padding: CELL_GAP / 2,
-  },
-  /** 8.2.0 — the cell under the finger floats above its neighbours. */
-  cellLifted: {
-    zIndex: 20,
-    elevation: 12,
   },
   cell: {
     aspectRatio: 9 / 14,

@@ -656,6 +656,10 @@ export default function FoldersTab() {
                     return null;
                   }
                   const { folder, count } = entry;
+                  // 8.2.0 — NO ⋮ here. It was squeezed into this small card and
+                  // broke its layout (his report); the rename he asked for is on
+                  // the DEVICE folder cards, and his own folders keep the
+                  // Settings entry they always had.
                   return (
                     <View style={styles.myFolderCard}>
                       <Pressable
@@ -671,16 +675,6 @@ export default function FoldersTab() {
                         <Text style={styles.myFolderCount} numberOfLines={1}>
                           {count}
                         </Text>
-                      </Pressable>
-                      {/* 8.2.0 — the ⋮ on his own folders too. */}
-                      <Pressable
-                        style={styles.myFolderMenu}
-                        onPress={() => setUserRenameId(folder.id)}
-                        hitSlop={10}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${strings.renameFolder}: ${folder.name}`}
-                      >
-                        <Icon name="ellipsis-vertical" size={16} color={colors.textSecondary} />
                       </Pressable>
                     </View>
                   );
