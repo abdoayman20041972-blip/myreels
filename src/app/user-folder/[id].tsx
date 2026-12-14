@@ -271,12 +271,14 @@ export default function UserFolderScreen() {
             <Icon name="close" size={26} color={colors.text} />
           </Pressable>
           <View style={styles.headerInfo}>
+            {/* 8.2.0 — same header as the device-folder screen: the count
+                carries the user's cap, and the subtitle is just the name. */}
             <Text style={styles.title} numberOfLines={1}>
-              {selection.count} {strings.selectedCountLabel}
+              {strings.selectionCountOfCap
+                .replace('%1', String(selection.count))
+                .replace('%2', String(selection.maxCount))}
             </Text>
-            <Text style={styles.subtitle}>
-              {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
-            </Text>
+            <Text style={styles.subtitle}>{title}</Text>
           </View>
           <Pressable
             style={[styles.selectToggle, { borderColor: accent }]}

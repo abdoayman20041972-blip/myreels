@@ -456,13 +456,17 @@ export default function FolderDetailScreen() {
             <Icon name="close" size={26} color={colors.text} />
           </Pressable>
           <View style={styles.headerInfo}>
+            {/* 8.2.0 — the count carries the cap on ONE line («١ محدد من ٢٠»),
+                read from the user's own setting (selection.maxCount), never a
+                literal. The subtitle drops its «الحد %1 فيديو في المرة» line:
+                the same number twice in one header read as a glitch. */}
             <Text style={styles.title} numberOfLines={1}>
-              {selection.count} {strings.selectedCountLabel}
+              {strings.selectionCountOfCap
+                .replace('%1', String(selection.count))
+                .replace('%2', String(selection.maxCount))}
             </Text>
-            {/* v3.0 — live cap indicator so "why can't I select more" is
-                never a mystery. */}
             <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="middle">
-              {title} · {strings.selectionLimitLabel.replace('%1', String(selection.maxCount))}
+              {title}
             </Text>
           </View>
           <Pressable

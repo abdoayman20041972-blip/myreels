@@ -656,6 +656,8 @@ export const strings = {
 
   // Multi-select (v2.5)
   selectedCountLabel: 'محدد',
+  // 8.2.0 — the selection header shows the cap with the count («١ محدد من ٢٠»).
+  selectionCountOfCap: '%1 محدد من %2',
   selectAll: 'تحديد الكل',
   clearSelection: 'مسح التحديد',
   exitSelection: 'إنهاء التحديد',
