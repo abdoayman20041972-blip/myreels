@@ -1,6 +1,6 @@
 # Changelog
 
-## 8.2.0 (versionCode 124)
+## 8.2.0 (versionCode 125)
 
 Folder control, the vault grid's speed, and the selection cap. No change to the MRLV format, the master key, trash or key-mode code.
 - **Device folders are renamed and reordered in Settings** (Settings > ترتيب المجلدات > «مجلدات الجهاز»), exactly as before: the folder cards themselves are plain cards again — a tap opens the folder, nothing else, no ⋮ and no drag. Both are stored as settings keys keyed by album id, because the sync re-derives every display_name on each scan. Display only: a folder's identity stays its album id, so renaming «إنستجرام» still sends new Instagram videos into that same folder. Names and orders he already saved still apply.
