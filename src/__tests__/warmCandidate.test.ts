@@ -1,13 +1,12 @@
 /**
  * 8.2.0 — which video the pre-unlock warm-up prepares.
  *
- * It must be the video the GENERAL feed will actually open first (same scope
- * filter, same session seed, same hideWatched rule) — «أكمل المشاهدة» was a
- * guess the feed usually did not honour. And it is a genuine no-op when that
- * video is an ordinary gallery file: there is nothing to decrypt.
+ * BEST EFFORT by design: the general feed keeps its per-open random order (his
+ * choice), so the video it opens first cannot be known in advance. The pick is
+ * «أكمل المشاهدة» when it is encrypted, else the newest encrypted one, and it
+ * is a genuine no-op when there is nothing encrypted to prepare.
  */
 
-import { generalQueueHeadId } from '../state/feedStore';
 import { pickWarmCandidate } from '../services/warmBeforeUnlock';
 import { useLibraryStore } from '../state/libraryStore';
 import type { VideoRow } from '../data/types';
@@ -54,26 +53,38 @@ function seed(videos: VideoRow[]): void {
 }
 
 describe('pickWarmCandidate', () => {
-  it('prepares the video the general feed will open first, when it is encrypted', () => {
-    // One unseen encrypted row: the feed's head is that row, whatever the seed.
-    seed([video({ id: 'enc', is_encrypted: 1, uri: 'file://private/enc.mrlc' })]);
-    const head = generalQueueHeadId();
-    expect(head).toBe('enc');
-    expect(pickWarmCandidate(useLibraryStore.getState().videos.values())?.id).toBe('enc');
+  it('prepares «أكمل المشاهدة» when it is encrypted', () => {
+    seed([
+      video({
+        id: 'continued',
+        is_encrypted: 1,
+        uri: 'file://private/continued.mrlc',
+        watched_ms: 10_000,
+        seen_at: 500,
+      }),
+      video({ id: 'newer', is_encrypted: 1, uri: 'file://private/newer.mrlc', file_created_at: 900 }),
+    ]);
+    expect(pickWarmCandidate(useLibraryStore.getState().videos.values())?.id).toBe('continued');
   });
 
-  it('is a genuine no-op when the first video is an ordinary gallery file', () => {
+  it('falls back to the newest encrypted video when nothing is part-watched', () => {
+    seed([
+      video({ id: 'old', is_encrypted: 1, uri: 'file://private/old.mrlc', file_created_at: 100 }),
+      video({ id: 'newer', is_encrypted: 1, uri: 'file://private/newer.mrlc', file_created_at: 900 }),
+    ]);
+    expect(pickWarmCandidate(useLibraryStore.getState().videos.values())?.id).toBe('newer');
+  });
+
+  it('is a genuine no-op when nothing is encrypted', () => {
     seed([video({ id: 'plain', is_encrypted: 0 })]);
-    expect(generalQueueHeadId()).toBe('plain');
     expect(pickWarmCandidate(useLibraryStore.getState().videos.values())).toBeNull();
   });
 
-  it('ignores hidden rows: the general feed never opens one', () => {
+  it('ignores hidden rows: a vault video is never warmed', () => {
     seed([
-      video({ id: 'hid', is_hidden: 1, storage: 'private', uri: 'file://vault/hid.mrlc' }),
-      video({ id: 'enc', is_encrypted: 1, uri: 'file://private/enc.mrlc' }),
+      video({ id: 'hid', is_hidden: 1, storage: 'private', uri: 'file://vault/hid.mrlc', is_encrypted: 1 }),
+      video({ id: 'enc', is_encrypted: 1, uri: 'file://private/enc.mrlc', file_created_at: 50 }),
     ]);
-    expect(generalQueueHeadId()).toBe('enc');
     expect(pickWarmCandidate(useLibraryStore.getState().videos.values())?.id).toBe('enc');
   });
 });

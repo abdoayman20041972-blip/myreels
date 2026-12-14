@@ -127,35 +127,6 @@ function matchesScope(v: VideoRow, scope: FeedScope, folderId: string | null): b
   return folderId != null && v.folder_id === folderId;
 }
 
-/**
- * 8.2.0 — the general feed's shuffle seed is stable for the whole app session
- * instead of being re-drawn on every open. Two reasons: the README has always
- * promised «ترتيب عشوائي ثابت» (a FIXED random order) and a per-open seed
- * reshuffled the feed every time he opened it; and with a fresh seed each open
- * there was no such thing as "the video the feed will open first", which is
- * exactly what the pre-unlock warm-up needs to know.
- */
-export const FEED_SESSION_SEED = Date.now();
-
-/**
- * The id the GENERAL feed will open first, computed exactly the way openFeed
- * does it (same scope filter, same seed, same hideWatched rule). The pre-unlock
- * warm-up uses this instead of guessing at «أكمل المشاهدة».
- */
-export function generalQueueHeadId(): string | null {
-  const videos = useLibraryStore.getState().videos;
-  const queueVideos: QueueVideo[] = [];
-  for (const v of videos.values()) {
-    if (matchesScope(v, 'general', null)) {
-      queueVideos.push(toQueueVideo(v));
-    }
-  }
-  const queue = buildQueue(queueVideos, 'general', FEED_SESSION_SEED, null, {
-    hideWatched: useSettingsStore.getState().hideWatched,
-  });
-  return queue[0] ?? null;
-}
-
 export function createFeedStore() {
   return create<FeedState>()((set, get) => ({
     scope: null,
@@ -173,7 +144,7 @@ export function createFeedStore() {
     screenFocused: true,
 
     openFeed: ({ scope, folderId = null, startVideoId = null, orderedIds = null }) => {
-      const seed = FEED_SESSION_SEED;
+      const seed = Date.now();
       if (orderedIds && orderedIds.length > 0) {
         // v6.3 — EXPLICIT ORDER: the display list IS the playback order.
         // Keep it exactly (drop only gone/unplayable rows) and let the tapped
