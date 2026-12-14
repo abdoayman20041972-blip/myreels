@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.2.1 (versionCode 126)
+
+Two correctness fixes from his first pass on 125, both from his own report: the player ran a different order from the grid, and the filters lied. No change to the MRLV format, the master key, trash or key-mode code.
+- **The player plays the grid's order.** The grid and the feed were built from two different lists. The screen made ONE flat sorted list and handed it to both, but the grid does not draw that list as-is: it draws the gallery rows, then the «خاص بالتطبيق» divider, then the app-only rows, while the player was queued from the flat list. In any folder that mixes both kinds, the order inside the player was not the order he saw, and the video he tapped was not the position he tapped it from. There is one rule now, in one place: filter, then sort, then the app-only section last, and the grid and the queue both read it, so they cannot drift again.
+- **A filter that matches nothing no longer plays the whole folder.** Two separate lies. Opening the player from a grid filtered to «غير مشاهد» in a folder where everything is watched used to fall back to the folder's scope queue, so it quietly played the WHOLE folder, seen videos included; that is why it looked wrong in nearly every folder, since most folders have nothing unwatched. A list the app was handed is now the list, empty included, and the player says the filter matched nothing. And the grid itself said «لا توجد فيديوهات في هذا المجلد» when the folder was full and only the filter was empty; it now says «لا توجد فيديوهات مطابقة لهذا الاختيار» and points at «الكل». The filter rule itself was already right (unseen = not seen, liked = liked) and is now pinned by tests, including the empty cases.
+- Every one of these is device-unverified until the 8.2.1 APK is installed.
 ## 8.2.0 (versionCode 125)
 
 Folder control, the vault grid's speed, and the selection cap. No change to the MRLV format, the master key, trash or key-mode code.
