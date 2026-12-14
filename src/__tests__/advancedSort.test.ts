@@ -42,8 +42,9 @@ describe('sortFolderVideos', () => {
     expect(parseFolderSortMode('largest')).toBe('largest');
     expect(parseFolderSortMode('bogus')).toBe('newest');
     expect(parseFolderSortMode(null)).toBe('newest');
-    // 8.2.0 — 'manual' is the tenth mode (his own up/down order).
-    expect(FOLDER_SORT_OPTIONS.length).toBe(10);
-    expect(parseFolderSortMode('manual')).toBe('manual');
+    // 8.2.0 — the nine modes he had. The per-folder manual sort was removed
+    // in 120 (he reversed it): a stored 'manual' falls back to newest.
+    expect(FOLDER_SORT_OPTIONS.length).toBe(9);
+    expect(parseFolderSortMode('manual')).toBe('newest');
   });
 });

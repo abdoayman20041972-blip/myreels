@@ -17,7 +17,6 @@ export const SORT_LABELS: Record<FolderSortMode, string> = {
   smallest: strings.sortSmallest,
   mostPlayed: strings.sortMostPlayed,
   random: strings.sortRandom,
-  manual: strings.sortManual,
 };
 
 export function SortSheet({

@@ -80,9 +80,6 @@ type VideoGridProps = {
    * labeled full-width divider between them (folder detail view). The input
    * order inside each group is preserved (it comes from sortVideos). */
   separateAppOnly?: boolean;
-  /** 8.2.0 — manual order: shows an up/down pair on every cell. Buttons
-   *  only, never drag. Omitted outside the manual sort. */
-  manualMove?: { onUp: (videoId: string) => void; onDown: (videoId: string) => void } | null;
 };
 
 /** One virtualized list item: a row of up to 3 cells, or the divider. */
@@ -98,8 +95,6 @@ function ThumbCell({
   selectable,
   selected,
   leaked,
-  onMoveUp,
-  onMoveDown,
 }: {
   video: VideoRow;
   counts: Record<string, number>;
@@ -107,9 +102,6 @@ function ThumbCell({
   selected: boolean;
   /** 8.2.0 — this app-only video's gallery original survived the delete. */
   leaked: boolean;
-  /** 8.2.0 — manual order (both undefined outside the manual sort). */
-  onMoveUp?: ((videoId: string) => void) | undefined;
-  onMoveDown?: ((videoId: string) => void) | undefined;
 }): React.JSX.Element {
   const [state, setState] = useState<ThumbState>({ uri: null, failed: false });
   const accent = useAccent();
@@ -186,29 +178,6 @@ function ThumbCell({
           <Icon name="lock-closed" size={11} color={colors.encrypted} />
         </View>
       ) : null}
-      {onMoveUp && onMoveDown && !selectable ? (
-        // 8.2.0 — manual order controls: two buttons, never a drag.
-        <View style={styles.manualControls}>
-          <Pressable
-            style={styles.manualButton}
-            onPress={() => onMoveUp(video.id)}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={strings.manualMoveUp}
-          >
-            <Icon name="chevron-up" size={14} color={overlay.white} />
-          </Pressable>
-          <Pressable
-            style={styles.manualButton}
-            onPress={() => onMoveDown(video.id)}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel={strings.manualMoveDown}
-          >
-            <Icon name="chevron-down" size={14} color={overlay.white} />
-          </Pressable>
-        </View>
-      ) : null}
       <Text style={styles.duration}>{durationLabel}</Text>
       {video.liked === 1 ? (
         <View style={styles.heartBadge}>
@@ -243,8 +212,6 @@ const GridCell = memo(function GridCell({
   selectable,
   selected,
   leaked,
-  onMoveUp,
-  onMoveDown,
   onPress,
   onLongPress,
 }: {
@@ -253,8 +220,6 @@ const GridCell = memo(function GridCell({
   selectable: boolean;
   selected: boolean;
   leaked: boolean;
-  onMoveUp?: ((videoId: string) => void) | undefined;
-  onMoveDown?: ((videoId: string) => void) | undefined;
   onPress: (videoId: string) => void;
   onLongPress?: ((videoId: string) => void) | null;
 }): React.JSX.Element {
@@ -274,8 +239,6 @@ const GridCell = memo(function GridCell({
         selectable={selectable}
         selected={selected}
         leaked={leaked}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
       />
     </Pressable>
   );
@@ -309,7 +272,6 @@ export function VideoGrid({
   keyboardDismissMode,
   style,
   separateAppOnly = false,
-  manualMove = null,
 }: VideoGridProps): React.JSX.Element {
   const selecting = selection?.active === true;
   // 8.2.0 — app-only videos whose gallery original survived (the leak
@@ -357,8 +319,6 @@ export function VideoGrid({
               selectable={selecting}
               selected={selecting && selection ? selection.isSelected(video.id) : false}
               leaked={leakIds.has(video.id)}
-              onMoveUp={manualMove?.onUp}
-              onMoveDown={manualMove?.onDown}
               onPress={selecting && selection ? selection.onToggle : onVideoPress}
               onLongPress={onVideoLongPress}
             />
@@ -366,7 +326,7 @@ export function VideoGrid({
         </View>
       );
     },
-    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts, leakIds, manualMove],
+    [selecting, selection, onVideoPress, onVideoLongPress, commentCounts, leakIds],
   );
 
   const keyExtractor = useCallback((item: GridRow) => item.key, []);
@@ -517,21 +477,6 @@ const styles = StyleSheet.create({
     backgroundColor: overlay.dimStrong,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: overlay.ringSoft,
-  },
-  /** 8.2.0 — manual-order up/down pair, above the heart at the bottom end. */
-  manualControls: {
-    position: 'absolute',
-    right: spacing.xs,
-    bottom: spacing.xs + 18,
-    gap: 2,
-  },
-  manualButton: {
-    width: 24,
-    height: 20,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: overlay.dimStrong,
   },
   /** 8.2.0 — the warning variant: the original is still in the gallery. */
   appOnlyPillWarn: {

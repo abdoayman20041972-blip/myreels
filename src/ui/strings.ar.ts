@@ -323,18 +323,10 @@ export const strings = {
   a11yTouchUnlock: 'اضغط لفتح القفل',
   touchLockedHint: 'الشاشة مقفلة، اضغط على القفل للفتح',
   sortSheetTitle: 'ترتيب الفيديوهات',
-  // 8.2.0 — per-folder manual order (up/down buttons, never drag).
-  sortManual: 'يدوي (ترتيبك)',
-  manualMoveUp: 'تحريك لأعلى',
-  manualMoveDown: 'تحريك لأسفل',
   // 8.2.0 — the lock screen says a video is being prepared, so the warm-up is
   // visible instead of silent. NOT "the first video": the feed's order is
   // random per open, so this is preparation, not a promise.
   preparingFirstVideo: 'جارٍ تجهيز فيديو…',
-  manualOrderHint: 'رتّب بالسهمين أو اسحب الفيديو إلى مكانه — الترتيب يُحفظ لهذا المجلد',
-  // 8.2.0 — drag: a long press lifts the cell (a long press that never moves
-  // still enters multi-select, as before).
-  manualDragHint: 'اضغط مطوّلًا واسحب لتحريك الفيديو',
   sortSaveFailedToast: 'تعذر حفظ ترتيب المجلد — حاول مرة أخرى',
   a11ySortButton: 'تغيير ترتيب الفيديوهات',
 

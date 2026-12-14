@@ -8,8 +8,7 @@ export type FolderSortMode =
   | 'largest'
   | 'smallest'
   | 'mostPlayed'
-  | 'random'
-  | 'manual';
+  | 'random';
 
 /** Sheet order: the eight the user asked for, then the older name sort. */
 export const FOLDER_SORT_OPTIONS: readonly FolderSortMode[] = [
@@ -22,8 +21,6 @@ export const FOLDER_SORT_OPTIONS: readonly FolderSortMode[] = [
   'mostPlayed',
   'random',
   'name',
-  // 8.2.0 — the order HE sets with the up/down buttons.
-  'manual',
 ] as const;
 
 const VALID = new Set<string>(FOLDER_SORT_OPTIONS);
@@ -43,94 +40,7 @@ type SortContext = {
   watchTotals?: ReadonlyMap<string, number>;
   /** Seed for 'random': a new seed on every screen open reshuffles. */
   seed?: number;
-  /** 8.2.0 — the saved manual order for 'manual' (video ids, first = top). */
-  manualOrder?: readonly string[];
 };
-
-/**
- * 8.2.0 — moves `id` one step up (-1) or down (+1) INSIDE its own section.
- *
- * `list` is the DISPLAYED order (regular section first, then the app-only
- * section, exactly what the grid draws) and `section` is the ids of the
- * section `id` lives in. The swap happens between neighbours in `section`,
- * but it is applied to `list`, so a saved order always round-trips through
- * the grid: the folder is sectioned, and a position only ever means a
- * position inside its own section.
- *
- * Returns null when the video cannot move (first/last of its section, or an
- * id that is not in the section) — the caller saves nothing then.
- */
-export function moveInSection(
-  list: readonly string[],
-  section: readonly string[],
-  id: string,
-  direction: -1 | 1,
-): string[] | null {
-  const at = section.indexOf(id);
-  if (at < 0) {
-    return null;
-  }
-  const neighbourAt = at + direction;
-  if (neighbourAt < 0 || neighbourAt >= section.length) {
-    return null;
-  }
-  const neighbour = section[neighbourAt];
-  const a = list.indexOf(id);
-  const b = list.indexOf(neighbour);
-  if (a < 0 || b < 0) {
-    return null;
-  }
-  const next = [...list];
-  next[a] = neighbour;
-  next[b] = id;
-  return next;
-}
-
-/**
- * 8.2.0 — DRAG: put `id` where `targetId` sits, inside their shared section.
- *
- * Same rules as moveInSection (the folder grid is sectioned, so a position
- * only means a position inside its own section) but it jumps straight to the
- * drop position instead of one neighbour. The section's own slots are the only
- * ones rewritten, so the other section keeps its exact places.
- *
- * Returns null when the move is meaningless (same id, ids in different
- * sections, an id that is not in the section) — the caller saves nothing then.
- */
-export function moveToInSection(
-  list: readonly string[],
-  section: readonly string[],
-  id: string,
-  targetId: string,
-): string[] | null {
-  if (id === targetId) {
-    return null;
-  }
-  const from = section.indexOf(id);
-  const to = section.indexOf(targetId);
-  if (from < 0 || to < 0) {
-    return null;
-  }
-  const slots: number[] = [];
-  for (const sectionId of section) {
-    const slot = list.indexOf(sectionId);
-    if (slot < 0) {
-      return null;
-    }
-    slots.push(slot);
-  }
-  const reordered = [...section];
-  const [moved] = reordered.splice(from, 1);
-  if (moved == null) {
-    return null;
-  }
-  reordered.splice(to, 0, moved);
-  const next = [...list];
-  slots.forEach((slot, index) => {
-    next[slot] = reordered[index] as string;
-  });
-  return next;
-}
 
 /** Small deterministic PRNG (mulberry32), so a seed gives a fixed shuffle. */
 function mulberry32(seed: number): () => number {
@@ -173,22 +83,6 @@ export function sortFolderVideos<T extends Sortable>(
       return [...list].sort(
         (a, b) => (totals?.get(b.id) ?? 0) - (totals?.get(a.id) ?? 0) || tie(a, b),
       );
-    }
-    case 'manual': {
-      // 8.2.0 — his order, and a video with NO saved position is NEW: it
-      // lands at the TOP (newest first among the new ones), so an import or
-      // a fresh recording is never buried at the bottom of the folder.
-      const position = new Map<string, number>();
-      (ctx.manualOrder ?? []).forEach((id, index) => {
-        if (!position.has(id)) {
-          position.set(id, index);
-        }
-      });
-      const placed = list.filter((v) => position.has(v.id));
-      const fresh = list.filter((v) => !position.has(v.id));
-      placed.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
-      fresh.sort(tie);
-      return [...fresh, ...placed];
     }
     case 'random': {
       const rand = mulberry32(ctx.seed ?? 1);

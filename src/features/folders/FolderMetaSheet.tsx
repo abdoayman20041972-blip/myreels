@@ -70,6 +70,7 @@ export function FolderMetaForm({
   onSubmit,
   onBack,
   showIconPicker = true,
+  actionsFirst = false,
 }: {
   initialName?: string;
   initialIcon?: UserFolderIcon;
@@ -78,12 +79,36 @@ export function FolderMetaForm({
   onBack?: () => void;
   /** 8.2.0 — device folders have no icon of their own: name only. */
   showIconPicker?: boolean;
+  /** 8.2.0 — put the confirm button ABOVE the field. He reported the button
+   *  hidden behind the keyboard even with the inline sheet, and a bottom
+   *  button depends on the lift math being right at his font scale; above the
+   *  field it is never the thing the keyboard covers. */
+  actionsFirst?: boolean;
 }): React.JSX.Element {
   const [name, setName] = useState(initialName);
   const [icon, setIcon] = useState<UserFolderIcon>(initialIcon);
   const clean = sanitizeUserFolderName(name);
+  const actions = (
+    <View style={[styles.formActions, actionsFirst && styles.formActionsFirst]}>
+      {onBack ? (
+        <Pressable style={styles.ghostButton} onPress={onBack} accessibilityRole="button">
+          <Text style={styles.ghostButtonText}>{strings.createFolderBack}</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        style={[styles.submitButton, !clean && styles.submitDisabled]}
+        onPress={() => (clean ? onSubmit(clean, icon) : undefined)}
+        disabled={!clean}
+        accessibilityRole="button"
+        accessibilityLabel={submitLabel}
+      >
+        <Text style={styles.submitButtonText}>{submitLabel}</Text>
+      </Pressable>
+    </View>
+  );
   return (
     <View>
+      {actionsFirst ? actions : null}
       <TextInput
         style={styles.nameInput}
         value={name}
@@ -100,22 +125,7 @@ export function FolderMetaForm({
           <FolderIconGrid selected={icon} onSelect={setIcon} />
         </>
       ) : null}
-      <View style={styles.formActions}>
-        {onBack ? (
-          <Pressable style={styles.ghostButton} onPress={onBack} accessibilityRole="button">
-            <Text style={styles.ghostButtonText}>{strings.createFolderBack}</Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          style={[styles.submitButton, !clean && styles.submitDisabled]}
-          onPress={() => (clean ? onSubmit(clean, icon) : undefined)}
-          disabled={!clean}
-          accessibilityRole="button"
-          accessibilityLabel={submitLabel}
-        >
-          <Text style={styles.submitButtonText}>{submitLabel}</Text>
-        </Pressable>
-      </View>
+      {actionsFirst ? null : actions}
     </View>
   );
 }
@@ -159,6 +169,7 @@ export function FolderMetaSheet({
         submitLabel={submitLabel}
         onSubmit={onSubmit}
         showIconPicker={showIconPicker}
+        actionsFirst
       />
     </Sheet>
   );
@@ -212,6 +223,12 @@ const styles = StyleSheet.create({
   },
   iconCellSelected: {
     borderWidth: 2,
+  },
+  /** 8.2.0 — the actions row when it sits ABOVE the field (rename sheet). */
+  formActionsFirst: {
+    marginTop: 0,
+    marginBottom: spacing.sm,
+    justifyContent: 'flex-start',
   },
   formActions: {
     flexDirection: 'row',

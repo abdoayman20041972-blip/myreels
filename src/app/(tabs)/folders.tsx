@@ -14,8 +14,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FolderCard } from '@/features/folders/FolderCard';
-import { DragGrid } from '@/features/folders/DragGrid';
-import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { VideoGrid } from '@/features/folders/VideoGrid';
 import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
@@ -40,7 +38,7 @@ import { syncLibrary } from '@/services/mediaSync';
 import { isLibraryVisible } from '@/domain/visibility';
 import { pluralizeCount, type CountForms } from '@/domain/arabicPlural';
 import { hashtagRow, matchesQuery, normalizeSearchText, suggestTokens } from '@/domain/search';
-import { isUserFolderNameTaken, usableFolderVideoIds } from '@/domain/userFolders';
+import { usableFolderVideoIds } from '@/domain/userFolders';
 import type { VideoRow } from '@/data/types';
 import { stagePendingFeedQueue } from '@/state/pendingQueue';
 import { strings } from '@/ui/strings.ar';
@@ -92,10 +90,6 @@ export default function FoldersTab() {
   );
   const { openHidden, prompt: hiddenPrompt } = useHiddenAccess();
   const [rescanning, setRescanning] = useState(false);
-  // 8.2.0 — the card's own ⋮ menu (rename, name only). Two ids so a device
-  // folder and his own folder can never open the same sheet.
-  const [deviceRenameId, setDeviceRenameId] = useState<string | null>(null);
-  const [userRenameId, setUserRenameId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [libFilter, setLibFilter] = useState<LibraryFilter>('all');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -302,45 +296,6 @@ export default function FoldersTab() {
   // first drag also dismisses the keyboard (keyboardDismissMode below).
   const resultsRef = useRef<ComponentRef<typeof View> | null>(null);
   const keyboardLift = useKeyboardLift(resultsRef, searchFocused);
-
-  // 8.2.0 — DRAG TO REORDER (his interaction: hold a card, drag it, drop it
-  // where it belongs). The device grid persists to folder_order, his own
-  // folders to user_folder_order/_decoy, and the pseudo cards (المعجب بها,
-  // الصور الخاصة, المخفي) and the «مجلد جديد» tile are not draggable at all.
-  const deviceDragIds = useMemo(
-    () => visibleFolders.filter((entry) => entry.variant === 'folder').map((entry) => entry.id),
-    [visibleFolders],
-  );
-  const persistDeviceOrder = useCallback(
-    (next: string[]) => {
-      void useFolderOverridesStore.getState().saveOrder(next).then((ok) => {
-        if (!ok) {
-          showToast(strings.folderSaveFailed);
-        }
-      });
-    },
-    [showToast],
-  );
-  const userDragIds = useMemo(() => userFolderCards.map(({ folder }) => folder.id), [userFolderCards]);
-  const persistUserOrder = useCallback(
-    (next: string[]) => {
-      void useUserFoldersStore.getState().saveOrder(next).then((ok) => {
-        if (!ok) {
-          showToast(strings.folderSaveFailed);
-        }
-      });
-    },
-    [showToast],
-  );
-
-  const deviceRenameFolder = useMemo(
-    () => visibleFolders.find((entry) => entry.id === deviceRenameId) ?? null,
-    [visibleFolders, deviceRenameId],
-  );
-  const userRenameFolder = useMemo(
-    () => userFolders.find((f) => f.id === userRenameId) ?? null,
-    [userFolders, userRenameId],
-  );
 
   // v3.0 — stable handler for search-result taps (keeps grid cells memoized).
   // v6.3 — stage the SEARCH RESULTS as the queue (request #1): videos under
@@ -625,76 +580,51 @@ export default function FoldersTab() {
           {userFoldersHydrated ? (
             <>
               <Text style={styles.myFoldersTitle}>{strings.myFoldersSection}</Text>
-              <DragGrid
-                style={styles.myFoldersGrid}
-                cellStyle={styles.myFolderDragCell}
-                ids={[CREATE_TILE_ID, ...userDragIds]}
-                movable={(id) => id !== CREATE_TILE_ID}
-                onReorder={persistUserOrder}
-                renderCell={(id) => {
-                  if (id === CREATE_TILE_ID) {
-                    return (
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.myFolderCard,
-                          styles.myFolderCreateCard,
-                          { borderColor: withAlpha(accent, pressed ? 0.55 : 0.45) },
-                        ]}
-                        onPress={() => setCreateSheetVisible(true)}
-                        accessibilityRole="button"
-                        accessibilityLabel={strings.a11yCreateFolder}
-                      >
-                        <IconChip name="add" size={18} side={34} tint={accent} />
-                        <Text style={styles.myFolderName} numberOfLines={1}>
-                          {strings.createFolderTitle}
-                        </Text>
-                      </Pressable>
-                    );
-                  }
-                  const entry = userFolderCards.find((c) => c.folder.id === id);
-                  if (!entry) {
-                    return null;
-                  }
-                  const { folder, count } = entry;
-                  // 8.2.0 — NO ⋮ here. It was squeezed into this small card and
-                  // broke its layout (his report); the rename he asked for is on
-                  // the DEVICE folder cards, and his own folders keep the
-                  // Settings entry they always had.
-                  return (
-                    <View style={styles.myFolderCard}>
-                      <Pressable
-                        style={styles.myFolderOpen}
-                        onPress={() => router.push(`/user-folder/${folder.id}`)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${folder.name} — ${pluralizeCount(count, strings.videosCountForms)}`}
-                      >
-                        <IconChip name={folder.icon as IconName} size={18} side={34} tint={accent} />
-                        <Text style={styles.myFolderName} numberOfLines={1}>
-                          {folder.name}
-                        </Text>
-                        <Text style={styles.myFolderCount} numberOfLines={1}>
-                          {count}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                }}
-              />
+              <View style={styles.myFoldersGrid}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.myFolderCard,
+                    styles.myFolderCreateCard,
+                    { borderColor: withAlpha(accent, pressed ? 0.55 : 0.45) },
+                  ]}
+                  onPress={() => setCreateSheetVisible(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.a11yCreateFolder}
+                >
+                  {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+                  <IconChip name="add" size={18} side={34} tint={accent} />
+                  <Text style={styles.myFolderName} numberOfLines={1}>
+                    {strings.createFolderTitle}
+                  </Text>
+                </Pressable>
+                {userFolderCards.map(({ folder, count }) => (
+                  <Pressable
+                    key={folder.id}
+                    style={({ pressed }) => [
+                      styles.myFolderCard,
+                      pressed && { borderColor: withAlpha(accent, 0.55) },
+                    ]}
+                    onPress={() => router.push(`/user-folder/${folder.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${folder.name} — ${pluralizeCount(count, strings.videosCountForms)}`}
+                  >
+                    {/* v6.8.2 — the shared IconChip (was a hand-drawn square). */}
+                    <IconChip name={folder.icon as IconName} size={18} side={34} tint={accent} />
+                    <Text style={styles.myFolderName} numberOfLines={1}>
+                      {folder.name}
+                    </Text>
+                    <Text style={styles.myFolderCount} numberOfLines={1}>
+                      {count}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
             </>
           ) : null}
 
-          <DragGrid
-            style={styles.grid}
-            cellStyle={styles.cell}
-            ids={shownFolders.map((entry) => entry.id)}
-            movable={(id) => deviceDragIds.includes(id)}
-            onReorder={persistDeviceOrder}
-            renderCell={(id) => {
-              const entry = shownFolders.find((e) => e.id === id);
-              if (!entry) {
-                return null;
-              }
-              return (
+          <View style={styles.grid}>
+            {shownFolders.map((entry) => (
+              <View key={entry.id} style={styles.cell}>
                 <FolderCard
                   title={entry.title}
                   counts={entry.counts}
@@ -702,9 +632,6 @@ export default function FoldersTab() {
                   countForms={entry.countForms}
                   previews={
                     entry.variant === 'folder' ? (previewsByFolder[entry.id] ?? []) : undefined
-                  }
-                  onMenuPress={
-                    entry.variant === 'folder' ? () => setDeviceRenameId(entry.id) : null
                   }
                   onPress={() => {
                     if (entry.id === PSEUDO_LIKED) {
@@ -718,65 +645,14 @@ export default function FoldersTab() {
                     }
                   }}
                 />
-              );
-            }}
-          />
+              </View>
+            ))}
+          </View>
         </ScrollView>
       )}
 
       {/* Hidden-folder password gate (from useHiddenAccess). */}
       {hiddenPrompt}
-
-      {/* 8.2.0 — the ⋮ rename, where he sees the folder. Device folders: name
-          only (the icon is the album's). */}
-      <FolderMetaSheet
-        visible={deviceRenameFolder != null}
-        title={strings.renameFolder}
-        initialName={deviceRenameFolder?.title ?? ''}
-        initialIcon="folder"
-        showIconPicker={false}
-        submitLabel={strings.confirm}
-        onSubmit={(name) => {
-          const target = deviceRenameFolder;
-          if (!target) {
-            return;
-          }
-          setDeviceRenameId(null);
-          void useFolderOverridesStore
-            .getState()
-            .renameFolder(target.id, name)
-            .then((ok) => showToast(ok ? strings.folderRenamedToast : strings.folderSaveFailed));
-        }}
-        onClose={() => setDeviceRenameId(null)}
-      />
-
-      {/* His own folders: name + icon, the same sheet the Settings screen used. */}
-      <FolderMetaSheet
-        visible={userRenameFolder != null}
-        title={strings.renameFolder}
-        initialName={userRenameFolder?.name ?? ''}
-        initialIcon={userRenameFolder?.icon ?? 'folder'}
-        submitLabel={strings.confirm}
-        onSubmit={(name, icon) => {
-          const target = userRenameFolder;
-          if (!target) {
-            return;
-          }
-          const unchanged = name.trim() === target.name.trim();
-          if (!unchanged && isUserFolderNameTaken(name, userFolders, target.id)) {
-            showToast(strings.folderNameTaken);
-            return; // the sheet stays open so he can pick another name
-          }
-          setUserRenameId(null);
-          void (async () => {
-            const store = useUserFoldersStore.getState();
-            const nameOk = await store.renameUserFolder(target.id, name);
-            const iconOk = await store.setUserFolderIcon(target.id, icon);
-            showToast(nameOk && iconOk ? strings.folderRenamedToast : strings.folderSaveFailed);
-          })();
-        }}
-        onClose={() => setUserRenameId(null)}
-      />
 
       {/* v6.5 — the create-folder flow (video picker → name + icon). */}
       <CreateFolderSheet
@@ -786,9 +662,6 @@ export default function FoldersTab() {
     </View>
   );
 }
-
-/** The «مجلد جديد» tile rides in the same grid but is never draggable. */
-const CREATE_TILE_ID = '__create';
 
 const styles = StyleSheet.create({
   root: {
@@ -970,28 +843,6 @@ const styles = StyleSheet.create({
    *  strip instead of a second field of tall cards.
    *  v6.8.2 — height → minHeight + paddingVertical: the row grows with the
    *  selected family's line boxes instead of clipping the name. */
-  /** 8.2.0 — the drag wrapper owns the width; the card fills it. */
-  myFolderDragCell: {
-    width: '47.5%',
-    flexGrow: 1,
-  },
-  myFolderOpen: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  /** 8.2.0 — the ⋮ on his own folders (top-left, over the row). */
-  myFolderMenu: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 2,
-  },
   myFolderCard: {
     width: '47.5%',
     flexGrow: 1,
