@@ -235,6 +235,51 @@ export async function copyGalleryFileToPrivate(
   return { uri: target.uri, filename: name };
 }
 
+/**
+ * 8.2.2 — THE ONLY WAY TO DELETE MEDIA THIS APP DOES NOT OWN.
+ *
+ * `MediaLibrary.deleteAssetsAsync` (the legacy expo API) deletes by calling
+ * `ContentResolver.delete()` on each row. Scoped storage refuses that for a row
+ * another app created, so a TikTok video (TikTok owns its row) can never be
+ * deleted through it, and no dialog is ever shown. The package ships a NEW API,
+ * `expo-media-library/next`, whose delete goes through
+ * `MediaStore.createDeleteRequest` and raises the ONE system consent dialog
+ * that lets an app remove media it does not own.
+ *
+ * Loaded lazily and defensively: if the module is not in this build (or the
+ * platform is not Android) the caller keeps the legacy behaviour instead of
+ * losing every delete.
+ */
+type NextMediaAssetModule = {
+  Asset: {
+    new (id: string): unknown;
+    delete(assets: unknown[]): Promise<boolean | void>;
+  };
+};
+
+function nextMediaAssetModule(): NextMediaAssetModule | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo-media-library/next') as NextMediaAssetModule;
+    return typeof mod?.Asset?.delete === 'function' ? mod : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Throws when the next API is missing, so the caller can fall back. */
+async function deleteViaSystemConsent(assetIds: string[]): Promise<boolean> {
+  const mod = nextMediaAssetModule();
+  if (!mod) {
+    throw new Error('expo-media-library/next is unavailable');
+  }
+  const assets = assetIds.map((id) => new mod.Asset(id));
+  // The dialog "backgrounds" the app for a moment: never re-engage the lock.
+  const confirmed = await withSystemDialogGuard(() => mod.Asset.delete(assets));
+  // Only an explicit true confirms the batch (same rule as the legacy call).
+  return confirmed === true;
+}
+
 type GalleryDeleteOutcome = {
   /** Ids confirmed gone from MediaStore — or unverifiable while the delete
    *  call itself positively confirmed the batch (M4). */
@@ -269,23 +314,45 @@ export async function deleteFromGalleryWithSurvivors(
   // false, a throw, or anything else (undefined from an OEM wrapper, a
   // non-boolean native bridge) leaves every probe-throwing id a SURVIVOR.
   let deleteConfirmed = false;
+  // 8.2.2 — the system CONSENT dialog first: it is the only route that can
+  // remove a row this app does not own (see deleteViaSystemConsent). When that
+  // API is not in the build it throws and we keep the old behaviour.
+  let consentAttempted = false;
   try {
-    const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
-    if (ok === true) {
-      deleteConfirmed = true;
-    } else {
+    consentAttempted = true;
+    deleteConfirmed = await deleteViaSystemConsent(assetIds);
+    if (!deleteConfirmed) {
       appendErrorLog({
-        message: `[privateStore] deleteAssetsAsync did not confirm the delete (returned ${String(ok)})`,
+        message: '[privateStore] the system delete dialog did not confirm the batch',
         at: Date.now(),
       });
     }
   } catch (error) {
-    // Which ids died before the throw is answered by the re-query below —
-    // the batch is NOT assumed all-or-nothing.
+    consentAttempted = false;
     appendErrorLog({
-      message: `[privateStore] deleteAssetsAsync threw: ${(error as Error).message}`,
+      message: `[privateStore] system-consent delete unavailable: ${(error as Error).message}`,
       at: Date.now(),
     });
+  }
+  if (!consentAttempted) {
+    try {
+      const ok = await withSystemDialogGuard(() => MediaLibrary.deleteAssetsAsync(assetIds));
+      if (ok === true) {
+        deleteConfirmed = true;
+      } else {
+        appendErrorLog({
+          message: `[privateStore] deleteAssetsAsync did not confirm the delete (returned ${String(ok)})`,
+          at: Date.now(),
+        });
+      }
+    } catch (error) {
+      // Which ids died before the throw is answered by the re-query below —
+      // the batch is NOT assumed all-or-nothing.
+      appendErrorLog({
+        message: `[privateStore] deleteAssetsAsync threw: ${(error as Error).message}`,
+        at: Date.now(),
+      });
+    }
   }
   const survivors = await survivingAssetIds(assetIds, deleteConfirmed);
   const survivorSet = new Set(survivors);

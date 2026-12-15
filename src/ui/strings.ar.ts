@@ -678,6 +678,10 @@ export const strings = {
   bulkDeleteTitle: 'حذف الفيديوهات',
   bulkMovedToast: 'تم نقل الفيديوهات',
   bulkMovedPartialToast: 'تم نقل بعض الفيديوهات فقط',
+  // 8.2.2 — the originals that could NOT be removed from the gallery. The
+  // app cannot delete media another app owns; it must say so, not celebrate.
+  bulkMovedSurvivorsToast:
+    'نُقلت الفيديوهات، لكن %1 من النسخ الأصلية ما زالت في المعرض. التطبيق لا يستطيع حذفها بنفسه، والخلية معلَّمة بالدرع الكهرماني: احذفها من المعرض أو من Google Photos.',
   bulkDeniedToast: 'تم إلغاء العملية — لم يتغير شيء',
   bulkFailedToast: 'تعذرت العملية',
   bulkSystemDialogNote: 'قد تطلب أندرويد تأكيدًا واحدًا لحذف النسخ الأصلية من المعرض.',

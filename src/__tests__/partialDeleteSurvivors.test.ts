@@ -133,7 +133,16 @@ describe('v5.7 — partial gallery delete keeps confirmed-deleted copies (bulk a
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
     // Both rows are app-only now: nothing rolled back, nothing failed.
-    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(outcome).toEqual({
+      moved: 2,
+      denied: false,
+      failed: 0,
+      noOp: 0,
+      noPermission: false,
+      // 8.2.2 — the surviving original is counted and reported, not just
+      // registered as a leak the user has to notice.
+      survivors: 1,
+    });
     expect(videosRepo.revertToGallery).not.toHaveBeenCalled();
     // The copies stay: g2's sandbox copy may be his only copy.
     expect(priv.deletePrivateFile).not.toHaveBeenCalled();

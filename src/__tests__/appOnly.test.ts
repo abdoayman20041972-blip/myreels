@@ -209,7 +209,14 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
 
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['g1', 'g2']);
 
-    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(outcome).toEqual({
+      moved: 2,
+      denied: false,
+      failed: 0,
+      noOp: 0,
+      noPermission: false,
+      survivors: 0,
+    });
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledTimes(2);
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g1', 'g1.mp4', 'private', 'file://g1.mp4');
     expect(privateStore.copyGalleryFileToPrivate).toHaveBeenCalledWith('g2', 'g2.mp4', 'private', 'file://g2.mp4');
@@ -254,7 +261,16 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
     // 8.2.0 — app-only is the OPPOSITE of the vault on survivors: the row
     // stays app-only, the sandbox copy stays (it may be the only copy), and
     // the surviving gallery original is what he deletes himself.
-    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(outcome).toEqual({
+      moved: 2,
+      denied: false,
+      failed: 0,
+      noOp: 0,
+      noPermission: false,
+      // 8.2.2 — both originals survived, and the outcome now SAYS so (the
+      // screen's toast used to celebrate a move whose delete had failed).
+      survivors: 2,
+    });
     expect(videosRepo.revertToGallery).not.toHaveBeenCalled();
     expect(privateStore.deletePrivateFile).not.toHaveBeenCalled();
     // The originals are registered by id: a private row keeps its own
@@ -308,7 +324,14 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
 
     // The download moved (rename, no dialog); the gallery row keeps the mark
     // and its copy, and its exposed original is registered (8.2.0).
-    expect(outcome).toEqual({ moved: 2, denied: false, failed: 0, noOp: 0, noPermission: false });
+    expect(outcome).toEqual({
+      moved: 2,
+      denied: false,
+      failed: 0,
+      noOp: 0,
+      noPermission: false,
+      survivors: 1,
+    });
     expect(privateStore.moveWithinPrivate).toHaveBeenCalledWith(
       'file://downloads/d1.mp4',
       'd1.mp4',
@@ -342,7 +365,14 @@ describe('markVideosAppOnlyBulk (gallery rows -> app-only)', () => {
       }),
     ]);
     const outcome = await useLibraryStore.getState().markVideosAppOnlyBulk(['p1']);
-    expect(outcome).toEqual({ moved: 0, denied: false, failed: 0, noOp: 1, noPermission: false });
+    expect(outcome).toEqual({
+      moved: 0,
+      denied: false,
+      failed: 0,
+      noOp: 1,
+      noPermission: false,
+      survivors: 0,
+    });
     expect(privateStore.moveWithinPrivate).not.toHaveBeenCalled();
     expect(privateStore.deleteFromGalleryWithSurvivors).not.toHaveBeenCalled();
   });

@@ -173,12 +173,14 @@ export default function FolderDetailScreen() {
         denied: boolean;
         failed: number;
         noPermission: boolean;
+        survivors: number;
       }>,
       onDone: (outcome: {
         moved: number;
         denied: boolean;
         failed: number;
         noPermission: boolean;
+        survivors: number;
       }) => void,
     ) => {
       appAlert(titleKey, `${body}\n\n${strings.bulkSystemDialogNote}`, [
@@ -223,7 +225,11 @@ export default function FolderDetailScreen() {
       pluralizeCount(n, strings.videosCountForms),
       (onProgress) => useLibraryStore.getState().markVideosAppOnlyBulk(selectedIds, onProgress),
       (outcome) => {
-        if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
+        if (outcome.survivors > 0) {
+          // 8.2.2 — an original survived: the move happened, the delete did
+          // not, and saying «تم النقل» alone was the lie he caught.
+          showToast(strings.bulkMovedSurvivorsToast.replace('%1', String(outcome.survivors)));
+        } else if (outcome.moved > 0 && outcome.failed === 0 && !outcome.denied && !outcome.noPermission) {
           showToast(`${strings.bulkMovedToast} (${outcome.moved})`);
         } else if (outcome.moved > 0) {
           showToast(strings.bulkMovedPartialToast);

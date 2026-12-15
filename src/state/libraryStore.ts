@@ -54,6 +54,11 @@ type BulkMoveOutcome = {
   noOp: number;
   /** media permission missing before the gallery part could run */
   noPermission: boolean;
+  /** 8.2.2 — APP-ONLY only: originals that could NOT be removed from the
+   *  gallery. They are registered as leaks (amber shield + the More sheet
+   *  row) and the copy stays in the app, but the user must be TOLD, not left
+   *  to notice a badge: the screen's toast names this number. */
+  survivors: number;
 };
 
 /** v3.0 — progress reporter for bulk operations (drives the busy bar). */
@@ -519,6 +524,7 @@ async function moveVideosToAreaInner(
     failed: 0,
     noOp: 0,
     noPermission: false,
+    survivors: 0,
   };
 
   const rows: VideoRow[] = [];
@@ -670,6 +676,7 @@ async function moveVideosToAreaInner(
       result.moved += keepPrivate.length;
       if (survivors.length > 0 && area === 'private') {
         result.moved += survivors.length;
+        result.survivors = survivors.length;
         leaks.push(
           ...survivors.map((g): LeakEntry => ({ videoId: g.id, assetId: g.id, by: 'id' })),
         );

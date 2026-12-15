@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.2.2 (versionCode 127)
+
+The app-only move told the truth about a delete it never made. No change to the MRLV format, the master key, trash or key-mode code.
+- **The original of an app-only video is now deleted through Android's own consent dialog, and a delete that did not happen is never reported as success.** The app used expo-media-library's legacy delete, which deletes with a plain MediaStore call per row. Android refuses that for a row another app created, and it shows no dialog: TikTok writes into the primary Pictures location and TikTok owns those rows, so those originals could never be removed, while the move still finished with «تم نقل الفيديوهات». The delete now goes through the package's new API, which raises the one system consent dialog that lets an app remove media it does not own. It is loaded defensively: a build without it keeps the old behaviour rather than losing every delete, and the post-delete re-query is still the only thing that counts as proof.
+- **When an original survives, the app says so.** The move's result now carries the number of originals that could not be removed. The cell keeps the amber shield and the video's More sheet keeps the row that opens the original, and the toast names the number and tells him to delete it from the gallery or from Google Photos. A copy of a video backed up to Google Photos lives in the cloud too: no app on the phone can delete that one, only Google Photos or he can.
+- Every one of these is device-unverified until the 8.2.2 APK is installed. What is NOT verified here: which of the two failure shapes he actually hit. If the original is still in the PHONE's gallery, the delete never happened and this fixes it. If it is only in Google Photos, the device copy was deleted and what remains is the cloud copy, which the app cannot touch.
 ## 8.2.1 (versionCode 126)
 
 Two correctness fixes from his first pass on 125, both from his own report: the player ran a different order from the grid, and the filters lied. No change to the MRLV format, the master key, trash or key-mode code.
