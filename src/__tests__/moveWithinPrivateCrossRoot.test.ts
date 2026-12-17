@@ -12,12 +12,12 @@
  * The rule now: a source outside the sandbox is always a verified copy+unlink.
  */
 
-const SOURCE_EXTERNAL = 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mrlv';
-const SOURCE_INTERNAL = 'file:///data/user/0/com.abdo.myreels/files/myreels-vault/v_1.mrlv';
+const mockSourceExternal = 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mrlv';
+const mockSourceInternal = 'file:///data/user/0/com.abdo.myreels/files/myreels-vault/v_1.mrlv';
 
 const mockExists = new Set<string>();
 const mockSizes = new Map<string, number>();
-const moveCalls: [string, string][] = [];
+const mockMoveCalls: [string, string][] = [];
 
 let mockStoredBase: string | null = null;
 
@@ -42,11 +42,15 @@ jest.mock('expo-file-system', () => {
       mockExists.delete(this.uri);
     }
     move(target: File) {
-      moveCalls.push([this.uri, target.uri]);
+      mockMoveCalls.push([this.uri, target.uri]);
+      // a real File.move() creates the destination and drops the source
+      mockSizes.set(target.uri, this.size);
+      mockExists.add(target.uri);
+      mockExists.delete(this.uri);
     }
     open() {
       const file = this;
-      const isSource = this.uri === SOURCE_EXTERNAL || this.uri === SOURCE_INTERNAL;
+      const isSource = this.uri === mockSourceExternal || this.uri === mockSourceInternal;
       let written = 0;
       const handle = {
         offset: 0,
@@ -127,39 +131,39 @@ import { isOnExternalRoot, moveWithinPrivate } from '../services/privateStore';
 beforeEach(() => {
   mockExists.clear();
   mockSizes.clear();
-  moveCalls.length = 0;
+  mockMoveCalls.length = 0;
   mockStoredBase = null;
 });
 
 describe('isOnExternalRoot with no stored base', () => {
   it('still recognises a shared-volume file (first run, or «copied everything»)', async () => {
-    await expect(isOnExternalRoot(SOURCE_EXTERNAL)).resolves.toBe(true);
+    await expect(isOnExternalRoot(mockSourceExternal)).resolves.toBe(true);
   });
 
   it('does not mistake a sandbox file for an external one', async () => {
-    await expect(isOnExternalRoot(SOURCE_INTERNAL)).resolves.toBe(false);
+    await expect(isOnExternalRoot(mockSourceInternal)).resolves.toBe(false);
   });
 });
 
 describe('moveWithinPrivate', () => {
   it('never uses move() for a shared-volume blob, even with no stored base', async () => {
-    mockSizes.set(SOURCE_EXTERNAL, 4096);
-    mockExists.add(SOURCE_EXTERNAL);
+    mockSizes.set(mockSourceExternal, 4096);
+    mockExists.add(mockSourceExternal);
 
-    const moved = await moveWithinPrivate(SOURCE_EXTERNAL, 'clip.mp4', 'trash');
+    const moved = await moveWithinPrivate(mockSourceExternal, 'clip.mp4', 'trash');
 
-    expect(moveCalls).toEqual([]);
+    expect(mockMoveCalls).toEqual([]);
     expect(moved.filename).toContain('clip');
     expect(mockSizes.get(moved.uri)).toBe(4096); // the copy carries every byte
-    expect(mockExists.has(SOURCE_EXTERNAL)).toBe(false); // and only then the original goes
+    expect(mockExists.has(mockSourceExternal)).toBe(false); // and only then the original goes
   });
 
   it('still uses move() inside the sandbox', async () => {
-    mockSizes.set(SOURCE_INTERNAL, 2048);
-    mockExists.add(SOURCE_INTERNAL);
+    mockSizes.set(mockSourceInternal, 2048);
+    mockExists.add(mockSourceInternal);
 
-    const moved = await moveWithinPrivate(SOURCE_INTERNAL, 'clip.mp4', 'trash');
+    const moved = await moveWithinPrivate(mockSourceInternal, 'clip.mp4', 'trash');
 
-    expect(moveCalls).toEqual([[SOURCE_INTERNAL, moved.uri]]);
+    expect(mockMoveCalls).toEqual([[mockSourceInternal, moved.uri]]);
   });
 });

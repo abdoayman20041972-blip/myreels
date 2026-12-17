@@ -9,9 +9,9 @@
  *     real filesystem path (StatFs threw → NaN).
  */
 
-const seenPaths: string[] = [];
-let storedBase: string | null = null;
-let free = 47.63 * 1024 * 1024 * 1024;
+const mockSeenPaths: string[] = [];
+let mockStoredBase: string | null = null;
+let mockFree = 47.63 * 1024 * 1024 * 1024;
 let mockAccess = true;
 
 jest.mock('expo-file-system', () => {
@@ -49,21 +49,21 @@ jest.mock('expo-file-system', () => {
 jest.mock('../services/permissions', () => ({
   hasAllFilesAccess: () => mockAccess,
   freeBytesAtPath: (path: string) => {
-    seenPaths.push(path);
-    return free;
+    mockSeenPaths.push(path);
+    return mockFree;
   },
 }));
 
 jest.mock('../services/storageSettings', () => ({
-  getExternalRootUri: async () => storedBase,
+  getExternalRootUri: async () => mockStoredBase,
 }));
 
 import { scanStorageBreakdown } from '../services/storageUsage';
 
 beforeEach(() => {
-  seenPaths.length = 0;
-  storedBase = null;
-  free = 47.63 * 1024 * 1024 * 1024;
+  mockSeenPaths.length = 0;
+  mockStoredBase = null;
+  mockFree = 47.63 * 1024 * 1024 * 1024;
   mockAccess = true;
 });
 
@@ -71,26 +71,26 @@ describe('scanStorageBreakdown — the destination volume', () => {
   it('measures the destination even when no migration ever stored a base', async () => {
     const breakdown = await scanStorageBreakdown();
     expect(breakdown.externalRootUri).toBe('file:///storage/emulated/0/.sys_data_01');
-    expect(breakdown.externalFreeBytes).toBe(free);
+    expect(breakdown.externalFreeBytes).toBe(mockFree);
     expect(Number.isFinite(breakdown.externalFreeBytes)).toBe(true);
   });
 
   it('hands the native helper a filesystem path, never the file:// uri', async () => {
     await scanStorageBreakdown();
-    expect(seenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
-    expect(seenPaths.some((p) => p.startsWith('file://'))).toBe(false);
+    expect(mockSeenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
+    expect(mockSeenPaths.some((p) => p.startsWith('file://'))).toBe(false);
   });
 
   it('prefers a stored base when there is one', async () => {
-    storedBase = 'file:///storage/emulated/0/.sys_data_01';
+    mockStoredBase = 'file:///storage/emulated/0/.sys_data_01';
     const breakdown = await scanStorageBreakdown();
     expect(breakdown.externalRootUri).toBe('file:///storage/emulated/0/.sys_data_01');
-    expect(seenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
+    expect(mockSeenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
   });
 
-  it('keeps the free space readable after a migration (stored base, same path)', async () => {
-    storedBase = 'file:///storage/emulated/0/.sys_data_01/';
+  it('keeps the mockFree space readable after a migration (stored base, same path)', async () => {
+    mockStoredBase = 'file:///storage/emulated/0/.sys_data_01/';
     await scanStorageBreakdown();
-    expect(seenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
+    expect(mockSeenPaths).toEqual(['/storage/emulated/0/.sys_data_01']);
   });
 });
