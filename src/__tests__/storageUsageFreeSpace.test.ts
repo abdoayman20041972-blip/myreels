@@ -48,6 +48,8 @@ jest.mock('expo-file-system', () => {
 
 jest.mock('../services/permissions', () => ({
   hasAllFilesAccess: () => mockAccess,
+  // resolveExternalBase() falls back to the device's own storage root
+  externalStorageRoot: () => '/storage/emulated/0',
   freeBytesAtPath: (path: string) => {
     mockSeenPaths.push(path);
     return mockFree;
