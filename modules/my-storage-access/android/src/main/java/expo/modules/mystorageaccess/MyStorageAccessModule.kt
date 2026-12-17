@@ -1,6 +1,5 @@
 package expo.modules.mystorageaccess
 
-import android.app.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -53,7 +52,7 @@ class MyStorageAccessModule : Module() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(intent)
         true
-      } catch (first: ActivityNotFoundException) {
+      } catch (missingPerAppPage: Exception) {
         // Some OEM builds do not carry the per-app page; the global list is the
         // documented fallback and shows «Weather» the same way.
         try {
@@ -61,7 +60,7 @@ class MyStorageAccessModule : Module() {
           fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           ctx.startActivity(fallback)
           true
-        } catch (second: ActivityNotFoundException) {
+        } catch (noSettingsPage: Exception) {
           false
         }
       }
