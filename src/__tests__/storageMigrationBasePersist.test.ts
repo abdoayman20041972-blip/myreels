@@ -10,7 +10,7 @@
 
 const setCalls: (string | null)[] = [];
 const measuredPaths: string[] = [];
-let storedBase: string | null = null;
+let mockStoredBase: string | null = null;
 let foldersWork = true;
 
 jest.mock('expo-file-system', () => ({
@@ -48,10 +48,10 @@ jest.mock('../services/permissions', () => ({
 }));
 
 jest.mock('../services/storageSettings', () => ({
-  getExternalRootUri: async () => storedBase,
+  getExternalRootUri: async () => mockStoredBase,
   setExternalRootUri: async (uri: string | null) => {
     setCalls.push(uri);
-    storedBase = uri;
+    mockStoredBase = uri;
   },
   getMigrationState: async () => ({
     status: 'idle',
@@ -85,7 +85,7 @@ const fakeDb = {
 beforeEach(() => {
   setCalls.length = 0;
   measuredPaths.length = 0;
-  storedBase = null;
+  mockStoredBase = null;
   foldersWork = true;
 });
 

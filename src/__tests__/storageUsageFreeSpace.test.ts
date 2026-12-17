@@ -12,7 +12,7 @@
 const seenPaths: string[] = [];
 let storedBase: string | null = null;
 let free = 47.63 * 1024 * 1024 * 1024;
-let access = true;
+let mockAccess = true;
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -47,7 +47,7 @@ jest.mock('expo-file-system', () => {
 });
 
 jest.mock('../services/permissions', () => ({
-  hasAllFilesAccess: () => access,
+  hasAllFilesAccess: () => mockAccess,
   freeBytesAtPath: (path: string) => {
     seenPaths.push(path);
     return free;
@@ -64,7 +64,7 @@ beforeEach(() => {
   seenPaths.length = 0;
   storedBase = null;
   free = 47.63 * 1024 * 1024 * 1024;
-  access = true;
+  mockAccess = true;
 });
 
 describe('scanStorageBreakdown — the destination volume', () => {

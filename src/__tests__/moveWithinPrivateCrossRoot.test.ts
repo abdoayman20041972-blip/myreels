@@ -19,7 +19,7 @@ const mockExists = new Set<string>();
 const mockSizes = new Map<string, number>();
 const moveCalls: [string, string][] = [];
 
-let storedBase: string | null = null;
+let mockStoredBase: string | null = null;
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -118,7 +118,7 @@ jest.mock('../services/permissions', () => ({
 }));
 
 jest.mock('../services/storageSettings', () => ({
-  getExternalRootUri: async () => storedBase,
+  getExternalRootUri: async () => mockStoredBase,
   getStorageTargetMode: async () => 'external',
 }));
 
@@ -128,7 +128,7 @@ beforeEach(() => {
   mockExists.clear();
   mockSizes.clear();
   moveCalls.length = 0;
-  storedBase = null;
+  mockStoredBase = null;
 });
 
 describe('isOnExternalRoot with no stored base', () => {
