@@ -6,7 +6,8 @@ import { findOrphanPrivateFiles, orphanSweepIsSafe } from '../domain/orphans';
 import { externalDirPath } from '../domain/storageRoot';
 import { privateDirIfExisting, type PrivateArea } from './privateStore';
 import { hasAllFilesAccess } from './permissions';
-import { getExternalRootUri, getMigrationState } from './storageSettings';
+import { getMigrationState } from './storageSettings';
+import { currentExternalBase } from './externalBase';
 import { holdFile } from './originalHold';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -107,7 +108,7 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
   // unreachable as one in the sandbox. FAIL CLOSED: a folder that cannot be
   // listed (permission revoked, volume unmounted) aborts the run — the internal
   // files must never be judged against a half-read picture.
-  const externalBase = await getExternalRootUri().catch(() => null);
+  const externalBase = await currentExternalBase();
   if (externalBase && hasAllFilesAccess()) {
     for (const area of ['vault', 'private'] as const) {
       try {

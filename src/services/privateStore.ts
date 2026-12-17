@@ -16,7 +16,8 @@ import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
 import { withSystemDialogGuard } from '../state/uiStore';
 import { hasAllFilesAccess } from './permissions';
-import { getExternalRootUri, getStorageTargetMode } from './storageSettings';
+import { getStorageTargetMode } from './storageSettings';
+import { currentExternalBase } from './externalBase';
 
 /**
  * v2.4 — private storage ("MyReels vault").
@@ -114,7 +115,7 @@ export async function externalVideoDir(area: PrivateArea): Promise<Directory | n
   if (!extArea || !hasAllFilesAccess()) {
     return null;
   }
-  const base = await getExternalRootUri();
+  const base = await currentExternalBase();
   if (!base) {
     return null;
   }
@@ -161,7 +162,7 @@ export async function externalRootDirectory(): Promise<Directory | null> {
   if (!hasAllFilesAccess()) {
     return null;
   }
-  const base = await getExternalRootUri();
+  const base = await currentExternalBase();
   if (!base) {
     return null;
   }
@@ -182,7 +183,9 @@ export async function externalRootDirectory(): Promise<Directory | null> {
 
 /** True when this uri sits on the shared volume rather than in the sandbox. */
 export async function isOnExternalRoot(uri: string): Promise<boolean> {
-  const base = await getExternalRootUri();
+  // 8.3.1 — never a bare stored value: it is unwritten until a migration is
+  // «done», and a false here sends a shared-volume file down the plain move().
+  const base = await currentExternalBase();
   return base != null && isExternalVaultUri(uri, base);
 }
 
@@ -234,6 +237,22 @@ async function copyAcrossRoots(sourceUri: string, target: File): Promise<void> {
   source.delete();
 }
 
+/** Is this uri inside the app's own sandbox (documents or cache)? */
+function isInsideSandbox(uri: string): boolean {
+  const prefixes: string[] = [];
+  for (const dir of [Paths.document, Paths.cache]) {
+    try {
+      const base = dir?.uri;
+      if (typeof base === 'string' && base.length > 0) {
+        prefixes.push(base.replace(/\/+$/, ''));
+      }
+    } catch {
+      // a harness without that directory: just skip it
+    }
+  }
+  return prefixes.some((prefix) => uri === prefix || uri.startsWith(`${prefix}/`));
+}
+
 /** Moves a file between private areas (downloads <-> vault <-> private). */
 export async function moveWithinPrivate(
   uri: string,
@@ -246,7 +265,11 @@ export async function moveWithinPrivate(
   // 8.3.0 — an encrypted blob may sit on the shared volume while the trash and
   // every plaintext area stay in the sandbox: that move crosses mounts and is
   // a verified copy + unlink, never a plain move().
-  if (await isOnExternalRoot(uri)) {
+  // 8.3.1 — the test is «is the source inside the sandbox?», not «is the base
+  // known?». A shared-volume file must never reach move() just because the
+  // stored base happened to be empty: a cross-mount move() can leave a
+  // truncated destination with no source at all.
+  if ((await isOnExternalRoot(uri)) || !isInsideSandbox(uri)) {
     await copyAcrossRoots(uri, target);
   } else {
     await new File(uri).move(target);

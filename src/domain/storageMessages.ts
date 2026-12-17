@@ -20,12 +20,17 @@ export function megabytes(bytes: number): string {
 }
 
 /**
- * «المساحة غير كافية: تحتاج 812 ميجابايت إضافية…». `freeBytes` NaN (the volume
- * cannot be measured) reads as zero available, which is the honest answer: the
- * migration refuses to start rather than filling the phone.
+ * «المساحة غير كافية: تحتاج 812 ميجابايت إضافية…».
+ *
+ * 8.3.1 — an unmeasurable destination (NaN) is NOT zero available. Saying
+ * «المساحة المتاحة الآن 0 ميجابايت» on a phone with 47 GB free sent the user
+ * looking for space he already had, so the two cases read differently now.
  */
 export function missingSpaceMessage(requiredBytes: number, freeBytes: number): string {
-  const free = Number.isFinite(freeBytes) ? freeBytes : 0;
+  if (!Number.isFinite(freeBytes)) {
+    return `تعذّر قياس المساحة المتاحة في الوجهة، فلم يبدأ النقل. المطلوب ${megabytes(requiredBytes)} ميجابايت. تحقق من صلاحية «الوصول لكل الملفات» ثم أعد فتح الشاشة.`;
+  }
+  const free = Math.max(0, freeBytes);
   const missing = Math.max(0, requiredBytes - free);
   return `المساحة غير كافية: تحتاج ${megabytes(missing)} ميجابايت إضافية في الوجهة. المساحة المتاحة الآن ${megabytes(free)} ميجابايت. لم يتم تغيير أي شيء، والنقل لم يبدأ.`;
 }

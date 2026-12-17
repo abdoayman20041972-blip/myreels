@@ -1,9 +1,9 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { privateAreaDirName } from '../domain/privateAreas';
 import { vaultDirName } from '../domain/mediaVault';
-import { externalDirPath } from '../domain/storageRoot';
+import { externalDirPath, toFilesystemPath } from '../domain/storageRoot';
 import { hasAllFilesAccess, freeBytesAtPath } from './permissions';
-import { getExternalRootUri } from './storageSettings';
+import { currentExternalBase } from './externalBase';
 
 /**
  * 8.3.0 — the real footprint of the app, measured by walking the directories.
@@ -122,7 +122,10 @@ export async function scanStorageBreakdown(): Promise<StorageBreakdown> {
   const internal = INTERNAL_ITEMS.map(measureInternal);
   const internalBytes = internal.reduce((n, i) => n + i.bytes, 0);
 
-  const externalRootUri = await getExternalRootUri().catch(() => null);
+  // 8.3.1 — the stored base is only written once a migration completes, so it
+  // is null on a first run and between «copied everything» and «done»; fall
+  // back to the device's own root exactly like the pre-flight does.
+  const externalRootUri = await currentExternalBase();
   const external: UsageItem[] = EXTERNAL_ITEMS.map((spec) => ({
     key: spec.key,
     bytes: 0,
@@ -152,7 +155,8 @@ export async function scanStorageBreakdown(): Promise<StorageBreakdown> {
     externalReachable = false;
   }
 
-  const free = externalRootUri ? freeBytesAtPath(externalRootUri) : Number.NaN;
+  // 8.3.1 — the native helper wants a filesystem path, not the file:// uri.
+  const free = externalRootUri ? freeBytesAtPath(toFilesystemPath(externalRootUri)) : Number.NaN;
   return {
     internalBytes,
     internal,

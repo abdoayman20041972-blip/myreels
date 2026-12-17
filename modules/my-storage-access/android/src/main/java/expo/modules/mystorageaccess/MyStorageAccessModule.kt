@@ -83,22 +83,58 @@ class MyStorageAccessModule : Module() {
       Environment.getExternalStorageDirectory().absolutePath
     }
 
-    /** Free bytes on the volume that holds `path` (nearest existing parent). */
-    Function("getFreeBytesAtPath") { path: String ->
-      val target = nearestExistingParent(path)
-      val stat = StatFs(target.absolutePath)
-      stat.availableBytes.toDouble()
+    /**
+     * Free bytes on the volume that holds `path`.
+     *
+     * 8.3.1 — two things this must never do: read a `file://` uri as if it were
+     * a filesystem path (StatFs then throws on a path that does not exist, and
+     * every screen read «0 MB free» on a phone with 47 GB free), and throw at
+     * all. Unmeasurable is Double.NaN; the JS layer turns that into «could not
+     * measure» instead of a zero.
+     */
+    Function("getFreeBytesAtPath") { raw: String ->
+      val target = nearestExistingParent(raw)
+      if (target == null) {
+        Double.NaN
+      } else {
+        try {
+          StatFs(target.absolutePath).availableBytes.toDouble()
+        } catch (_: Exception) {
+          Double.NaN
+        }
+      }
     }
   }
 
-  /** StatFs throws on a missing path, so walk up until something exists. */
-  private fun nearestExistingParent(path: String): File {
+  /** `/storage/emulated/0/…` and `file:///storage/emulated/0/…` both arrive here. */
+  private fun toFilesystemPath(raw: String): String {
+    val trimmed = raw.trim()
+    return if (trimmed.startsWith("file://")) Uri.parse(trimmed).path ?: "" else trimmed
+  }
+
+  /**
+   * The nearest existing folder at or above `rawPath`, confined to the shared
+   * volume: StatFs throws on a missing path, and a path outside the volume must
+   * never be measured as the destination.
+   */
+  private fun nearestExistingParent(rawPath: String): File? {
+    val root = Environment.getExternalStorageDirectory()
+    val path = toFilesystemPath(rawPath)
+    if (path.isEmpty()) {
+      return if (root.exists()) root else null
+    }
     var file = File(path)
+    if (!file.absolutePath.startsWith(root.absolutePath)) {
+      return if (root.exists()) root else null
+    }
     var guard = 0
-    while (!file.exists() && guard < 64) {
+    while (!file.exists() && guard < 64 && file.absolutePath != root.absolutePath) {
       file = file.parentFile ?: break
       guard += 1
     }
-    return file
+    if (file.exists()) {
+      return file
+    }
+    return if (root.exists()) root else null
   }
 }

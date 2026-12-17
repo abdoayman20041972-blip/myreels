@@ -6,7 +6,7 @@ import { ENCRYPTED_SUFFIX } from '../domain/vaultCrypto';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import { externalDirPath } from '../domain/storageRoot';
 import { hasAllFilesAccess } from './permissions';
-import { getExternalRootUri } from './storageSettings';
+import { currentExternalBase } from './externalBase';
 
 /**
  * 8.0.0 — "could anything on this device already be sealed with the master
@@ -47,7 +47,7 @@ export async function encryptedDataMayExist(): Promise<boolean> {
     // looks missing while every video is out there must NOT be replaced: that
     // would orphan the whole migrated library. A folder that cannot be listed
     // reads as "maybe" (true), exactly like the sandbox case.
-    const externalBase = await getExternalRootUri().catch(() => null);
+    const externalBase = await currentExternalBase();
     if (externalBase && hasAllFilesAccess()) {
       for (const area of ['vault', 'private', 'vault-images'] as const) {
         const dir = new Directory(externalDirPath(externalBase, area));

@@ -9,7 +9,6 @@ import {
 } from '../domain/videoCrypto';
 import {
   EXTERNAL_SUBDIRS,
-  EXTERNAL_VAULT_DIR_NAME,
   MIGRATION_PART_SUFFIX,
   buildOpaqueEncryptedFilename,
   externalAreaForPrivateArea,
@@ -18,7 +17,7 @@ import {
   missingBytesFor,
   requiredFreeBytesForMigration,
   selectMigrationCandidates,
-  toFileUri,
+  toFilesystemPath,
   type MigrationMode,
 } from '../domain/storageRoot';
 import { areaFromUri } from '../domain/trash';
@@ -27,9 +26,8 @@ import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 import { cleanPlaybackTemp } from './videoCrypto';
 import { ensureNomediaFile } from './privateStore';
-import { externalStorageRoot, freeBytesAtPath, hasAllFilesAccess } from './permissions';
+import { freeBytesAtPath, hasAllFilesAccess } from './permissions';
 import {
-  getExternalRootUri,
   getMigrationLedger,
   getMigrationState,
   setExternalRootUri,
@@ -40,6 +38,12 @@ import {
   type MigrationState,
   type StorageTargetMode,
 } from './storageSettings';
+import { currentExternalBase } from './externalBase';
+
+// 8.3.1 — the base resolution moved to its own module so the usage scan, the
+// sweeper, the delete path and the key probe can share it instead of each
+// reading the (often unwritten) stored setting.
+export { resolveExternalBase } from './externalBase';
 
 /**
  * 8.3.0 — the storage migration: encrypted media moves from the app sandbox to
@@ -376,15 +380,6 @@ export const realMigrationDb: MigrationDb = {
 /* pre-flight                                                          */
 /* ------------------------------------------------------------------ */
 
-/** `/storage/emulated/0/.sys_data_01` as a file uri, or '' when unknown. */
-export function resolveExternalBase(): string {
-  const root = externalStorageRoot();
-  if (!root) {
-    return '';
-  }
-  return toFileUri(`${root}/${EXTERNAL_VAULT_DIR_NAME}`);
-}
-
 /** Creates the neutral root, its three subfolders and every `.nomedia`. */
 export async function ensureExternalStructure(
   externalBase: string,
@@ -435,10 +430,16 @@ export async function prepareMigration(options: {
 }): Promise<MigrationPreflight> {
   const io = options.io ?? realMigrationIo;
   const db = options.db ?? realMigrationDb;
-  const externalBase =
-    options.externalBase ?? (await getExternalRootUri().catch(() => null)) ?? resolveExternalBase();
+  const externalBase = options.externalBase ?? (await currentExternalBase()) ?? '';
   const hasAccess = hasAllFilesAccess();
   const foldersReady = hasAccess ? await ensureExternalStructure(externalBase, io) : false;
+  if (foldersReady) {
+    // 8.3.1 — remember the destination as soon as it is proven usable, not when
+    // the run reaches «done». Between «copied everything» and «done» the rows
+    // already point outside, and every reader that only trusted the stored base
+    // treated those files as if they were still in the sandbox.
+    await setExternalRootUri(externalBase).catch(() => undefined);
+  }
 
   const candidates = await db.listCandidates(externalBase).catch(() => []);
   const unmigratedTotalBytes = candidates.reduce((n, c) => n + Math.max(0, c.sizeBytes), 0);
@@ -452,7 +453,9 @@ export async function prepareMigration(options: {
   } catch {
     trashBytes = 0;
   }
-  const freeBytes = externalBase ? freeBytesAtPath(externalBase) : Number.NaN;
+  // 8.3.1 — the native helper takes a filesystem path; it was being handed the
+  // file:// uri, so StatFs stat'ed a path that does not exist and threw.
+  const freeBytes = externalBase ? freeBytesAtPath(toFilesystemPath(externalBase)) : Number.NaN;
   const requiredBytes = requiredFreeBytesForMigration(
     options.mode,
     unmigratedTotalBytes,
@@ -779,7 +782,7 @@ export async function confirmDeleteOldInternalCopies(
     bytes += entry.bytes;
   }
   await db.saveLedger(kept);
-  const remaining = (await db.listCandidates(resolveExternalBase())).length;
+  const remaining = (await db.listCandidates((await currentExternalBase()) ?? '')).length;
   if (kept.length === 0 && remaining === 0) {
     await db.setTargetMode('external').catch(() => undefined);
     const state = await db.getState();
@@ -796,8 +799,7 @@ export async function cleanupLeftoverParts(
   options: { externalBase?: string; io?: MigrationIo } = {},
 ): Promise<{ deleted: number; bytes: number }> {
   const io = options.io ?? realMigrationIo;
-  const externalBase =
-    options.externalBase ?? (await getExternalRootUri().catch(() => null)) ?? resolveExternalBase();
+  const externalBase = options.externalBase ?? (await currentExternalBase()) ?? '';
   if (!externalBase) {
     return { deleted: 0, bytes: 0 };
   }

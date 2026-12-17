@@ -79,6 +79,27 @@ export function toFileUri(path: string): string {
   return normalizeBaseUri(`file://${raw.startsWith('/') ? '' : '/'}${raw}`);
 }
 
+/**
+ * `file:///storage/emulated/0/x` -> `/storage/emulated/0/x`.
+ *
+ * 8.3.1 — expo-file-system speaks file uris, but the native StatFs helper takes
+ * a real filesystem path. Handing it the uri made it stat `file:/storage/…`,
+ * which does not exist, so every free-space reading was NaN and the migration
+ * screen claimed the phone had 0 MB free.
+ */
+export function toFilesystemPath(uri: string): string {
+  const raw = normalizeBaseUri(uri);
+  if (!raw.startsWith('file://')) {
+    return raw;
+  }
+  const path = raw.slice('file://'.length);
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
 /** `<base>/.sys_data_01` — the neutral root, whether or not `base` already has it. */
 export function externalRootPath(externalBase: string): string {
   const base = normalizeBaseUri(externalBase);

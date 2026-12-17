@@ -14,6 +14,7 @@ import {
   sameStorageRoot,
   selectMigrationCandidates,
   toFileUri,
+  toFilesystemPath,
 } from '../domain/storageRoot';
 
 /**
@@ -23,6 +24,35 @@ import {
  */
 
 const BASE = 'file:///storage/emulated/0';
+
+/**
+ * 8.3.1 — the free-space reading was NaN on every device because the file://
+ * uri went straight into a native StatFs call. The conversion is the fix, so
+ * it is pinned here.
+ */
+describe('the native filesystem path', () => {
+  it('strips the file:// scheme', () => {
+    expect(toFilesystemPath('file:///storage/emulated/0/.sys_data_01')).toBe(
+      '/storage/emulated/0/.sys_data_01',
+    );
+  });
+  it('leaves a real path alone', () => {
+    expect(toFilesystemPath('/storage/emulated/0/.sys_data_01')).toBe(
+      '/storage/emulated/0/.sys_data_01',
+    );
+  });
+  it('drops a trailing slash like the rest of the model', () => {
+    expect(toFilesystemPath('file:///storage/emulated/0/.sys_data_01/')).toBe(
+      '/storage/emulated/0/.sys_data_01',
+    );
+  });
+  it('decodes escaped characters', () => {
+    expect(toFilesystemPath('file:///storage/emulated/0/my%20dir')).toBe('/storage/emulated/0/my dir');
+  });
+  it('is empty for empty input', () => {
+    expect(toFilesystemPath('')).toBe('');
+  });
+});
 
 describe('the neutral external folder', () => {
   it('is a dot-folder with no relation to the app', () => {
