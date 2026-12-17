@@ -64,6 +64,10 @@ import {
 import { startReduceMotionWatcher } from '@/ui/reduceMotion';
 import { clearShareCache } from '@/services/share';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
+import {
+  isAutoClearPlayCacheEnabled,
+  loadPlaybackCacheConfig,
+} from '@/services/playbackWindow';
 import { warmFirstVideoBeforeUnlock } from '@/services/warmBeforeUnlock';
 import { purgeLegacyDownloads } from '@/services/legacyDownloadRemoval';
 import {
@@ -197,6 +201,10 @@ export default function RootLayout() {
           // window), so the file the warm-up just started writing would be the
           // first thing it removed.
           cleanPlaybackTemp();
+          // 8.3.0 — the playback-cache policy is a setting now, so it must be
+          // loaded BEFORE anything decrypts: the warm-up below reads its cap
+          // from it (0 = nothing is prepared behind the lock screen).
+          await loadPlaybackCacheConfig();
           // Decryption only: the plaintext is prepared behind the lock screen,
           // and nothing plays or makes a sound until the password is in.
           warmFirstVideoBeforeUnlock();
@@ -355,7 +363,15 @@ export default function RootLayout() {
         // here too; the playback window re-decrypts on return, exactly like
         // after a lock. Exception: a LIVE PiP window keeps playing while
         // backgrounded, so its temp must stay.
-        if (!isPipLive(Date.now(), useUiStore.getState())) {
+        // 8.3.0 — this wipe is now the `auto_clear_play_cache_on_exit` setting
+        // (default ON, i.e. exactly the old behaviour). With it OFF the temps
+        // survive a short app switch so playback resumes instantly, at the cost
+        // of plaintext sitting in cache/myreels-play until the next lock, the
+        // next launch (the boot sweep) or a manual clear.
+        if (
+          isAutoClearPlayCacheEnabled() &&
+          !isPipLive(Date.now(), useUiStore.getState())
+        ) {
           cleanPlaybackTemp(null, true);
         }
         cancelHeldDiscards(); // the deferred held-file verification yields to the background

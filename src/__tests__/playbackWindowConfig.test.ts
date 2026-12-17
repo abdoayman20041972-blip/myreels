@@ -1,0 +1,227 @@
+/**
+ * 8.3.0 — the playback-cache policy: presets, the new defaults, the
+ * auto-clear switch, and a manual clear that never pulls a file from under a
+ * player.
+ *
+ * Two halves:
+ *  - the POLICY is pure (domain/playbackCache) and is exercised directly;
+ *  - the LIVE behaviour (what the window decrypts, what a clear may delete) is
+ *    exercised against an in-memory filesystem, so `inUseUris` is real.
+ */
+
+const mockPlay = 'file:///cache/myreels-play';
+const mockFs = new Map<string, Uint8Array>();
+const mockDirs = new Set<string>([mockPlay]);
+const mockDecryptCalls: string[] = [];
+
+jest.mock('expo-file-system', () => {
+  class FakeFile {
+    uri: string;
+    constructor(...parts: Array<string | { uri: string }>) {
+      this.uri = parts
+        .map((p) => (typeof p === 'string' ? p : p.uri))
+        .join('/')
+        .replace(/\/+/g, '/')
+        .replace('file:/', 'file:///');
+    }
+    get exists() {
+      return mockFs.has(this.uri);
+    }
+    get size() {
+      return mockFs.get(this.uri)?.length ?? 0;
+    }
+    create() {
+      mockFs.set(this.uri, new Uint8Array(0));
+    }
+    delete() {
+      mockFs.delete(this.uri);
+    }
+  }
+  class FakeDirectory {
+    uri: string;
+    constructor(...parts: Array<string | { uri: string }>) {
+      this.uri = parts
+        .map((p) => (typeof p === 'string' ? p : p.uri))
+        .join('/')
+        .replace(/\/+/g, '/')
+        .replace('file:/', 'file:///');
+    }
+    get exists() {
+      return mockDirs.has(this.uri);
+    }
+    create() {
+      mockDirs.add(this.uri);
+    }
+    list() {
+      return [...mockFs.keys()]
+        .filter((u) => u.startsWith(`${this.uri}/`))
+        .map((u) => new FakeFile(u));
+    }
+  }
+  return {
+    File: FakeFile,
+    Directory: FakeDirectory,
+    FileMode: { ReadOnly: 'r', Truncate: 'w' },
+    Paths: { cache: 'file:///cache', document: 'file:///doc' },
+  };
+});
+
+jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+jest.mock('../services/encryptedThumbs', () => ({
+  hasEncryptedThumb: () => true,
+  makeEncryptedThumb: jest.fn(async () => true),
+}));
+jest.mock('../services/privateStore', () => ({ privateFileExists: () => true }));
+jest.mock('../services/videoCrypto', () => ({
+  decryptVideoForPlayback: async (encUri: string) => {
+    mockDecryptCalls.push(encUri);
+    return { ok: true, uri: `file:///cache/myreels-play/${mockDecryptCalls.length}.mp4` };
+  },
+  deletePlaybackFile: (u: string) => void mockFs.delete(u),
+  markPlaybackInUse: () => undefined,
+  setSpaceReclaimer: () => undefined,
+  fileBytes: () => 1024,
+  freeDiskBytes: () => 50 * 1024 * 1024 * 1024,
+  onForceWipe: () => () => undefined,
+}));
+jest.mock('../services/storageSettings', () => ({
+  getPlaybackCacheConfig: async () => ({ before: 0, after: 1, warmMax: 0, autoClearOnExit: true }),
+}));
+
+import {
+  PLAYBACK_CACHE_DEFAULTS,
+  PLAYBACK_WINDOW_PRESETS,
+  normalizePlaybackCacheConfig,
+  presetIndexFor,
+} from '../domain/playbackCache';
+import {
+  getLiveCacheConfig,
+  getPlaybackBounds,
+  isAutoClearPlayCacheEnabled,
+  loadPlaybackCacheConfig,
+  resetPlaybackWindowForTests,
+  subscribePlaybackConfig,
+  updatePlaybackWindowConfig,
+  warmBeforeUnlock,
+} from '../services/playbackWindow';
+import { useLockStore } from '../state/lockStore';
+import { useDecoyStore } from '../state/decoyStore';
+
+/** The REAL cleaner, over the in-memory filesystem (its own in-use set). */
+const realVideoCrypto = jest.requireActual('../services/videoCrypto') as {
+  markPlaybackInUse: (uri: string) => void;
+  cleanPlaybackTemp: (keep?: string | null, force?: boolean) => number;
+};
+
+beforeEach(() => {
+  mockFs.clear();
+  mockDirs.clear();
+  mockDirs.add(mockPlay);
+  mockDecryptCalls.length = 0;
+  useLockStore.setState({ locked: true });
+  useDecoyStore.setState({ active: false });
+  resetPlaybackWindowForTests();
+});
+
+describe('the policy itself', () => {
+  it('defaults to the current video + the next one, no warm decrypt, auto-clear ON', () => {
+    expect(PLAYBACK_CACHE_DEFAULTS).toEqual({
+      before: 0,
+      after: 1,
+      warmMax: 0,
+      autoClearOnExit: true,
+    });
+  });
+
+  it('offers exactly the three presets the screen shows', () => {
+    expect(PLAYBACK_WINDOW_PRESETS).toEqual([
+      { before: 0, after: 0 },
+      { before: 0, after: 1 },
+      { before: 1, after: 1 },
+    ]);
+    expect(presetIndexFor({ before: 0, after: 0 })).toBe(0);
+    expect(presetIndexFor({ before: 0, after: 1 })).toBe(1);
+    expect(presetIndexFor({ before: 1, after: 1 })).toBe(2);
+    expect(presetIndexFor({ before: 2, after: 2 })).toBe(-1);
+  });
+
+  it('clamps junk to a valid config instead of trusting it', () => {
+    expect(normalizePlaybackCacheConfig({ before: 9, after: -3, warmMax: 7 })).toMatchObject({
+      before: 2,
+      after: 0,
+      warmMax: 2,
+    });
+    expect(normalizePlaybackCacheConfig(null)).toEqual(PLAYBACK_CACHE_DEFAULTS);
+    expect(normalizePlaybackCacheConfig({ autoClearOnExit: false }).autoClearOnExit).toBe(false);
+  });
+
+  it('applies a change live and tells the feed', () => {
+    const seen: string[] = [];
+    const off = subscribePlaybackConfig(() => seen.push('changed'));
+    expect(getPlaybackBounds()).toEqual({ before: 0, after: 1 });
+
+    updatePlaybackWindowConfig({ before: 1, after: 1 });
+    expect(getPlaybackBounds()).toEqual({ before: 1, after: 1 });
+    expect(seen).toHaveLength(1);
+
+    off();
+    updatePlaybackWindowConfig({ before: 0, after: 0 });
+    expect(seen).toHaveLength(1); // unsubscribed
+    expect(getPlaybackBounds()).toEqual({ before: 0, after: 0 });
+  });
+
+  it('loads the stored policy at boot', async () => {
+    await loadPlaybackCacheConfig();
+    expect(getLiveCacheConfig()).toMatchObject({ before: 0, after: 1, warmMax: 0 });
+    expect(isAutoClearPlayCacheEnabled()).toBe(true);
+  });
+});
+
+describe('warm decrypt is OFF by default', () => {
+  it('decrypts nothing while the lock screen is up with warmMax 0', () => {
+    warmBeforeUnlock([{ id: 'a', encUri: 'enc://a' }]);
+    expect(mockDecryptCalls).toEqual([]);
+  });
+
+  it('decrypts again the moment the user turns it on', () => {
+    updatePlaybackWindowConfig({ warmMax: 1 });
+    warmBeforeUnlock([{ id: 'a', encUri: 'enc://a' }]);
+    expect(mockDecryptCalls).toEqual(['enc://a']);
+  });
+
+  it('turning it back off drops the cap to zero', () => {
+    updatePlaybackWindowConfig({ warmMax: 2 });
+    warmBeforeUnlock([{ id: 'a', encUri: 'enc://a' }]);
+    expect(mockDecryptCalls).toHaveLength(1);
+    updatePlaybackWindowConfig({ warmMax: 0 });
+    expect(getLiveCacheConfig().warmMax).toBe(0);
+  });
+});
+
+describe('auto_clear_play_cache_on_exit', () => {
+  it('is ON unless the user turns it off', () => {
+    expect(isAutoClearPlayCacheEnabled()).toBe(true);
+    updatePlaybackWindowConfig({ autoClearOnExit: false });
+    expect(isAutoClearPlayCacheEnabled()).toBe(false);
+    updatePlaybackWindowConfig({ autoClearOnExit: true });
+    expect(isAutoClearPlayCacheEnabled()).toBe(true);
+  });
+});
+
+describe('the manual clear', () => {
+  it('keeps the copy a player is holding and frees the rest', () => {
+    mockFs.set(`${mockPlay}/playing.mp4`, new Uint8Array(4096));
+    mockFs.set(`${mockPlay}/stale.mp4`, new Uint8Array(2048));
+    realVideoCrypto.markPlaybackInUse(`${mockPlay}/playing.mp4`);
+
+    const removed = realVideoCrypto.cleanPlaybackTemp(null, false);
+
+    expect(removed).toBe(1);
+    expect(mockFs.has(`${mockPlay}/playing.mp4`)).toBe(true);
+    expect(mockFs.has(`${mockPlay}/stale.mp4`)).toBe(false);
+
+    // A FORCE wipe (lock / background with auto-clear ON) takes everything.
+    realVideoCrypto.cleanPlaybackTemp(null, true);
+    expect(mockFs.has(`${mockPlay}/playing.mp4`)).toBe(false);
+  });
+});

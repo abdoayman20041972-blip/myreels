@@ -24,6 +24,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useUiStore } from '@/state/uiStore';
 import { feedLayout } from '@/ui/theme';
 import { windowIndices } from '@/domain/decryptWindow';
+import { getPlaybackBounds, subscribePlaybackConfig } from '@/services/playbackWindow';
 import { folderDisplayName } from '@/domain/folderOverrides';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { newWindowOwner, setWindow } from '@/services/playbackWindow';
@@ -92,8 +93,11 @@ export function FeedList({
   const videosMap = useLibraryStore((s) => s.videos);
 
   const screenFocused = useFeedStore((s) => s.screenFocused);
-  // Decrypt window: keep decrypted copies for 2 videos before and 2 after the
-  // current one (encrypted rows only); an unfocused feed releases its window.
+  // Decrypt window: the current video plus the configured neighbours (8.3.0:
+  // 0/1 by default, user-selectable in Settings); an unfocused feed releases
+  // its window. The bounds are live, so a new preset applies without a relaunch.
+  const [bounds, setBounds] = useState(getPlaybackBounds);
+  useEffect(() => subscribePlaybackConfig(() => setBounds(getPlaybackBounds())), []);
   const windowOwner = useRef(0);
   if (windowOwner.current === 0) {
     windowOwner.current = newWindowOwner();
@@ -101,7 +105,7 @@ export function FeedList({
   useEffect(() => {
     const items: { id: string; encUri: string }[] = [];
     if (screenFocused) {
-      for (const i of windowIndices(queue.length, activeIndex)) {
+      for (const i of windowIndices(queue.length, activeIndex, bounds)) {
         const row = videosMap.get(queue[i]);
         if (row && row.is_encrypted === 1 && row.uri) {
           items.push({ id: row.id, encUri: row.uri });
@@ -109,7 +113,7 @@ export function FeedList({
       }
     }
     setWindow(windowOwner.current, items);
-  }, [queue, activeIndex, videosMap, screenFocused]);
+  }, [queue, activeIndex, videosMap, screenFocused, bounds]);
   useEffect(() => {
     const owner = windowOwner.current;
     return () => setWindow(owner, []);

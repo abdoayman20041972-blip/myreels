@@ -1,9 +1,12 @@
-import { File } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import { toError } from '../domain/toError';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import { findOrphanPrivateFiles, orphanSweepIsSafe } from '../domain/orphans';
+import { externalDirPath } from '../domain/storageRoot';
 import { privateDirIfExisting, type PrivateArea } from './privateStore';
+import { hasAllFilesAccess } from './permissions';
+import { getExternalRootUri, getMigrationState } from './storageSettings';
 import { holdFile } from './originalHold';
 import { appendErrorLog } from '../ui/errorLog';
 
@@ -40,6 +43,22 @@ export function resetSweepLogForTests(): void {
 
 /** Deletes unreferenced private files. Best effort; returns the count. */
 export async function sweepOrphanPrivateFiles(): Promise<number> {
+  // 8.3.0 — DATA-SAFETY GUARD. While a migration is running, or after an
+  // Option B copy-all has moved every row to the shared volume but the internal
+  // originals are still there ON PURPOSE (the cleanup ledger owns them), the
+  // library rows point at the NEW uris. This sweep would then read the internal
+  // copies as orphans and park them in the hold folder, destroying the exact
+  // rollback copies the user has not yet agreed to delete.
+  let migrationStatus: string;
+  try {
+    migrationStatus = (await getMigrationState()).status;
+  } catch {
+    migrationStatus = 'running'; // cannot tell: stand down rather than risk it
+  }
+  if (migrationStatus === 'running' || migrationStatus === 'completed_copy_all') {
+    logSkipOnce(`[privateFileSweep] skipped: storage migration is ${migrationStatus}`);
+    return 0;
+  }
   let referenced: Set<string>;
   let rowCount = 0;
   try {
@@ -81,6 +100,40 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
         at: Date.now(),
       });
       listFailed = true;
+    }
+  }
+  // 8.3.0 — the external video folders are part of the picture now: after a
+  // migration the rows point there, and a blob with no row is just as
+  // unreachable as one in the sandbox. FAIL CLOSED: a folder that cannot be
+  // listed (permission revoked, volume unmounted) aborts the run — the internal
+  // files must never be judged against a half-read picture.
+  const externalBase = await getExternalRootUri().catch(() => null);
+  if (externalBase && hasAllFilesAccess()) {
+    for (const area of ['vault', 'private'] as const) {
+      try {
+        const dir = new Directory(externalDirPath(externalBase, area));
+        if (!dir.exists) {
+          continue;
+        }
+        const listed = dir.list().flatMap((item) => {
+          if (!(item instanceof File)) {
+            return [];
+          }
+          return [{ uri: item.uri, ageMs: fileAgeMs(item) }];
+        });
+        listedCount += listed.length;
+        orphans.push(...findOrphanPrivateFiles(listed, referenced));
+      } catch (error) {
+        const err = toError(error);
+        appendErrorLog({
+          message: `[privateFileSweep] external ${area} could not be listed: ${err.message}`,
+          at: Date.now(),
+        });
+        logSkipOnce(
+          '[privateFileSweep] skipped: the external folder could not be listed, so the picture is incomplete',
+        );
+        return 0;
+      }
     }
   }
   if (listFailed) {

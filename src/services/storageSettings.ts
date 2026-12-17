@@ -1,0 +1,199 @@
+import { openDatabase } from '../data/db';
+import { getSetting, setSetting, SETTINGS_KEYS } from '../data/settingsRepo';
+import {
+  PLAYBACK_CACHE_DEFAULTS,
+  normalizePlaybackCacheConfig,
+  type PlaybackCacheConfig,
+} from '../domain/playbackCache';
+import type { MigrationMode } from '../domain/storageRoot';
+
+/**
+ * 8.3.0 — typed access to the storage/migration and playback-cache settings.
+ *
+ * Every reader is defensive: a dead database or a hand-edited row must never
+ * crash a screen, and must never be read as "migration is running" (which would
+ * suspend the sweepers forever) or as "external is the target" (which would
+ * point the app at a folder it cannot reach).
+ */
+
+export type StorageTargetMode = 'internal' | 'external';
+
+export type MigrationStatus =
+  | 'idle'
+  | 'running'
+  | 'paused'
+  | 'completed_copy_all'
+  | 'done';
+
+export type MigrationState = {
+  status: MigrationStatus;
+  mode: MigrationMode;
+  lastVideoId: string | null;
+  movedCount: number;
+  movedBytes: number;
+  failedIds: string[];
+  updatedAt: number;
+};
+
+export type LedgerEntry = {
+  videoId: string;
+  oldInternalUri: string;
+  externalUri: string;
+  bytes: number;
+};
+
+export const IDLE_MIGRATION_STATE: MigrationState = {
+  status: 'idle',
+  mode: 'copy-all',
+  lastVideoId: null,
+  movedCount: 0,
+  movedBytes: 0,
+  failedIds: [],
+  updatedAt: 0,
+};
+
+function isStatus(value: unknown): value is MigrationStatus {
+  return (
+    value === 'idle' ||
+    value === 'running' ||
+    value === 'paused' ||
+    value === 'completed_copy_all' ||
+    value === 'done'
+  );
+}
+
+export function parseMigrationState(raw: string | null | undefined): MigrationState {
+  if (!raw) {
+    return { ...IDLE_MIGRATION_STATE };
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<MigrationState>;
+    return {
+      status: isStatus(parsed.status) ? parsed.status : 'idle',
+      mode: parsed.mode === 'per-file' ? 'per-file' : 'copy-all',
+      lastVideoId: typeof parsed.lastVideoId === 'string' ? parsed.lastVideoId : null,
+      movedCount: Number.isFinite(parsed.movedCount) ? Number(parsed.movedCount) : 0,
+      movedBytes: Number.isFinite(parsed.movedBytes) ? Number(parsed.movedBytes) : 0,
+      failedIds: Array.isArray(parsed.failedIds)
+        ? parsed.failedIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      updatedAt: Number.isFinite(parsed.updatedAt) ? Number(parsed.updatedAt) : 0,
+    };
+  } catch {
+    return { ...IDLE_MIGRATION_STATE };
+  }
+}
+
+export async function getMigrationState(): Promise<MigrationState> {
+  try {
+    const db = await openDatabase();
+    return parseMigrationState(await getSetting(db, SETTINGS_KEYS.storageMigrationState));
+  } catch {
+    return { ...IDLE_MIGRATION_STATE };
+  }
+}
+
+export async function setMigrationState(state: MigrationState): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.storageMigrationState, JSON.stringify(state));
+}
+
+/** True while the migration owns the media folders (sweepers must stand down). */
+export async function isMigrationActive(): Promise<boolean> {
+  const state = await getMigrationState();
+  return state.status === 'running' || state.status === 'completed_copy_all';
+}
+
+export async function getStorageTargetMode(): Promise<StorageTargetMode> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, SETTINGS_KEYS.storageTargetMode);
+    return raw === 'external' ? 'external' : 'internal';
+  } catch {
+    return 'internal';
+  }
+}
+
+export async function setStorageTargetMode(mode: StorageTargetMode): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.storageTargetMode, mode === 'external' ? 'external' : 'internal');
+}
+
+export async function getExternalRootUri(): Promise<string | null> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, SETTINGS_KEYS.externalStorageRootUri);
+    return raw && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setExternalRootUri(uri: string | null): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.externalStorageRootUri, uri ?? '');
+}
+
+export async function getMigrationLedger(): Promise<LedgerEntry[]> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, SETTINGS_KEYS.storageMigrationLedger);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((e): e is LedgerEntry => {
+      const entry = e as Partial<LedgerEntry>;
+      return (
+        typeof entry?.videoId === 'string' &&
+        typeof entry?.oldInternalUri === 'string' &&
+        typeof entry?.externalUri === 'string'
+      );
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function setMigrationLedger(entries: LedgerEntry[]): Promise<void> {
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.storageMigrationLedger, JSON.stringify(entries));
+}
+
+/** The live playback-cache policy (defaults 0/1, warm 0, auto-clear ON). */
+export async function getPlaybackCacheConfig(): Promise<PlaybackCacheConfig> {
+  try {
+    const db = await openDatabase();
+    const [before, after, warm, autoClear] = await Promise.all([
+      getSetting(db, SETTINGS_KEYS.playbackWindowBefore),
+      getSetting(db, SETTINGS_KEYS.playbackWindowAfter),
+      getSetting(db, SETTINGS_KEYS.playbackWarmMax),
+      getSetting(db, SETTINGS_KEYS.autoClearPlayCacheOnExit),
+    ]);
+    return normalizePlaybackCacheConfig({
+      before: before == null ? PLAYBACK_CACHE_DEFAULTS.before : Number(before),
+      after: after == null ? PLAYBACK_CACHE_DEFAULTS.after : Number(after),
+      warmMax: warm == null ? PLAYBACK_CACHE_DEFAULTS.warmMax : Number(warm),
+      autoClearOnExit:
+        autoClear == null ? PLAYBACK_CACHE_DEFAULTS.autoClearOnExit : autoClear === '1',
+    });
+  } catch {
+    return { ...PLAYBACK_CACHE_DEFAULTS };
+  }
+}
+
+/** Writes the given knobs (others untouched) and returns the whole config. */
+export async function setPlaybackCacheConfig(
+  patch: Partial<PlaybackCacheConfig>,
+): Promise<PlaybackCacheConfig> {
+  const next = normalizePlaybackCacheConfig({ ...(await getPlaybackCacheConfig()), ...patch });
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.playbackWindowBefore, String(next.before));
+  await setSetting(db, SETTINGS_KEYS.playbackWindowAfter, String(next.after));
+  await setSetting(db, SETTINGS_KEYS.playbackWarmMax, String(next.warmMax));
+  await setSetting(db, SETTINGS_KEYS.autoClearPlayCacheOnExit, next.autoClearOnExit ? '1' : '0');
+  return next;
+}

@@ -3,8 +3,8 @@ import { toError } from '../domain/toError';
 import * as videosRepo from '../data/videosRepo';
 import { getGalleryLeaks, removeGalleryLeaks } from '../data/leakRepo';
 import { libraryStore } from '../state/libraryStore';
-import { hasVideoPermission } from './permissions';
-import { deleteFromGallery } from './privateStore';
+import { hasAllFilesAccess, hasVideoPermission } from './permissions';
+import { deleteFromGallery, isOnExternalRoot, privateFileExists } from './privateStore';
 import { appendErrorLog } from '../ui/errorLog';
 import { dropEncryptedThumb } from './encryptedThumbs';
 import type { TrashItem } from '../domain/trash';
@@ -179,6 +179,30 @@ export async function deleteVideosCounted(
     const v = videos.get(id);
     if (!v) {
       continue;
+    }
+    // 8.3.0 — an encrypted blob can live on the shared volume. When the
+    // «All files access» grant is revoked (or the volume is gone) the file can
+    // be neither read nor moved, so the delete FAILS LOUDLY here: a row is
+    // never marked permanently missing while its blob is still on the phone.
+    if (!hasAllFilesAccess() && (await isOnExternalRoot(v.uri))) {
+      appendErrorLog({
+        message: `[videoDelete] refused: ${id} lives outside the sandbox and «All files access» is off`,
+        at: Date.now(),
+      });
+      for (const item of trashedPrivate) {
+        await undoTrashItem(item);
+      }
+      return result('error', 0);
+    }
+    if (!privateFileExists(v.uri)) {
+      appendErrorLog({
+        message: `[videoDelete] refused: the file of ${id} is not readable, nothing is marked missing`,
+        at: Date.now(),
+      });
+      for (const item of trashedPrivate) {
+        await undoTrashItem(item);
+      }
+      return result('error', 0);
     }
     try {
       trashedPrivate.push(await trashPrivateVideo(v, now));

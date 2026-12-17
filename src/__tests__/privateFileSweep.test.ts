@@ -81,6 +81,23 @@ jest.mock('../ui/errorLog', () => ({
   }),
 }));
 
+// 8.3.0 — the migration state the sweep must respect. `idle` is the normal
+// case; `running` and `completed_copy_all` must suspend it completely.
+let mockMigrationStatus = 'idle';
+jest.mock('../services/storageSettings', () => ({
+  getMigrationState: jest.fn(async () => ({
+    status: mockMigrationStatus,
+    mode: 'copy-all',
+    lastVideoId: null,
+    movedCount: 0,
+    movedBytes: 0,
+    failedIds: [],
+    updatedAt: 0,
+  })),
+  getExternalRootUri: jest.fn(async () => null),
+}));
+jest.mock('../services/permissions', () => ({ hasAllFilesAccess: () => false }));
+
 const OLD = Date.now() - 10 * 60 * 1000; // beyond the 60s grace
 const FRESH = Date.now() - 5 * 1000; // inside the grace window
 
@@ -115,6 +132,7 @@ describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
     mockAreaThrows.clear();
     mockHeld.length = 0;
     mockLogs.length = 0;
+    mockMigrationStatus = 'idle';
     resetSweepLogForTests();
   });
 
@@ -206,5 +224,65 @@ describe('sweepOrphanPrivateFiles (real service + real SQLite)', () => {
     }
     mockAreaFiles.vault = files;
     expect(await sweepOrphanPrivateFiles()).toBe(MAX_PARKED_PER_RUN);
+  });
+});
+
+/**
+ * 8.3.0 — while a storage migration owns the folders, this sweep must not touch
+ * a single file: after an Option B copy-all every row points at the shared
+ * volume while the internal originals still sit in place ON PURPOSE, so they
+ * would all look like orphans and be parked in the hold folder.
+ */
+describe('suspended by the storage migration', () => {
+  let db: RealSqliteDb;
+
+  beforeEach(async () => {
+    db = await openTestDb();
+    mockDbRef.current = db;
+    mockDbShouldThrow = false;
+    await runMigrations(db);
+    await insertFolder('vault');
+    mockAreaFiles.downloads = [];
+    mockAreaFiles.vault = [];
+    mockAreaFiles.private = [];
+    mockAreaThrows.clear();
+    mockHeld.length = 0;
+    mockLogs.length = 0;
+    resetSweepLogForTests();
+  });
+
+  afterEach(() => {
+    db.close();
+    mockDbRef.current = null;
+    mockMigrationStatus = 'idle';
+  });
+
+  it.each(['running', 'completed_copy_all'])(
+    'parks nothing while the state is %s',
+    async (status) => {
+      // The row already points at the external copy; the internal file is the
+      // verified rollback copy the user has not agreed to delete.
+      await insertVideo('v1', 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mrlv');
+      mockAreaFiles.vault = [fsFile('/data/files/myreels-vault/m_v1.mrlv', OLD)];
+      mockMigrationStatus = status;
+
+      await expect(sweepOrphanPrivateFiles()).resolves.toBe(0);
+      expect(mockHeld).toEqual([]);
+    },
+  );
+
+  it('resumes normally once the migration is done', async () => {
+    await insertVideo('v1', 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mrlv');
+    // A referenced sibling keeps the picture sane (the sweep refuses a run in
+    // which EVERY listed file looks orphaned).
+    await insertVideo('v2', '/data/files/myreels-vault/kept.mrlv');
+    mockAreaFiles.vault = [
+      fsFile('/data/files/myreels-vault/m_v1.mrlv', OLD),
+      fsFile('/data/files/myreels-vault/kept.mrlv', OLD),
+    ];
+    mockMigrationStatus = 'done';
+
+    await expect(sweepOrphanPrivateFiles()).resolves.toBe(1);
+    expect(mockHeld.map((h) => h.uri)).toEqual(['/data/files/myreels-vault/m_v1.mrlv']);
   });
 });

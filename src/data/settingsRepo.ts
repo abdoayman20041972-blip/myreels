@@ -86,6 +86,22 @@ export const SETTINGS_KEYS = {
   // originals whose rows were already flipped to private; boot recovery
   // finishes their delete if the process died during the system dialog.
   pendingGalleryDeletes: 'pending_gallery_deletes',
+  // 8.3.0 — external storage migration (services/storageMigration.ts).
+  // The base uri once the neutral external folder is initialized
+  // (file:///storage/emulated/0/.sys_data_01).
+  externalStorageRootUri: 'external_storage_root_uri',
+  // 'internal' until he migrates and confirms; 'external' afterwards.
+  storageTargetMode: 'storage_target_mode',
+  // JSON MigrationState: status/mode/lastVideoId/movedCount/movedBytes/...
+  storageMigrationState: 'storage_migration_state',
+  // JSON cleanup ledger of Option B (videoId -> old internal uri), deleted
+  // only when he presses «تأكيد وحذف النسخ الداخلية القديمة».
+  storageMigrationLedger: 'storage_migration_ledger',
+  // 8.3.0 — playback cache policy (domain/playbackCache.ts).
+  playbackWindowBefore: 'playback_window_before',
+  playbackWindowAfter: 'playback_window_after',
+  playbackWarmMax: 'playback_warm_max',
+  autoClearPlayCacheOnExit: 'auto_clear_play_cache_on_exit',
 } as const;
 
 export async function getSetting(

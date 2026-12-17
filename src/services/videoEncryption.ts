@@ -8,12 +8,14 @@ import {
   ENCRYPT_LIMIT_CHOICES_BYTES,
   shouldAutoEncrypt,
 } from '../domain/videoCrypto';
+import { buildOpaqueEncryptedFilename } from '../domain/storageRoot';
+import { areaFromUri } from '../domain/trash';
 import { toError } from '../domain/toError';
 import { appendErrorLog } from '../ui/errorLog';
 import { onVideosHidden, useLibraryStore } from '../state/libraryStore';
 import { useUiStore } from '../state/uiStore';
 import { strings } from '../ui/strings.ar';
-import { deletePrivateFile } from './privateStore';
+import { deletePrivateFile, externalVideoDir } from './privateStore';
 import { holdFile } from './originalHold';
 import { dropThumbnail } from './thumbnails';
 import { dropEncryptedThumb, makeEncryptedThumb, sweepEncryptedThumbs } from './encryptedThumbs';
@@ -100,6 +102,32 @@ function encryptedTarget(uri: string): string {
   return `${base}${ENCRYPTED_VIDEO_SUFFIX}`;
 }
 
+/**
+ * 8.3.0 — where a NEWLY encrypted video is written.
+ *
+ * After the migration the target root is the shared volume: the blob is written
+ * straight into `.sys_data_01/<v|p>/` with an opaque name (the original title
+ * is not authenticated in the MRLV header, so it must never reach the shared
+ * volume). Before that — and whenever the grant or the folder is missing — the
+ * file is written next to its plaintext original in the sandbox, exactly as
+ * before.
+ */
+async function encryptedDestination(row: { id: string; uri: string }): Promise<string> {
+  const dir = await externalVideoDir(areaFromUri(row.uri));
+  if (!dir) {
+    return encryptedTarget(row.uri);
+  }
+  const name = buildOpaqueEncryptedFilename(row.id, ENCRYPTED_VIDEO_SUFFIX);
+  let candidate = new File(dir, name);
+  if (candidate.exists) {
+    candidate = new File(
+      dir,
+      buildOpaqueEncryptedFilename(`${row.id}-${Date.now()}`, ENCRYPTED_VIDEO_SUFFIX),
+    );
+  }
+  return candidate.uri;
+}
+
 /** Encrypts one row's file. `force` ignores the size limit (manual mode). */
 export async function encryptVideoRow(
   id: string,
@@ -112,10 +140,7 @@ export async function encryptVideoRow(
       return 'skipped';
     }
     const oldUri = row.uri;
-    let dst = encryptedTarget(oldUri);
-    if (new File(dst).exists) {
-      dst = `${dst.slice(0, -ENCRYPTED_VIDEO_SUFFIX.length)}-${Date.now()}${ENCRYPTED_VIDEO_SUFFIX}`;
-    }
+    const dst = await encryptedDestination(row);
     const result = await encryptVideoFile(oldUri, dst, options);
     if (!result.ok) {
       return result.reason === 'key-unavailable' ? 'error' : result.reason;

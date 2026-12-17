@@ -167,6 +167,7 @@ describe('guards on direct row readers', () => {
       'services/mediaSync.ts',
       'services/originalHold.ts', // only counts rows (empty-library guard); decoy-guarded
       'services/privateFileSweep.ts',
+      'services/storageMigration.ts', // 8.3.0 — the migration reads every row, hidden-only screen
       'services/vaultMigration.ts',
       'services/videoEncryption.ts',
       'state/libraryStore.ts',

@@ -10,6 +10,7 @@ import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
 import { useLibraryStore } from '../state/libraryStore';
 import { isDecoySession } from '../state/decoyStore';
+import { getMigrationState } from './storageSettings';
 
 const HOLD_DIR = 'myreels-hold';
 
@@ -147,6 +148,15 @@ export async function sweepHeldOriginals(
 ): Promise<{ restored: number; deleted: number }> {
   const out = { restored: 0, deleted: 0 };
   const toDiscard: string[] = [];
+  // 8.3.0 — PAUSE while the storage migration runs. The migration is rewriting
+  // the rows' uris and (in Option A) deleting the internal originals it just
+  // verified; a restore decided from a half-updated picture would move a file
+  // back on top of a migration that is still working on the same row. The hold
+  // folder itself stays internal and untouched either way.
+  const migration = await getMigrationState().catch(() => null);
+  if (migration?.status === 'running') {
+    return out;
+  }
   const dir = holdDir(false);
   if (!dir) {
     return out;

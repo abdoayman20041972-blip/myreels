@@ -1,5 +1,7 @@
 /** 8.0.0 Phase 2 (F1) — the probe behind the master-key guard fails SAFE. */
 const mockDirs = new Map<string, { exists: boolean; items: { uri: string }[] }>();
+/** Folders that cannot be listed (permission revoked / IO error). */
+const mockUnreadable = new Set<string>();
 let mockDbCount: number | 'throw' = 0;
 let mockTrashCount = 0;
 
@@ -12,13 +14,17 @@ jest.mock('expo-file-system', () => {
   }
   class Directory {
     name: string;
-    constructor(_base: unknown, name: string) {
-      this.name = name;
+    constructor(_base: unknown, name?: string) {
+      // One argument = a full path (the 8.3.0 external folders); two = base+name.
+      this.name = name ?? String(_base);
     }
     get exists() {
       return mockDirs.get(this.name)?.exists ?? false;
     }
     list() {
+      if (mockUnreadable.has(this.name)) {
+        throw new Error('unreadable');
+      }
       const d = mockDirs.get(this.name);
       if (!d) {
         return [];
@@ -28,6 +34,13 @@ jest.mock('expo-file-system', () => {
   }
   return { File, Directory, Paths: { document: 'doc' } };
 });
+// 8.3.0 — the external root: only reachable with «All files access».
+let mockAccess = false;
+let mockExternalBase: string | null = null;
+jest.mock('../services/permissions', () => ({ hasAllFilesAccess: () => mockAccess }));
+jest.mock('../services/storageSettings', () => ({
+  getExternalRootUri: async () => mockExternalBase,
+}));
 jest.mock('../data/db', () => ({
   openDatabase: jest.fn(async () => ({
     getFirstAsync: async (sql: string) => {
@@ -49,6 +62,9 @@ beforeEach(() => {
   mockDirs.clear();
   mockDbCount = 0;
   mockTrashCount = 0;
+  mockAccess = false;
+  mockExternalBase = null;
+  mockUnreadable.clear();
 });
 
 describe('encryptedDataMayExist', () => {
@@ -112,6 +128,56 @@ describe('encryptedDataMayExist', () => {
   });
   it('true (fail safe) when the database cannot answer', async () => {
     mockDbCount = 'throw';
+    await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+  });
+});
+
+/**
+ * 8.3.0 — after the migration every encrypted blob lives OUTSIDE the sandbox.
+ * A key that looks missing while the whole library is out there must not be
+ * replaced, so the external folders have to answer this probe too.
+ */
+describe('8.3.0 — encrypted data on the shared volume', () => {
+  const EXTERNAL = 'file:///storage/emulated/0/.sys_data_01';
+
+  it('true when the only encrypted file is in the external vault folder', async () => {
+    mockAccess = true;
+    mockExternalBase = EXTERNAL;
+    mockDirs.set(`${EXTERNAL}/v`, { exists: true, items: [{ uri: `${EXTERNAL}/v/m_a.mrlv` }] });
+
+    await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+  });
+
+  it('true for an external encrypted photo thumb folder as well', async () => {
+    mockAccess = true;
+    mockExternalBase = EXTERNAL;
+    mockDirs.set(`${EXTERNAL}/i`, { exists: true, items: [{ uri: `${EXTERNAL}/i/a.jpg.mrlc` }] });
+
+    await expect(real.encryptedDataMayExist()).resolves.toBe(true);
+  });
+
+  it('false when nothing encrypted sits in the external folders either', async () => {
+    mockAccess = true;
+    mockExternalBase = EXTERNAL;
+    mockDirs.set(`${EXTERNAL}/v`, { exists: true, items: [{ uri: `${EXTERNAL}/v/.nomedia` }] });
+
+    await expect(real.encryptedDataMayExist()).resolves.toBe(false);
+  });
+
+  it('the external folders are ignored without the grant', async () => {
+    mockAccess = false;
+    mockExternalBase = EXTERNAL;
+    mockDirs.set(`${EXTERNAL}/v`, { exists: true, items: [{ uri: `${EXTERNAL}/v/m_a.mrlv` }] });
+
+    await expect(real.encryptedDataMayExist()).resolves.toBe(false);
+  });
+
+  it('fails safe (true) when the external folder cannot be listed', async () => {
+    mockAccess = true;
+    mockExternalBase = EXTERNAL;
+    mockDirs.set(`${EXTERNAL}/v`, { exists: true, items: [] });
+    mockUnreadable.add(`${EXTERNAL}/v`);
+
     await expect(real.encryptedDataMayExist()).resolves.toBe(true);
   });
 });

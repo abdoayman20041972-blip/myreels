@@ -9,6 +9,7 @@ import { getAppIcon } from '@/services/appIcon';
 import { authBusy } from '@/services/appLock';
 import { facadeSecretMatches, tryFacadeSecret } from '@/services/facadeUnlock';
 import { cleanPlaybackTemp } from '@/services/videoCrypto';
+import { isAutoClearPlayCacheEnabled } from '@/services/playbackWindow';
 import { useFacadeStore } from '@/state/facadeStore';
 import { useLockStore } from '@/state/lockStore';
 import { useSettingsStore } from '@/state/settingsStore';
@@ -56,7 +57,12 @@ export function FacadeGate(): React.JSX.Element | null {
         return;
       }
       useUiStore.getState().setHiddenUnlocked(false);
-      cleanPlaybackTemp(null, true);
+      // 8.3.0 — `auto_clear_play_cache_on_exit` (default ON). OFF keeps the
+      // decrypted temps across a short app switch so the video resumes
+      // instantly; the lock gate below still wipes them on an explicit lock.
+      if (isAutoClearPlayCacheEnabled()) {
+        cleanPlaybackTemp(null, true);
+      }
       useLockStore.getState().setLocked(true);
       useFacadeStore.getState().engage(wanted);
     });

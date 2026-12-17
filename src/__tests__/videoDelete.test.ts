@@ -66,11 +66,16 @@ jest.mock('../state/settingsStore', () => ({
 
 jest.mock('../services/permissions', () => ({
   hasVideoPermission: jest.fn(async () => true),
+  // 8.3.0 — no «All files access» in this harness, and every file here is
+  // app-private, so the external-root guard never fires.
+  hasAllFilesAccess: jest.fn(() => false),
 }));
 
 jest.mock('../services/privateStore', () => ({
   deleteFromGallery: jest.fn(),
   deletePrivateFile: jest.fn(),
+  privateFileExists: jest.fn(() => true),
+  isOnExternalRoot: jest.fn(async () => false),
 }));
 
 const mockTrashGallery = jest.fn();

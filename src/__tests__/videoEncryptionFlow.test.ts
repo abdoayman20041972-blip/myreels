@@ -41,6 +41,9 @@ jest.mock('../services/thumbnails', () => ({
 }));
 jest.mock('../services/privateStore', () => ({
   deletePrivateFile: (u: string) => mockDeleted.push(u),
+  // 8.3.0 — no external root in this harness: new encrypts stay beside their
+  // original, which is exactly what these no-loss tests assert.
+  externalVideoDir: async () => null,
 }));
 const mockHeld: string[] = [];
 jest.mock('../services/originalHold', () => ({

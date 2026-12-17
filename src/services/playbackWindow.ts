@@ -2,6 +2,13 @@ import { AppState } from 'react-native';
 import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
 import { hasEnoughSpace } from '@/domain/videoCrypto';
+import {
+  PLAYBACK_CACHE_DEFAULTS,
+  normalizePlaybackCacheConfig,
+  type PlaybackCacheConfig,
+  type PlaybackWindowBounds,
+} from '@/domain/playbackCache';
+import { getPlaybackCacheConfig } from '@/services/storageSettings';
 import { useLockStore } from '@/state/lockStore';
 import { useDecoyStore } from '@/state/decoyStore';
 import { useWarmStore } from '@/state/warmStore';
@@ -84,15 +91,89 @@ const IDLE: WindowSnap = { uri: null, phase: 'idle', progress: 0 };
  * may decrypt, nothing is demanded, and playback is still behind the gate.
  *
  * The plaintext is treated as radioactive:
- *  - at most WARM_MAX entries, and only through the normal canPrefetch budget;
+ *  - at most `warmMax` entries (8.3.0: 0 by default — nothing is decrypted
+ *    behind the lock screen unless he turns it back on), and only through the
+ *    normal canPrefetch budget;
  *  - wiped on a force wipe, on the FIRST decoy-session moment (its id may be a
  *    private/hidden video a decoy session must never show), and after a few
  *    wrong unlock attempts;
  *  - after the password it survives only until a feed claims it (the ready
  *    copy is reused, which is the whole point) or WARM_GRACE_MS passes.
  */
-const WARM_MAX = 2;
 const WARM_GRACE_MS = 90_000;
+
+/**
+ * 8.3.0 — the LIVE playback-cache policy. Loaded once at boot from the
+ * settings table and replaced in memory whenever the user changes it, so a new
+ * preset takes effect at once instead of at the next launch.
+ */
+let cacheConfig: PlaybackCacheConfig = { ...PLAYBACK_CACHE_DEFAULTS };
+const configSubs = new Set<() => void>();
+
+export function getLiveCacheConfig(): PlaybackCacheConfig {
+  return cacheConfig;
+}
+
+/** The bounds the feed should use for its window right now. */
+export function getPlaybackBounds(): PlaybackWindowBounds {
+  return { before: cacheConfig.before, after: cacheConfig.after };
+}
+
+export function subscribePlaybackConfig(cb: () => void): () => void {
+  configSubs.add(cb);
+  return () => {
+    configSubs.delete(cb);
+  };
+}
+
+/** Does backgrounding/locking wipe the decrypted playback temps? Default ON. */
+export function isAutoClearPlayCacheEnabled(): boolean {
+  return cacheConfig.autoClearOnExit;
+}
+
+function publishConfig(): void {
+  for (const cb of [...configSubs]) {
+    cb();
+  }
+}
+
+/**
+ * Applies a new policy NOW: excess warm entries are dropped (their plaintext
+ * goes with them) and ready neighbour copies outside the new window are
+ * released. A copy a player is holding (`demands`) is never touched.
+ */
+export function updatePlaybackWindowConfig(
+  patch: Partial<PlaybackCacheConfig>,
+): PlaybackCacheConfig {
+  const next = normalizePlaybackCacheConfig({ ...cacheConfig, ...patch });
+  const warmShrank = next.warmMax < cacheConfig.warmMax || next.warmMax < warmItems.length;
+  cacheConfig = next;
+  if (warmShrank) {
+    clearWarmTimer();
+    if (next.warmMax === 0) {
+      warmItems = [];
+    } else if (warmItems.length > next.warmMax) {
+      warmItems = warmItems.slice(0, next.warmMax);
+    }
+    publishWarm();
+  }
+  evictPrefetched();
+  publishConfig();
+  pump();
+  return next;
+}
+
+/** Boot: read the stored policy (best effort; the defaults stand on failure). */
+export async function loadPlaybackCacheConfig(): Promise<PlaybackCacheConfig> {
+  try {
+    cacheConfig = await getPlaybackCacheConfig();
+  } catch {
+    cacheConfig = { ...PLAYBACK_CACHE_DEFAULTS };
+  }
+  publishConfig();
+  pump();
+  return cacheConfig;
+}
 
 let warmItems: Item[] = [];
 let warmTimer: ReturnType<typeof setTimeout> | null = null;
@@ -560,15 +641,22 @@ export function subscribeWindow(id: string | null, cb: () => void): () => void {
 
 /**
  * 8.2.0 — decrypt these while the lock screen is still up (preparation only).
- * Capped at WARM_MAX; the normal budget rule (canPrefetch) still decides
- * whether a copy is made at all.
+ * Capped at the live `warmMax` (0 = off, the 8.3.0 default); the normal budget
+ * rule (canPrefetch) still decides whether a copy is made at all.
  */
 export function warmBeforeUnlock(items: readonly Item[]): void {
   clearWarmTimer();
   const seen = new Set<string>();
   warmItems = [];
+  const warmMax = cacheConfig.warmMax;
+  if (warmMax <= 0) {
+    // 8.3.0 — OFF by default: nothing is decrypted while the lock screen is up.
+    publishWarm();
+    pump();
+    return;
+  }
   for (const item of items) {
-    if (warmItems.length >= WARM_MAX) {
+    if (warmItems.length >= warmMax) {
       break;
     }
     if (!seen.has(item.id)) {
@@ -599,6 +687,8 @@ export function resetPlaybackWindowForTests(): void {
   owners.clear();
   demands.clear();
   subs.clear();
+  configSubs.clear();
+  cacheConfig = { ...PLAYBACK_CACHE_DEFAULTS };
 }
 
 onForceWipe(() => {

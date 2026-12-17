@@ -47,6 +47,7 @@ import {
   newWindowOwner,
   resetPlaybackWindowForTests,
   setWindow,
+  updatePlaybackWindowConfig,
   warmBeforeUnlock,
 } from '../services/playbackWindow';
 import { useLockStore } from '../state/lockStore';
@@ -453,6 +454,9 @@ describe('playbackWindow', () => {
 describe('8.2.0 — warm before the password', () => {
   beforeEach(() => {
     resetPlaybackWindowForTests();
+    // 8.3.0 — pre-unlock warming is OFF by default now; these tests cover the
+    // feature itself, so they switch it back on explicitly.
+    updatePlaybackWindowConfig({ warmMax: 2 });
     mockCalls.length = 0;
     mockDeleted.length = 0;
     mockSizes.clear();

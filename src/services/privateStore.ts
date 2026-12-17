@@ -1,13 +1,22 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { toError } from '../domain/toError';
 import * as LegacyFS from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import { privateAreaDirName, type PrivateArea } from '../domain/privateAreas';
+import {
+  NOMEDIA_NAME,
+  externalAreaForPrivateArea,
+  externalDirPath,
+  externalRootPath,
+  isExternalVaultUri,
+} from '../domain/storageRoot';
 import { judgeCopy } from '../domain/copyIntegrity';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
 import { withSystemDialogGuard } from '../state/uiStore';
+import { hasAllFilesAccess } from './permissions';
+import { getExternalRootUri, getStorageTargetMode } from './storageSettings';
 
 /**
  * v2.4 — private storage ("MyReels vault").
@@ -49,8 +58,7 @@ export function privateDirIfExisting(area: PrivateArea): Directory | null {
   return dir.exists ? dir : null;
 }
 
-/** 'clip.mp4' -> 'clip (2).mp4' -> … until nothing on disk collides. */
-function uniqueNameIn(dir: Directory, filename: string): string {
+/** 'clip.mp4' -> 'clip (2).mp4' -> … until nothing on disk collides. */function uniqueNameIn(dir: Directory, filename: string): string {
   let safe = sanitizeFilename(filename, `video-${Date.now()}`);
   // A recognizable video extension is REQUIRED for the gallery export later
   // (createAssetAsync refuses extension-less files).
@@ -72,6 +80,160 @@ function uniqueNameIn(dir: Directory, filename: string): string {
   return `${base}-${Date.now()}${ext}`;
 }
 
+/** One chunk of a cross-volume copy (both roots are file:// paths). */
+const CROSS_ROOT_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Writes the 0-byte `.nomedia` marker into an external folder. Android's
+ * MediaStore skips a folder that carries one, so nothing inside it is ever
+ * indexed or shown in a gallery app. Idempotent, best effort.
+ */
+export function ensureNomediaFile(dir: Directory): boolean {
+  try {
+    const marker = new File(dir, NOMEDIA_NAME);
+    if (!marker.exists) {
+      marker.create();
+    }
+    return marker.exists;
+  } catch (error) {
+    appendErrorLog({
+      message: `[privateStore] .nomedia could not be written: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return false;
+  }
+}
+
+/**
+ * 8.3.0 — the external video directory for an area, or null when it cannot be
+ * used right now (no grant, no base uri, the folder cannot be created).
+ * Callers fall back to app-private storage on null: never a hard failure.
+ */
+export async function externalVideoDir(area: PrivateArea): Promise<Directory | null> {
+  const extArea = externalAreaForPrivateArea(area);
+  if (!extArea || !hasAllFilesAccess()) {
+    return null;
+  }
+  const base = await getExternalRootUri();
+  if (!base) {
+    return null;
+  }
+  try {
+    const dir = new Directory(externalDirPath(base, extArea));
+    if (!dir.exists) {
+      dir.create({ idempotent: true });
+    }
+    if (!dir.exists) {
+      return null;
+    }
+    ensureNomediaFile(dir);
+    return dir;
+  } catch (error) {
+    appendErrorLog({
+      message: `[privateStore] external dir unusable: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return null;
+  }
+}
+
+/**
+ * 8.3.0 — where a video area lives TODAY.
+ *
+ * External only when he migrated AND the grant is live AND the folder probes
+ * OK; app-private in every other case (including a revoked permission, which
+ * must never make the app write to a path it cannot read back).
+ */
+export async function targetVideoDir(area: PrivateArea): Promise<Directory> {
+  if (area === 'vault' || area === 'private') {
+    if ((await getStorageTargetMode()) === 'external') {
+      const ext = await externalVideoDir(area);
+      if (ext) {
+        return ext;
+      }
+    }
+  }
+  return privateDir(area);
+}
+
+/** The external vault root (`…/.sys_data_01`), or null when unusable. */
+export async function externalRootDirectory(): Promise<Directory | null> {
+  if (!hasAllFilesAccess()) {
+    return null;
+  }
+  const base = await getExternalRootUri();
+  if (!base) {
+    return null;
+  }
+  try {
+    const dir = new Directory(externalRootPath(base));
+    if (!dir.exists) {
+      dir.create({ idempotent: true });
+    }
+    if (!dir.exists) {
+      return null;
+    }
+    ensureNomediaFile(dir);
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+/** True when this uri sits on the shared volume rather than in the sandbox. */
+export async function isOnExternalRoot(uri: string): Promise<boolean> {
+  const base = await getExternalRootUri();
+  return base != null && isExternalVaultUri(uri, base);
+}
+
+/**
+ * Copies a file across mounts (internal <-> external) in 1 MiB chunks, verifies
+ * the byte count, and only then unlinks the source. A `move()` across volumes
+ * is not the same operation: it can leave a truncated destination with no
+ * source, which for an encrypted blob means a lost video.
+ */
+async function copyAcrossRoots(sourceUri: string, target: File): Promise<void> {
+  const source = new File(sourceUri);
+  const expected = source.size ?? 0;
+  if (!(expected > 0)) {
+    throw new Error('source is empty or unreadable');
+  }
+  if (!target.exists) {
+    target.create();
+  }
+  const reader = source.open(FileMode.ReadOnly);
+  const writer = target.open(FileMode.Truncate);
+  try {
+    let offset = 0;
+    for (;;) {
+      reader.offset = offset;
+      const chunk = await reader.readBytes(CROSS_ROOT_CHUNK_BYTES);
+      if (chunk.length === 0) {
+        break;
+      }
+      await writer.writeBytes(chunk);
+      offset += chunk.length;
+    }
+  } finally {
+    try {
+      reader.close();
+      writer.close();
+    } catch {
+      // best effort: a closed handle cannot be closed twice
+    }
+  }
+  const written = target.size ?? 0;
+  if (written !== expected) {
+    try {
+      target.delete();
+    } catch {
+      // best effort: the caller keeps its source either way
+    }
+    throw new Error(`cross-volume copy is short (${written} of ${expected} bytes)`);
+  }
+  source.delete();
+}
+
 /** Moves a file between private areas (downloads <-> vault <-> private). */
 export async function moveWithinPrivate(
   uri: string,
@@ -81,7 +243,14 @@ export async function moveWithinPrivate(
   const dir = privateDir(area);
   const name = uniqueNameIn(dir, filename);
   const target = new File(dir, name);
-  await new File(uri).move(target);
+  // 8.3.0 — an encrypted blob may sit on the shared volume while the trash and
+  // every plaintext area stay in the sandbox: that move crosses mounts and is
+  // a verified copy + unlink, never a plain move().
+  if (await isOnExternalRoot(uri)) {
+    await copyAcrossRoots(uri, target);
+  } else {
+    await new File(uri).move(target);
+  }
   if (!target.exists) {
     throw new Error(`moving within private storage failed`);
   }

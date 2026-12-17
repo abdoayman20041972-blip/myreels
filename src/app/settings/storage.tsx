@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
@@ -7,12 +7,23 @@ import { strings } from '@/ui/strings.ar';
 import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isDecoySession } from '@/state/decoyStore';
 import { ensureVideoSizes } from '@/services/videoSizes';
 import { deleteVideosCounted } from '@/services/videoDelete';
 import { deleteToastText } from '@/domain/deleteToast';
 import { deleteToastStrings } from '@/ui/deleteToastStrings';
 import { computeSpaceUsage, formatBytes } from '@/domain/spaceAnalyzer';
 import { displayVideoName } from '@/domain/displayName';
+import {
+  PLAYBACK_WINDOW_PRESETS,
+  presetIndexFor,
+  type PlaybackCacheConfig,
+  type PlaybackWindowBounds,
+} from '@/domain/playbackCache';
+import { getPlaybackCacheConfig, setPlaybackCacheConfig } from '@/services/storageSettings';
+import { updatePlaybackWindowConfig } from '@/services/playbackWindow';
+import { clearTempCachesNow, tempCacheBytes } from '@/services/tempCaches';
+import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
 
 const SEGMENT_COLORS = [tints.cyan, tints.violet, tints.green, tints.amber, tints.blue, tints.pink] as const;
@@ -29,6 +40,47 @@ export default function StorageAnalyzer() {
   useEffect(() => {
     void ensureVideoSizes();
   }, []);
+
+  // 8.3.0 — the playback-cache policy and the real internal/external footprint.
+  const decoy = isDecoySession();
+  const [cacheCfg, setCacheCfg] = useState<PlaybackCacheConfig | null>(null);
+  const [tempBytes, setTempBytes] = useState(0);
+  const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
+
+  const reloadCacheState = useCallback(() => {
+    void getPlaybackCacheConfig().then(setCacheCfg);
+    setTempBytes(tempCacheBytes());
+    void scanStorageBreakdown().then(setBreakdown);
+  }, []);
+
+  useEffect(() => {
+    if (decoy) {
+      return;
+    }
+    reloadCacheState();
+  }, [decoy, reloadCacheState]);
+
+  const applyCache = useCallback(
+    (patch: Partial<PlaybackCacheConfig>) => {
+      void setPlaybackCacheConfig(patch).then((next) => {
+        setCacheCfg(next);
+        // Live: the new window/warm cap applies now, not at the next launch.
+        updatePlaybackWindowConfig(next);
+      });
+    },
+    [],
+  );
+
+  const clearNow = useCallback(() => {
+    void clearTempCachesNow().then((result) => {
+      showToast(
+        result.freedBytes > 0
+          ? strings.playCacheClearedToast.replace('%1', formatBytes(result.freedBytes))
+          : strings.playCacheNothingToast,
+      );
+      reloadCacheState();
+    });
+  }, [reloadCacheState, showToast]);
 
   const usage = useMemo(() => computeSpaceUsage(videos.values(), 10), [videos]);
   const nameOf = (folderId: string): string => folders.get(folderId)?.display_name ?? strings.unsorted;
@@ -94,6 +146,94 @@ export default function StorageAnalyzer() {
           ) : null}
         </View>
 
+        {decoy ? null : (
+          <>
+            <Text style={styles.sectionTitle}>{strings.playCacheTitle}</Text>
+            <View style={styles.card}>
+              <Text style={styles.note}>{strings.playCacheNote}</Text>
+              <Text style={styles.cardLabel}>{strings.playCacheWindowTitle}</Text>
+              {PLAYBACK_WINDOW_PRESETS.map((preset: PlaybackWindowBounds) => {
+                const selected = cacheCfg != null && presetIndexFor(cacheCfg) === presetIndexFor(preset);
+                return (
+                  <Pressable
+                    key={`${preset.before}/${preset.after}`}
+                    onPress={() => applyCache({ before: preset.before, after: preset.after })}
+                    style={styles.option}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                  >
+                    <Icon
+                      name={selected ? 'radio-button-on' : 'radio-button-off'}
+                      size={22}
+                      color={selected ? colors.text : colors.textSecondary}
+                    />
+                    <Text style={styles.optionText}>{presetLabel(preset)}</Text>
+                  </Pressable>
+                );
+              })}
+              <Text style={styles.cardLabel}>{strings.playCacheWarmTitle}</Text>
+              {[0, 1, 2].map((n) => {
+                const selected = cacheCfg?.warmMax === n;
+                return (
+                  <Pressable
+                    key={`warm-${n}`}
+                    onPress={() => applyCache({ warmMax: n })}
+                    style={styles.option}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                  >
+                    <Icon
+                      name={selected ? 'radio-button-on' : 'radio-button-off'}
+                      size={22}
+                      color={selected ? colors.text : colors.textSecondary}
+                    />
+                    <Text style={styles.optionText}>{warmLabel(n)}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.card}>
+              <View style={styles.toggleRow}>
+                <View style={styles.toggleText}>
+                  <Text style={styles.toggleLabel}>{strings.playCacheAutoClearTitle}</Text>
+                  <Text style={styles.note}>
+                    {cacheCfg?.autoClearOnExit
+                      ? strings.playCacheAutoClearOn
+                      : strings.playCacheAutoClearOff}
+                  </Text>
+                </View>
+                <Switch
+                  value={cacheCfg?.autoClearOnExit ?? true}
+                  onValueChange={(next) => applyCache({ autoClearOnExit: next })}
+                  accessibilityLabel={strings.playCacheAutoClearTitle}
+                />
+              </View>
+              {cacheCfg && !cacheCfg.autoClearOnExit ? (
+                <Text style={styles.warn}>{strings.playCacheAutoClearOff}</Text>
+              ) : null}
+            </View>
+            <View style={styles.card}>
+              <Text style={styles.cardLabel}>{strings.playCacheSizeLabel}</Text>
+              <Text style={styles.total}>{formatBytes(tempBytes)}</Text>
+              <Text style={styles.note}>{strings.playCacheInUseNote}</Text>
+              <Pressable onPress={clearNow} style={styles.clearBtn} accessibilityRole="button">
+                <Text style={styles.clearText}>{strings.playCacheClearNow}</Text>
+              </Pressable>
+            </View>
+            {breakdown ? (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>{strings.externalStorageInternalTitle}</Text>
+                <Text style={styles.total}>{formatBytes(breakdown.internalBytes)}</Text>
+                <Text style={styles.cardLabel}>{strings.externalStorageExternalTitle}</Text>
+                <Text style={styles.total}>{formatBytes(breakdown.externalBytes)}</Text>
+                {!breakdown.externalReachable && breakdown.externalRootUri ? (
+                  <Text style={styles.warn}>{strings.externalStorageUnreachable}</Text>
+                ) : null}
+              </View>
+            ) : null}
+          </>
+        )}
+
         <Text style={styles.sectionTitle}>{strings.spaceTop10}</Text>
         <View style={styles.card}>
           {usage.top.length === 0 ? <Text style={styles.note}>{strings.spaceMeasuring}</Text> : null}
@@ -153,4 +293,36 @@ const styles = StyleSheet.create({
   topName: { color: colors.text, fontFamily: fonts.semiBold, fontSize: fontSizes.md },
   topMeta: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: fontSizes.xs },
   trash: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  optionText: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: fontSizes.md },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  toggleText: { flex: 1, gap: 2 },
+  toggleLabel: { color: colors.text, fontFamily: fonts.semiBold, fontSize: fontSizes.md },
+  warn: { color: tints.amber, fontFamily: fonts.semiBold, fontSize: fontSizes.sm },
+  clearBtn: {
+    backgroundColor: colors.elevated,
+    borderRadius: radius.pill,
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.sm,
+  },
+  clearText: { color: colors.text, fontFamily: fonts.semiBold, fontSize: fontSizes.md },
 });
+
+function presetLabel(preset: PlaybackWindowBounds): string {
+  if (preset.before === 0 && preset.after === 0) {
+    return strings.playCachePresetTiny;
+  }
+  if (preset.before === 1 && preset.after === 1) {
+    return strings.playCachePresetFast;
+  }
+  return strings.playCachePresetBalanced;
+}
+
+function warmLabel(n: number): string {
+  if (n === 0) {
+    return strings.playCacheWarmOff;
+  }
+  return n === 1 ? strings.playCacheWarmOne : strings.playCacheWarmTwo;
+}
