@@ -69,17 +69,18 @@ jest.mock('../services/storageSettings', () => ({
 }));
 
 import { prepareMigration } from '../services/storageMigration';
+import type { MigrationDb, MigrationIo } from '../services/storageMigration';
 
 const fakeIo = {
   ensureDir: () => foldersWork,
   probeWritable: async () => foldersWork,
   listFiles: () => [],
-};
+} as unknown as MigrationIo;
 
 const fakeDb = {
   listCandidates: async () => [],
   countUnencryptedPrivate: async () => 0,
-};
+} as unknown as MigrationDb;
 
 beforeEach(() => {
   setCalls.length = 0;
