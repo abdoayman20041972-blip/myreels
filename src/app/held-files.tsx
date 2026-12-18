@@ -62,9 +62,8 @@ function buildRunLog(
 }
 
 const KEEP_TEXT: Record<HeldKeepReason, string> = {
-  'kept-unverified': strings.heldKeepUnverified,
-  'kept-state': strings.heldKeepState,
-  busy: strings.heldKeepBusy,
+  'kept-outside': strings.heldKeepOutside,
+  decoy: strings.heldKeepDecoy,
   missing: strings.heldKeepMissing,
   error: strings.heldKeepError,
 };
@@ -93,14 +92,11 @@ export default function HeldFilesScreen() {
       setLoadFailed(false);
       return;
     }
-    try {
-      setItems(await listHeldForReview());
-      setLoadFailed(false);
-    } catch {
-      // A failed read must never look like an empty folder.
-      setItems([]);
-      setLoadFailed(true);
-    }
+    const result = await listHeldForReview();
+    // 8.3.6 — the service answers `failed` instead of swallowing the error: a
+    // failed read must never look like an empty folder.
+    setItems(result.items);
+    setLoadFailed(result.failed);
   }, [decoy]);
 
   useFocusEffect(
@@ -126,9 +122,12 @@ export default function HeldFilesScreen() {
       // «identical» — a file with no other copy included. It is a warning, not
       // a gate: the button works either way.
       const strong = needsStrongConfirm(item.state) || inspection.proof !== 'identical';
+      // 8.3.6 — the confirmation names WHAT this file is, not only the proof:
+      // in-use breaks the video at once, only-copy leaves no other copy, and
+      // in-trash breaks restoring it from the trash. It still deletes.
       appAlert(
         strong ? strings.heldDeleteNoVideoTitle : strings.heldDeleteAnywayTitle,
-        strings.heldDeleteAnywayBody(formatBytes(item.sizeBytes), proof),
+        `${STATE_TEXT[item.state]}. ${strings.heldDeleteAnywayBody(formatBytes(item.sizeBytes), proof)}`,
         [
           { text: strings.cancel, style: 'cancel' },
           {
@@ -152,6 +151,18 @@ export default function HeldFilesScreen() {
         ],
       );
     })();
+  };
+
+  /** 8.3.6 — one run for the files with no library video: the biggest space. */
+  const deleteAllOrphans = (): void => {
+    appAlert(
+      strings.heldDeleteAllOrphansTitle,
+      strings.heldDeleteAllOrphansBody(orphans.length, formatBytes(summary.orphanBytes)),
+      [
+        { text: strings.cancel, style: 'cancel' },
+        { text: strings.heldDelete, style: 'destructive', onPress: () => void runBulk(orphans) },
+      ],
+    );
   };
 
   const runBulk = async (targets: readonly HeldReviewEntry[]): Promise<void> => {
@@ -180,13 +191,10 @@ export default function HeldFilesScreen() {
       } else if (result.reason === 'error') {
         kept.push('error');
       } else if (result.reason === 'decoy') {
-        kept.push('kept-state');
-        break;
-      } else if (result.reason === 'busy') {
-        kept.push('busy');
+        kept.push('decoy');
         break;
       } else {
-        kept.push('kept-state');
+        kept.push('kept-outside');
       }
       setProgress({ done, total: targets.length, bytes });
       // Yield between files: the screen paints the progress and the app stays
@@ -221,6 +229,9 @@ export default function HeldFilesScreen() {
     <View key={item.uri} style={styles.row}>
       <Text style={styles.name} numberOfLines={1}>
         {item.videoName ?? item.filename}
+      </Text>
+      <Text style={styles.fileName} numberOfLines={2} testID={`held-file-name-${item.videoId}`}>
+        {strings.heldRowFile(item.filename)}
       </Text>
       <Text style={styles.meta}>
         {formatBytes(item.sizeBytes)} · {formatDateTimeArabic(item.heldAt)}
@@ -301,6 +312,20 @@ export default function HeldFilesScreen() {
               {bulk ? <ActivityIndicator color={colors.danger} /> : null}
               <Text style={styles.bulkText}>
                 {bulk ? strings.heldChecking : strings.heldDeleteAllSafe(eligible.length)}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {orphans.length > 0 ? (
+            <Pressable
+              style={[styles.bulkButton, working && styles.disabled]}
+              disabled={working}
+              onPress={deleteAllOrphans}
+              accessibilityLabel={strings.heldDeleteAllOrphans(orphans.length)}
+            >
+              {bulk ? <ActivityIndicator color={colors.danger} /> : null}
+              <Text style={styles.bulkText}>
+                {bulk ? strings.heldChecking : strings.heldDeleteAllOrphans(orphans.length)}
               </Text>
             </Pressable>
           ) : null}
@@ -481,6 +506,13 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.md,
     textAlign: 'auto',
     writingDirection: 'rtl',
+  },
+  fileName: {
+    color: colors.textSecondary,
+    fontFamily: fonts.regular,
+    fontSize: fontSizes.xs,
+    writingDirection: 'ltr',
+    textAlign: 'left',
   },
   meta: {
     color: colors.textSecondary,

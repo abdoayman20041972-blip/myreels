@@ -148,16 +148,22 @@ export async function sweepOrphanPrivateFiles(): Promise<number> {
     return 0;
   }
   let deleted = 0;
+  const parked: string[] = [];
   for (const uri of orphans.slice(0, MAX_PARKED_PER_RUN)) {
     // Parked, not deleted: an orphan may still be the only copy of a
     // video (the hold sweep removes it after the retention).
     if (holdFile(uri, 'orphan') != null) {
       deleted += 1;
+      // 8.3.6 — name them: «parked 2» every boot said nothing about WHICH
+      // files, so the log could not answer what the hold folder was collecting.
+      parked.push(uri.split('/').pop() ?? '?');
     }
   }
   if (deleted > 0) {
+    const shown = parked.slice(0, 8).join(', ');
+    const more = parked.length > 8 ? ` (+${parked.length - 8} more)` : '';
     appendErrorLog({
-      message: `[privateFileSweep] parked ${deleted} orphan private file(s) in the hold folder`,
+      message: `[privateFileSweep] parked ${deleted} orphan private file(s) in the hold folder: ${shown}${more}`,
       at: Date.now(),
     });
   }

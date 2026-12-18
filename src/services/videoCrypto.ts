@@ -141,7 +141,34 @@ export function fileBytes(uri: string): number {
   }
 }
 
-function fail(error: unknown, where: string): Exclude<VideoCryptoResult, { ok: true }> {
+/**
+ * 8.3.6 — one line of FACTS about the files a failing decrypt was working on.
+ * A `NoSuchFileException` on the promote used to reach the log with the paths
+ * redacted, so «decrypt failed» never said which file had gone.
+ */
+function fileFact(file: File): string {
+  try {
+    return `${file.name} exists=${String(file.exists)} size=${String(file.size)}`;
+  } catch {
+    return `${file.name} unreadable`;
+  }
+}
+
+function describeDecrypt(enc: File, part: File, dst: File): string {
+  let folder = 'unknown';
+  try {
+    folder = `${dst.parentDirectory.name} exists=${String(dst.parentDirectory.exists)}`;
+  } catch {
+    // the folder itself cannot be read: the rest of the line still helps
+  }
+  return `enc[${fileFact(enc)}] part[${fileFact(part)}] dst[${dst.name}] folder[${folder}]`;
+}
+
+function fail(
+  error: unknown,
+  where: string,
+  detail?: string,
+): Exclude<VideoCryptoResult, { ok: true }> {
   if (error instanceof EngineAborted) {
     return { ok: false, reason: 'cancelled' };
   }
@@ -153,7 +180,7 @@ function fail(error: unknown, where: string): Exclude<VideoCryptoResult, { ok: t
     return { ok: false, reason: 'key-unavailable', message: err.message };
   }
   appendErrorLog({
-    message: `[videoCrypto] ${where}: ${err.message}`,
+    message: `[videoCrypto] ${where}: ${err.message}${detail ? ` | ${detail}` : ''}`,
     stack: err.stack,
     at: Date.now(),
   });
@@ -280,7 +307,7 @@ export async function decryptVideoFile(
     }
     return { ok: true };
   } catch (error) {
-    return fail(error, 'decrypt');
+    return fail(error, 'decrypt', describeDecrypt(enc, part, dst));
   } finally {
     try {
       reader?.close();

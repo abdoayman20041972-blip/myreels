@@ -11,6 +11,7 @@ import {
 } from '../domain/mediaVault';
 import {
   displayNameOf,
+  encryptedNameOf,
   isEncryptedName,
   isThumbName,
   thumbNameOf,
@@ -99,9 +100,20 @@ function vaultDirIfExisting(kind: VaultKind): Directory | null {
 /** 'report.pdf' -> 'report (2).pdf' -> … until nothing on disk collides.
  * Unlike the video areas, NO extension is forced — vault files keep exactly
  * what the picker reported. */
+/**
+ * 8.3.6 — a name is taken when EITHER the plain file or its sealed
+ * `<name>.mrlc` sibling exists. The old check looked at the plain name only, so
+ * a second `image.jpg` was accepted while `image.jpg.mrlc` (the sealed first
+ * one) already sat in the folder; sealing then refused to overwrite it and the
+ * new photo stayed unencrypted and silent.
+ */
+function vaultNameTaken(dir: Directory, name: string): boolean {
+  return new File(dir, name).exists || new File(dir, encryptedNameOf(name)).exists;
+}
+
 function uniqueVaultName(dir: Directory, filename: string): string {
   const safe = sanitizeFilename(filename, `file-${Date.now()}`);
-  if (!new File(dir, safe).exists) {
+  if (!vaultNameTaken(dir, safe)) {
     return safe;
   }
   const dot = safe.lastIndexOf('.');
@@ -109,7 +121,7 @@ function uniqueVaultName(dir: Directory, filename: string): string {
   const ext = dot > 0 ? safe.slice(dot) : '';
   for (let i = 2; i < 1000; i += 1) {
     const candidate = `${base} (${i})${ext}`;
-    if (!new File(dir, candidate).exists) {
+    if (!vaultNameTaken(dir, candidate)) {
       return candidate;
     }
   }
@@ -210,7 +222,13 @@ async function copyIntoVault(
   kind: VaultKind,
   expectedBytes: number | null,
   verifyPlainCopy?: (plainUri: string) => Promise<boolean>,
-): Promise<{ uri: string; filename: string; sizeBytes: number; overCap: boolean }> {
+): Promise<{
+  uri: string;
+  filename: string;
+  sizeBytes: number;
+  overCap: boolean;
+  unsealed: boolean;
+}> {
   const dir = vaultDir(kind);
   const name = uniqueVaultName(dir, preferredName);
   const target = new File(dir, name);
@@ -270,13 +288,14 @@ async function copyIntoVault(
   // v4.2 — seal the verified copy (encrypt + rename to .mrlc + thumbnail).
   // A crypto failure NEVER loses the file: the plaintext entry survives and
   // the migration sweep retries it later.
-  const { uri: sealedUri, overCap } = await sealVaultCopy(target.uri, kind);
+  const { uri: sealedUri, overCap, unsealed } = await sealVaultCopy(target.uri, kind);
   const sealed = new File(sealedUri);
   return {
     uri: sealed.uri,
     filename: displayNameOf(sealed.name),
     sizeBytes: fileSizeSafe(sealed),
     overCap,
+    unsealed,
   };
 }
 
@@ -291,7 +310,7 @@ async function copyIntoVault(
 async function sealVaultCopy(
   copyUri: string,
   kind: VaultKind,
-): Promise<{ uri: string; overCap: boolean }> {
+): Promise<{ uri: string; overCap: boolean; unsealed: boolean }> {
   try {
     if (kind === 'images') {
       const file = new File(copyUri);
@@ -299,13 +318,16 @@ async function sealVaultCopy(
     }
     const sealedUri = await encryptVaultFileAt(copyUri);
     // null = over the at-rest cap: keep the plaintext entry and say so.
-    return { uri: sealedUri ?? copyUri, overCap: sealedUri == null };
+    return { uri: sealedUri ?? copyUri, overCap: sealedUri == null, unsealed: sealedUri == null };
   } catch (error) {
     appendErrorLog({
       message: `[mediaVault] seal failed (kept plaintext): ${(error as Error).message}`,
       at: Date.now(),
     });
-    return { uri: copyUri, overCap: false };
+    // 8.3.6 — a FAILED seal used to answer overCap:false, so the run counted
+    // nothing and the user was never told this entry sits unencrypted in the
+    // app while its gallery original is already gone. `unsealed` carries it.
+    return { uri: copyUri, overCap: false, unsealed: true };
   }
 }
 
@@ -372,7 +394,7 @@ export async function importPhotosToVault(
   if (picks.length === 0) {
     return outcome;
   }
-  const copied: { uri: string; overCap: boolean }[] = [];
+  const copied: { uri: string; overCap: boolean; unsealed: boolean }[] = [];
   const assetIds: string[] = [];
   for (let i = 0; i < picks.length; i += 1) {
     const pick = picks[i];
@@ -408,7 +430,7 @@ export async function importPhotosToVault(
           // H-05 — the decode probe only runs when the byte gate is off.
           expectedBytes == null ? probeImageDecodable : undefined,
         );
-        copied.push({ uri: copy.uri, overCap: copy.overCap });
+        copied.push({ uri: copy.uri, overCap: copy.overCap, unsealed: copy.unsealed });
         assetIds.push(pick.id);
         done = true;
         break;
@@ -435,7 +457,7 @@ export async function importPhotosToVault(
   // roll back (the photos stay in the gallery exactly as they were).
   const deleteOutcome = await deleteFromGalleryWithSurvivors(assetIds);
   const survivorIds = new Set(deleteOutcome.survivors);
-  const keptCopies: { uri: string; overCap: boolean }[] = [];
+  const keptCopies: { uri: string; overCap: boolean; unsealed: boolean }[] = [];
   const rolledBackCopies: string[] = [];
   copied.forEach((c, index) => {
     if (survivorIds.has(assetIds[index])) {
@@ -444,7 +466,7 @@ export async function importPhotosToVault(
       keptCopies.push(c);
     }
   });
-  outcome.leftUnencrypted = keptCopies.filter((c) => c.overCap).length;
+  outcome.leftUnencrypted = keptCopies.filter((c) => c.overCap || c.unsealed === true).length;
   for (const uri of rolledBackCopies) {
     deleteVaultEntry(uri);
   }

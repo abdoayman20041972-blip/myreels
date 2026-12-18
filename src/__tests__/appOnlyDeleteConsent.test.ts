@@ -57,16 +57,30 @@ beforeEach(() => {
   legacy.getAssetInfoAsync.mockResolvedValue(null);
 });
 
-it('asks the system consent dialog first, and the legacy call is not used', async () => {
-  const outcome = await deleteFromGalleryWithSurvivors(['101', '102']);
+const URI_A = 'content://media/external/video/media/101';
+const URI_B = 'content://media/external/video/media/102';
+
+it('asks the system consent dialog first when the ids ARE media uris', async () => {
+  const outcome = await deleteFromGalleryWithSurvivors([URI_A, URI_B]);
 
   expect(nextApi.Asset.delete).toHaveBeenCalledTimes(1);
   // One Asset per id: that is how the native side builds the delete request.
   const assets = nextApi.Asset.delete.mock.calls[0][0] as { id: string }[];
-  expect(assets.map((a) => a.id)).toEqual(['101', '102']);
+  expect(assets.map((a) => a.id)).toEqual([URI_A, URI_B]);
   expect(legacy.deleteAssetsAsync).not.toHaveBeenCalled();
-  expect(outcome.deleted).toEqual(['101', '102']);
+  expect(outcome.deleted).toEqual([URI_A, URI_B]);
   expect(outcome.survivors).toEqual([]);
+});
+
+it('8.3.6 — bare MediaStore ids skip the next API instead of logging a rejection', async () => {
+  // The ids this app stores come from the picker: '101', not a content:// uri.
+  // The next API rejects those with "All requested items must be referenced by
+  // specific ID", so asking it produced an error line and nothing else.
+  const outcome = await deleteFromGalleryWithSurvivors(['101']);
+
+  expect(nextApi.Asset.delete).not.toHaveBeenCalled();
+  expect(legacy.deleteAssetsAsync).toHaveBeenCalledWith(['101']);
+  expect(outcome.deleted).toEqual(['101']);
 });
 
 it('a CANCELLED dialog is not a delete: the originals come back as survivors', async () => {
@@ -74,10 +88,10 @@ it('a CANCELLED dialog is not a delete: the originals come back as survivors', a
   nextApi.Asset.delete.mockResolvedValue(false);
   legacy.getAssetInfoAsync.mockResolvedValue({ id: '101', uri: 'content://media/101' });
 
-  const outcome = await deleteFromGalleryWithSurvivors(['101']);
+  const outcome = await deleteFromGalleryWithSurvivors([URI_A]);
 
   expect(outcome.deleted).toEqual([]);
-  expect(outcome.survivors).toEqual(['101']);
+  expect(outcome.survivors).toEqual([URI_A]);
   // A cancelled dialog must never be "finished off" by the legacy call.
   expect(legacy.deleteAssetsAsync).not.toHaveBeenCalled();
 });

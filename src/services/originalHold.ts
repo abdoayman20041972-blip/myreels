@@ -6,7 +6,6 @@ import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
 import {
   classifyHeld,
-  isDeletable,
   orphanVideoId,
   type HeldProof,
   type HeldState,
@@ -33,6 +32,87 @@ function holdDir(create: boolean): Directory | null {
 
 function baseName(uri: string): string {
   return decodeURIComponent(uri.split('/').pop() ?? 'file');
+}
+
+/**
+ * 8.3.6 — the plain file NAME a hold uri points at, or null when it does not
+ * name a single file (no "." / ".." / nested segment, also not percent-encoded).
+ *
+ * The delete path used to compare the uri TEXT of the folder with the uri TEXT
+ * of each listed file. On device those two texts did not match, so every file
+ * was refused as «outside the hold folder» and nothing could ever be deleted.
+ * The name is now validated and the path is REBUILT from the hold folder, so
+ * the file is inside it by construction — no string comparison involved.
+ */
+function holdFileName(uri: string): string | null {
+  const raw = uri.split('/').pop() ?? '';
+  if (raw === '') {
+    return null;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  for (const part of [raw, decoded]) {
+    if (part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
+      return null;
+    }
+  }
+  return decoded;
+}
+
+/** The File for a hold uri, resolved INSIDE the hold folder. */
+function holdFileFor(uri: string): File | null {
+  const dir = holdDir(false);
+  if (!dir) {
+    return null;
+  }
+  const name = holdFileName(uri);
+  if (!name) {
+    return null;
+  }
+  return new File(dir, name);
+}
+
+/** How many files the hold folder holds right now (0 when it cannot be read). */
+export function countHeldFiles(): number {
+  try {
+    const dir = holdDir(false);
+    if (!dir) {
+      return 0;
+    }
+    return dir.list().filter((item) => item instanceof File).length;
+  } catch {
+    return 0;
+  }
+}
+
+const HOLD_LOCK_WAIT_MS = 15_000;
+
+/**
+ * ONE writer in the hold folder at a time. 8.3.6 — when the background pass
+ * holds the lock, the user's delete asks it to stop and WAITS for the file in
+ * flight instead of refusing: his decision is that no state stops a delete.
+ */
+async function acquireHoldLock(): Promise<void> {
+  if (!discarding) {
+    discarding = true;
+    return;
+  }
+  cancelHeldDiscards();
+  const deadline = Date.now() + HOLD_LOCK_WAIT_MS;
+  while (discarding && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (discarding) {
+    appendErrorLog({
+      message: '[originalHold] the background pass did not yield in time; deleting on the user request anyway',
+      at: Date.now(),
+    });
+  }
+  discarding = true;
 }
 
 /**
@@ -312,7 +392,7 @@ export async function runHeldDiscards(): Promise<number> {
     }
     if (stats.noRow > 0) {
       appendErrorLog({
-        message: `[originalHold] kept ${stats.noRow} held file(s) with no library row (nothing to verify them against)`,
+        message: `[originalHold] kept ${stats.noRow} held file(s) with no library row (nothing to verify them against); ${countHeldFiles()} file(s) in the hold folder`,
         at: Date.now(),
       });
     }
@@ -378,18 +458,22 @@ export type HeldReviewEntry = {
   videoName: string | null;
 };
 
+/** 8.3.6 — `failed` is the difference between «the folder is empty» and
+ *  «the folder could not be read»: the screen used to show «مفيش ملفات» for
+ *  both, because this function swallowed every error. */
+export type HeldReviewList = { items: HeldReviewEntry[]; failed: boolean };
+
 /** Lists the held files with what the user needs to judge each one. Reads
- *  only (no verification, nothing is touched). Never throws; on any doubt
- *  about the database or the trash it returns an empty list. */
-export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
+ *  only (no verification, nothing is touched). Never throws. */
+export async function listHeldForReview(): Promise<HeldReviewList> {
   const out: HeldReviewEntry[] = [];
   if (isDecoySession()) {
-    return out; // a decoy session never sees the real private files
+    return { items: out, failed: false }; // a decoy session never sees the real files
   }
   try {
     const dir = holdDir(false);
     if (!dir) {
-      return out;
+      return { items: out, failed: false };
     }
     const db = await openDatabase();
     const trashedIds = await trashedHeldIds(db);
@@ -419,127 +503,9 @@ export async function listHeldForReview(): Promise<HeldReviewEntry[]> {
       message: `[originalHold] review list failed: ${toError(error).message}`,
       at: Date.now(),
     });
-    return [];
+    return { items: [], failed: true };
   }
-  return out;
-}
-
-export type HeldDeleteOutcome =
-  | 'deleted'
-  | 'kept-unverified' // could not PROVE the current file holds the same video
-  | 'kept-state' // not deletable (trash / only copy / in use / unverifiable)
-  | 'kept-confirm' // a no-video file without the strong confirmation
-  | 'busy'
-  | 'missing'
-  | 'error';
-
-/** True only for `<dir>/<name>` with a plain name: no nested path, no "." or
- *  ".." segment (also not percent-encoded), so the uri cannot climb out of the
- *  hold folder. */
-function isDirectChild(dirUri: string, uri: string): boolean {
-  if (!uri.startsWith(`${dirUri}/`)) {
-    return false;
-  }
-  const rest = uri.slice(dirUri.length + 1);
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rest);
-  } catch {
-    return false;
-  }
-  for (const part of [rest, decoded]) {
-    if (part === '' || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Deletes ONE held file the user picked. Judges from FRESH state (the list
- * the user saw may be old), and refuses anything that is not safe:
- *  - the file must still be inside the hold folder and parse as a held name;
- *  - 'replaced' is deleted only after verifyEncryptedMatchesPlain proves the
- *    video's current file equals it (every GCM tag + byte for byte);
- *  - 'no-video' only with `confirmedNoVideo` (the user's explicit extra yes);
- *  - every other state is kept.
- * Never throws.
- */
-export async function deleteHeldForReview(
-  uri: string,
-  options: { confirmedNoVideo?: boolean } = {},
-): Promise<HeldDeleteOutcome> {
-  if (isDecoySession()) {
-    return 'kept-state'; // a decoy session never touches the real private files
-  }
-  if (discarding) {
-    return 'busy'; // the background pass is running: one at a time
-  }
-  discarding = true; // the background pass must not run beside this delete
-  try {
-    const dir = holdDir(false);
-    if (!dir || !isDirectChild(dir.uri, uri)) {
-      return 'missing';
-    }
-    const item = new File(uri);
-    if (!item.exists) {
-      return 'missing';
-    }
-    const parsed = parseHeldName(baseName(item.uri));
-    if (!parsed) {
-      return 'kept-state';
-    }
-    const db = await openDatabase();
-    const first = await judgeHeld(
-      db,
-      item.uri,
-      parsed,
-      await trashedHeldIds(db),
-      (await videosRepo.getAllVideos(db)).length > 0,
-    );
-    const state = first.state;
-    if (!isDeletable(state)) {
-      return 'kept-state';
-    }
-    if (state === 'no-video') {
-      if (!options.confirmedNoVideo) {
-        return 'kept-confirm';
-      }
-    } else {
-      if (!(await safeToDiscard(item, parsed, { noRow: 0 }, first.row))) {
-        return 'kept-unverified';
-      }
-    }
-    // The proof took time: judge AGAIN from fresh state right before deleting.
-    // Anything that changed (trashed, converted again, the file replaced, the
-    // row gone or pointing elsewhere) keeps the file.
-    const again = await judgeHeld(
-      db,
-      item.uri,
-      parsed,
-      await trashedHeldIds(db),
-      (await videosRepo.getAllVideos(db)).length > 0,
-    );
-    if (isDecoySession()) {
-      return 'kept-state'; // the session flipped during the proof
-    }
-    if (again.state !== state || again.row?.uri !== first.row?.uri || again.row?.is_encrypted !== first.row?.is_encrypted) {
-      return 'kept-state';
-    }
-    if (!item.exists) {
-      return 'missing';
-    }
-    item.delete();
-    return 'deleted';
-  } catch (error) {
-    appendErrorLog({
-      message: `[originalHold] review delete failed: ${toError(error).message}`,
-      at: Date.now(),
-    });
-    return 'error';
-  } finally {
-    discarding = false;
-  }
+  return { items: out, failed: false };
 }
 
 // ── 8.3.5: proof as a WARNING, and a delete the user can always make ────────
@@ -612,11 +578,10 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
   const none: HeldInspection = { proof: 'no-other-copy', detail: 'no-other-copy', otherCopyBytes: null };
   const unknown = (detail: string): HeldInspection => ({ proof: 'unverifiable', detail, otherCopyBytes: null });
   try {
-    const dir = holdDir(false);
-    if (!dir || !isDirectChild(dir.uri, uri)) {
+    const item = holdFileFor(uri);
+    if (!item) {
       return unknown('outside-hold');
     }
-    const item = new File(uri);
     if (!item.exists) {
       return { proof: 'unverifiable', detail: 'missing', otherCopyBytes: null };
     }
@@ -709,35 +674,37 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
 
 export type HeldDeleteResult =
   | { ok: true; bytes: number; proof: HeldProof }
-  | { ok: false; reason: 'missing' | 'outside-hold' | 'decoy' | 'busy' | 'error' };
+  | { ok: false; reason: 'missing' | 'outside-hold' | 'decoy' | 'error' };
 
 /**
- * 8.3.5 — deletes ONE held file the user confirmed, whatever the proof said.
- * The rails are about WHICH file can be touched, never about whether the
- * delete is allowed: it must be a direct child of the hold folder, it must
+ * 8.3.6 — deletes ONE held file the user confirmed, whatever its state and
+ * whatever the proof said (his decision: the delete is absolute). The rails
+ * are about WHICH file can be touched, never about whether the delete is
+ * allowed: the uri must name a file INSIDE the hold folder, the file must
  * exist, and a decoy session may not touch the real files.
  */
 export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
   if (isDecoySession()) {
     return { ok: false, reason: 'decoy' };
   }
-  // ONE holder at a time: the background pass, the boot restore and the trash
-  // purge all move or delete files in this folder.
-  if (discarding) {
-    return { ok: false, reason: 'busy' };
-  }
-  discarding = true;
+  // ONE writer at a time: the background pass, the boot restore and the trash
+  // purge all move or delete files in this folder. The user's delete is never
+  // refused for it: it stops the pass and waits for the file in flight.
+  await acquireHoldLock();
   try {
-    const dir = holdDir(false);
-    if (!dir || !isDirectChild(dir.uri, uri)) {
+    const item = holdFileFor(uri);
+    if (!item) {
+      appendErrorLog({
+        message: `[originalHold] delete refused: the uri does not name a file in the hold folder (${holdFileName(uri) ?? 'no name'})`,
+        at: Date.now(),
+      });
       return { ok: false, reason: 'outside-hold' };
     }
-    const item = new File(uri);
     if (!item.exists) {
       return { ok: false, reason: 'missing' };
     }
     const bytes = item.size ?? 0;
-    const { proof } = await inspectHeldFile(uri);
+    const { proof } = await inspectHeldFile(item.uri);
     if (!item.exists) {
       return { ok: false, reason: 'missing' };
     }
@@ -745,9 +712,6 @@ export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
     // before the file goes, and never delete a folder entry.
     if (isDecoySession()) {
       return { ok: false, reason: 'decoy' };
-    }
-    if (typeof item.size !== 'number') {
-      return { ok: false, reason: 'error' };
     }
     item.delete();
     return { ok: true, bytes, proof };

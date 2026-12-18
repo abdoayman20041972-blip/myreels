@@ -151,6 +151,10 @@ export const strings = {
   heldStateUnverifiable: 'مش قادر أقارنه بالنسخة الحالية',
   heldDelete: 'مسح',
   heldDeleteAllSafe: (count: number) => `حذف المرتبطة بفيديو (${count})`,
+  heldDeleteAllOrphans: (count: number) => `حذف غير المرتبطة (${count})`,
+  heldDeleteAllOrphansTitle: 'حذف الملفات اللي مفيش فيديو مرتبط بيها؟',
+  heldDeleteAllOrphansBody: (count: number, size: string) =>
+    `${count} ملف (${size}). مفيش فيديو في المكتبة بيستخدمهم، وبعضهم ممكن يكون النسخة الوحيدة من فيديو قديم. الحذف نهائي ومبيرجعش.`, 
   heldDeleteTitle: 'مسح الملف الأصلي؟',
   heldDeleteBody: (size: string) =>
     `هيتأكد الأول إن النسخة الحالية مطابقة، وبعدين يمسح الأصل (${size}). المسح نهائي.`,
@@ -160,11 +164,11 @@ export const strings = {
   heldSummaryTitle: 'ملخص',
   heldSummaryEligible: (count: number, size: string) => `مرتبط بفيديو: ${count} · ${size}`,
   heldSummaryOrphan: (count: number, size: string) => `مفيش فيديو مرتبط بيه: ${count} · ${size}`,
-  heldSummaryBlocked: (count: number, size: string) => `محتفظ بيه: ${count} · ${size}`,
+  heldSummaryBlocked: (count: number, size: string) => `حالات تانية: ${count} · ${size}`,
   heldSectionEligible: 'مرتبط بفيديو',
   heldSectionOrphan: 'مفيش فيديو مرتبط بيه',
-  heldSectionOrphanNote: 'أصول قديمة مفيش فيديو في المكتبة بيشاور عليها. بتتحذف بقرارك لكل ملف.',
-  heldSectionBlocked: 'محتفظ بيه',
+  heldSectionOrphanNote: 'أصول قديمة مفيش فيديو في المكتبة بيشاور عليها. تقدر تمسحهم كلهم مرة واحدة أو واحد واحد.',
+  heldSectionBlocked: 'حالات تانية',
   heldProofIdentical: 'النسخة التانية مطابقة للمحتوى.',
   heldProofDiffers: 'النسخة التانية مش مطابقة للمحتوى — راجع قبل الحذف.',
   heldProofNone: 'مفيش نسخة تانية.',
@@ -177,9 +181,8 @@ export const strings = {
   heldLogTitle: 'آخر تشغيل',
   heldLogLine: (deleted: number, size: string) => `اتمسح ${deleted} · ${size}`,
   heldLogKept: (label: string, count: number) => `${label} (${count})`,
-  heldKeepUnverified: 'النسخة مش متحققة',
-  heldKeepState: 'حالة مش مؤهّلة',
-  heldKeepBusy: 'مشغول',
+  heldKeepOutside: 'مش جوه مجلد الحفظ',
+  heldKeepDecoy: 'جلسة تمويه — مفيش حذف',
   heldKeepMissing: 'مش موجود',
   heldKeepError: 'خطأ',
   externalStorageHoldLinkNote: 'الأصول القديمة اللي التشفير حفظها — راجعها وامسح اللي تختاره.',
@@ -194,6 +197,7 @@ export const strings = {
   heldLogProofs: (identical: number, differs: number, none: number, unknown: number) =>
     `المقارنة: مطابق ${identical} · مش مطابق ${differs} · مفيش نسخة ${none} · مش قادر أقارن ${unknown}`,
   heldBusyToast: 'فيه مراجعة شغالة في الخلفية. جرّب بعد شوية',
+  heldRowFile: (name: string) => `الملف: ${name}`,
 
   // Feed
   endOfFeed: 'خلصت الفيديوهات الجديدة',

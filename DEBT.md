@@ -120,3 +120,53 @@ Known gaps that are deliberately not part of the current change.
   folder back into the app, so the internal copy is the only rollback a user has
   until it is deleted. The card says so; a real "move back" action does not
   exist and is not promised.
+
+## 8.3.6 — known and deferred (external review, 18 Dec)
+
+- **`holdFile` still moves with `moveSync` across volumes.** The hold folder is
+  internal, but after a migration the source can sit on the external volume, and
+  a move across mounts is not atomic. A failure keeps the source, so nothing is
+  lost; the parking itself can fail. The correct shape (verified copy, then
+  delete the source) already exists in `moveWithinPrivate`; port it.
+- **The hold lock does not cover the boot restore or the trash purge.**
+  `sweepHeldOriginals` (restore) and `discardHeldFor` do not take the
+  `discarding` flag, so a user delete and a restore can touch the same folder.
+  The user delete now waits for the background pass instead of being refused,
+  which removes the visible symptom, not the race.
+- **The deferred pass does not re-judge after its proof.** `runHeldDiscards`
+  deletes straight after `safeToDiscard`; the proof can take minutes on a big
+  video and the row can change meanwhile. The manual path re-judges; make the
+  background path do the same.
+- **`inspectHeldFile` is inconsistent between its two branches.** The orphan
+  branch compares raw bytes (so a plain current file always reads «differs»),
+  has no empty-library guard, and decides «differs» from the error TEXT of
+  `verifyEncryptedMatchesPlain`. `judgeHeld` does not use `orphanVideoId`, so an
+  orphan-parked file whose video row is alive shows as «no video».
+- **`filesByteEqual` does not check short reads.** It sets the offset and
+  compares the two returned buffers only by length; a chunk read that comes back
+  short on both sides would be accepted. 64 KiB chunks also mean tens of
+  thousands of bridge calls on a multi-GB file.
+- **A migration state stuck at `running`** (the app killed mid-run) pauses the
+  hold sweep and the orphan sweep on every boot until the user starts a
+  migration again. Nothing resets it at startup.
+- **The restore path hard-codes `myreels-private`** and is not atomic: a move
+  followed by a failed `restoreRowFile` leaves the file outside the hold folder
+  with no row, and the target name is not the `m_<id>.mrlv` shape, so the orphan
+  sweep can never tie it back.
+- **Migration progress counters are wrong**: `bytesCopied` is per-file while
+  `totalBytes` is the run total, and `movedCount`/`movedBytes` accumulate across
+  runs while `total` is per-run.
+- **One failing file stops a migration round** (`break`), and a `failedIds`
+  entry keeps the final state `paused` forever, so `external` mode is never
+  recorded. There is no «skip and mark» path.
+- **The migration ledger is written after `switchUri`**, so a crash between them
+  leaves an internal copy that no record mentions.
+- **`Asset.delete` return contract** (`boolean | void`) is still only trusted on
+  `true`, and an unverifiable probe still counts as a survivor when the batch was
+  not confirmed. 8.3.6 stops calling the next API with bare MediaStore ids, so
+  the confirmation now comes from `deleteAssetsAsync` (a real boolean).
+- **`confirmDeleteOldInternalCopies` verifies by size only** after days have
+  passed, while the rest of the migration path checks the MRLV header and the
+  bytes.
+- **Accessibility**: the row buttons are `Pressable`s without
+  `accessibilityRole`, and the bulk stop control has no `hitSlop`.

@@ -41,13 +41,13 @@ describe('summarizeHeldRun', () => {
       at: 1,
       deleted: 3,
       deletedBytes: 900,
-      kept: ['kept-state', 'kept-unverified', 'kept-state'],
+      kept: ['missing', 'kept-outside', 'missing'],
     });
     expect(log.deleted).toBe(3);
     expect(log.bytes).toBe(900);
     expect(log.kept).toEqual([
-      { reason: 'kept-unverified', count: 1 },
-      { reason: 'kept-state', count: 2 },
+      { reason: 'kept-outside', count: 1 },
+      { reason: 'missing', count: 2 },
     ]);
   });
 

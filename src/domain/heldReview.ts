@@ -1,20 +1,19 @@
 /**
  * 8.0.0 — the user's own "clean held files" review. PURE.
  *
- * A held file is the ORIGINAL a conversion replaced (encrypt / decrypt). The
- * user may review them and delete the ones they choose, never automatically.
- * Which ones may ever be deleted is decided here:
+ * A held file is the ORIGINAL a conversion replaced (encrypt / decrypt).
+ * 8.3.6 — the user's decision is the authority: EVERY held file can be deleted
+ * once he confirms; the state below only describes it and decides which
+ * warning he sees, never whether the delete is allowed.
  *  - 'replaced'  : the video's current file exists and is the other kind
- *                  (encrypted vs plain). Deletable, but only after the
- *                  service PROVES the current file holds the same video.
- *  - 'no-video'  : no library row uses it. Deletable only on an explicit,
- *                  separate confirmation (it may be the only copy).
+ *                  (encrypted vs plain).
+ *  - 'no-video'  : no library row uses it (it may be the only copy).
  *  - 'in-trash'  : the video is in the in-app trash, which can restore it
- *                  from this file. Never deletable here (the trash purge is).
+ *                  from this file.
  *  - 'only-copy' : the video's current file is gone; this is all that is
- *                  left (the boot sweep restores it). Never deletable.
- *  - 'in-use'    : the row's current file IS this file. Never deletable.
- *  - 'unverifiable': cannot be compared with the current file. Never deletable.
+ *                  left (the boot sweep restores it).
+ *  - 'in-use'    : the row's current file IS this file.
+ *  - 'unverifiable': cannot be compared with the current file.
  */
 export type HeldState =
   | 'replaced'
@@ -92,13 +91,16 @@ export type HeldRunLog = {
   proofs: HeldProofCounts;
 };
 
-export type HeldKeepReason = 'kept-unverified' | 'kept-state' | 'busy' | 'missing' | 'error';
+/** 8.3.6 — the only ways a delete can fail now: the uri did not name a file
+ *  inside the hold folder, the file was gone, the session was a decoy, or the
+ *  file system refused. No state of a held file blocks it, so there is no
+ *  «not eligible» reason left. */
+export type HeldKeepReason = 'kept-outside' | 'decoy' | 'missing' | 'error';
 
 /** The order the kept reasons are listed in. */
 export const HELD_KEEP_ORDER: readonly HeldKeepReason[] = [
-  'kept-unverified',
-  'kept-state',
-  'busy',
+  'kept-outside',
+  'decoy',
   'missing',
   'error',
 ];
@@ -187,10 +189,9 @@ export function classifyHeld(input: {
   return 'replaced';
 }
 
-/** Can the user be OFFERED a delete button for this state? */
-export function isDeletable(state: HeldState): boolean {
-  return state === 'replaced' || state === 'no-video';
-}
+/** 8.3.6 — every state is deletable: the state only decides how the file is
+ *  described on screen and whether the stronger warning is shown, never
+ *  whether the delete is allowed (the user's own decision). */
 
 /** Needs the stronger "this may be the only copy" confirmation. */
 export function needsStrongConfirm(state: HeldState): boolean {

@@ -1,4 +1,4 @@
-import { classifyHeld, isDeletable, needsStrongConfirm } from '../domain/heldReview';
+import { classifyHeld, needsStrongConfirm } from '../domain/heldReview';
 
 const row = (o: Partial<Parameters<typeof classifyHeld>[0]['row'] & object> = {}) => ({
   storage: 'private',
@@ -25,7 +25,6 @@ describe('classifyHeld', () => {
     expect(classifyHeld({ heldEncrypted: false, row: null, trashed: false })).toBe('no-video');
   });
   it('only replaced and no-video are ever offered; only no-video needs the strong confirm', () => {
-    expect((['replaced', 'no-video', 'in-trash', 'only-copy', 'in-use', 'unverifiable'] as const).filter(isDeletable)).toEqual(['replaced', 'no-video']);
     expect(needsStrongConfirm('no-video')).toBe(true);
     expect(needsStrongConfirm('replaced')).toBe(false);
   });

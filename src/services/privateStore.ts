@@ -14,6 +14,7 @@ import {
 import { judgeCopy } from '../domain/copyIntegrity';
 import { sanitizeFilename } from '../domain/filename';
 import { appendErrorLog } from '../ui/errorLog';
+import { canUseNextMediaApi } from '../domain/mediaIds';
 import { withSystemDialogGuard } from '../state/uiStore';
 import { hasAllFilesAccess } from './permissions';
 import { getStorageTargetMode } from './storageSettings';
@@ -244,6 +245,21 @@ async function copyAcrossRoots(sourceUri: string, target: File): Promise<void> {
       await writer.writeBytes(chunk);
       offset += chunk.length;
     }
+  } catch (error) {
+    // 8.3.6 — a write that dies half way (a full disk is the common one) used to
+    // leave the partial target behind; the orphan sweep then parked it in the
+    // hold folder and it was counted as the user's data. Drop it here.
+    try {
+      writer.close();
+    } catch {
+      // best effort
+    }
+    try {
+      target.delete();
+    } catch {
+      // best effort: the caller keeps its source either way
+    }
+    throw error;
   } finally {
     try {
       reader.close();
@@ -536,22 +552,29 @@ export async function deleteFromGalleryWithSurvivors(
   // 8.2.2 — the system CONSENT dialog first: it is the only route that can
   // remove a row this app does not own (see deleteViaSystemConsent). When that
   // API is not in the build it throws and we keep the old behaviour.
+  // 8.3.6 — the next API only understands a full media URI. The ids this app
+  // stores come from the picker and are bare MediaStore ids, so every call was
+  // rejected with "All requested items must be referenced by specific ID" and
+  // filled the error log for nothing: the legacy call below is what deletes.
+  // Only a batch that is already made of media uris goes to the next API.
   let consentAttempted = false;
-  try {
-    consentAttempted = true;
-    deleteConfirmed = await deleteViaSystemConsent(assetIds);
-    if (!deleteConfirmed) {
+  if (canUseNextMediaApi(assetIds)) {
+    try {
+      consentAttempted = true;
+      deleteConfirmed = await deleteViaSystemConsent(assetIds);
+      if (!deleteConfirmed) {
+        appendErrorLog({
+          message: '[privateStore] the system delete dialog did not confirm the batch',
+          at: Date.now(),
+        });
+      }
+    } catch (error) {
+      consentAttempted = false;
       appendErrorLog({
-        message: '[privateStore] the system delete dialog did not confirm the batch',
+        message: `[privateStore] system-consent delete unavailable: ${(error as Error).message}`,
         at: Date.now(),
       });
     }
-  } catch (error) {
-    consentAttempted = false;
-    appendErrorLog({
-      message: `[privateStore] system-consent delete unavailable: ${(error as Error).message}`,
-      at: Date.now(),
-    });
   }
   if (!consentAttempted) {
     try {
@@ -718,7 +741,12 @@ export async function exportPrivateToGallery(
       message: `[privateStore] gallery export unverified: ${reason}`,
       at: Date.now(),
     });
-    throw new Error(`gallery export unverified: ${reason}`);
+    // 8.3.6 — the asset WAS created before the read-back disagreed: say so, so
+    // the caller can tell the user their video is visible in the gallery
+    // instead of only «export failed».
+    throw new Error(
+      `gallery export unverified: ${reason} — the gallery copy was created and is visible`,
+    );
   }
   return info;
 }

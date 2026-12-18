@@ -6,6 +6,7 @@ const mockAlert = jest.fn();
 const mockDelete = jest.fn();
 const mockInspect = jest.fn();
 let mockList: unknown[] = [];
+let mockFailed = false;
 let mockDecoy = false;
 jest.mock('../ui/appDialog', () => ({ appAlert: (...a: unknown[]) => mockAlert(...a) }));
 jest.mock('expo-router', () => ({
@@ -23,7 +24,7 @@ jest.mock('../state/uiStore', () => ({
   useUiStore: (sel: (s: unknown) => unknown) => sel({ showToast: jest.fn() }),
 }));
 jest.mock('../services/originalHold', () => ({
-  listHeldForReview: jest.fn(async () => mockList),
+  listHeldForReview: jest.fn(async () => ({ items: mockList, failed: mockFailed })),
   inspectHeldFile: (...a: unknown[]) => mockInspect(...a),
   deleteHeldFile: (...a: unknown[]) => mockDelete(...a),
 }));
@@ -61,6 +62,7 @@ beforeEach(() => {
   mockDelete.mockReset().mockResolvedValue({ ok: true, bytes: 2048, proof: 'identical' });
   mockInspect.mockReset().mockResolvedValue({ proof: 'identical', detail: 'identical', otherCopyBytes: 2048 });
   mockDecoy = false;
+  mockFailed = false;
   mockList = [
     entry('file:///hold/a', 'replaced', 'Replaced clip'),
     entry('file:///hold/b', 'no-video', 'Orphan clip'),
@@ -80,6 +82,12 @@ describe('HeldFilesScreen', () => {
     expect(screen.getAllByLabelText(strings.heldDelete)).toHaveLength(3);
   });
 
+  it('shows the real file name on every row, not only the kind', async () => {
+    const screen = await render(<HeldFilesScreen />);
+    expect(screen.getByText(strings.heldRowFile('Replaced clip'))).toBeTruthy();
+    expect(screen.getByText(strings.heldRowFile('Orphan clip'))).toBeTruthy();
+  });
+
   it('shows the numbers summary for the two groups', async () => {
     const screen = await render(<HeldFilesScreen />);
     expect(screen.getByTestId('held-summary-eligible').props.children).toBe(
@@ -90,8 +98,16 @@ describe('HeldFilesScreen', () => {
     );
   });
 
-  it('nothing is deleted by opening the screen; the confirmation carries the proof', async () => {
+  it('a failed read says so instead of showing an empty folder', async () => {
+    mockFailed = true;
+    mockList = [];
     const screen = await render(<HeldFilesScreen />);
+    expect(screen.getByText(strings.heldLoadFailed)).toBeTruthy();
+    expect(screen.queryByText(strings.heldFilesEmpty)).toBeNull();
+  });
+
+  it('nothing is deleted by opening the screen; the confirmation carries the proof', async () => {
+    await render(<HeldFilesScreen />);
     expect(mockDelete).not.toHaveBeenCalled();
     await pressDelete();
     expect(mockDelete).not.toHaveBeenCalled();
@@ -99,9 +115,15 @@ describe('HeldFilesScreen', () => {
     expect(mockAlert.mock.calls[0][1]).toContain(strings.heldProofIdentical);
   });
 
+  it('the confirmation names the state, so the delete is never blind', async () => {
+    await render(<HeldFilesScreen />);
+    await pressDelete();
+    expect(mockAlert.mock.calls[0][1]).toContain(strings.heldStateReplaced);
+  });
+
   it('a file with no other copy still deletes, after the stronger warning', async () => {
     mockInspect.mockResolvedValue({ proof: 'no-other-copy', detail: 'no-other-copy', otherCopyBytes: null });
-    const screen = await render(<HeldFilesScreen />);
+    await render(<HeldFilesScreen />);
     await pressDelete();
     expect(mockAlert.mock.calls[0][0]).toBe(strings.heldDeleteNoVideoTitle);
     expect(mockAlert.mock.calls[0][1]).toContain(strings.heldProofNone);
@@ -111,7 +133,7 @@ describe('HeldFilesScreen', () => {
 
   it('a proof that DIFFERS is a warning, not a block', async () => {
     mockInspect.mockResolvedValue({ proof: 'differs', detail: 'size differs', otherCopyBytes: 100 });
-    const screen = await render(<HeldFilesScreen />);
+    await render(<HeldFilesScreen />);
     await pressDelete();
     expect(mockAlert.mock.calls[0][0]).toBe(strings.heldDeleteNoVideoTitle);
     expect(mockAlert.mock.calls[0][1]).toContain(strings.heldProofDiffers);
@@ -125,11 +147,22 @@ describe('HeldFilesScreen', () => {
       fireEvent.press(screen.getByLabelText(strings.heldDeleteAllSafe(1)));
     });
     expect(mockAlert.mock.calls[0][0]).toBe(strings.heldDeleteAllTitle);
-    // The wording must say the delete happens whatever the proof said.
     expect(mockAlert.mock.calls[0][1]).toContain('مهما كانت النتيجة');
     await confirmAlert();
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete).toHaveBeenCalledWith('file:///hold/a');
+  });
+
+  it('8.3.6 — the files with no library video get their own bulk run', async () => {
+    const screen = await render(<HeldFilesScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(strings.heldDeleteAllOrphans(1)));
+    });
+    expect(mockAlert.mock.calls[0][0]).toBe(strings.heldDeleteAllOrphansTitle);
+    expect(mockAlert.mock.calls[0][1]).toContain('نهائي');
+    await confirmAlert();
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockDelete).toHaveBeenCalledWith('file:///hold/b');
   });
 
   it('the bulk run records a short log of what was deleted', async () => {

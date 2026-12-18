@@ -88,12 +88,7 @@ let mockDecoy = false;
 jest.mock('../state/decoyStore', () => ({ isDecoySession: () => mockDecoy }));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
 
-import {
-  deleteHeldForReview,
-  listHeldForReview,
-  runHeldDiscards,
-  sweepHeldOriginals,
-} from '../services/originalHold';
+import { listHeldForReview } from '../services/originalHold';
 import { heldFileName } from '../domain/originalHold';
 
 const NOW = Date.now();
@@ -132,7 +127,7 @@ describe('listHeldForReview', () => {
     mockExisting.add('file:///doc/p/a.mrlv');
     mockExisting.add('file:///doc/p/b.mrlv');
     mockTrash = [{ video_id: 'v2' }];
-    const list = await listHeldForReview();
+    const list = (await listHeldForReview()).items;
     const by = Object.fromEntries(list.map((e) => [e.videoId, e]));
     expect(list).toHaveLength(4); // the stray file is never listed
     expect(by.v1).toMatchObject({ state: 'replaced', sizeBytes: 5000, videoName: 'a.mp4' });
@@ -146,253 +141,21 @@ describe('listHeldForReview', () => {
   it('an unreadable trash gives an empty list, not a guess', async () => {
     mockFiles = [held('v1', 'a.mp4')];
     mockTrash = 'throw';
-    expect(await listHeldForReview()).toEqual([]);
+    expect((await listHeldForReview()).failed).toBe(true);
   });
 });
 
-describe('deleteHeldForReview', () => {
-  const setup = (): FakeFile => {
-    const f = held('v1', 'a.mp4');
-    mockFiles = [f];
-    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
-    mockExisting.add('file:///doc/p/a.mrlv');
-    return f;
-  };
 
-  it('deletes a replaced original only after the proof passes', async () => {
-    const f = setup();
-    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
-    expect(mockVerify).toHaveBeenCalledTimes(1);
-    expect(alive(f)).toBe(false);
-  });
-
-  it('keeps it when the proof fails (key problem, mismatch)', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      throw new Error('verification failed');
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-unverified');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('never deletes a held file of a trashed video, an only copy, or one in use', async () => {
-    const f = setup();
-    mockTrash = [{ video_id: 'v1' }];
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    mockTrash = [];
-    mockExisting.delete('file:///doc/p/a.mrlv'); // current file vanished: held is the only copy
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    mockExisting.add('file:///doc/p/a.mrlv');
-    mockRows.set('v1', { id: 'v1', storage: 'private', uri: uriOf(f), is_encrypted: 0 });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state'); // the row IS this file
-    expect(alive(f)).toBe(true);
-    expect(mockVerify).not.toHaveBeenCalled();
-  });
-
-  it('a file with no library video needs the separate strong confirmation', async () => {
-    const f = held('v9', 'z.mp4');
-    mockFiles = [f];
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-confirm');
-    expect(alive(f)).toBe(true);
-    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('deleted');
-    expect(alive(f)).toBe(false);
-  });
-
-  it('judges from fresh state: a stale list entry whose video was trashed meanwhile is kept', async () => {
-    const f = setup();
-    const before = await listHeldForReview();
-    expect(before[0].state).toBe('replaced');
-    mockTrash = [{ video_id: 'v1' }]; // the user deleted the video after the list loaded
-    expect(await deleteHeldForReview(before[0].uri)).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('refuses a uri outside the hold folder or a name that is not a held name', async () => {
-    mockFiles = [{ name: 'stray.txt', deleted: false }];
-    expect(await deleteHeldForReview('file:///doc/myreels-private/a.mrlv')).toBe('missing');
-    expect(await deleteHeldForReview(`${HOLD}/stray.txt`)).toBe('kept-state');
-    expect(mockFiles[0].deleted).toBe(false);
-  });
-
-  it('a missing file is reported, a failing delete never throws', async () => {
-    const f = setup();
-    expect(await deleteHeldForReview(`${HOLD}/nope`)).toBe('missing');
-    mockThrowOnDelete.add(f.name);
-    expect(await deleteHeldForReview(uriOf(f))).toBe('error');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('is refused while the background discard pass runs', async () => {
-    const f = setup();
-    let release: () => void = () => undefined;
-    mockVerify = jest.fn(() => new Promise<void>((r) => (release = r)));
-    const old = held('v1', 'old.mp4');
-    old.name = heldFileName('v1', NOW - 9 * 24 * 3600 * 1000, 'old.mp4');
-    mockFiles.push(old);
-    await sweepHeldOriginals({ autoDrain: false });
-    const pass = runHeldDiscards();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(await deleteHeldForReview(uriOf(f))).toBe('busy');
-    release();
-    await pass;
-  });
-});
-
-describe('decoy guard inside the service', () => {
-  it('a decoy session lists nothing and refuses to delete, even a provably replaced file', async () => {
-    const f = held('v1', 'a.mp4');
-    mockFiles = [f];
-    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
-    mockExisting.add('file:///doc/p/a.mrlv');
-    mockDecoy = true;
-    expect(await listHeldForReview()).toEqual([]);
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(mockVerify).not.toHaveBeenCalled();
-    expect(alive(f)).toBe(true);
-    mockDecoy = false; // the real session sees and may delete it again
-    expect(await listHeldForReview()).toHaveLength(1);
-    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
-  });
-});
-
-describe('empty or recreated library', () => {
-  it('an empty videos table never makes a held file "no-video": it is unverifiable and kept', async () => {
-    const f = held('v9', 'z.mp4');
-    mockFiles = [f];
-    mockAllCount = 0;
-    const list = await listHeldForReview();
-    expect(list[0].state).toBe('unverifiable');
-    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-    mockAllCount = 2; // a healthy library that really has no row for it: the strong confirm still works
-    expect((await listHeldForReview())[0].state).toBe('no-video');
-    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('deleted');
-  });
-
-  it('a database that fails to open lists nothing and deletes nothing', async () => {
-    const f = held('v9', 'z.mp4');
-    mockFiles = [f];
+describe('the list reports a failed read instead of an empty folder', () => {
+  it('a database that fails to open answers failed, not an empty list', async () => {
+    mockFiles = [held('v1', 'a.mp4')];
     const { openDatabase } = require('../data/db');
     (openDatabase as jest.Mock).mockRejectedValueOnce(new Error('open failed'));
-    expect(await listHeldForReview()).toEqual([]);
-    (openDatabase as jest.Mock).mockRejectedValueOnce(new Error('open failed'));
-    expect(await deleteHeldForReview(uriOf(f), { confirmedNoVideo: true })).toBe('error');
-    expect(alive(f)).toBe(true);
-  });
-});
-
-describe('state changes during the proof, the busy flag and the uri check', () => {
-  const setup = (): FakeFile => {
-    const f = held('v1', 'a.mp4');
-    mockFiles = [f];
-    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
-    mockExisting.add('file:///doc/p/a.mrlv');
-    return f;
-  };
-
-  it('the video is trashed WHILE the proof runs: the file is kept', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      mockTrash = [{ video_id: 'v1' }];
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(alive(f)).toBe(true);
+    expect(await listHeldForReview()).toEqual({ items: [], failed: true });
   });
 
-  it('the current file vanishes WHILE the proof runs: the file is kept', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      mockExisting.delete('file:///doc/p/a.mrlv');
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('the row now points at another file (converted again) WHILE the proof runs: kept', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/other.mrlv', is_encrypted: 1 });
-      mockExisting.add('file:///doc/p/other.mrlv');
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('the row becomes the plain kind (kind flipped) WHILE the proof runs: kept', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 0 });
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('while one delete runs, a second delete and the background pass are refused (busy flag)', async () => {
-    const f = setup();
-    let second: string | undefined;
-    let pass: number | undefined;
-    mockVerify = jest.fn(async () => {
-      second = await deleteHeldForReview(uriOf(f));
-      pass = await runHeldDiscards();
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
-    expect(second).toBe('busy');
-    expect(pass).toBe(0);
-    // the flag is released afterwards
-    const g = held('v1', 'b.mp4');
-    mockFiles = [g];
-    expect(await deleteHeldForReview(uriOf(g))).not.toBe('busy');
-  });
-
-  it('the flag is released even when the delete throws', async () => {
-    const f = setup();
-    mockThrowOnDelete.add(f.name);
-    expect(await deleteHeldForReview(uriOf(f))).toBe('error');
-    mockThrowOnDelete.clear();
-    expect(await deleteHeldForReview(uriOf(f))).toBe('deleted');
-  });
-
-  it('a uri that climbs out of the hold folder (.., encoded .., nested) is refused', async () => {
-    const f = setup();
-    for (const bad of [
-      `${HOLD}/../myreels-hold/${f.name}`,
-      `${HOLD}/%2e%2e/${f.name}`,
-      `${HOLD}/sub/${f.name}`,
-      `${HOLD}/..`,
-      `${HOLD}/.`,
-      `${HOLD}/`,
-      `${HOLD}/%2e%2e%2f${f.name}`,
-    ]) {
-      expect(await deleteHeldForReview(bad, { confirmedNoVideo: true })).toBe('missing');
-    }
-    expect(alive(f)).toBe(true);
-    expect(mockVerify).not.toHaveBeenCalled();
-  });
-});
-
-describe('review gaps: decoy flip and a failing re-judge', () => {
-  const setup = (): FakeFile => {
-    const f = held('v1', 'a.mp4');
-    mockFiles = [f];
-    mockRows.set('v1', { id: 'v1', storage: 'private', uri: 'file:///doc/p/a.mrlv', is_encrypted: 1 });
-    mockExisting.add('file:///doc/p/a.mrlv');
-    return f;
-  };
-
-  it('the session flips to decoy WHILE the proof runs: the file is kept', async () => {
-    const f = setup();
-    mockVerify = jest.fn(async () => {
-      mockDecoy = true;
-    });
-    expect(await deleteHeldForReview(uriOf(f))).toBe('kept-state');
-    expect(alive(f)).toBe(true);
-  });
-
-  it('getAllVideos fails in the re-judge (2nd call): error, the file is kept', async () => {
-    const f = setup();
-    mockAllThrowAt = 2; // 1st call = first judgement, 2nd = the re-judge
-    expect(await deleteHeldForReview(uriOf(f))).toBe('error');
-    expect(alive(f)).toBe(true);
-    expect(mockVerify).toHaveBeenCalledTimes(1); // the proof ran, then the re-judge failed
+  it('a decoy session is empty but NOT a failure', async () => {
+    mockDecoy = true;
+    expect(await listHeldForReview()).toEqual({ items: [], failed: false });
   });
 });
