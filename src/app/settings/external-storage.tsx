@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +24,21 @@ import {
   type MigrationPreflight,
   type MigrationProgress,
 } from '@/services/storageMigration';
-import { getMigrationLedger, getMigrationState, type MigrationState } from '@/services/storageSettings';
+import {
+  appendCleanupLog,
+  getMigrationState,
+  readCleanupLog,
+  readMigrationLedger,
+  readMigrationState,
+  type CleanupLogEntry,
+  type MigrationLedgerRead,
+  type MigrationState,
+  type MigrationStateRead,
+} from '@/services/storageSettings';
+import { summarizeCleanupEntry, type CleanupEntrySummary } from '@/domain/cleanupEntry';
+import { describeTransferCounts } from '@/domain/transferCounts';
+import { summarizeCleanupLog } from '@/domain/cleanupLog';
+import { formatDateTimeArabic } from '@/domain/timestamp';
 import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
 
@@ -70,22 +84,53 @@ function ExternalStorageBody(): React.JSX.Element {
   const [preflight, setPreflight] = useState<MigrationPreflight | null>(null);
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
   const [state, setState] = useState<MigrationState | null>(null);
-  const [ledgerCount, setLedgerCount] = useState(0);
+  const [ledger, setLedger] = useState<MigrationLedgerRead | null>(null);
+  const [migrationRead, setMigrationRead] = useState<MigrationStateRead | null>(null);
+  const [cleanupLog, setCleanupLog] = useState<CleanupLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<MigrationProgress | null>(null);
   const runningRef = useRef(false);
 
+  // 8.3.4 — every refresh gets a generation. A read that lands after a newer
+  // refresh started is dropped instead of overwriting fresher data (a slow
+  // pre-flight finishing after a migration used to put an older summary back
+  // on screen), and each read is applied the moment it settles, so one slow or
+  // hanging read cannot freeze the whole card.
+  const refreshSeq = useRef(0);
   const refresh = useCallback(async (nextMode: MigrationMode) => {
-    const [pre, usage, migration, ledger] = await Promise.all([
-      prepareMigration({ mode: nextMode }),
-      scanStorageBreakdown(),
-      getMigrationState(),
-      getMigrationLedger(),
-    ]);
-    setPreflight(pre);
-    setBreakdown(usage);
-    setState(migration);
-    setLedgerCount(ledger.length);
+    refreshSeq.current += 1;
+    const generation = refreshSeq.current;
+    const live = (): boolean => refreshSeq.current === generation;
+    const settle = <T,>(
+      work: Promise<T>,
+      apply: (value: T) => void,
+      fallback: () => void,
+    ): void => {
+      void work.then(
+        (value) => {
+          if (live()) {
+            apply(value);
+          }
+        },
+        () => {
+          if (live()) {
+            fallback();
+          }
+        },
+      );
+    };
+    // A failing read must not blank the cleanup entry, and a failed pre-flight
+    // must leave the candidate count UNKNOWN, not «nothing left inside».
+    settle(prepareMigration({ mode: nextMode }), setPreflight, () => setPreflight(null));
+    settle(scanStorageBreakdown(), setBreakdown, () => setBreakdown(null));
+    settle(getMigrationState(), setState, () => setState(null));
+    settle(readMigrationLedger(), setLedger, () =>
+      setLedger({ status: 'unreadable', reason: 'db' }),
+    );
+    settle(readMigrationState(), setMigrationRead, () =>
+      setMigrationRead({ status: 'unreadable', reason: 'db' }),
+    );
+    settle(readCleanupLog(), setCleanupLog, () => setCleanupLog([]));
   }, []);
 
   useEffect(() => {
@@ -155,7 +200,9 @@ function ExternalStorageBody(): React.JSX.Element {
                 ? missingSpaceMessage(result.preflight.requiredBytes, result.preflight.freeBytes)
                 : result.reason === 'folders'
                   ? strings.externalStorageFoldersFailed
-                  : strings.externalStorageNoCandidates,
+                  : result.reason === 'busy'
+                    ? strings.externalStorageBusyToast
+                    : strings.externalStorageNoCandidates,
           );
           return;
         }
@@ -184,28 +231,6 @@ function ExternalStorageBody(): React.JSX.Element {
     showToast(strings.externalStoragePausedToast);
   }, [showToast]);
 
-  const confirmDelete = useCallback(() => {
-    appAlert(strings.externalStorageConfirmDeleteTitle, strings.externalStorageConfirmDeleteBody, [
-      { text: strings.cancel, style: 'cancel' },
-      {
-        text: strings.confirm,
-        style: 'destructive',
-        onPress: () => {
-          void confirmDeleteOldInternalCopies().then((result) => {
-            showToast(
-              result.deleted > 0
-                ? strings.externalStorageConfirmDeleteDone
-                    .replace('%1', String(result.deleted))
-                    .replace('%2', formatBytes(result.bytes))
-                : strings.externalStorageConfirmDeleteLeft.replace('%1', String(result.failed.length)),
-            );
-            void refresh(mode);
-          });
-        },
-      },
-    ]);
-  }, [mode, refresh, showToast]);
-
   const cleanParts = useCallback(() => {
     void cleanupLeftoverParts().then((result) => {
       showToast(
@@ -225,6 +250,106 @@ function ExternalStorageBody(): React.JSX.Element {
   // user pressed it straight into «تعذّر تجهيز مجلد الوجهة».
   const startBlocked =
     busy || !preflight?.hasAccess || !preflight.enoughSpace || !preflight.foldersReady;
+
+  // 8.3.4 — the user asked for the cleanup to be usable, with a mandatory
+  // gate per row (the external copy exists and matches the recorded size, and
+  // the row still points at it), an explicit confirmation, and a log of what
+  // happened. Nothing runs without the tap.
+  const runCleanup = useCallback(() => {
+    if (!ledger || ledger.status !== 'ok' || ledger.entries.length === 0) {
+      return;
+    }
+    if (busy || runningRef.current || isMigrationPaused()) {
+      showToast(strings.externalStorageBusyToast);
+      return;
+    }
+    // The confirmation and the run must agree on the SAME set: the snapshot the
+    // user is looking at is handed to the service, which aborts if the ledger
+    // changed meanwhile.
+    const expected = {
+      ids: ledger.entries.map((entry) => entry.videoId),
+      bytes: ledger.entries.reduce((total, entry) => total + entry.bytes, 0),
+    };
+    const size = formatBytes(expected.bytes);
+    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(expected.ids.length, size), [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.confirm,
+        style: 'destructive',
+        onPress: () => {
+          runningRef.current = true;
+          setBusy(true);
+          void confirmDeleteOldInternalCopies({ expected })
+            .then(async (result) => {
+              if (result.outcome === 'busy') {
+                showToast(strings.externalStorageBusyToast);
+                return;
+              }
+              if (result.outcome === 'changed') {
+                showToast(strings.cleanupChangedToast);
+                return;
+              }
+              if (result.outcome === 'unreadable') {
+                showToast(strings.cleanupUnreadableToast);
+                return;
+              }
+              showToast(
+                result.outcome === 'ledger-write-failed'
+                  ? strings.cleanupLedgerWriteFailedToast
+                  : result.deleted > 0
+                    ? strings.cleanupDoneToast(result.deleted, formatBytes(result.bytes))
+                    : strings.cleanupNothingDoneToast(result.skipped.length),
+              );
+              await appendCleanupLog({
+                at: Date.now(),
+                deleted: result.deleted,
+                bytes: result.bytes,
+                remaining: result.remaining,
+                skipped: result.skipped,
+              }).catch(() => undefined);
+            })
+            .catch(() => {
+              showToast(strings.externalStorageFailedToast);
+            })
+            .finally(() => {
+              runningRef.current = false;
+              setBusy(false);
+              void refresh(mode);
+            });
+        },
+      },
+    ]);
+  }, [busy, ledger, mode, refresh, showToast]);
+
+  // 8.3.4 — the cleanup entry is always rendered, and it only ever describes
+  // what is recorded. A failed ledger read is never shown as «zero».
+  const cleanupSummary: CleanupEntrySummary = useMemo(
+    () =>
+      summarizeCleanupEntry({
+        ledger,
+        migration: migrationRead,
+        // Unknown, not zero: a failed pre-flight must not read as «nothing left».
+        candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
+        lastCleanup: cleanupLog[0] ? { at: cleanupLog[0].at, deleted: cleanupLog[0].deleted } : null,
+      }),
+    [ledger, migrationRead, preflight, cleanupLog],
+  );
+
+  // 8.3.4 — the stored counter is history, the live number is the census. They
+  // are shown as what they are, and the gap between them is explained instead
+  // of being left to look like six lost files.
+  const counts = useMemo(
+    () =>
+      describeTransferCounts({
+        // The counter comes from the honest read: an unreadable state shows no
+        // history at all rather than the tolerant reader's neutral zero.
+        movedCount: migrationRead?.status === 'ok' ? migrationRead.state.movedCount : null,
+        movedBytes: migrationRead?.status === 'ok' ? migrationRead.state.movedBytes : 0,
+        encryptedPrivate: preflight?.encryptedPrivateCount ?? null,
+        candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
+      }),
+    [migrationRead, preflight],
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -378,16 +503,35 @@ function ExternalStorageBody(): React.JSX.Element {
                 .replace('%3', megabytes(progress.bytesPerSecond))}
             </Text>
           ) : null}
-          {state && state.movedCount > 0 ? (
-            <Text style={styles.note}>
-              {formatBytes(state.movedBytes)} · {state.movedCount}
+          {counts.moved > 0 ? (
+            <>
+              <Text style={styles.mono}>
+                {strings.externalStorageLastMove(counts.moved, formatBytes(counts.movedBytes))}
+              </Text>
+              <Text style={styles.note}>{strings.externalStorageLastMoveNote}</Text>
+            </>
+          ) : null}
+          {counts.outside == null ? (
+            <Text style={styles.warn}>{strings.externalStorageLiveOutsideUnknown}</Text>
+          ) : (
+            <Text style={styles.note} testID="transfer-live-outside">
+              {strings.externalStorageLiveOutside(counts.outside)}
+            </Text>
+          )}
+          {counts.afterLastMove != null && counts.afterLastMove > 0 ? (
+            <Text style={styles.note} testID="transfer-after-move">
+              {strings.externalStorageEncryptedAfterMove(counts.afterLastMove)}
             </Text>
           ) : null}
-          {ledgerCount > 0 ? (
+          {counts.afterLastMove === 0 ? (
+            <Text style={styles.note}>{strings.externalStorageCountsAgree}</Text>
+          ) : null}
+          {counts.movedExceedsLive ? (
             <Text style={styles.note}>
-              {strings.externalStorageLedgerCount.replace('%1', String(ledgerCount))}
+              {strings.externalStorageCountsHistory(counts.moved)}
             </Text>
           ) : null}
+          <Text style={styles.note}>{strings.externalStorageEncryptionSetNote}</Text>
           {preflight && preflight.hasAccess && !preflight.foldersReady ? (
             <Text style={styles.warn}>{strings.externalStorageFoldersBlocked}</Text>
           ) : null}
@@ -415,14 +559,12 @@ function ExternalStorageBody(): React.JSX.Element {
               <Text style={styles.primaryText}>{strings.externalStorageStart}</Text>
             </Pressable>
           </View>
-          {ledgerCount > 0 ? (
-            <>
-              <Pressable onPress={confirmDelete} style={styles.dangerBtn} accessibilityRole="button">
-                <Text style={styles.dangerText}>{strings.externalStorageConfirmDelete}</Text>
-              </Pressable>
-              <Text style={styles.note}>{strings.externalStorageConfirmDeleteHint}</Text>
-            </>
-          ) : null}
+          <CleanupEntryCard
+            summary={cleanupSummary}
+            onRun={runCleanup}
+            busy={busy}
+            log={summarizeCleanupLog(cleanupLog[0] ?? null)}
+          />
           <Pressable onPress={cleanParts} style={styles.secondaryBtn} accessibilityRole="button">
             <Text style={styles.secondaryText}>{strings.externalStorageCleanupParts}</Text>
           </Pressable>
@@ -471,6 +613,156 @@ function usageLabel(key: string): string {
     default:
       return key;
   }
+}
+
+/**
+ * 8.3.4 — «النسخ الداخلية القديمة»: a permanent entry that explains the state
+ * of the internal originals a copy-all migration kept.
+ *
+ * The action is always rendered and only enabled when the ledger holds
+ * recorded copies and no run is in flight. Every deletion is gated per row by
+ * the service (domain/cleanupGate + the file checks), and the confirmation
+ * says plainly that the copy's content is not verified. No video name and no
+ * file path appears here — counts and sizes only.
+ */
+function CleanupEntryCard({
+  summary,
+  onRun,
+  busy,
+  log,
+}: {
+  summary: CleanupEntrySummary;
+  onRun: () => void;
+  busy: boolean;
+  log: ReturnType<typeof summarizeCleanupLog>;
+}): React.JSX.Element {
+  const canRun = summary.actionEnabled && !busy;
+  const skipLabel = (reason: string): string => {
+    switch (reason) {
+      case 'external-missing':
+        return strings.cleanupSkipExternalMissing;
+      case 'size-mismatch':
+        return strings.cleanupSkipSizeMismatch;
+      case 'row-moved':
+        return strings.cleanupSkipRowMoved;
+      case 'delete-failed':
+        return strings.cleanupSkipDeleteFailed;
+      case 'still-present':
+        return strings.cleanupSkipStillPresent;
+      case 'internal-missing':
+        return strings.cleanupSkipInternalMissing;
+      case 'unverifiable':
+        return strings.cleanupSkipUnverifiable;
+      case 'duplicate':
+        return strings.cleanupSkipDuplicate;
+      default:
+        return strings.cleanupSkipUnknown;
+    }
+  };
+  const headline = ((): string => {
+    switch (summary.state) {
+      case 'loading':
+        return strings.cleanupEntryLoadingHeadline;
+      case 'ledger':
+        return strings.cleanupEntryLedgerHeadline(summary.entries, formatBytes(summary.bytes));
+      case 'record-unreadable':
+        return strings.cleanupEntryUnreadableHeadline;
+      case 'state-unreadable':
+        return strings.cleanupEntryStateUnreadableHeadline;
+      case 'per-file':
+        return strings.cleanupEntryPerFileHeadline;
+      case 'copy-all-unrecorded':
+        return strings.cleanupEntryUnrecordedHeadline;
+      case 'run-unconfirmed':
+        return strings.cleanupEntryRunUnconfirmedHeadline;
+      case 'cleaned':
+        return strings.cleanupEntryCleanedHeadline;
+      default:
+        return strings.cleanupEntryNoRecordHeadline;
+    }
+  })();
+
+  const detail = ((): string => {
+    switch (summary.state) {
+      case 'loading':
+        return strings.cleanupEntryLoadingDetail;
+      case 'ledger':
+        return strings.cleanupEntryLedgerDetail;
+      case 'record-unreadable':
+        return strings.cleanupEntryUnreadableDetail;
+      case 'state-unreadable':
+        return strings.cleanupEntryStateUnreadableDetail;
+      case 'per-file':
+        return strings.cleanupEntryPerFileDetail;
+      case 'copy-all-unrecorded':
+        return strings.cleanupEntryUnrecordedDetail;
+      case 'run-unconfirmed':
+        return strings.cleanupEntryRunUnconfirmedDetail;
+      case 'cleaned':
+        return strings.cleanupEntryCleanedDetail;
+      default:
+        return strings.cleanupEntryNoRecordDetail;
+    }
+  })();
+
+  return (
+    <View style={styles.card} testID="cleanup-entry">
+      <Text style={styles.sectionLabel}>{strings.cleanupEntryTitle}</Text>
+      <Text style={styles.note} testID="cleanup-entry-headline">
+        {headline}
+      </Text>
+      <Text style={styles.note} testID="cleanup-entry-detail">
+        {detail}
+      </Text>
+      {summary.candidates === null ? (
+        <Text style={styles.warn}>{strings.cleanupEntryCandidatesUnknown}</Text>
+      ) : summary.candidates > 0 ? (
+        <Text style={styles.note}>{strings.cleanupEntryCandidates(summary.candidates)}</Text>
+      ) : null}
+      {summary.dropped > 0 ? (
+        <Text style={styles.warn}>{strings.cleanupEntryDropped(summary.dropped)}</Text>
+      ) : null}
+      <Text style={summary.tone === 'warn' ? styles.warn : styles.note}>
+        {strings.cleanupEntryRisk}
+      </Text>
+      <Text style={styles.note}>{strings.cleanupEntryRollback}</Text>
+      <Pressable
+        onPress={canRun ? onRun : undefined}
+        disabled={!canRun}
+        style={[styles.dangerBtn, !canRun && { opacity: 0.45 }]}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !canRun }}
+        accessibilityLabel={strings.cleanupRunButton}
+        testID="cleanup-entry-action"
+      >
+        <Text style={styles.dangerText}>{strings.cleanupRunButton}</Text>
+      </Pressable>
+      {canRun ? null : (
+        <Text style={styles.note} testID="cleanup-entry-locked">
+          {strings.cleanupEntryActionLocked}
+        </Text>
+      )}
+      {log ? (
+        <View testID="cleanup-log">
+          <Text style={styles.sectionLabel}>{strings.cleanupLogTitle}</Text>
+          <Text style={styles.note} testID="cleanup-log-line">
+            {strings.cleanupLogLine(formatDateTimeArabic(log.at), log.deleted, formatBytes(log.bytes))}
+          </Text>
+          {log.skippedCount > 0 ? (
+            <Text style={styles.warn} testID="cleanup-log-skipped">
+              {strings.cleanupLogSkippedLine(
+                log.skippedCount,
+                log.skipped.map((tally) => `${skipLabel(tally.reason)} (${tally.count})`).join(' · '),
+              )}
+            </Text>
+          ) : null}
+          {log.remaining > 0 ? (
+            <Text style={styles.note}>{strings.cleanupLogRemaining(log.remaining)}</Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

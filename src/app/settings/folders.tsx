@@ -9,8 +9,9 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { computeFolderCounts, useLibraryStore } from '@/state/libraryStore';
 import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
+import { disambiguateFolderNames } from '@/domain/folderNames';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { isUserFolderNameTaken, sanitizeUserFolderName } from '@/domain/userFolders';
 import { useAccent } from '@/ui/useAccent';
@@ -48,12 +49,45 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const [deviceMenuId, setDeviceMenuId] = useState<string | null>(null);
   const [deviceRenameId, setDeviceRenameId] = useState<string | null>(null);
 
+  // 8.3.4 — the rename sheet must open with the folder's OWN name, never the
+  // display-only disambiguated label: confirming that label would save the
+  // «· WhatsApp Video» suffix as a custom name the user never typed.
+  const deviceBaseNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of libraryFolders.values()) {
+      map.set(f.id, folderDisplayName(f.id, f.display_name, deviceNames));
+    }
+    return map;
+  }, [libraryFolders, deviceNames]);
+
   const deviceFolders = useMemo(() => {
     const list = Array.from(libraryFolders.values())
-      .map((f) => ({ id: f.id, name: folderDisplayName(f.id, f.display_name, deviceNames) }))
+      .map((f) => ({
+        id: f.id,
+        name: folderDisplayName(f.id, f.display_name, deviceNames),
+        albumTitle: f.album_title,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    return orderFolders(list, deviceOrder);
+    // 8.3.4 — WhatsApp and Telegram each keep several albums that the alias
+    // table labels identically; the label is told apart here, at display time.
+    return disambiguateFolderNames(orderFolders(list, deviceOrder));
   }, [libraryFolders, deviceNames, deviceOrder]);
+
+  // 8.3.4 — the ordering screen lists every album row that exists, including
+  // ones the grid hides because they own no visible video. They are not
+  // deleted (a stale row can be the only trace of an old album) and any custom
+  // name is kept: they are just moved into their own section so the list the
+  // user actually browses is not padded with them.
+  const videos = useLibraryStore((s) => s.videos);
+  const deviceCounts = useMemo(() => computeFolderCounts(videos), [videos]);
+  const deviceWithVideos = useMemo(
+    () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) > 0),
+    [deviceFolders, deviceCounts],
+  );
+  const deviceEmpty = useMemo(
+    () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) === 0),
+    [deviceFolders, deviceCounts],
+  );
 
   const deviceMenuIndex = deviceFolders.findIndex((f) => f.id === deviceMenuId);
   const deviceMenuFolder = deviceMenuIndex >= 0 ? deviceFolders[deviceMenuIndex] : null;
@@ -62,12 +96,18 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const moveDevice = useCallback(
     (id: string, direction: 'up' | 'down') => {
       setDeviceMenuId(null);
+      // Move inside the section the row is drawn in: swapping a row with a
+      // folder from the other section changes the saved order with no visible
+      // effect.
+      const section = deviceWithVideos.some((f) => f.id === id)
+        ? deviceWithVideos
+        : deviceEmpty;
       void useFolderOverridesStore
         .getState()
         .moveFolder(
           id,
           direction,
-          deviceFolders.map((f) => f.id),
+          section.map((f) => f.id),
         )
         .then((ok) => {
           if (!ok) {
@@ -75,7 +115,7 @@ export default function FolderOrderScreen(): React.JSX.Element {
           }
         });
     },
-    [deviceFolders, showToast],
+    [deviceEmpty, deviceWithVideos, showToast],
   );
 
   const move = useCallback((id: string, direction: 'up' | 'down') => {
@@ -89,6 +129,25 @@ export default function FolderOrderScreen(): React.JSX.Element {
         }
       });
   }, [showToast]);
+
+  const deviceRow = (f: { id: string; name: string }): React.JSX.Element => (
+    <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
+      <IconChip name="folder" size={20} side={40} tint={accent} />
+      <Text style={styles.name} numberOfLines={1}>
+        {f.name}
+      </Text>
+      <Pressable
+        onPress={() => setDeviceMenuId(f.id)}
+        style={styles.dots}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
+        testID={`device-folder-menu-${f.id}`}
+      >
+        <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
+      </Pressable>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -132,30 +191,20 @@ export default function FolderOrderScreen(): React.JSX.Element {
             </View>
           </>
         )}
-        {deviceFolders.length > 0 ? (
+        {deviceWithVideos.length > 0 ? (
           <>
             <Text style={styles.sectionTitle}>{strings.deviceFoldersSection}</Text>
             <Text style={styles.note}>{strings.folderOrderNote}</Text>
             <View style={styles.card}>
-              {deviceFolders.map((f) => (
-                <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
-                  <IconChip name="folder" size={20} side={40} tint={accent} />
-                  <Text style={styles.name} numberOfLines={1}>
-                    {f.name}
-                  </Text>
-                  <Pressable
-                    onPress={() => setDeviceMenuId(f.id)}
-                    style={styles.dots}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
-                    testID={`device-folder-menu-${f.id}`}
-                  >
-                    <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
-                  </Pressable>
-                </View>
-              ))}
+              {deviceWithVideos.map((f) => deviceRow(f))}
             </View>
+          </>
+        ) : null}
+        {deviceEmpty.length > 0 ? (
+          <>
+            <Text style={styles.sectionTitle}>{strings.deviceFoldersEmptySection}</Text>
+            <Text style={styles.note}>{strings.deviceFoldersEmptyNote}</Text>
+            <View style={styles.card}>{deviceEmpty.map((f) => deviceRow(f))}</View>
           </>
         ) : null}
       </ScrollView>
@@ -276,7 +325,7 @@ export default function FolderOrderScreen(): React.JSX.Element {
       <FolderMetaSheet
         visible={deviceRenameFolder != null}
         title={strings.renameFolder}
-        initialName={deviceRenameFolder?.name ?? ''}
+        initialName={deviceBaseNames.get(deviceRenameId ?? '') ?? deviceRenameFolder?.name ?? ''}
         initialIcon="folder"
         submitLabel={strings.confirm}
         showIconPicker={false}
