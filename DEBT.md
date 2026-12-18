@@ -21,3 +21,26 @@ Known gaps that are deliberately not part of the current change.
   `Directory.createDirectory()` / `createFile()` on an existing parent.
 - **`bytesCopied` in `runMigration` is assigned and never read** (pre-existing
   `@typescript-eslint/no-unused-vars` warning at the copy loop).
+
+## From the Muse review of `fix/external-storage-create`
+
+- **The crypto/UI fakes pin a model, not the library.** The fake expo-file-system
+  encodes the WRITE gate as this branch understands it; if expo-file-system
+  changes that gate in an update, every test here stays green while the device
+  breaks. A single real-device smoke (tap «نقل», then encrypt one video) is the
+  only proof that survives an upgrade.
+- **`ensureDirectory`'s «no parent» test asserts the fake.** On a device `/`
+  always exists, so the walk stops there and `createDirectory('storage')` throws;
+  the catch turns it into null. The fake's invented `parentOf` root hides that.
+- **Nothing tests the screen**: `externalVideoDir`, `externalRootDirectory`, the
+  Start/Resume buttons, or a denied grant.
+- **Type collisions never heal.** If `.sys_data_01` (or `v`, `.nomedia`, `.probe`,
+  `.part`) already exists as the wrong kind, every run fails the same way, and
+  «تنظيف الملفات المتبقية» only lists files, so it cannot clear a directory
+  sitting at a file name.
+- **No retry affordance.** When `foldersReady` flips to false the card explains
+  it and Start is disabled, but there is no button that re-runs the pre-flight.
+- **expo ignores `mkdir()`/`createNewFile()` results.** A create that fails
+  without throwing still lands as `null`/`false`; it is logged now, not repaired.
+- **Pre-existing, not from this branch:** the per-file mode deletes the internal
+  original without an fsync of the verified copy.
