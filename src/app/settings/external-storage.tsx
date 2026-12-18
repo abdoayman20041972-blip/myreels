@@ -400,12 +400,32 @@ function ExternalStorageBody(): React.JSX.Element {
             <Text style={styles.total}>{formatBytes(breakdown.internalBytes)}</Text>
             {breakdown.internal
               .filter((item) => item.bytes > 0)
-              .map((item) => (
-                <View key={item.key} style={styles.usageRow}>
-                  <Text style={styles.usageName}>{usageLabel(item.key)}</Text>
-                  <Text style={styles.usageSize}>{formatBytes(item.bytes)}</Text>
-                </View>
-              ))}
+              .map((item) =>
+                item.key === 'hold' ? (
+                  // 8.3.5 — the hold folder is where the old originals pile up;
+                  // the row that shows its size is the way in to clean them.
+                  <Pressable
+                    key={item.key}
+                    style={styles.holdLink}
+                    onPress={() => router.push('/held-files')}
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.heldFilesRow}
+                    testID="hold-files-link"
+                  >
+                    <View style={styles.usageRow}>
+                      <Text style={styles.usageName}>{strings.heldFilesRow}</Text>
+                      <Text style={styles.usageSize}>{formatBytes(item.bytes)}</Text>
+                      <Icon name="chevron-back" size={18} color={colors.textSecondary} />
+                    </View>
+                    <Text style={styles.holdNote}>{strings.externalStorageHoldLinkNote}</Text>
+                  </Pressable>
+                ) : (
+                  <View key={item.key} style={styles.usageRow}>
+                    <Text style={styles.usageName}>{usageLabel(item.key)}</Text>
+                    <Text style={styles.usageSize}>{formatBytes(item.bytes)}</Text>
+                  </View>
+                ),
+              )}
             <Text style={styles.sectionLabel}>{strings.externalStorageExternalTitle}</Text>
             <Text style={styles.total}>{formatBytes(breakdown.externalBytes)}</Text>
             {!breakdown.externalReachable ? (
@@ -811,6 +831,8 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.xs,
   },
   usageRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 26 },
+  holdLink: { gap: spacing.xs, paddingVertical: spacing.xs },
+  holdNote: { color: colors.textSecondary, fontFamily: fonts.regular, fontSize: fontSizes.sm },
   usageName: { flex: 1, color: colors.text, fontFamily: fonts.regular, fontSize: fontSizes.sm },
   usageSize: {
     direction: 'ltr',

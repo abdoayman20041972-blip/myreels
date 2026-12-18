@@ -140,8 +140,7 @@ export const strings = {
   heldFilesRow: 'الملفات الأصلية المحفوظة',
   heldFilesHint: 'راجعها قبل ما تمسح أي حاجة',
   heldFilesTitle: 'الملفات الأصلية المحفوظة',
-  heldFilesIntro:
-    'لما فيديو بيتشفّر أو بيتفك تشفيره، الملف الأصلي بيتحفظ هنا كأمان. مفيش حاجة بتتمسح من غير ما تختار، وأي مسح بيتأكد الأول إن النسخة الحالية مطابقة.',
+  heldFilesIntro: 'الأصول اللي التشفير حفظها بدل ما يمسحها. مفيش حذف من غير اختيارك، والتحقق بيتعرض كتحذير.',
   heldFilesEmpty: 'مفيش ملفات أصلية محفوظة',
   heldFilesTotal: (count: number, size: string) => `${count} ملف · ${size}`,
   heldStateReplaced: 'هيتمسح بعد التأكد إن النسخة الحالية مطابقة',
@@ -158,6 +157,32 @@ export const strings = {
   heldDeleteNoVideoTitle: 'مسح ملف ممكن يكون النسخة الوحيدة؟',
   heldDeleteNoVideoBody: (size: string) =>
     `مفيش فيديو في المكتبة بيستخدم الملف ده (${size}). لو مسحته مش هتقدر ترجّعه أبدًا. متأكد؟`,
+  heldSummaryTitle: 'ملخص',
+  heldSummaryEligible: (count: number, size: string) => `مرتبط بفيديو: ${count} · ${size}`,
+  heldSummaryOrphan: (count: number, size: string) => `مفيش فيديو مرتبط بيه: ${count} · ${size}`,
+  heldSummaryBlocked: (count: number, size: string) => `محتفظ بيه: ${count} · ${size}`,
+  heldSectionEligible: 'مرتبط بفيديو',
+  heldSectionOrphan: 'مفيش فيديو مرتبط بيه',
+  heldSectionOrphanNote: 'أصول قديمة مفيش فيديو في المكتبة بيشاور عليها. بتتحذف بقرارك لكل ملف.',
+  heldSectionBlocked: 'محتفظ بيه',
+  heldProofIdentical: 'النسخة التانية مطابقة للمحتوى.',
+  heldProofDiffers: 'النسخة التانية مش مطابقة للمحتوى — راجع قبل الحذف.',
+  heldProofNone: 'مفيش نسخة تانية.',
+  heldProofUnknown: 'مش قادر أقارن النسخة التانية.',
+  heldDeleteAnywayTitle: 'حذف الأصل المحفوظ؟',
+  heldDeleteAnywayBody: (size: string, proof: string) => `${proof} الحجم ${size}. الحذف نهائي.`,
+  heldBulkProgress: (done: number, total: number, size: string) =>
+    `بيفحص ${done} من ${total} · اتحرر ${size}`,
+  heldBulkStop: 'وقف',
+  heldLogTitle: 'آخر تشغيل',
+  heldLogLine: (deleted: number, size: string) => `اتمسح ${deleted} · ${size}`,
+  heldLogKept: (label: string, count: number) => `${label} (${count})`,
+  heldKeepUnverified: 'النسخة مش متحققة',
+  heldKeepState: 'حالة مش مؤهّلة',
+  heldKeepBusy: 'مشغول',
+  heldKeepMissing: 'مش موجود',
+  heldKeepError: 'خطأ',
+  externalStorageHoldLinkNote: 'الأصول القديمة اللي التشفير حفظها — راجعها وامسح اللي تختاره.',
   heldDeleteAllTitle: 'مسح كل الأصول المؤكَّدة؟',
   heldDeleteAllBody: (count: number, size: string) =>
     `${count} ملف (${size}). كل واحد بيتأكد منه لوحده قبل المسح، واللي مش مطابق بيفضل محفوظ. المسح نهائي.`,
@@ -281,6 +306,14 @@ export const strings = {
   folderOrderTitle: 'ترتيب المجلدات',
   folderOrderEmpty: 'لا توجد مجلدات بعد',
   deviceFoldersEmptySection: 'مجلدات مالهاش فيديوهات',
+  folderDeleteEmptyTitle: 'حذف المجلدات الفاضية؟',
+  folderDeleteEmptyBody: (count: number) =>
+    `${count} مجلد مالهوش أي فيديو. اللي بيتمسح هو صف المجلد بس — مفيش أي فيديو أو ملف بيتمسح.`,
+  folderDeleteEmptyConfirm: 'احذف',
+  folderDeleteEmptyToast: (count: number) => `اتمسح ${count} مجلد فاضي`,
+  folderDeleteEmptyAction: 'حذف المجلد الفاضي',
+  folderDeleteEmptyAll: (count: number) => `حذف المجلدات الفاضية (${count})`,
+  folderDeleteEmptyLog: (count: number) => `آخر مرة: اتمسح ${count} مجلد فاضي.`,
   deviceFoldersEmptyNote:
     'ألبومات موجودة على الجهاز بس مفيهاش فيديوهات ظاهرة دلوقتي. مابتظهرش في الشبكة الرئيسية، وسايبينها هنا عشان تقدر تسمّيها أو ترتّبها.',
   folderOrderNote: 'اضغط على النقاط الثلاث لتغيير الاسم أو نقل المجلد لأعلى أو لأسفل.',
@@ -855,10 +888,8 @@ export const strings = {
   externalStorageRow: 'نقل التخزين المشفّر للخارج',
   externalStorageRowHint: 'فيديوهاتك المشفّرة في مجلد محايد على مساحة الهاتف بدل مساحة التطبيق',
   externalStorageTitle: 'نقل التخزين المشفّر',
-  externalStorageIntro:
-    'الفيديوهات المشفّرة تنتقل إلى مجلد محايد على مساحة الهاتف، فلا تُحسب داخل مساحة التطبيق. المجلد مخفي عن المعرض ولا يُفهرس.',
-  externalStorageSettingsNote:
-    'صلاحية «الوصول لكل الملفات» تُمنح من إعدادات أندرويد فقط، ويظهر التطبيق هناك باسم «Weather» (الإعدادات ← التطبيقات الخاصة ← الوصول لكل الملفات).',
+  externalStorageIntro: 'الفيديوهات المشفّرة تنتقل لمجلد محايد على مساحة الهاتف.',
+  externalStorageSettingsNote: 'الصلاحية تُمنح من إعدادات أندرويد، والتطبيق ظاهر هناك باسم «Weather».',
   externalStoragePermGranted: 'الصلاحية ممنوحة',
   externalStoragePermMissing: 'الصلاحية غير ممنوحة — النقل لا يعمل بدونها',
   externalStoragePermButton: 'فتح إعدادات الوصول لكل الملفات',
@@ -874,25 +905,19 @@ export const strings = {
   externalStorageTrashNote: 'سلة المحذوفات تشغل %1 داخل التطبيق — فرّغها إن أردت مساحة أكبر.',
   externalStorageLastMove: (count: number, size: string) =>
     `${count} فيديو · ${size}`,
-  externalStorageLastMoveNote:
-    'ده عدّاد تاريخي: عدد الملفات اللي عملية النقل نفسها حوّلتها. مابيتغيرش بعد كده، ومابينقصش لما فيديو يتمسح، فمش بيقيس مكتبتك الحالية.',
+  externalStorageLastMoveNote: 'عدّاد تاريخي — مش عدد مكتبتك دلوقتي.',
   externalStorageLiveOutside: (count: number) =>
     `مشفّر ومكانه خارج التطبيق دلوقتي: ${count}`,
   externalStorageLiveOutsideUnknown: 'مش قادر أعدّ المشفّر اللي بره التطبيق دلوقتي.',
-  externalStorageEncryptedAfterMove: (count: number) =>
-    `${count} فيديو اتشفّر بعد آخر نقل، فمكانه بقى خارجي من لحظة تشفيره ومش محتاج نقل — عشان كده الرقمين مش متساويين.`,
-  externalStorageCountsAgree: 'الرقمين متساويين: كل المشفّر عدّى على عملية النقل.',
-  externalStorageCountsHistory: (moved: number) =>
-    `العدّاد التاريخي (${moved}) أكبر من المشفّر الحالي، وده طبيعي: بيفضل شايل ملفات اتمسحت أو اتفك تشفيرها بعد كده.`,
-  externalStorageEncryptionSetNote:
-    'شاشة «التشفير» بتعدّ الفيديوهات الخاصة الظاهرة بس (مش المخفية ولا اللي مش معلّم «خاص بالتطبيق»)، فالرقم اللي فيها مش معناها إن كل حاجة جوه التطبيق مشفّرة.',
+  externalStorageEncryptedAfterMove: (count: number) => `${count} اتشفّر بعد آخر نقل.`,
+  externalStorageCountsAgree: 'الرقمين متساويين.',
+  externalStorageCountsHistory: (moved: number) => `العدّاد التاريخي (${moved}) أكبر من الحالي — طبيعي.`,
+  externalStorageEncryptionSetNote: 'رقم شاشة «التشفير» بيعدّ الفيديوهات الخاصة الظاهرة بس.',
   externalStorageModeTitle: 'طريقة النقل',
   externalStorageModeCopyAll: 'نسخ الكل أولًا، ثم الحذف بعد التأكيد (الافتراضي)',
-  externalStorageModeCopyAllHint:
-    'كل فيديو يُنسخ ويتحقق منه، وتبقى النسخة الداخلية كما هي حتى تضغط زر الحذف بعد تجربة التشغيل.',
+  externalStorageModeCopyAllHint: 'الأصل الداخلي بيفضل لحد ما تدوس حذف.',
   externalStorageModePerFile: 'ملف بملف: نسخ وتحقق ثم حذف الأصل (اختياري)',
-  externalStorageModePerFileHint:
-    'يحتاج مساحة أقل، لكنه يحذف النسخة الداخلية بعد التحقق من كل ملف. لا يُختار تلقائيًا.',
+  externalStorageModePerFileHint: 'بيمسح الأصل بعد التحقق من كل ملف.',
   externalStorageStart: 'ابدأ النقل',
   externalStoragePause: 'إيقاف مؤقت',
   externalStorageResume: 'استكمال',
@@ -917,37 +942,26 @@ export const strings = {
   cleanupEntryTitle: 'النسخ الداخلية القديمة',
   cleanupEntryLedgerHeadline: (count: number, size: string) =>
     `${count} نسخة داخلية مسجّلة من نقل سابق (${size})`,
-  cleanupEntryLedgerDetail:
-    'دي صفوف مسجّلة من نقل سابق. الحذف بيتأكد لكل صف إن النسخة الخارجية موجودة وحجمها مطابق وإن الصف لسه بيشاور عليها — لكنه مابيفحصش محتوى النسخة. أي صف مش مطابق بيتخطى وبيظهر في السجل.',
+  cleanupEntryLedgerDetail: 'الحذف بيتأكد لكل صف إن النسخة الخارجية موجودة وحجمها مطابق. المحتوى مش متحقق منه.',
   cleanupEntryUnreadableHeadline: 'مش قادر أقرا سجل النقل',
-  cleanupEntryUnreadableDetail:
-    'ده مش معناه إن مفيش نسخ داخلية — معناه إن التطبيق مش قادر يقرا السجل دلوقتي. الملفات اللي على الديسك ماتلمستش.',
+  cleanupEntryUnreadableDetail: 'مش قادر أقرا السجل. الملفات على الديسك ماتلمستش.',
   cleanupEntryPerFileHeadline: 'آخر نقل مسجّل كان بوضع «ملف بملف»',
-  cleanupEntryPerFileDetail:
-    'الوضع ده بيحذف الأصل الداخلي وقت النقل نفسه، فمابيسيبش سجل نسخ. ده وصف للسجل بس — أي نقل أقدم منه غير مؤكد.',
+  cleanupEntryPerFileDetail: 'الوضع ده بيمسح الأصل وقت النقل، فمابيسيبش سجل.',
   cleanupEntryUnrecordedHeadline: 'آخر نقل مسجّل كان «نسخ الكل»، ومفيش سجل نسخ محفوظ',
-  cleanupEntryUnrecordedDetail:
-    'مش قادر أأكد إن التنظيف اتعمل ولا إن التحقق كامل، والحذف مقفول.',
+  cleanupEntryUnrecordedDetail: 'مفيش سجل نسخ محفوظ، فالحذف مقفول.',
   cleanupEntryCleanedHeadline: 'اتعمل تنظيف للنسخ الداخلية',
-  cleanupEntryCleanedDetail:
-    'السجل فاضي لأن آخر عملية تنظيف مسحت النسخ المسجّلة. التفاصيل تحت في سجل آخر عملية.',
+  cleanupEntryCleanedDetail: 'السجل فاضي بعد آخر تنظيف. التفاصيل في سجل آخر عملية.',
   cleanupEntryRunUnconfirmedHeadline: 'فيه تشغيل نقل مسجّل من غير عدّاد ملفات',
-  cleanupEntryRunUnconfirmedDetail:
-    'ممكن يكون تشغيل اتقطع في النص قبل ما يكتب سجله، وساعتها ممكن يكون فيه أصل داخلي على الديسك من غير سجل. الحذف مقفول.',
+  cleanupEntryRunUnconfirmedDetail: 'ممكن يكون تشغيل اتقطع قبل ما يكتب سجله. الحذف مقفول.',
   cleanupEntryNoRecordHeadline: 'مفيش سجل نقل على الجهاز ده',
-  cleanupEntryNoRecordDetail:
-    'يعني مفيش نسخ داخلية مسجّلة من نقل سابق. ده مش دليل إن فيه نسخ مخفية على الديسك.',
+  cleanupEntryNoRecordDetail: 'مفيش نسخ داخلية مسجّلة.',
   cleanupEntryDropped: (count: number) => `${count} صف في سجل النقل مش مفهوم واتخطّى.`,
-  cleanupEntryCandidates: (count: number) =>
-    `${count} فيديو مشفّر لسه جوه مساحة التطبيق ومحتاج نقل.`,
+  cleanupEntryCandidates: (count: number) => `${count} فيديو مشفّر لسه جوه التطبيق.`,
   cleanupEntryLoadingHeadline: 'بقرا سجل النقل…',
-  cleanupEntryLoadingDetail:
-    'لسه ما وصلنيش اللي على الجهاز، فمش هقول حاجة عن النسخ الداخلية قبل كده.',
+  cleanupEntryLoadingDetail: 'بقرا اللي على الجهاز…',
   cleanupEntryStateUnreadableHeadline: 'حالة آخر نقل مش مقروءة',
-  cleanupEntryStateUnreadableDetail:
-    'سجل النسخ فاضي، وحالة النقل نفسها مش مقروءة — يعني مش قادر أقول إن مفيش نسخ داخلية ولا إن فيه. الحذف مقفول.',
-  cleanupEntryCandidatesUnknown:
-    'مش قادر أعدّ الفيديوهات اللي لسه جوه مساحة التطبيق دلوقتي.',
+  cleanupEntryStateUnreadableDetail: 'حالة النقل مش مقروءة. الحذف مقفول.',
+  cleanupEntryCandidatesUnknown: 'عدد الفيديوهات اللي جوه مش معروف.',
   cleanupConfirmTitle: 'حذف النسخ الداخلية؟',
   cleanupConfirmBody: (count: number, size: string) =>
     `هيتم حذف النسخ الداخلية القديمة اللي ليها نسخة مشفّرة خارجية مطابقة في الحجم. التحقق من محتوى النسخة مش كامل. الحذف مبيرجعش.\n${count} ملف · ${size} هتتحرر.`,
@@ -968,10 +982,8 @@ export const strings = {
   cleanupSkipUnverifiable: 'الصف مش موثّق كفاية (بيانات ناقصة)',
   cleanupSkipDuplicate: 'الصف متكرر في السجل',
   cleanupSkipUnknown: 'سبب غير معروف',
-  cleanupEntryRisk:
-    'المخاطر: بعد الحذف النسخة الخارجية تبقى الوحيدة. لو الصلاحية اتشالت أو المجلد اتمسح أو الذاكرة اتفصلت، الفيديوهات تختفي من المكتبة لحد ما الملفات ترجع. مفيش رجوع من داخل التطبيق بعد الحذف.',
-  cleanupEntryRollback:
-    'الرجوع الوحيد المتاح هو النسخة الداخلية لو كانت موجودة فعلًا. بعد الحذف مفيش رجوع من داخل التطبيق.',
+  cleanupEntryRisk: 'بعد الحذف النسخة الخارجية تبقى الوحيدة، والحذف مبيرجعش.',
+  cleanupEntryRollback: 'الرجوع متاح بس لو النسخة الداخلية لسه موجودة.',
   cleanupEntryAction: 'راجع النسخ الداخلية',
   cleanupEntryActionLocked: 'مفيش نسخ داخلية مسجّلة جاهزة للحذف دلوقتي.',
   externalStorageConfirmDelete: 'تأكيد وحذف النسخ الداخلية القديمة',
