@@ -28,7 +28,7 @@ import {
 /**
  * Decrypted-copy window for encrypted videos.
  *
- * The feed asks for the ids around the current video (2 before, 2 after,
+ * The feed asks for the ids around the current video (one to three per side,
  * priority order); the ACTIVE item additionally "demands" its own. Rules:
  *  - the demanded (current) video decrypts at once and a running prefetch is
  *    cancelled so it never competes with it; prefetch starts only when no
@@ -147,6 +147,10 @@ export function updatePlaybackWindowConfig(
 ): PlaybackCacheConfig {
   const next = normalizePlaybackCacheConfig({ ...cacheConfig, ...patch });
   const warmShrank = next.warmMax < cacheConfig.warmMax || next.warmMax < warmItems.length;
+  // Only a NARROWER window makes a ready copy useless. Widening it, or changing
+  // the warm/auto-clear knobs, used to evict every ready neighbour and decrypt
+  // them all again for nothing.
+  const windowShrank = next.before < cacheConfig.before || next.after < cacheConfig.after;
   cacheConfig = next;
   if (warmShrank) {
     clearWarmTimer();
@@ -157,7 +161,9 @@ export function updatePlaybackWindowConfig(
     }
     publishWarm();
   }
-  evictPrefetched();
+  if (windowShrank) {
+    evictPrefetched();
+  }
   publishConfig();
   pump();
   return next;

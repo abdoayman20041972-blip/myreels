@@ -148,8 +148,18 @@ describe('the policy itself', () => {
   it('clamps junk to a valid config instead of trusting it', () => {
     expect(normalizePlaybackCacheConfig({ before: 9, after: -3, warmMax: 7 })).toMatchObject({
       before: 3,
-      after: 0,
+      after: 1,
       warmMax: 2,
+    });
+    // A width stored by the old 0/0 and 0/1 presets is lifted to the new floor,
+    // so an updated install does not keep the old window with no radio picked.
+    expect(normalizePlaybackCacheConfig({ before: 0, after: 1 })).toMatchObject({
+      before: 1,
+      after: 1,
+    });
+    expect(normalizePlaybackCacheConfig({ before: 0, after: 0 })).toMatchObject({
+      before: 1,
+      after: 1,
     });
     expect(normalizePlaybackCacheConfig(null)).toEqual(PLAYBACK_CACHE_DEFAULTS);
     expect(normalizePlaybackCacheConfig({ autoClearOnExit: false }).autoClearOnExit).toBe(false);
@@ -165,9 +175,9 @@ describe('the policy itself', () => {
     expect(seen).toHaveLength(1);
 
     off();
-    updatePlaybackWindowConfig({ before: 0, after: 0 });
+    updatePlaybackWindowConfig({ before: 2, after: 2 });
     expect(seen).toHaveLength(1); // unsubscribed
-    expect(getPlaybackBounds()).toEqual({ before: 0, after: 0 });
+    expect(getPlaybackBounds()).toEqual({ before: 2, after: 2 });
   });
 
   it('loads the stored policy at boot', async () => {
@@ -202,6 +212,16 @@ describe('warm decrypt is OFF by default', () => {
     updatePlaybackWindowConfig({ before: 9, after: 9 });
     expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
     off();
+  });
+
+  it('widening the window keeps the ready neighbours instead of re-decrypting them', () => {
+    updatePlaybackWindowConfig({ before: 1, after: 1 });
+    // The feed claims two neighbours; both become ready.
+    const before = mockDecryptCalls.length;
+    updatePlaybackWindowConfig({ before: 3, after: 3 });
+    // Nothing is re-queued by the change itself: the copies stay ready.
+    expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
+    expect(mockDecryptCalls.length).toBe(before);
   });
 
   it('the warm cap stays at two even when the window widens', () => {

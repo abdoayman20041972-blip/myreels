@@ -5,10 +5,9 @@ import { PLAYBACK_CACHE_DEFAULTS, type PlaybackWindowBounds } from './playbackCa
  * temp copy. PURE. The order is the decrypt priority: the current video
  * first, then the next one (the likeliest swipe), the previous one, and so on.
  *
- * 8.3.0 — the defaults are the CURRENT video plus the NEXT one (0/1). The old
- * 2-before/2-after window decrypted five videos at once and is what filled
- * `cache/myreels-play/`; the width is a setting now (domain/playbackCache), and
- * these two constants are only its fallback.
+ * 8.3.2 — the width is a setting (domain/playbackCache): one, two or three
+ * videos on each side of the current one, one being the default. These two
+ * constants are only its fallback, derived from that one source of truth.
  */
 export const DEFAULT_WINDOW_BEFORE = PLAYBACK_CACHE_DEFAULTS.before;
 export const DEFAULT_WINDOW_AFTER = PLAYBACK_CACHE_DEFAULTS.after;

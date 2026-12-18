@@ -41,14 +41,14 @@ export const PLAYBACK_WINDOW_PRESETS: readonly PlaybackWindowBounds[] = [
   { before: 3, after: 3 },
 ];
 
-function clamp(value: unknown, fallback: number, max: number): number {
+function clamp(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) {
     return fallback;
   }
   const rounded = Math.round(n);
-  if (rounded < 0) {
-    return 0;
+  if (rounded < min) {
+    return min;
   }
   return rounded > max ? max : rounded;
 }
@@ -59,9 +59,12 @@ export function normalizePlaybackCacheConfig(
 ): PlaybackCacheConfig {
   const raw = input ?? {};
   return {
-    before: clamp(raw.before, PLAYBACK_CACHE_DEFAULTS.before, PLAYBACK_STEP_MAX),
-    after: clamp(raw.after, PLAYBACK_CACHE_DEFAULTS.after, PLAYBACK_STEP_MAX),
-    warmMax: clamp(raw.warmMax, PLAYBACK_CACHE_DEFAULTS.warmMax, WARM_STEP_MAX),
+    // The screen only offers 1..3 per side now. A value stored by the older
+    // presets (0/0 or 0/1) is lifted to 1, otherwise the window would stay at
+    // the old width with no radio selected on the settings screen.
+    before: clamp(raw.before, PLAYBACK_CACHE_DEFAULTS.before, 1, PLAYBACK_STEP_MAX),
+    after: clamp(raw.after, PLAYBACK_CACHE_DEFAULTS.after, 1, PLAYBACK_STEP_MAX),
+    warmMax: clamp(raw.warmMax, PLAYBACK_CACHE_DEFAULTS.warmMax, 0, WARM_STEP_MAX),
     autoClearOnExit:
       typeof raw.autoClearOnExit === 'boolean'
         ? raw.autoClearOnExit
