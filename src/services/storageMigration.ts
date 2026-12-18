@@ -108,6 +108,9 @@ export type MigrationDb = {
   listCandidates(externalBase: string): Promise<MigrationCandidate[]>;
   countUnencryptedPrivate(): Promise<number>;
   switchUri(id: string, oldUri: string, newUri: string): Promise<boolean>;
+  /** The row's uri right now, or null when it is gone. Optional: a caller that
+   *  cannot answer must keep the copy rather than delete it. */
+  currentUri?(id: string): Promise<string | null>;
   refreshRow(id: string, newUri: string): void;
   getState(): Promise<MigrationState>;
   saveState(state: MigrationState): Promise<void>;
@@ -213,6 +216,7 @@ export const realMigrationIo: MigrationIo = {
     }
   },
   async probeWritable(dirUri) {
+    const probeRef: { current: File | null } = { current: null };
     try {
       const dir = ensureDirectory(dirUri);
       if (!dir) {
@@ -227,19 +231,30 @@ export const realMigrationIo: MigrationIo = {
       // the file itself. It is created through its folder instead.
       probeSeq += 1;
       const probe = createEmptyFile(new File(dir, `${PROBE_NAME}-${Date.now()}-${probeSeq}`).uri);
+      probeRef.current = probe;
       if (!probe) {
+        appendErrorLog({
+          message: `[storageMigration] the write probe could not be created in: ${dirUri}`,
+          at: Date.now(),
+        });
         return false;
       }
       await probe.write('ok');
-      const back = probe.textSync();
-      probe.delete();
-      return back === 'ok';
+      return probe.textSync() === 'ok';
     } catch (error) {
       appendErrorLog({
         message: `[storageMigration] the destination folder rejected the write probe: ${toError(error).message}`,
         at: Date.now(),
       });
       return false;
+    } finally {
+      // Never leave a probe behind, and never let a failed delete fail the
+      // check: the read-back above is the proof.
+      try {
+        probeRef.current?.delete();
+      } catch {
+        /* best effort */
+      }
     }
   },
   listFiles(dirUri) {
@@ -374,6 +389,11 @@ export const realMigrationDb: MigrationDb = {
     return rows.filter(
       (row) => row.storage === 'private' && row.is_encrypted !== 1 && row.is_missing === 0,
     ).length;
+  },
+  async currentUri(id) {
+    const db = await openDatabase();
+    const rows = await videosRepo.getAllVideos(db);
+    return rows.find((row) => row.id === id)?.uri ?? null;
   },
   async switchUri(id, oldUri, newUri) {
     const db = await openDatabase();
@@ -678,7 +698,20 @@ export async function runMigration(options: {
     // The row moves only if it STILL points at the file we copied.
     const switched = await db.switchUri(candidate.id, candidate.uri, destUri).catch(() => false);
     if (!switched) {
-      io.remove(destUri); // the row moved/was deleted meanwhile: keep the source
+      // The row moved or was deleted while the copy ran. The verified copy is
+      // removed ONLY when nothing points at it: an earlier or a concurrent run
+      // may already have switched this row to `destUri`, and deleting it then
+      // would take the live file while the internal original is gone. When the
+      // row cannot be read, the copy is kept.
+      const currentUri = db.currentUri ? await db.currentUri(candidate.id).catch(() => null) : null;
+      if (currentUri === destUri) {
+        appendErrorLog({
+          message: `[storageMigration] row ${candidate.id} already points at the copy; keeping it`,
+          at: Date.now(),
+        });
+      } else {
+        io.remove(destUri); // the row moved/was deleted meanwhile: keep the source
+      }
       failedIds.push(candidate.id);
       continue;
     }

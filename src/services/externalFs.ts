@@ -57,7 +57,23 @@ function buildDirectory(uri: string): Directory | null {
   }
   let current = cursor;
   for (const dir of missing.reverse()) {
-    current = current.createDirectory(dir.name);
+    if (dir.exists) {
+      current = dir;
+      continue;
+    }
+    try {
+      current = current.createDirectory(dir.name);
+    } catch (error) {
+      // Two pre-flights can build the same tree at once (screen mount, mode
+      // switch, return from Settings), and a real mkdir() also fails when the
+      // name is taken. Take the folder if it is there now; give up only when
+      // it is not.
+      if (dir.exists) {
+        current = dir;
+        continue;
+      }
+      throw error;
+    }
   }
   return target.exists ? target : null;
 }
@@ -100,5 +116,21 @@ export function promoteWithinFolder(partUri: string, destUri: string): void {
   if (dest.exists) {
     dest.delete();
   }
-  part.rename(dest.name);
+  try {
+    part.rename(dest.name);
+  } catch (error) {
+    // One retry: a destination recreated between the delete and the rename is
+    // the one failure worth repeating. Anything else is reported, and the
+    // caller keeps its source.
+    try {
+      if (dest.exists) {
+        dest.delete();
+      }
+      part.rename(dest.name);
+    } catch (retryError) {
+      throw new Error(
+        `promote failed: ${partUri} -> ${destUri}: ${String(retryError ?? error)}`,
+      );
+    }
+  }
 }

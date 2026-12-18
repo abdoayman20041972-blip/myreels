@@ -42,10 +42,14 @@ function parentOf(uri: string): string {
 class FakeFs {
   readonly entries = new Map<string, Entry>();
   createGateHits = 0;
+  /** When set, the next createDirectory lands the folder and then throws, the
+   *  way a real mkdir() fails when a second run got there first. */
+  failDirectoryCreateOnce = false;
 
   reset(): void {
     this.entries.clear();
     this.createGateHits = 0;
+    this.failDirectoryCreateOnce = false;
     this.entries.set(FAKE_STORAGE_ROOT, { kind: 'dir' });
     this.entries.set(FAKE_DOCUMENT, { kind: 'dir' });
     this.entries.set(FAKE_CACHE, { kind: 'dir' });
@@ -245,12 +249,16 @@ export class Directory {
       throw new Error(`parent directory does not exist (${this.uri})`);
     }
     const child = new Directory(joinUri(this.uri, [name]));
-    if (fakeFs.hasFile(child.uri)) {
-      // The real mkdir() returns false and expo ignores it; the caller then
-      // finds no folder. Modelled as a throw so ensureDirectory's catch runs.
-      throw new Error(`a file already sits at ${child.uri}`);
+    if (fakeFs.entries.has(child.uri)) {
+      // A real mkdir() returns false when the name is taken, and expo ignores
+      // that result; the caller then finds no folder.
+      throw new Error(`a path already sits at ${child.uri}`);
     }
     fakeFs.entries.set(child.uri, { kind: 'dir' });
+    if (fakeFs.failDirectoryCreateOnce) {
+      fakeFs.failDirectoryCreateOnce = false;
+      throw new Error(`directory already exists (${child.uri})`);
+    }
     return child;
   }
 
@@ -259,9 +267,10 @@ export class Directory {
       throw new Error(`parent directory does not exist (${this.uri})`);
     }
     const child = new File(joinUri(this.uri, [name]));
-    if (!child.exists) {
-      fakeFs.seedFile(child.uri, new Uint8Array(0));
+    if (fakeFs.entries.has(child.uri)) {
+      throw new Error(`a path already sits at ${child.uri}`);
     }
+    fakeFs.seedFile(child.uri, new Uint8Array(0));
     return child;
   }
 

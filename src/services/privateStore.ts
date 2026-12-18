@@ -97,7 +97,14 @@ export function ensureNomediaFile(dir: Directory): boolean {
       // A NEW file on the shared volume fails expo-file-system's WRITE gate
       // (it reads File.canWrite() of the file itself), so the folder creates
       // it. In the sandbox both paths work; this one works in both places.
-      dir.createFile(NOMEDIA_NAME, 'text/plain');
+      try {
+        dir.createFile(NOMEDIA_NAME, 'text/plain');
+      } catch (error) {
+        // A concurrent run may have written it between the check and the call.
+        if (!marker.exists) {
+          throw error;
+        }
+      }
     }
     return marker.exists;
   } catch (error) {
@@ -128,6 +135,13 @@ export async function externalVideoDir(area: PrivateArea): Promise<Directory | n
     // gate reads File.canWrite() of the folder that is not there yet.
     const dir = ensureDirectory(externalDirPath(base, extArea));
     if (!dir) {
+      // ensureDirectory answers null instead of throwing, so the catch below
+      // never sees this: without a line here a new video silently encrypts into
+      // the sandbox while the user believes it is on the shared volume.
+      appendErrorLog({
+        message: `[privateStore] external dir unavailable: ${externalDirPath(base, extArea)}`,
+        at: Date.now(),
+      });
       return null;
     }
     ensureNomediaFile(dir);
@@ -172,6 +186,10 @@ export async function externalRootDirectory(): Promise<Directory | null> {
   try {
     const dir = ensureDirectory(externalRootPath(base));
     if (!dir) {
+      appendErrorLog({
+        message: `[privateStore] external root unavailable: ${externalRootPath(base)}`,
+        at: Date.now(),
+      });
       return null;
     }
     ensureNomediaFile(dir);

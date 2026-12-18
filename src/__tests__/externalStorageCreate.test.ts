@@ -109,6 +109,15 @@ describe('externalFs', () => {
     expect(fakeFs.createGateHits).toBe(0);
   });
 
+  it('takes the folder when a second run created it between the check and the mkdir', () => {
+    fakeFs.failDirectoryCreateOnce = true;
+
+    const dir = ensureDirectory(`${BASE}/v`);
+
+    expect(dir).not.toBeNull();
+    expect(fakeFs.hasDir(`${BASE}/v`)).toBe(true);
+  });
+
   it('returns null, never throws, when a file already sits at the folder name', () => {
     fakeFs.seedFile(`${FAKE_STORAGE_ROOT}/.sys_data_01`, new Uint8Array([1]));
 
@@ -128,7 +137,7 @@ describe('realMigrationIo on the shared volume', () => {
   it('probeWritable writes, reads back and cleans up', async () => {
     expect(await realMigrationIo.probeWritable(ROOT_DIR)).toBe(true);
 
-    expect(fakeFs.hasFile(`${ROOT_DIR}/.probe`)).toBe(false);
+    expect([...fakeFs.entries.keys()].filter((uri) => uri.includes('/.probe'))).toEqual([]);
     expect(fakeFs.createGateHits).toBe(0);
   });
 
