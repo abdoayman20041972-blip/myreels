@@ -388,15 +388,17 @@ function ExternalStorageBody(): React.JSX.Element {
               {strings.externalStorageLedgerCount.replace('%1', String(ledgerCount))}
             </Text>
           ) : null}
-          {preflight && !preflight.foldersReady ? (
+          {preflight && preflight.hasAccess && !preflight.foldersReady ? (
             <Text style={styles.warn}>{strings.externalStorageFoldersBlocked}</Text>
           ) : null}
           <View style={styles.btnRow}>
             {running || isMigrationPaused() ? (
               <Pressable
                 onPress={busy ? pause : start}
-                style={styles.secondaryBtn}
+                disabled={!busy && startBlocked}
+                style={[styles.secondaryBtn, !busy && startBlocked && { opacity: 0.45 }]}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: !busy && startBlocked }}
               >
                 <Text style={styles.secondaryText}>
                   {busy ? strings.externalStoragePause : strings.externalStorageResume}
