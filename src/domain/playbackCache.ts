@@ -80,3 +80,46 @@ export function sameWindowBounds(a: PlaybackWindowBounds, b: PlaybackWindowBound
 export function presetIndexFor(bounds: PlaybackWindowBounds): number {
   return PLAYBACK_WINDOW_PRESETS.findIndex((p) => sameWindowBounds(p, bounds));
 }
+
+/** 8.3.5 — a video above this is prepared right after the password. */
+export const LARGE_VIDEO_MIN_BYTES = 100 * 1024 * 1024;
+/** At most this many large videos are prepared (he has one or two). */
+export const LARGE_VIDEO_MAX_COUNT = 2;
+/** Free space that must remain AFTER a large-video preparation. */
+export const LARGE_VIDEO_FREE_RESERVE_BYTES = 256 * 1024 * 1024;
+
+export type LargeVideoRow = {
+  id: string;
+  uri: string;
+  sizeBytes: number;
+  isEncrypted: boolean;
+  visible: boolean;
+  missing: boolean;
+  createdAt: number;
+};
+
+/**
+ * 8.3.5 — «فك تلقائي للفيديوهات فوق 100 ميجا بعد فتح القفل». PURE selection:
+ * encrypted, visible, present, larger than the threshold, newest first, at
+ * most `limit`. The space check stays in the service (it needs the disk).
+ */
+export function pickLargeEncryptedVideos(
+  rows: readonly LargeVideoRow[],
+  limit: number = LARGE_VIDEO_MAX_COUNT,
+): LargeVideoRow[] {
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+  if (max === 0) {
+    return [];
+  }
+  return rows
+    .filter(
+      (row) =>
+        row.isEncrypted &&
+        row.visible &&
+        !row.missing &&
+        Number.isFinite(row.sizeBytes) &&
+        row.sizeBytes > LARGE_VIDEO_MIN_BYTES,
+    )
+    .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1))
+    .slice(0, max);
+}

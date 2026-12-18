@@ -1,10 +1,16 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { openDatabase } from '../data/db';
 import * as videosRepo from '../data/videosRepo';
 import * as trashRepo from '../data/trashRepo';
 import { decideHeld, decodeHeldId, heldFileName, heldIdFor, parseHeldName } from '../domain/originalHold';
 import { ENCRYPTED_VIDEO_SUFFIX } from '../domain/videoCrypto';
-import { classifyHeld, isDeletable, type HeldState } from '../domain/heldReview';
+import {
+  classifyHeld,
+  isDeletable,
+  orphanVideoId,
+  type HeldProof,
+  type HeldState,
+} from '../domain/heldReview';
 import { toError } from '../domain/toError';
 import { verifyEncryptedMatchesPlain } from './videoCrypto';
 import { appendErrorLog } from '../ui/errorLog';
@@ -531,6 +537,226 @@ export async function deleteHeldForReview(
       at: Date.now(),
     });
     return 'error';
+  } finally {
+    discarding = false;
+  }
+}
+
+// ── 8.3.5: proof as a WARNING, and a delete the user can always make ────────
+
+export type HeldInspection = {
+  proof: HeldProof;
+  /** One line for the screen: why the proof says what it says. */
+  detail: string;
+  /** The other copy's uri when one was found (never shown as a path). */
+  otherCopyBytes: number | null;
+};
+
+/** Reads both files in 64 KiB chunks and compares them byte for byte. */
+async function filesByteEqual(aUri: string, bUri: string): Promise<boolean> {
+  const a = new File(aUri);
+  const b = new File(bUri);
+  if (!a.exists || !b.exists) {
+    return false;
+  }
+  const ha = a.open(FileMode.ReadOnly);
+  const hb = b.open(FileMode.ReadOnly);
+  try {
+    const size = ha.size ?? a.size ?? 0;
+    const otherSize = hb.size ?? b.size ?? 0;
+    if (size !== otherSize) {
+      return false;
+    }
+    if (size === 0) {
+      return true; // two empty files are equal, not «different»
+    }
+    const CHUNK = 64 * 1024;
+    for (let offset = 0; offset < size; offset += CHUNK) {
+      const length = Math.min(CHUNK, size - offset);
+      ha.offset = offset;
+      hb.offset = offset;
+      const x = await ha.readBytes(length);
+      const y = await hb.readBytes(length);
+      if (x.length !== y.length) {
+        return false;
+      }
+      for (let i = 0; i < x.length; i += 1) {
+        if (x[i] !== y[i]) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } finally {
+    try {
+      ha.close();
+      hb.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * 8.3.5 — the proof step BEFORE a delete the user asked for. It never blocks:
+ * its verdict is shown as a warning and recorded in the log. The user's
+ * decision is the authority (his rule: «لو مفيش نسخة تانية يتقاله ويقدر يحذف»).
+ *
+ *  - a held ORIGINAL whose row points at the encrypted copy → the real content
+ *    proof (`verifyEncryptedMatchesPlain`: every GCM tag + byte for byte);
+ *  - an orphan-parked encrypted copy (`orphan__…__m_<id>.mrlv`) → its id names
+ *    the row, and the held bytes are compared with the row's current file;
+ *  - anything else → no other copy found (or nothing to compare against).
+ */
+export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
+  const none: HeldInspection = { proof: 'no-other-copy', detail: 'no-other-copy', otherCopyBytes: null };
+  const unknown = (detail: string): HeldInspection => ({ proof: 'unverifiable', detail, otherCopyBytes: null });
+  try {
+    const dir = holdDir(false);
+    if (!dir || !isDirectChild(dir.uri, uri)) {
+      return unknown('outside-hold');
+    }
+    const item = new File(uri);
+    if (!item.exists) {
+      return { proof: 'unverifiable', detail: 'missing', otherCopyBytes: null };
+    }
+    const parsed = parseHeldName(baseName(item.uri));
+    if (!parsed) {
+      return { proof: 'unverifiable', detail: 'unknown-name', otherCopyBytes: null };
+    }
+    const db = await openDatabase();
+    const libraryHasRows = (await videosRepo.getAllVideos(db)).length > 0;
+    const heldEncrypted = parsed.filename.endsWith(ENCRYPTED_VIDEO_SUFFIX);
+
+    // An orphan-parked encrypted copy still carries the video id in the name.
+    if (parsed.videoId === 'orphan') {
+      const id = orphanVideoId(parsed.filename);
+      if (!id) {
+        return none;
+      }
+      const row = await videosRepo.getVideoById(db, id);
+      if (!row) {
+        return none;
+      }
+      if (row.storage !== 'private') {
+        return unknown('not-private');
+      }
+      if (row.uri === item.uri) {
+        // The row points at THIS file: comparing it with itself would claim a
+        // second copy that does not exist.
+        return unknown('in-use');
+      }
+      if (!new File(row.uri).exists) {
+        return none;
+      }
+      const other = new File(row.uri);
+      const same = await filesByteEqual(item.uri, row.uri);
+      return {
+        proof: same ? 'identical' : 'differs',
+        detail: same ? 'identical' : 'differs',
+        otherCopyBytes: other.size ?? null,
+      };
+    }
+
+    if (!libraryHasRows) {
+      // An empty library says nothing about a held file: never call that
+      // «no other copy».
+      return unknown('empty-library');
+    }
+    const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
+    if (!row) {
+      return none;
+    }
+    if (row.storage !== 'private') {
+      return unknown('not-private');
+    }
+    if (row.uri === item.uri) {
+      return unknown('in-use');
+    }
+    if (!new File(row.uri).exists) {
+      return none;
+    }
+    const rowEncrypted = row.is_encrypted === 1;
+    if (heldEncrypted === rowEncrypted) {
+      // Same kind on both sides: no proof is possible.
+      return { proof: 'unverifiable', detail: 'same-kind', otherCopyBytes: null };
+    }
+    const encUri = heldEncrypted ? item.uri : row.uri;
+    const plainUri = heldEncrypted ? row.uri : item.uri;
+    try {
+      await verifyEncryptedMatchesPlain(encUri, plainUri);
+      return { proof: 'identical', detail: 'identical', otherCopyBytes: new File(row.uri).size ?? null };
+    } catch (error) {
+      const message = toError(error).message;
+      appendErrorLog({ message: `[originalHold] proof: ${message}`, at: Date.now() });
+      // Only an explicit content/size mismatch is a «differs». A vanished file,
+      // a key problem or a read error is «cannot compare», not «different».
+      const mismatch = /content differs|size differs/i.test(message);
+      return {
+        proof: mismatch ? 'differs' : 'unverifiable',
+        detail: message,
+        otherCopyBytes: new File(row.uri).size ?? null,
+      };
+    }
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] proof could not run: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return { proof: 'unverifiable', detail: toError(error).message, otherCopyBytes: null };
+  }
+}
+
+export type HeldDeleteResult =
+  | { ok: true; bytes: number; proof: HeldProof }
+  | { ok: false; reason: 'missing' | 'outside-hold' | 'decoy' | 'busy' | 'error' };
+
+/**
+ * 8.3.5 — deletes ONE held file the user confirmed, whatever the proof said.
+ * The rails are about WHICH file can be touched, never about whether the
+ * delete is allowed: it must be a direct child of the hold folder, it must
+ * exist, and a decoy session may not touch the real files.
+ */
+export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
+  if (isDecoySession()) {
+    return { ok: false, reason: 'decoy' };
+  }
+  // ONE holder at a time: the background pass, the boot restore and the trash
+  // purge all move or delete files in this folder.
+  if (discarding) {
+    return { ok: false, reason: 'busy' };
+  }
+  discarding = true;
+  try {
+    const dir = holdDir(false);
+    if (!dir || !isDirectChild(dir.uri, uri)) {
+      return { ok: false, reason: 'outside-hold' };
+    }
+    const item = new File(uri);
+    if (!item.exists) {
+      return { ok: false, reason: 'missing' };
+    }
+    const bytes = item.size ?? 0;
+    const { proof } = await inspectHeldFile(uri);
+    if (!item.exists) {
+      return { ok: false, reason: 'missing' };
+    }
+    // The proof can take minutes on a big video: re-check the session right
+    // before the file goes, and never delete a folder entry.
+    if (isDecoySession()) {
+      return { ok: false, reason: 'decoy' };
+    }
+    if (typeof item.size !== 'number') {
+      return { ok: false, reason: 'error' };
+    }
+    item.delete();
+    return { ok: true, bytes, proof };
+  } catch (error) {
+    appendErrorLog({
+      message: `[originalHold] delete failed: ${toError(error).message}`,
+      at: Date.now(),
+    });
+    return { ok: false, reason: 'error' };
   } finally {
     discarding = false;
   }
