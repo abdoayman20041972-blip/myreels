@@ -3,22 +3,24 @@
  * screen: what the app can HONESTLY say about the internal originals a
  * copy-all migration kept. PURE.
  *
- * Three facts go in:
- *  - what the ledger read answered (ok / empty / unreadable) — an unreadable
- *    record is never reported as «zero»;
- *  - the last recorded migration state (mode, status, movedCount);
+ * Three reads go in, and each one may be missing, unreadable or unknown:
+ *  - the migration ledger (rows recorded at copy time);
+ *  - the migration state (mode, status, movedCount);
  *  - how many videos still look like migration candidates right now.
  *
- * The state is only a description of what is recorded. `mode` and `status`
- * alone are NOT evidence that a cleanup already ran, and NOT evidence that a
- * transfer succeeded: a copy-all run whose ledger write never landed looks
- * exactly like a cleaned one from those two fields, so that case is reported
- * as unconfirmed instead of being explained away.
+ * Rules this module keeps:
+ *  - a failed read is never reported as «zero»: an unreadable record and a
+ *    loading read get their own states;
+ *  - `mode` and `status` describe what was recorded, they are NOT evidence
+ *    that a cleanup ran, that a transfer succeeded, or that no internal
+ *    original is waiting;
+ *  - an unknown candidate count stays unknown instead of disappearing.
  *
  * Nothing here enables the destructive action: full per-video proof (identity
  * of both copies, streamed authenticated comparison of the whole file) is a
- * separate stage, so `actionEnabled` is false for every state in this batch.
+ * separate stage, so `actionEnabled` is false in every state.
  */
+
 /** The only thing this module needs from a ledger row. */
 export type CleanupLedgerRow = { bytes: number };
 
@@ -36,15 +38,25 @@ export type CleanupMigrationFacts = {
   updatedAt: number;
 };
 
+/** The shape `readMigrationState` answers with. */
+export type CleanupMigrationRead =
+  | { status: 'ok'; state: CleanupMigrationFacts }
+  | { status: 'empty' }
+  | { status: 'unreadable'; reason: 'corrupt' | 'db' };
+
 type MigrationMode = CleanupMigrationFacts['mode'];
 type MigrationStatus = CleanupMigrationFacts['status'];
 
 export type CleanupEntryState =
+  /** A read has not landed yet: say nothing about the library. */
+  | 'loading'
   /** A readable ledger with at least one internal original recorded. */
   | 'ledger'
-  /** The record exists but cannot be read: NOT «nothing to clean». */
+  /** The ledger exists but cannot be read: NOT «nothing to clean». */
   | 'record-unreadable'
-  /** The last recorded run was per-file, which deletes as it copies: no record by design. */
+  /** The ledger is empty and the migration state itself cannot be read. */
+  | 'state-unreadable'
+  /** The last recorded run was per-file, which deletes as it copies. */
   | 'per-file'
   /** Copy-all moved files but left no readable record: cannot claim it was cleaned. */
   | 'copy-all-unrecorded'
@@ -59,97 +71,87 @@ export type CleanupEntrySummary = {
   bytes: number;
   /** Ledger rows that could not be parsed and were left out of `entries`. */
   dropped: number;
-  /** Videos the migration would still move right now. */
-  candidates: number;
-  /** The last recorded run's mode, when one is recorded. */
+  /** Videos the migration would still move right now, or null when unknown. */
+  candidates: number | null;
+  /** The last recorded run's mode, when one is readable. */
   mode: MigrationMode | null;
-  /** The last recorded run's status, when one is recorded. */
+  /** The last recorded run's status, when one is readable. */
   status: MigrationStatus | null;
   /** Whether the destructive action may run. False in this batch, always. */
   actionEnabled: boolean;
-  /** 'warn' when the screen must not let the user think there is nothing to check. */
+  /** 'warn' whenever the screen must not read as «nothing to check». */
   tone: 'info' | 'warn';
 };
 
 export type CleanupEntryInput = {
-  ledger: CleanupLedgerRead;
-  migration: CleanupMigrationFacts | null;
-  candidates: number;
+  /** null while the read is still in flight. */
+  ledger: CleanupLedgerRead | null;
+  /** null while the read is still in flight. */
+  migration: CleanupMigrationRead | null;
+  /** null when the count could not be taken. */
+  candidates: number | null;
 };
 
-/** A run that recorded itself: a saved state with a timestamp and any file touched. */
-function hasRecordedRun(
-  migration: CleanupEntryInput['migration'],
-): migration is NonNullable<CleanupEntryInput['migration']> {
-  return migration != null && migration.updatedAt > 0;
+function knownCandidates(value: number | null): number | null {
+  if (value == null || !Number.isFinite(value)) {
+    return null;
+  }
+  return Math.max(0, Math.floor(value));
 }
 
 export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySummary {
-  const candidates = Number.isFinite(input.candidates) ? Math.max(0, input.candidates) : 0;
-  const migration = input.migration;
+  const candidates = knownCandidates(input.candidates);
+  const migrationRead = input.migration;
+  const facts = migrationRead?.status === 'ok' ? migrationRead.state : null;
   const base = {
     candidates,
-    mode: hasRecordedRun(migration) ? migration.mode : null,
-    status: hasRecordedRun(migration) ? migration.status : null,
+    mode: facts?.mode ?? null,
+    status: facts?.status ?? null,
     actionEnabled: false,
   } as const;
+
+  const nothing = { entries: 0, bytes: 0, dropped: 0 } as const;
+
+  if (input.ledger === null || (input.ledger.status === 'empty' && migrationRead === null)) {
+    return { ...base, ...nothing, state: 'loading', tone: 'info' };
+  }
 
   if (input.ledger.status === 'ok') {
     return {
       ...base,
       state: 'ledger',
       entries: input.ledger.entries.length,
-      bytes: input.ledger.entries.reduce(
-        (total, entry) => total + Math.max(0, entry.bytes),
-        0,
-      ),
+      bytes: input.ledger.entries.reduce((total, entry) => total + Math.max(0, entry.bytes), 0),
       dropped: input.ledger.dropped,
-      tone: 'info',
+      // A ledger that lost rows cannot be presented as the whole picture.
+      tone: input.ledger.dropped > 0 ? 'warn' : 'info',
     };
   }
 
   if (input.ledger.status === 'unreadable') {
     // The record is there (or may be); the app just cannot read it. Saying
     // «nothing to clean» here would hide a real, fixable problem.
-    return {
-      ...base,
-      state: 'record-unreadable',
-      entries: 0,
-      bytes: 0,
-      dropped: 0,
-      tone: 'warn',
-    };
+    return { ...base, ...nothing, state: 'record-unreadable', tone: 'warn' };
   }
 
   // ledger.status === 'empty'
-  if (!hasRecordedRun(migration) || migration.movedCount <= 0) {
-    return {
-      ...base,
-      state: 'no-record',
-      entries: 0,
-      bytes: 0,
-      dropped: 0,
-      tone: 'info',
-    };
+  if (migrationRead === null) {
+    return { ...base, ...nothing, state: 'loading', tone: 'info' };
   }
-  if (migration.mode === 'per-file') {
+  if (migrationRead.status === 'unreadable') {
+    // Without the state there is no way to say whether anything ever moved,
+    // so this is NOT «no record».
+    return { ...base, ...nothing, state: 'state-unreadable', tone: 'warn' };
+  }
+  if (migrationRead.status === 'empty' || migrationRead.state.movedCount <= 0) {
+    return { ...base, ...nothing, state: 'no-record', tone: 'info' };
+  }
+  if (migrationRead.state.mode === 'per-file') {
     // Per-file copies and deletes each original as it goes, so an empty ledger
-    // is what this mode is SUPPOSED to leave behind.
-    return {
-      ...base,
-      state: 'per-file',
-      entries: 0,
-      bytes: 0,
-      dropped: 0,
-      tone: 'info',
-    };
+    // is what that mode leaves behind. This describes the RECORD only: an
+    // earlier copy-all run whose record was overwritten, or a per-file run
+    // that stopped early, is not ruled out — hence the warning tone.
+    return { ...base, ...nothing, state: 'per-file', tone: 'warn' };
   }
-  return {
-    ...base,
-    state: 'copy-all-unrecorded',
-    entries: 0,
-    bytes: 0,
-    dropped: 0,
-    tone: 'warn',
-  };
+  return { ...base, ...nothing, state: 'copy-all-unrecorded', tone: 'warn' };
 }

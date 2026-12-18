@@ -25,8 +25,10 @@ import {
 import {
   getMigrationState,
   readMigrationLedger,
+  readMigrationState,
   type MigrationLedgerRead,
   type MigrationState,
+  type MigrationStateRead,
 } from '@/services/storageSettings';
 import { summarizeCleanupEntry, type CleanupEntrySummary } from '@/domain/cleanupEntry';
 import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
@@ -75,21 +77,36 @@ function ExternalStorageBody(): React.JSX.Element {
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
   const [state, setState] = useState<MigrationState | null>(null);
   const [ledger, setLedger] = useState<MigrationLedgerRead | null>(null);
+  const [migrationRead, setMigrationRead] = useState<MigrationStateRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<MigrationProgress | null>(null);
   const runningRef = useRef(false);
 
   const refresh = useCallback(async (nextMode: MigrationMode) => {
-    const [pre, usage, migration, ledgerRead] = await Promise.all([
+    // 8.3.4 — the reads are settled one by one: one failing read (a broken
+    // breakdown, a pre-flight that throws) must not blank the cleanup entry,
+    // and a failed pre-flight must leave the candidate count UNKNOWN rather
+    // than reading as «nothing left inside».
+    const [pre, usage, migration, ledgerRead, stateRead] = await Promise.allSettled([
       prepareMigration({ mode: nextMode }),
       scanStorageBreakdown(),
       getMigrationState(),
       readMigrationLedger(),
+      readMigrationState(),
     ]);
-    setPreflight(pre);
-    setBreakdown(usage);
-    setState(migration);
-    setLedger(ledgerRead);
+    setPreflight(pre.status === 'fulfilled' ? pre.value : null);
+    setBreakdown(usage.status === 'fulfilled' ? usage.value : null);
+    setState(migration.status === 'fulfilled' ? migration.value : null);
+    setLedger(
+      ledgerRead.status === 'fulfilled'
+        ? ledgerRead.value
+        : { status: 'unreadable', reason: 'db' },
+    );
+    setMigrationRead(
+      stateRead.status === 'fulfilled'
+        ? stateRead.value
+        : { status: 'unreadable', reason: 'db' },
+    );
   }, []);
 
   useEffect(() => {
@@ -213,11 +230,12 @@ function ExternalStorageBody(): React.JSX.Element {
   const cleanupSummary: CleanupEntrySummary = useMemo(
     () =>
       summarizeCleanupEntry({
-        ledger: ledger ?? { status: 'unreadable', reason: 'db' },
-        migration: state,
-        candidates: preflight?.candidates.length ?? 0,
+        ledger,
+        migration: migrationRead,
+        // Unknown, not zero: a failed pre-flight must not read as «nothing left».
+        candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
       }),
-    [ledger, state, preflight],
+    [ledger, migrationRead, preflight],
   );
 
   return (
@@ -467,10 +485,14 @@ function usageLabel(key: string): string {
 function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.JSX.Element {
   const headline = ((): string => {
     switch (summary.state) {
+      case 'loading':
+        return strings.cleanupEntryLoadingHeadline;
       case 'ledger':
         return strings.cleanupEntryLedgerHeadline(summary.entries, formatBytes(summary.bytes));
       case 'record-unreadable':
         return strings.cleanupEntryUnreadableHeadline;
+      case 'state-unreadable':
+        return strings.cleanupEntryStateUnreadableHeadline;
       case 'per-file':
         return strings.cleanupEntryPerFileHeadline;
       case 'copy-all-unrecorded':
@@ -482,10 +504,14 @@ function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.
 
   const detail = ((): string => {
     switch (summary.state) {
+      case 'loading':
+        return strings.cleanupEntryLoadingDetail;
       case 'ledger':
         return strings.cleanupEntryLedgerDetail;
       case 'record-unreadable':
         return strings.cleanupEntryUnreadableDetail;
+      case 'state-unreadable':
+        return strings.cleanupEntryStateUnreadableDetail;
       case 'per-file':
         return strings.cleanupEntryPerFileDetail;
       case 'copy-all-unrecorded':
@@ -504,7 +530,9 @@ function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.
       <Text style={styles.note} testID="cleanup-entry-detail">
         {detail}
       </Text>
-      {summary.candidates > 0 ? (
+      {summary.candidates === null ? (
+        <Text style={styles.warn}>{strings.cleanupEntryCandidatesUnknown}</Text>
+      ) : summary.candidates > 0 ? (
         <Text style={styles.note}>{strings.cleanupEntryCandidates(summary.candidates)}</Text>
       ) : null}
       {summary.dropped > 0 ? (

@@ -11,8 +11,10 @@ import { render, cleanup, waitFor } from '@testing-library/react-native';
 import { strings } from '../ui/strings.ar';
 
 let mockLedger: unknown = { status: 'empty' };
-let mockState: unknown = null;
+let mockState: unknown = { status: 'empty' };
 let mockCandidates = 0;
+let mockCandidatesKnown = true;
+let mockLedgerPending = false;
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
@@ -42,6 +44,7 @@ jest.mock('../services/storageMigration', () => ({
       uri: `file:///doc/myreels-vault/v${i}`,
       sizeBytes: 1024,
     })),
+    candidatesKnown: mockCandidatesKnown,
     unmigratedTotalBytes: 0,
     largestFileBytes: 0,
     skippedUnencryptedVideos: 0,
@@ -58,8 +61,11 @@ jest.mock('../services/storageMigration', () => ({
   pauseMigration: jest.fn(),
 }));
 jest.mock('../services/storageSettings', () => ({
-  getMigrationState: jest.fn(async () => mockState),
-  readMigrationLedger: jest.fn(async () => mockLedger),
+  getMigrationState: jest.fn(async () => null),
+  readMigrationState: jest.fn(async () => mockState),
+  readMigrationLedger: jest.fn(async () =>
+    mockLedgerPending ? new Promise(() => undefined) : mockLedger,
+  ),
 }));
 jest.mock('../services/storageUsage', () => ({
   scanStorageBreakdown: jest.fn(async () => ({
@@ -76,30 +82,32 @@ jest.mock('../ui/Icon', () => ({ Icon: () => null }));
 
 import ExternalStorageScreen from '../app/settings/external-storage';
 
+type Screen = Awaited<ReturnType<typeof render>>;
+
+const headlineOf = (screen: Screen): unknown =>
+  screen.getByTestId('cleanup-entry-headline').props.children;
+
+const renderScreen = async (): Promise<Screen> => {
+  const screen = await render(<ExternalStorageScreen />);
+  await waitFor(() => expect(screen.getByTestId('cleanup-entry')).toBeTruthy());
+  return screen;
+};
+
+const expectHeadline = async (screen: Screen, expected: string): Promise<void> => {
+  await waitFor(() => expect(headlineOf(screen)).toBe(expected));
+};
+
 afterEach(async () => {
   await cleanup();
 });
 
 beforeEach(() => {
   mockLedger = { status: 'empty' };
-  mockState = null;
+  mockState = { status: 'empty' };
   mockCandidates = 0;
+  mockCandidatesKnown = true;
+  mockLedgerPending = false;
 });
-
-const renderScreen = async () => {
-  const screen = await render(<ExternalStorageScreen />);
-  // The card renders on the first paint; wait for the async refresh to land.
-  await waitFor(() => expect(screen.getByTestId('cleanup-entry-headline')).toBeTruthy());
-  return screen;
-};
-
-type Screen = Awaited<ReturnType<typeof render>>;
-
-const expectHeadline = async (screen: Screen, expected: string): Promise<void> => {
-  await waitFor(() =>
-    expect(screen.getByTestId('cleanup-entry-headline').props.children).toBe(expected),
-  );
-};
 
 describe('the cleanup entry is always rendered', () => {
   it('shows up when there is no record at all', async () => {
@@ -108,18 +116,31 @@ describe('the cleanup entry is always rendered', () => {
     await expectHeadline(screen, strings.cleanupEntryNoRecordHeadline);
   });
 
-  it('explains a per-file run instead of claiming there is nothing to check', async () => {
-    mockState = { status: 'done', mode: 'per-file', movedCount: 4, updatedAt: 1_700_000_000_000 };
+  it('describes a per-file run without claiming nothing is left', async () => {
+    mockState = {
+      status: 'ok',
+      state: { status: 'done', mode: 'per-file', movedCount: 4, updatedAt: 1_700_000_000_000 },
+    };
     const screen = await renderScreen();
     await expectHeadline(screen, strings.cleanupEntryPerFileHeadline);
+    expect(screen.getByTestId('cleanup-entry-detail').props.children).toBe(
+      strings.cleanupEntryPerFileDetail,
+    );
+    // The old wording promised «مفيش نسخ مستنية الحذف»; that claim is gone.
+    expect(JSON.stringify(screen.getByTestId('cleanup-entry').toJSON())).not.toContain(
+      'مفيش نسخ مستنية',
+    );
   });
 
   it('does not claim a copy-all run was cleaned when its record is gone', async () => {
     mockState = {
-      status: 'completed_copy_all',
-      mode: 'copy-all',
-      movedCount: 20,
-      updatedAt: 1_700_000_000_000,
+      status: 'ok',
+      state: {
+        status: 'completed_copy_all',
+        mode: 'copy-all',
+        movedCount: 20,
+        updatedAt: 1_700_000_000_000,
+      },
     };
     const screen = await renderScreen();
     await expectHeadline(screen, strings.cleanupEntryUnrecordedHeadline);
@@ -129,11 +150,15 @@ describe('the cleanup entry is always rendered', () => {
     mockLedger = { status: 'unreadable', reason: 'corrupt' };
     const screen = await renderScreen();
     await expectHeadline(screen, strings.cleanupEntryUnreadableHeadline);
-    await waitFor(() =>
-      expect(screen.getByTestId('cleanup-entry-detail').props.children).toBe(
-        strings.cleanupEntryUnreadableDetail,
-      ),
+    expect(screen.getByTestId('cleanup-entry-detail').props.children).toBe(
+      strings.cleanupEntryUnreadableDetail,
     );
+  });
+
+  it('reports an unreadable migration state instead of «no record»', async () => {
+    mockState = { status: 'unreadable', reason: 'corrupt' };
+    const screen = await renderScreen();
+    await expectHeadline(screen, strings.cleanupEntryStateUnreadableHeadline);
   });
 
   it('counts a readable record and still locks the action', async () => {
@@ -156,7 +181,19 @@ describe('the cleanup entry is always rendered', () => {
   it('mentions the videos still waiting to move', async () => {
     mockCandidates = 3;
     const screen = await renderScreen();
-    await waitFor(() => expect(screen.getByText(strings.cleanupEntryCandidates(3))).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(strings.cleanupEntryCandidates(3))).toBeTruthy(),
+    );
+  });
+
+  it('says the count is unknown instead of hiding it when the pre-flight failed', async () => {
+    mockCandidates = 5;
+    mockCandidatesKnown = false;
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText(strings.cleanupEntryCandidatesUnknown)).toBeTruthy(),
+    );
+    expect(screen.queryByText(strings.cleanupEntryCandidates(5))).toBeNull();
   });
 
   it('always renders the risk note and the way back', async () => {
@@ -166,17 +203,34 @@ describe('the cleanup entry is always rendered', () => {
   });
 });
 
+describe('before the reads land', () => {
+  it('says it is still reading instead of «the record is unreadable»', async () => {
+    mockLedgerPending = true;
+    const screen = await renderScreen();
+    await expectHeadline(screen, strings.cleanupEntryLoadingHeadline);
+    expect(screen.getByTestId('cleanup-entry-detail').props.children).toBe(
+      strings.cleanupEntryLoadingDetail,
+    );
+  });
+});
+
 describe('the action stays visible and locked', () => {
   it('is rendered and disabled in every state', async () => {
-    const states: unknown[] = [
-      { status: 'empty' },
-      { status: 'unreadable', reason: 'db' },
-      { status: 'empty' },
+    const cases: { ledger: unknown; state: unknown }[] = [
+      { ledger: { status: 'empty' }, state: { status: 'empty' } },
+      { ledger: { status: 'unreadable', reason: 'db' }, state: { status: 'empty' } },
+      { ledger: { status: 'empty' }, state: { status: 'unreadable', reason: 'db' } },
+      {
+        ledger: { status: 'empty' },
+        state: {
+          status: 'ok',
+          state: { status: 'done', mode: 'per-file', movedCount: 2, updatedAt: 1 },
+        },
+      },
     ];
-    const migrations: unknown[] = [null, null, { status: 'done', mode: 'per-file', movedCount: 2, updatedAt: 1 }];
-    for (let i = 0; i < states.length; i += 1) {
-      mockLedger = states[i];
-      mockState = migrations[i];
+    for (const item of cases) {
+      mockLedger = item.ledger;
+      mockState = item.state;
       const screen = await renderScreen();
       const action = screen.getByTestId('cleanup-entry-action');
       expect(action.props.accessibilityState).toEqual({ disabled: true });
@@ -187,7 +241,7 @@ describe('the action stays visible and locked', () => {
 });
 
 describe('the summary never exposes the library', () => {
-  it('shows no video name and no file path', async () => {
+  it('shows no video name and no file path once the ledger state is on screen', async () => {
     mockLedger = {
       status: 'ok',
       entries: [
@@ -201,8 +255,10 @@ describe('the summary never exposes the library', () => {
       dropped: 0,
     };
     const screen = await renderScreen();
-    const card = screen.getByTestId('cleanup-entry');
-    const text = JSON.stringify(card.toJSON());
+    // Wait for THIS state: the first paint is «loading», so a leak check that
+    // ran then would prove nothing.
+    await expectHeadline(screen, strings.cleanupEntryLedgerHeadline(1, '2 KB'));
+    const text = JSON.stringify(screen.getByTestId('cleanup-entry').toJSON());
     expect(text).not.toContain('clip-name');
     expect(text).not.toContain('v-secret-name');
     expect(text).not.toContain('.sys_data_01');

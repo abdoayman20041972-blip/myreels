@@ -1,37 +1,49 @@
 /**
  * 8.3.4 — the always-visible cleanup entry: the pure state machine.
  *
- * The rule under test throughout: the entry only ever describes what is
- * recorded. A failed read is never «zero», and mode/status alone are never
- * treated as proof that a cleanup ran or that a transfer succeeded.
+ * The rules under test throughout: the entry only describes what is recorded;
+ * a failed or missing read is never «zero»; and mode/status alone are never
+ * proof that a cleanup ran, that a transfer succeeded, or that nothing is
+ * waiting.
  */
 import { summarizeCleanupEntry, type CleanupEntryInput } from '../domain/cleanupEntry';
 
-const copyAllRun = {
-  status: 'completed_copy_all' as const,
-  mode: 'copy-all' as const,
-  movedCount: 12,
-  updatedAt: 1_700_000_000_000,
-};
+const okState = (over: Partial<{ status: string; mode: string; movedCount: number; updatedAt: number }> = {}) =>
+  ({
+    status: 'ok' as const,
+    state: {
+      status: (over.status ?? 'completed_copy_all') as 'completed_copy_all',
+      mode: (over.mode ?? 'copy-all') as 'copy-all',
+      movedCount: over.movedCount ?? 12,
+      updatedAt: over.updatedAt ?? 1_700_000_000_000,
+    },
+  });
 
-const perFileRun = {
-  status: 'done' as const,
-  mode: 'per-file' as const,
-  movedCount: 9,
-  updatedAt: 1_700_000_000_000,
-};
+const copyAllRun = okState();
+const perFileRun = okState({ status: 'done', mode: 'per-file', movedCount: 9 });
 
-const entry = (bytes: number) => ({
-  videoId: 'v',
-  oldInternalUri: 'file:///doc/myreels-vault/v',
-  externalUri: 'file:///storage/emulated/0/.sys_data_01/v/m_v.mp4',
-  bytes,
-});
+const row = (bytes: number) => ({ bytes });
 
 describe('the cleanup entry states', () => {
+  it('says nothing while a read is still in flight', () => {
+    const summary = summarizeCleanupEntry({ ledger: null, migration: null, candidates: null });
+    expect(summary.state).toBe('loading');
+    expect(summary.tone).toBe('info');
+    expect(summary.actionEnabled).toBe(false);
+  });
+
+  it('stays in loading while the ledger is empty but the state read has not landed', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'empty' },
+      migration: null,
+      candidates: 0,
+    });
+    expect(summary.state).toBe('loading');
+  });
+
   it('reports a readable ledger with its count and total size', () => {
     const summary = summarizeCleanupEntry({
-      ledger: { status: 'ok', entries: [entry(100), entry(250)], dropped: 0 },
+      ledger: { status: 'ok', entries: [row(100), row(250)], dropped: 0 },
       migration: copyAllRun,
       candidates: 0,
     });
@@ -42,15 +54,15 @@ describe('the cleanup entry states', () => {
     expect(summary.tone).toBe('info');
   });
 
-  it('carries the number of ledger rows it could not parse instead of hiding them', () => {
+  it('turns the card into a warning when ledger rows had to be dropped', () => {
     const summary = summarizeCleanupEntry({
-      ledger: { status: 'ok', entries: [entry(10)], dropped: 3 },
+      ledger: { status: 'ok', entries: [row(10)], dropped: 3 },
       migration: copyAllRun,
       candidates: 0,
     });
     expect(summary.state).toBe('ledger');
-    expect(summary.entries).toBe(1);
     expect(summary.dropped).toBe(3);
+    expect(summary.tone).toBe('warn');
   });
 
   it('never turns an unreadable record into «nothing to clean»', () => {
@@ -62,12 +74,21 @@ describe('the cleanup entry states', () => {
       });
       expect(summary.state).toBe('record-unreadable');
       expect(summary.tone).toBe('warn');
-      // Not zero-meaning: the destructive action is never offered off this.
       expect(summary.actionEnabled).toBe(false);
     }
   });
 
-  it('explains a per-file run: that mode deletes as it copies, so no record exists', () => {
+  it('reports an unreadable migration state instead of «no record»', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'empty' },
+      migration: { status: 'unreadable', reason: 'corrupt' },
+      candidates: 0,
+    });
+    expect(summary.state).toBe('state-unreadable');
+    expect(summary.tone).toBe('warn');
+  });
+
+  it('describes a per-file run without claiming no internal original is left', () => {
     const summary = summarizeCleanupEntry({
       ledger: { status: 'empty' },
       migration: perFileRun,
@@ -75,6 +96,8 @@ describe('the cleanup entry states', () => {
     });
     expect(summary.state).toBe('per-file');
     expect(summary.mode).toBe('per-file');
+    // A prior copy-all run whose record was overwritten is not ruled out.
+    expect(summary.tone).toBe('warn');
   });
 
   it('does not claim a copy-all run was cleaned just because its ledger is empty', () => {
@@ -97,10 +120,10 @@ describe('the cleanup entry states', () => {
     expect(summary.candidates).toBe(4);
   });
 
-  it('says «no record» when nothing was ever recorded', () => {
+  it('says «no record» only when a saved state says nothing moved', () => {
     const summary = summarizeCleanupEntry({
       ledger: { status: 'empty' },
-      migration: null,
+      migration: { status: 'empty' },
       candidates: 0,
     });
     expect(summary.state).toBe('no-record');
@@ -108,43 +131,45 @@ describe('the cleanup entry states', () => {
     expect(summary.status).toBeNull();
   });
 
-  it('treats a saved state with no timestamp and no moved file as no record', () => {
+  it('a saved state with zero moved files is not evidence of a previous run', () => {
     const summary = summarizeCleanupEntry({
       ledger: { status: 'empty' },
-      migration: { status: 'idle', mode: 'copy-all', movedCount: 0, updatedAt: 0 },
+      migration: okState({ status: 'idle', mode: 'copy-all', movedCount: 0, updatedAt: 0 }),
       candidates: 0,
     });
     expect(summary.state).toBe('no-record');
   });
 
-  it('a «done» status with zero moved files is not evidence of a previous run', () => {
+  it('keeps an unknown candidate count unknown instead of dropping the line', () => {
     const summary = summarizeCleanupEntry({
       ledger: { status: 'empty' },
-      migration: { status: 'done', mode: 'per-file', movedCount: 0, updatedAt: 5 },
-      candidates: 0,
+      migration: copyAllRun,
+      candidates: null,
     });
-    expect(summary.state).toBe('no-record');
+    expect(summary.candidates).toBeNull();
+  });
+
+  it('keeps NaN candidates unknown rather than reading as zero', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'empty' },
+      migration: copyAllRun,
+      candidates: Number.NaN,
+    });
+    expect(summary.candidates).toBeNull();
   });
 
   it('never enables the action, in any state', () => {
     const inputs: CleanupEntryInput[] = [
-      { ledger: { status: 'ok', entries: [entry(1)], dropped: 0 }, migration: copyAllRun, candidates: 0 },
+      { ledger: null, migration: null, candidates: null },
+      { ledger: { status: 'ok', entries: [row(1)], dropped: 0 }, migration: copyAllRun, candidates: 0 },
       { ledger: { status: 'empty' }, migration: copyAllRun, candidates: 0 },
       { ledger: { status: 'empty' }, migration: perFileRun, candidates: 0 },
-      { ledger: { status: 'empty' }, migration: null, candidates: 2 },
+      { ledger: { status: 'empty' }, migration: { status: 'empty' }, candidates: 2 },
+      { ledger: { status: 'empty' }, migration: { status: 'unreadable', reason: 'db' }, candidates: 0 },
       { ledger: { status: 'unreadable', reason: 'db' }, migration: null, candidates: 0 },
     ];
     for (const input of inputs) {
       expect(summarizeCleanupEntry(input).actionEnabled).toBe(false);
     }
-  });
-
-  it('clamps junk counts instead of rendering NaN', () => {
-    const summary = summarizeCleanupEntry({
-      ledger: { status: 'empty' },
-      migration: null,
-      candidates: Number.NaN,
-    });
-    expect(summary.candidates).toBe(0);
   });
 });

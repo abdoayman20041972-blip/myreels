@@ -125,6 +125,8 @@ export type MigrationPreflight = {
   externalBase: string;
   foldersReady: boolean;
   candidates: MigrationCandidate[];
+  /** False when the candidate list could not be read: the count is unknown, not zero. */
+  candidatesKnown: boolean;
   unmigratedTotalBytes: number;
   largestFileBytes: number;
   skippedUnencryptedVideos: number;
@@ -492,7 +494,12 @@ export async function prepareMigration(options: {
     await setExternalRootUri(externalBase).catch(() => undefined);
   }
 
-  const candidates = await db.listCandidates(externalBase).catch(() => []);
+  // A failed read is «cannot tell», never «nothing to move».
+  let candidatesKnown = true;
+  const candidates = await db.listCandidates(externalBase).catch(() => {
+    candidatesKnown = false;
+    return [] as MigrationCandidate[];
+  });
   const unmigratedTotalBytes = candidates.reduce((n, c) => n + Math.max(0, c.sizeBytes), 0);
   const largestFileBytes = candidates.reduce((n, c) => Math.max(n, c.sizeBytes), 0);
   const skippedUnencryptedVideos = await db.countUnencryptedPrivate().catch(() => 0);
@@ -518,6 +525,7 @@ export async function prepareMigration(options: {
     externalBase,
     foldersReady,
     candidates,
+    candidatesKnown,
     unmigratedTotalBytes,
     largestFileBytes,
     skippedUnencryptedVideos,

@@ -14,7 +14,7 @@ jest.mock('../data/settingsRepo', () => ({
   setSetting: jest.fn(),
 }));
 
-import { readMigrationLedger } from '../services/storageSettings';
+import { readMigrationLedger, readMigrationState } from '../services/storageSettings';
 
 const row = {
   videoId: 'v1',
@@ -28,11 +28,26 @@ beforeEach(() => {
 });
 
 describe('readMigrationLedger', () => {
-  it('answers «empty» only when there is genuinely no record', async () => {
+  it('answers «empty» only when the key was never written', async () => {
     mockGetSetting.mockResolvedValue(null);
     await expect(readMigrationLedger()).resolves.toEqual({ status: 'empty' });
-    mockGetSetting.mockResolvedValue('');
+  });
+
+  it('reads the `[]` a finished cleanup wrote as a proven empty record', async () => {
+    // confirmDeleteOldInternalCopies saves the kept entries, so a completed
+    // cleanup leaves exactly "[]" behind. That is «nothing recorded», not a
+    // broken read.
+    mockGetSetting.mockResolvedValue('[]');
     await expect(readMigrationLedger()).resolves.toEqual({ status: 'empty' });
+  });
+
+  it('reads an empty string as a broken record, not as empty', async () => {
+    // The app only ever writes JSON here, so '' is corruption.
+    mockGetSetting.mockResolvedValue('');
+    await expect(readMigrationLedger()).resolves.toEqual({
+      status: 'unreadable',
+      reason: 'corrupt',
+    });
   });
 
   it('reads a record written by an older version', async () => {
@@ -91,13 +106,71 @@ describe('readMigrationLedger', () => {
     });
   });
 
-  it('rejects rows whose size is not a finite number', async () => {
+  it('counts rows with a broken size as dropped instead of showing them as zero', async () => {
     mockGetSetting.mockResolvedValue(
-      JSON.stringify([{ ...row, bytes: 'many' }, { ...row, bytes: Number.NaN }]),
+      JSON.stringify([row, { ...row, bytes: 'many' }, { ...row, bytes: -5000 }]),
     );
-    await expect(readMigrationLedger()).resolves.toEqual({
+    const read = await readMigrationLedger();
+    expect(read.status).toBe('ok');
+    if (read.status === 'ok') {
+      expect(read.entries).toHaveLength(1);
+      expect(read.dropped).toBe(2);
+    }
+  });
+});
+
+describe('readMigrationState', () => {
+  const saved = {
+    status: 'completed_copy_all',
+    mode: 'copy-all',
+    lastVideoId: 'v1',
+    movedCount: 12,
+    movedBytes: 2048,
+    failedIds: [],
+    updatedAt: 1_700_000_000_000,
+  };
+
+  it('reads a saved state', async () => {
+    mockGetSetting.mockResolvedValue(JSON.stringify(saved));
+    const read = await readMigrationState();
+    expect(read.status).toBe('ok');
+    if (read.status === 'ok') {
+      expect(read.state.mode).toBe('copy-all');
+      expect(read.state.movedCount).toBe(12);
+    }
+  });
+
+  it('answers «empty» only when the key was never written', async () => {
+    mockGetSetting.mockResolvedValue(null);
+    await expect(readMigrationState()).resolves.toEqual({ status: 'empty' });
+  });
+
+  it('reports a corrupt value as unreadable instead of «nothing ever happened»', async () => {
+    mockGetSetting.mockResolvedValue('{oops');
+    await expect(readMigrationState()).resolves.toEqual({
       status: 'unreadable',
-      reason: 'shape',
+      reason: 'corrupt',
+    });
+  });
+
+  it('reports a state whose fields are junk as unreadable', async () => {
+    mockGetSetting.mockResolvedValue(JSON.stringify({ ...saved, movedCount: 'lots' }));
+    await expect(readMigrationState()).resolves.toEqual({
+      status: 'unreadable',
+      reason: 'corrupt',
+    });
+    mockGetSetting.mockResolvedValue(JSON.stringify({ ...saved, mode: 'sideways' }));
+    await expect(readMigrationState()).resolves.toEqual({
+      status: 'unreadable',
+      reason: 'corrupt',
+    });
+  });
+
+  it('reports a dead database as unreadable', async () => {
+    mockGetSetting.mockRejectedValue(new Error('database is locked'));
+    await expect(readMigrationState()).resolves.toEqual({
+      status: 'unreadable',
+      reason: 'db',
     });
   });
 });

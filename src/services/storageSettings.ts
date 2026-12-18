@@ -158,8 +158,11 @@ function isLedgerEntry(value: unknown): value is LedgerEntry {
     entry.oldInternalUri.length > 0 &&
     typeof entry.externalUri === 'string' &&
     entry.externalUri.length > 0 &&
+    // A negative or fractional size is not a size: it is a broken row, and it
+    // must count as dropped rather than be shown as a silent zero.
     typeof entry.bytes === 'number' &&
-    Number.isFinite(entry.bytes)
+    Number.isInteger(entry.bytes) &&
+    entry.bytes >= 0
   );
 }
 
@@ -171,8 +174,14 @@ export async function readMigrationLedger(): Promise<MigrationLedgerRead> {
   } catch {
     return { status: 'unreadable', reason: 'db' };
   }
-  if (!raw) {
+  if (raw == null) {
+    // A missing key is the only genuine «nothing was ever written».
     return { status: 'empty' };
+  }
+  if (raw === '') {
+    // The app always writes JSON, so an empty value is a broken record, not a
+    // proven empty one.
+    return { status: 'unreadable', reason: 'corrupt' };
   }
   let parsed: unknown;
   try {
@@ -183,6 +192,11 @@ export async function readMigrationLedger(): Promise<MigrationLedgerRead> {
   if (!Array.isArray(parsed)) {
     return { status: 'unreadable', reason: 'shape' };
   }
+  if (parsed.length === 0) {
+    // `[]` is what a finished cleanup writes (`saveLedger([])`): a real,
+    // proven «no internal originals left in the record», not a broken read.
+    return { status: 'empty' };
+  }
   const entries = parsed.filter(isLedgerEntry);
   const dropped = parsed.length - entries.length;
   if (entries.length === 0) {
@@ -191,6 +205,56 @@ export async function readMigrationLedger(): Promise<MigrationLedgerRead> {
     return { status: 'unreadable', reason: 'shape' };
   }
   return { status: 'ok', entries, dropped };
+}
+
+/**
+ * The migration state, read the same honest way as the ledger: a missing value
+ * is «empty», a corrupt value or a dead database is «unreadable». The cleanup
+ * entry needs that difference — `getMigrationState` answers IDLE_MIGRATION_STATE
+ * for both, which reads as «nothing ever happened here».
+ */
+export type MigrationStateRead =
+  | { status: 'ok'; state: MigrationState }
+  | { status: 'empty' }
+  | { status: 'unreadable'; reason: 'corrupt' | 'db' };
+
+export async function readMigrationState(): Promise<MigrationStateRead> {
+  let raw: string | null;
+  try {
+    const db = await openDatabase();
+    raw = await getSetting(db, SETTINGS_KEYS.storageMigrationState);
+  } catch {
+    return { status: 'unreadable', reason: 'db' };
+  }
+  if (raw == null) {
+    return { status: 'empty' };
+  }
+  if (raw === '') {
+    return { status: 'unreadable', reason: 'corrupt' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return { status: 'unreadable', reason: 'corrupt' };
+  }
+  if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { status: 'unreadable', reason: 'corrupt' };
+  }
+  const value = parsed as Partial<MigrationState>;
+  // The three fields the entry reasons about must be real; anything else may
+  // be filled in by the tolerant parser below.
+  if (
+    !isStatus(value.status) ||
+    (value.mode !== 'copy-all' && value.mode !== 'per-file') ||
+    typeof value.movedCount !== 'number' ||
+    !Number.isFinite(value.movedCount) ||
+    typeof value.updatedAt !== 'number' ||
+    !Number.isFinite(value.updatedAt)
+  ) {
+    return { status: 'unreadable', reason: 'corrupt' };
+  }
+  return { status: 'ok', state: parseMigrationState(raw) };
 }
 
 export async function getMigrationLedger(): Promise<LedgerEntry[]> {

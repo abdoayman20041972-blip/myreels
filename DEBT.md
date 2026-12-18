@@ -83,6 +83,14 @@ Known gaps that are deliberately not part of the current change.
   the button is enabled and the tap answers «لا توجد فيديوهات مشفّرة داخل
   التطبيق لنقلها» instead of the screen saying it. The new card shows the
   candidate count, but the button is unchanged.
+- **The entry decides from `mode` + `movedCount` only.** `status` is shown but
+  never decides: a `done` state with zero moved files reads as «no record», and
+  an `idle`/`running` state with files moved reads as copy-all-unrecorded. That
+  is deliberate — a status alone proves nothing — but it means a contradictory
+  saved state is described by its parts, not resolved.
+- **`startMigration` still treats an unreadable candidate list as «no
+  candidates».** `prepareMigration` now reports `candidatesKnown: false`, and the
+  card shows the count as unknown, but the start button's answer is unchanged.
 - **No reverse migration exists.** There is no in-app path from the external
   folder back into the app, so the internal copy is the only rollback a user has
   until it is deleted. The card says so; a real "move back" action does not
