@@ -31,6 +31,7 @@ import {
   type MigrationStateRead,
 } from '@/services/storageSettings';
 import { summarizeCleanupEntry, type CleanupEntrySummary } from '@/domain/cleanupEntry';
+import { describeTransferCounts } from '@/domain/transferCounts';
 import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
 
@@ -252,6 +253,22 @@ function ExternalStorageBody(): React.JSX.Element {
     [ledger, migrationRead, preflight],
   );
 
+  // 8.3.4 — the stored counter is history, the live number is the census. They
+  // are shown as what they are, and the gap between them is explained instead
+  // of being left to look like six lost files.
+  const counts = useMemo(
+    () =>
+      describeTransferCounts({
+        // The counter comes from the honest read: an unreadable state shows no
+        // history at all rather than the tolerant reader's neutral zero.
+        movedCount: migrationRead?.status === 'ok' ? migrationRead.state.movedCount : 0,
+        movedBytes: migrationRead?.status === 'ok' ? migrationRead.state.movedBytes : 0,
+        encryptedPrivate: preflight?.encryptedPrivateCount ?? null,
+        candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
+      }),
+    [migrationRead, preflight],
+  );
+
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
       <View style={styles.header}>
@@ -404,11 +421,35 @@ function ExternalStorageBody(): React.JSX.Element {
                 .replace('%3', megabytes(progress.bytesPerSecond))}
             </Text>
           ) : null}
-          {state && state.movedCount > 0 ? (
-            <Text style={styles.note}>
-              {formatBytes(state.movedBytes)} · {state.movedCount}
+          {counts.moved > 0 ? (
+            <>
+              <Text style={styles.mono}>
+                {strings.externalStorageLastMove(counts.moved, formatBytes(counts.movedBytes))}
+              </Text>
+              <Text style={styles.note}>{strings.externalStorageLastMoveNote}</Text>
+            </>
+          ) : null}
+          {counts.outside == null ? (
+            <Text style={styles.warn}>{strings.externalStorageLiveOutsideUnknown}</Text>
+          ) : (
+            <Text style={styles.note} testID="transfer-live-outside">
+              {strings.externalStorageLiveOutside(counts.outside)}
+            </Text>
+          )}
+          {counts.afterLastMove != null && counts.afterLastMove > 0 ? (
+            <Text style={styles.note} testID="transfer-after-move">
+              {strings.externalStorageEncryptedAfterMove(counts.afterLastMove)}
             </Text>
           ) : null}
+          {counts.afterLastMove === 0 ? (
+            <Text style={styles.note}>{strings.externalStorageCountsAgree}</Text>
+          ) : null}
+          {counts.movedExceedsLive ? (
+            <Text style={styles.note}>
+              {strings.externalStorageCountsHistory(counts.moved)}
+            </Text>
+          ) : null}
+          <Text style={styles.note}>{strings.externalStorageEncryptionSetNote}</Text>
           {preflight && preflight.hasAccess && !preflight.foldersReady ? (
             <Text style={styles.warn}>{strings.externalStorageFoldersBlocked}</Text>
           ) : null}

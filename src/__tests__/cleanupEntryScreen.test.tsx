@@ -9,12 +9,14 @@
  */
 import { render, cleanup, waitFor } from '@testing-library/react-native';
 import { strings } from '../ui/strings.ar';
+import { formatBytes } from '../domain/spaceAnalyzer';
 
 let mockLedger: unknown = { status: 'empty' };
 let mockState: unknown = { status: 'empty' };
 let mockCandidates = 0;
 let mockCandidatesKnown = true;
 let mockLedgerPending = false;
+let mockEncryptedPrivate: number | null = 0;
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
@@ -45,6 +47,7 @@ jest.mock('../services/storageMigration', () => ({
       sizeBytes: 1024,
     })),
     candidatesKnown: mockCandidatesKnown,
+    encryptedPrivateCount: mockEncryptedPrivate,
     unmigratedTotalBytes: 0,
     largestFileBytes: 0,
     skippedUnencryptedVideos: 0,
@@ -115,6 +118,7 @@ beforeEach(() => {
   mockCandidates = 0;
   mockCandidatesKnown = true;
   mockLedgerPending = false;
+  mockEncryptedPrivate = 0;
 });
 
 describe('the cleanup entry is always rendered', () => {
@@ -300,5 +304,89 @@ describe('the summary never exposes the library', () => {
     expect(text).not.toContain('v-secret-name');
     expect(text).not.toContain('.sys_data_01');
     expect(text).not.toContain('/doc/myreels-vault');
+  });
+});
+
+describe('the two counters are shown as what they are', () => {
+  const doneState = {
+    status: 'ok',
+    state: {
+      status: 'done',
+      mode: 'per-file',
+      movedCount: 263,
+      movedBytes: 4_200_000_000,
+      updatedAt: 1_700_000_000_000,
+    },
+  };
+
+  it('labels the stored counter as the last move, not the current state', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = 269;
+    const screen = await renderScreen();
+    await expectHeadline(screen, strings.cleanupEntryPerFileHeadline);
+    await waitFor(() =>
+      expect(
+        screen.getByText(strings.externalStorageLastMove(263, formatBytes(4_200_000_000))),
+      ).toBeTruthy(),
+    );
+    // The old label read as a present-tense state.
+    expect(JSON.stringify(screen.toJSON())).not.toContain('تم النقل');
+  });
+
+  it('shows the live encrypted-outside number', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = 269;
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('transfer-live-outside').props.children).toBe(
+        strings.externalStorageLiveOutside(269),
+      ),
+    );
+  });
+
+  it('explains the six videos encrypted after the last move', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = 269;
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('transfer-after-move').props.children).toBe(
+        strings.externalStorageEncryptedAfterMove(6),
+      ),
+    );
+  });
+
+  it('says the numbers agree when nothing was encrypted afterwards', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = 263;
+    const screen = await renderScreen();
+    await waitFor(() => expect(screen.getByText(strings.externalStorageCountsAgree)).toBeTruthy());
+    expect(screen.queryByTestId('transfer-after-move')).toBeNull();
+  });
+
+  it('explains a history counter larger than the live set instead of showing a gap', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = 250;
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText(strings.externalStorageCountsHistory(263))).toBeTruthy(),
+    );
+    expect(screen.queryByTestId('transfer-after-move')).toBeNull();
+  });
+
+  it('says the live number is unknown rather than printing zero', async () => {
+    mockState = doneState;
+    mockEncryptedPrivate = null;
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText(strings.externalStorageLiveOutsideUnknown)).toBeTruthy(),
+    );
+    expect(screen.queryByTestId('transfer-live-outside')).toBeNull();
+  });
+
+  it('always says the encryption screen counts a different set', async () => {
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByText(strings.externalStorageEncryptionSetNote)).toBeTruthy(),
+    );
   });
 });

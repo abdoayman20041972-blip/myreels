@@ -107,6 +107,9 @@ export type MigrationIo = {
 export type MigrationDb = {
   listCandidates(externalBase: string): Promise<MigrationCandidate[]>;
   countUnencryptedPrivate(): Promise<number>;
+  /** Encrypted, present, app-private rows — the set the migration looks at.
+   *  Optional: a caller that cannot answer leaves the live count unknown. */
+  countEncryptedPrivate?(): Promise<number>;
   switchUri(id: string, oldUri: string, newUri: string): Promise<boolean>;
   /** The row's uri right now, or null when it is gone. Optional: a caller that
    *  cannot answer must keep the copy rather than delete it. */
@@ -127,6 +130,8 @@ export type MigrationPreflight = {
   candidates: MigrationCandidate[];
   /** False when the candidate list could not be read: the count is unknown, not zero. */
   candidatesKnown: boolean;
+  /** Encrypted present app-private rows, or null when the count could not be read. */
+  encryptedPrivateCount: number | null;
   unmigratedTotalBytes: number;
   largestFileBytes: number;
   skippedUnencryptedVideos: number;
@@ -385,6 +390,13 @@ export const realMigrationDb: MigrationDb = {
     const rows = await videosRepo.getAllVideos(db);
     return selectMigrationCandidates(rows, externalBase);
   },
+  async countEncryptedPrivate() {
+    const db = await openDatabase();
+    const rows = await videosRepo.getAllVideos(db);
+    return rows.filter(
+      (row) => row.storage === 'private' && row.is_encrypted === 1 && row.is_missing === 0,
+    ).length;
+  },
   async countUnencryptedPrivate() {
     const db = await openDatabase();
     const rows = await videosRepo.getAllVideos(db);
@@ -503,6 +515,9 @@ export async function prepareMigration(options: {
   const unmigratedTotalBytes = candidates.reduce((n, c) => n + Math.max(0, c.sizeBytes), 0);
   const largestFileBytes = candidates.reduce((n, c) => Math.max(n, c.sizeBytes), 0);
   const skippedUnencryptedVideos = await db.countUnencryptedPrivate().catch(() => 0);
+  const encryptedPrivateCount = db.countEncryptedPrivate
+    ? await db.countEncryptedPrivate().catch(() => null)
+    : null;
   let trashBytes = 0;
   try {
     trashBytes = io
@@ -526,6 +541,7 @@ export async function prepareMigration(options: {
     foldersReady,
     candidates,
     candidatesKnown,
+    encryptedPrivateCount,
     unmigratedTotalBytes,
     largestFileBytes,
     skippedUnencryptedVideos,

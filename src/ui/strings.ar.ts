@@ -872,6 +872,20 @@ export const strings = {
   externalStorageSkippedPhotos: '%1 صورة أكبر من ٥٠ ميجابايت تبقى داخل التطبيق',
   externalStorageHoldNote: 'مجلد الملفات المحفوظة (myreels-hold) والملفات المؤقتة تبقى دائمًا داخل التطبيق.',
   externalStorageTrashNote: 'سلة المحذوفات تشغل %1 داخل التطبيق — فرّغها إن أردت مساحة أكبر.',
+  externalStorageLastMove: (count: number, size: string) =>
+    `${count} فيديو · ${size}`,
+  externalStorageLastMoveNote:
+    'ده عدّاد تاريخي: عدد الملفات اللي عملية النقل نفسها حوّلتها. مابيتغيرش بعد كده، ومابينقصش لما فيديو يتمسح، فمش بيقيس مكتبتك الحالية.',
+  externalStorageLiveOutside: (count: number) =>
+    `مشفّر ومكانه خارج التطبيق دلوقتي: ${count}`,
+  externalStorageLiveOutsideUnknown: 'مش قادر أعدّ المشفّر اللي بره التطبيق دلوقتي.',
+  externalStorageEncryptedAfterMove: (count: number) =>
+    `${count} فيديو اتشفّر بعد آخر نقل، فمكانه بقى خارجي من لحظة تشفيره ومش محتاج نقل — عشان كده الرقمين مش متساويين.`,
+  externalStorageCountsAgree: 'الرقمين متساويين: كل المشفّر عدّى على عملية النقل.',
+  externalStorageCountsHistory: (moved: number) =>
+    `العدّاد التاريخي (${moved}) أكبر من المشفّر الحالي، وده طبيعي: بيفضل شايل ملفات اتمسحت أو اتفك تشفيرها بعد كده.`,
+  externalStorageEncryptionSetNote:
+    'شاشة «التشفير» بتعدّ الفيديوهات الخاصة الظاهرة بس (مش المخفية ولا اللي مش معلّم «خاص بالتطبيق»)، فـ«269 من 269» فيها مش معناها إن كل حاجة جوه التطبيق مشفّرة.',
   externalStorageModeTitle: 'طريقة النقل',
   externalStorageModeCopyAll: 'نسخ الكل أولًا، ثم الحذف بعد التأكيد (الافتراضي)',
   externalStorageModeCopyAllHint:
@@ -949,7 +963,7 @@ export const strings = {
   externalStorageStateRunning: 'النقل جارٍ الآن',
   externalStorageStatePaused: 'النقل متوقف مؤقتًا',
   externalStorageStateCopyAll: 'اكتمل النسخ — بانتظار تأكيد الحذف',
-  externalStorageStateDone: 'تم النقل',
+  externalStorageStateDone: 'آخر نقل',
   externalStorageStateIdle: 'لم يبدأ النقل',
   externalStorageUnreachable: 'الوجهة غير مقروءة الآن (الصلاحية أو الذاكرة)',
   externalStorageDecoyHidden: 'غير متاح',
