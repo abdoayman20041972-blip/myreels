@@ -19,6 +19,7 @@ import { CreateFolderSheet } from '@/features/folders/CreateFolderSheet';
 import { SyncProgressBar } from '@/features/sync/SyncProgressBar';
 import { ContinueCard } from '@/features/library/ContinueCard';
 import { filterFolderEntries, likedFolderIdsOf, type LibraryFilter } from '@/domain/libraryFilter';
+import { disambiguateTitles } from '@/domain/folderNames';
 import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { computeFolderPreviews } from '@/domain/folderPreviews';
 import { pickContinueVideo } from '@/domain/continueWatching';
@@ -178,7 +179,12 @@ export default function FoldersTab() {
     });
     // 8.2.0 — a saved order (Settings > ترتيب المجلدات) wins over that sort;
     // folders it does not mention keep it, so nothing disappears.
-    return [...list, ...orderFolders(real, folderOrder)];
+    // 8.3.4 — two albums can share one label («واتساب»), so the device folders
+    // are told apart by their album title at display time.
+    const albumTitles = new Map(
+      Array.from(folders.values()).map((f) => [f.id, f.album_title] as const),
+    );
+    return [...list, ...disambiguateTitles(orderFolders(real, folderOrder), albumTitles)];
   }, [folders, folderCounts, pseudo, hiddenFolderVisible, decoyActive, vaultImages, folderNames, folderOrder]);
 
   const rescan = useCallback(async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import FolderOrderScreen from '../app/settings/folders';
 import { useUserFoldersStore } from '../state/userFoldersStore';
+import { useLibraryStore } from '../state/libraryStore';
 import { useDecoyStore } from '../state/decoyStore';
 import { useUiStore } from '../state/uiStore';
 import { strings } from '../ui/strings.ar';
@@ -137,5 +138,45 @@ describe('folder order screen', () => {
     useUserFoldersStore.setState({ userFolders: [] } as never);
     await render(<FolderOrderScreen />);
     expect(screen.getByText(strings.folderOrderEmpty)).toBeTruthy();
+  });
+});
+
+describe('device folders that share a label', () => {
+  const deviceFolder = (id: string, title: string, display: string) => ({
+    id,
+    album_title: title,
+    display_name: display,
+    created_at: 1,
+  });
+
+  beforeEach(() => {
+    // WhatsApp and Telegram each keep several albums; the alias table labels
+    // every one of them the same, which is what the user saw as duplicates.
+    useLibraryStore.setState({
+      folders: new Map([
+        ['wa-v', deviceFolder('wa-v', 'WhatsApp Video', 'واتساب')],
+        ['wa-i', deviceFolder('wa-i', 'WhatsApp Images', 'واتساب')],
+        ['tg', deviceFolder('tg', 'Telegram', 'تليجرام')],
+        ['cam', deviceFolder('cam', 'Camera', 'الكاميرا')],
+      ]),
+      videos: new Map(),
+    } as never);
+  });
+
+  it('tells two same-named folders apart by their album title', async () => {
+    await render(<FolderOrderScreen />);
+    expect(screen.getByText('واتساب · WhatsApp Video')).toBeTruthy();
+    expect(screen.getByText('واتساب · WhatsApp Images')).toBeTruthy();
+  });
+
+  it('leaves a folder with a unique name exactly as it was', async () => {
+    await render(<FolderOrderScreen />);
+    expect(screen.getByText('الكاميرا')).toBeTruthy();
+  });
+
+  it('keeps both rows reachable by their own id', async () => {
+    await render(<FolderOrderScreen />);
+    expect(screen.getByTestId('device-folder-row-wa-v')).toBeTruthy();
+    expect(screen.getByTestId('device-folder-row-wa-i')).toBeTruthy();
   });
 });

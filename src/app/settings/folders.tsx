@@ -11,6 +11,7 @@ import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersS
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
+import { disambiguateFolderNames } from '@/domain/folderNames';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
 import { isUserFolderNameTaken, sanitizeUserFolderName } from '@/domain/userFolders';
 import { useAccent } from '@/ui/useAccent';
@@ -50,9 +51,15 @@ export default function FolderOrderScreen(): React.JSX.Element {
 
   const deviceFolders = useMemo(() => {
     const list = Array.from(libraryFolders.values())
-      .map((f) => ({ id: f.id, name: folderDisplayName(f.id, f.display_name, deviceNames) }))
+      .map((f) => ({
+        id: f.id,
+        name: folderDisplayName(f.id, f.display_name, deviceNames),
+        albumTitle: f.album_title,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-    return orderFolders(list, deviceOrder);
+    // 8.3.4 — WhatsApp and Telegram each keep several albums that the alias
+    // table labels identically; the label is told apart here, at display time.
+    return disambiguateFolderNames(orderFolders(list, deviceOrder));
   }, [libraryFolders, deviceNames, deviceOrder]);
 
   const deviceMenuIndex = deviceFolders.findIndex((f) => f.id === deviceMenuId);
