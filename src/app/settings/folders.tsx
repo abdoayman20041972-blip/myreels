@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/ui/Icon';
 import { IconChip } from '@/ui/IconChip';
-import { Sheet, SheetHandle } from '@/ui/Sheet';
 import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
@@ -13,9 +12,12 @@ import { computeFolderCounts, useLibraryStore } from '@/state/libraryStore';
 import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { disambiguateFolderNames } from '@/domain/folderNames';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
+import { openDatabase } from '@/data/db';
+import { countVideoRowsPerFolder, deleteEmptyFolder } from '@/data/foldersRepo';
+import { appAlert } from '@/ui/appDialog';
 import { isUserFolderNameTaken, sanitizeUserFolderName } from '@/domain/userFolders';
 import { useAccent } from '@/ui/useAccent';
-import { colors, fonts, fontSizes, radius, softShadow, spacing } from '@/ui/theme';
+import { colors, fontSizes, fonts, hitTarget, radius, softShadow, spacing } from '@/ui/theme';
 
 /**
  * 8.0.4 — «ترتيب المجلدات»: the user's own folders in their saved order. Each
@@ -34,11 +36,8 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const accent = useAccent();
   const showToast = useUiStore((s) => s.showToast);
   const folders = useVisibleUserFolders();
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
 
-  const menuIndex = folders.findIndex((f) => f.id === menuId);
-  const menuFolder = menuIndex >= 0 ? folders[menuIndex] : null;
   const renameFolder = folders.find((f) => f.id === renameId) ?? null;
 
   // 8.2.0 — «مجلدات الجهاز». The default order here is alphabetical (the
@@ -46,8 +45,23 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const libraryFolders = useLibraryStore((s) => s.folders);
   const deviceNames = useFolderOverridesStore((s) => s.names);
   const deviceOrder = useFolderOverridesStore((s) => s.order);
-  const [deviceMenuId, setDeviceMenuId] = useState<string | null>(null);
   const [deviceRenameId, setDeviceRenameId] = useState<string | null>(null);
+  // 8.3.5 — every folder row that owns NO video at all is deletable; one that
+  // only owns hidden/private videos keeps its row and is simply not shown.
+  const [rowCounts, setRowCounts] = useState<Record<string, number> | null>(null);
+  const [lastRemoved, setLastRemoved] = useState<number | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  const loadRowCounts = useCallback(() => {
+    void openDatabase()
+      .then((db) => countVideoRowsPerFolder(db))
+      .then(setRowCounts)
+      .catch(() => setRowCounts(null));
+  }, []);
+
+  useEffect(() => {
+    loadRowCounts();
+  }, [loadRowCounts]);
 
   // 8.3.4 — the rename sheet must open with the folder's OWN name, never the
   // display-only disambiguated label: confirming that label would save the
@@ -84,18 +98,74 @@ export default function FolderOrderScreen(): React.JSX.Element {
     () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) > 0),
     [deviceFolders, deviceCounts],
   );
+
+  const removeEmptyFolders = useCallback(
+    (targets: readonly { id: string; name: string }[]) => {
+      if (targets.length === 0) {
+        return;
+      }
+      appAlert(
+        strings.folderDeleteEmptyTitle,
+        strings.folderDeleteEmptyBody(targets.length),
+        [
+          { text: strings.cancel, style: 'cancel' },
+          {
+            text: strings.folderDeleteEmptyConfirm,
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                setRemoving(true);
+                let removed = 0;
+                try {
+                  const db = await openDatabase();
+                  for (const target of targets) {
+                    if (await deleteEmptyFolder(db, target.id)) {
+                      removed += 1;
+                    }
+                  }
+                  if (removed > 0) {
+                    // Drop the rows from the in-memory map too, so the screen
+                    // (and the grid) stop drawing them at once.
+                    const gone = new Set(targets.map((t) => t.id));
+                    const kept = new Map(
+                      Array.from(useLibraryStore.getState().folders.entries()).filter(
+                        ([id]) => !gone.has(id),
+                      ),
+                    );
+                    useLibraryStore.setState({ folders: kept });
+                  }
+                } catch {
+                  showToast(strings.folderSaveFailed);
+                }
+                setRemoving(false);
+                setLastRemoved(removed);
+                showToast(strings.folderDeleteEmptyToast(removed));
+                loadRowCounts();
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [loadRowCounts, showToast],
+  );
+  // 8.3.5 — three groups, not two:
+  //  - shown: owns at least one VISIBLE video (the grid's own rule);
+  //  - empty: owns no video row at all -> its row may be deleted;
+  //  - hiddenOnly: owns videos, but all of them hidden/private -> never shown
+  //    here (it is a system album) and never deleted.
   const deviceEmpty = useMemo(
-    () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) === 0),
-    [deviceFolders, deviceCounts],
+    () =>
+      deviceFolders.filter(
+        (f) => (deviceCounts[f.id]?.total ?? 0) === 0 && (rowCounts?.[f.id] ?? 0) === 0,
+      ),
+    [deviceFolders, deviceCounts, rowCounts],
   );
 
-  const deviceMenuIndex = deviceFolders.findIndex((f) => f.id === deviceMenuId);
-  const deviceMenuFolder = deviceMenuIndex >= 0 ? deviceFolders[deviceMenuIndex] : null;
   const deviceRenameFolder = deviceFolders.find((f) => f.id === deviceRenameId) ?? null;
 
   const moveDevice = useCallback(
     (id: string, direction: 'up' | 'down') => {
-      setDeviceMenuId(null);
       // Move inside the section the row is drawn in: swapping a row with a
       // folder from the other section changes the saved order with no visible
       // effect.
@@ -119,7 +189,6 @@ export default function FolderOrderScreen(): React.JSX.Element {
   );
 
   const move = useCallback((id: string, direction: 'up' | 'down') => {
-    setMenuId(null);
     void useUserFoldersStore
       .getState()
       .moveUserFolder(id, direction)
@@ -130,22 +199,74 @@ export default function FolderOrderScreen(): React.JSX.Element {
       });
   }, [showToast]);
 
-  const deviceRow = (f: { id: string; name: string }): React.JSX.Element => (
+  /**
+   * 8.3.5 — the row's actions are VISIBLE controls instead of a three-dots
+   * menu: up, down, rename. Each has a real touch target, the up arrow is
+   * disabled on the first row of its section and down on the last.
+   */
+  const rowActions = (
+    id: string,
+    name: string,
+    index: number,
+    total: number,
+    onMove: (id: string, direction: 'up' | 'down') => void,
+    onRename: (id: string) => void,
+    prefix: string,
+  ): React.JSX.Element => (
+    <View style={styles.actions}>
+      <Pressable
+        onPress={() => onMove(id, 'up')}
+        disabled={index <= 0}
+        style={[styles.iconButton, index <= 0 && styles.menuDisabled]}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.folderMoveUp}: ${name}`}
+        accessibilityState={{ disabled: index <= 0 }}
+        testID={`${prefix}-up-${id}`}
+      >
+        <Icon name="chevron-up" size={20} color={colors.text} />
+      </Pressable>
+      <Pressable
+        onPress={() => onMove(id, 'down')}
+        disabled={index >= total - 1}
+        style={[styles.iconButton, index >= total - 1 && styles.menuDisabled]}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.folderMoveDown}: ${name}`}
+        accessibilityState={{ disabled: index >= total - 1 }}
+        testID={`${prefix}-down-${id}`}
+      >
+        <Icon name="chevron-down" size={20} color={colors.text} />
+      </Pressable>
+      <Pressable
+        onPress={() => onRename(id)}
+        style={styles.iconButton}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.renameFolder}: ${name}`}
+        testID={`${prefix}-rename-${id}`}
+      >
+        <Icon name="create-outline" size={20} color={colors.text} />
+      </Pressable>
+    </View>
+  );
+
+  const deviceRow = (
+    f: { id: string; name: string },
+    index: number,
+    total: number,
+  ): React.JSX.Element => (
     <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
       <IconChip name="folder" size={20} side={40} tint={accent} />
       <Text style={styles.name} numberOfLines={1}>
         {f.name}
       </Text>
-      <Pressable
-        onPress={() => setDeviceMenuId(f.id)}
-        style={styles.dots}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
-        testID={`device-folder-menu-${f.id}`}
-      >
-        <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
-      </Pressable>
+      {rowActions(
+        f.id,
+        f.name,
+        index,
+        total,
+        moveDevice,
+        setDeviceRenameId,
+        'device-folder',
+      )}
     </View>
   );
 
@@ -176,16 +297,15 @@ export default function FolderOrderScreen(): React.JSX.Element {
                   <Text style={styles.name} numberOfLines={1}>
                     {f.name}
                   </Text>
-                  <Pressable
-                    onPress={() => setMenuId(f.id)}
-                    style={styles.dots}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
-                    testID={`folder-menu-${f.id}`}
-                  >
-                    <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
-                  </Pressable>
+                  {rowActions(
+                    f.id,
+                    f.name,
+                    folders.findIndex((x) => x.id === f.id),
+                    folders.length,
+                    move,
+                    setRenameId,
+                    'folder',
+                  )}
                 </View>
               ))}
             </View>
@@ -196,7 +316,9 @@ export default function FolderOrderScreen(): React.JSX.Element {
             <Text style={styles.sectionTitle}>{strings.deviceFoldersSection}</Text>
             <Text style={styles.note}>{strings.folderOrderNote}</Text>
             <View style={styles.card}>
-              {deviceWithVideos.map((f) => deviceRow(f))}
+              {deviceWithVideos.map((f, index) =>
+                deviceRow(f, index, deviceWithVideos.length),
+              )}
             </View>
           </>
         ) : null}
@@ -204,49 +326,47 @@ export default function FolderOrderScreen(): React.JSX.Element {
           <>
             <Text style={styles.sectionTitle}>{strings.deviceFoldersEmptySection}</Text>
             <Text style={styles.note}>{strings.deviceFoldersEmptyNote}</Text>
-            <View style={styles.card}>{deviceEmpty.map((f) => deviceRow(f))}</View>
+            <View style={styles.card}>
+              {deviceEmpty.map((f) => (
+                <View key={f.id} style={styles.row} testID={`device-empty-row-${f.id}`}>
+                  <IconChip name="folder" size={20} side={40} tint={accent} />
+                  <Text style={styles.name} numberOfLines={1}>
+                    {f.name}
+                  </Text>
+                  <Pressable
+                    onPress={() => removeEmptyFolders([f])}
+                    disabled={removing}
+                    style={[styles.iconButton, removing && styles.menuDisabled]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${strings.folderDeleteEmptyAction}: ${f.name}`}
+                    testID={`device-empty-delete-${f.id}`}
+                  >
+                    <Icon name="trash-outline" size={20} color={colors.danger} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+            <Pressable
+              style={[styles.removeAll, removing && styles.menuDisabled]}
+              disabled={removing}
+              onPress={() => removeEmptyFolders(deviceEmpty)}
+              accessibilityRole="button"
+              accessibilityLabel={strings.folderDeleteEmptyAll(deviceEmpty.length)}
+              testID="device-empty-delete-all"
+            >
+              <Text style={styles.removeAllText}>
+                {strings.folderDeleteEmptyAll(deviceEmpty.length)}
+              </Text>
+            </Pressable>
+            {lastRemoved != null ? (
+              <Text style={styles.note} testID="folder-removed-log">
+                {strings.folderDeleteEmptyLog(lastRemoved)}
+              </Text>
+            ) : null}
           </>
         ) : null}
       </ScrollView>
 
-      <Sheet visible={menuFolder != null} onClose={() => setMenuId(null)}>
-        <SheetHandle />
-        {menuFolder ? (
-          <View>
-            <Text style={styles.menuTitle} numberOfLines={1}>
-              {menuFolder.name}
-            </Text>
-            <Pressable
-              style={styles.menuItem}
-              onPress={() => {
-                setRenameId(menuFolder.id);
-                setMenuId(null);
-              }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.menuText}>{strings.folderMenuRename}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.menuItem, menuIndex === 0 && styles.menuDisabled]}
-              disabled={menuIndex === 0}
-              onPress={() => move(menuFolder.id, 'up')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: menuIndex === 0 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveUp}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.menuItem, menuIndex === folders.length - 1 && styles.menuDisabled]}
-              disabled={menuIndex === folders.length - 1}
-              onPress={() => move(menuFolder.id, 'down')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: menuIndex === folders.length - 1 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveDown}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </Sheet>
 
       <FolderMetaSheet
         visible={renameFolder != null}
@@ -276,50 +396,6 @@ export default function FolderOrderScreen(): React.JSX.Element {
         }}
         onClose={() => setRenameId(null)}
       />
-
-      {/* 8.2.0 — the device-folder menu: same actions, separate state so the
-          two sections never share an open sheet. */}
-      <Sheet visible={deviceMenuFolder != null} onClose={() => setDeviceMenuId(null)}>
-        <SheetHandle />
-        {deviceMenuFolder ? (
-          <View>
-            <Text style={styles.menuTitle} numberOfLines={1}>
-              {deviceMenuFolder.name}
-            </Text>
-            <Pressable
-              style={styles.menuItem}
-              onPress={() => {
-                setDeviceRenameId(deviceMenuFolder.id);
-                setDeviceMenuId(null);
-              }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.menuText}>{strings.folderMenuRename}</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.menuItem, deviceMenuIndex === 0 && styles.menuDisabled]}
-              disabled={deviceMenuIndex === 0}
-              onPress={() => moveDevice(deviceMenuFolder.id, 'up')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: deviceMenuIndex === 0 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveUp}</Text>
-            </Pressable>
-            <Pressable
-              style={[
-                styles.menuItem,
-                deviceMenuIndex === deviceFolders.length - 1 && styles.menuDisabled,
-              ]}
-              disabled={deviceMenuIndex === deviceFolders.length - 1}
-              onPress={() => moveDevice(deviceMenuFolder.id, 'down')}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: deviceMenuIndex === deviceFolders.length - 1 }}
-            >
-              <Text style={styles.menuText}>{strings.folderMoveDown}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </Sheet>
 
       {/* Name only: a device folder has no icon of its own. */}
       <FolderMetaSheet
@@ -390,4 +466,21 @@ const styles = StyleSheet.create({
   menuItem: { minHeight: 52, justifyContent: 'center', paddingHorizontal: spacing.lg },
   menuDisabled: { opacity: 0.35 },
   menuText: { color: colors.text, fontFamily: fonts.regular, fontSize: fontSizes.md },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  iconButton: {
+    width: hitTarget,
+    height: hitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.card,
+  },
+  removeAll: {
+    marginTop: spacing.sm,
+    alignItems: 'center',
+    borderRadius: radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.danger,
+    paddingVertical: spacing.sm,
+  },
+  removeAllText: { color: colors.danger, fontFamily: fonts.bold, fontSize: fontSizes.sm },
 });

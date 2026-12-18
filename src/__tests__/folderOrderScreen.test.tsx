@@ -13,6 +13,15 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
+jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({})) }));
+const mockDeleteEmptyFolder = jest.fn(async (_db: unknown, _id: string) => true);
+let mockRowCounts: Record<string, number> = {};
+jest.mock('../data/foldersRepo', () => ({
+  countVideoRowsPerFolder: jest.fn(async () => mockRowCounts),
+  deleteEmptyFolder: (db: unknown, id: string) => mockDeleteEmptyFolder(db, id),
+}));
+jest.mock('../ui/appDialog', () => ({ appAlert: jest.fn() }));
+import { appAlert } from '../ui/appDialog';
 jest.mock('../ui/IconChip', () => ({ IconChip: () => null }));
 jest.mock('react-native-keyboard-controller', () => {
   const { View } = jest.requireActual('react-native');
@@ -28,6 +37,9 @@ const mockIcon = jest.fn(async () => true);
 const mk = (id: string, name: string) => ({ id, name, icon: 'folder' as const, createdAt: 1, videoIds: [] as string[] });
 
 beforeEach(() => {
+  mockDeleteEmptyFolder.mockReset().mockResolvedValue(true);
+  mockRowCounts = {};
+  (appAlert as jest.Mock).mockClear();
   mockMove.mockReset().mockResolvedValue(true);
   mockRename.mockReset().mockResolvedValue(true);
   mockIcon.mockReset().mockResolvedValue(true);
@@ -51,28 +63,36 @@ describe('folder order screen', () => {
     expect(screen.queryByTestId('folder-row-ufd_x')).toBeNull();
   });
 
-  it('three dots then move down calls the store with the folder id', async () => {
+  it('the visible down arrow calls the store with the folder id', async () => {
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('folder-menu-uf_b'));
-    await fireEvent.press(screen.getByText(strings.folderMoveDown));
+    await fireEvent.press(screen.getByTestId('folder-down-uf_b'));
     expect(mockMove).toHaveBeenCalledWith('uf_b', 'down');
   });
 
-  it('the first folder cannot move up and the last cannot move down', async () => {
+  it('the up arrow is disabled on the first row and down on the last', async () => {
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('folder-menu-uf_a'));
-    await fireEvent.press(screen.getByText(strings.folderMoveUp));
+    await fireEvent.press(screen.getByTestId('folder-up-uf_a'));
     expect(mockMove).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText(strings.folderMoveDown));
+    await fireEvent.press(screen.getByTestId('folder-down-uf_a'));
     expect(mockMove).toHaveBeenCalledWith('uf_a', 'down');
+    await fireEvent.press(screen.getByTestId('folder-down-uf_c'));
+    expect(mockMove).toHaveBeenCalledTimes(1);
+  });
+
+  it('every row shows up, down and a pencil', async () => {
+    await render(<FolderOrderScreen />);
+    for (const id of ['uf_a', 'uf_b', 'uf_c']) {
+      expect(screen.getByTestId(`folder-up-${id}`)).toBeTruthy();
+      expect(screen.getByTestId(`folder-down-${id}`)).toBeTruthy();
+      expect(screen.getByTestId(`folder-rename-${id}`)).toBeTruthy();
+    }
   });
 
   it('rename goes through the existing store actions; a duplicate name is refused with a toast', async () => {
     const toast = jest.fn();
     useUiStore.setState({ showToast: toast } as never);
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('folder-menu-uf_a'));
-    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    await fireEvent.press(screen.getByTestId('folder-rename-uf_a'));
     const input = screen.getByPlaceholderText(strings.createFolderNamePlaceholder);
     await fireEvent.changeText(input, 'gym');
     await fireEvent.press(screen.getByLabelText(strings.confirm));
@@ -89,15 +109,13 @@ describe('folder order screen', () => {
     useUiStore.setState({ showToast: toast } as never);
     mockMove.mockResolvedValue(false);
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('folder-menu-uf_b'));
-    await fireEvent.press(screen.getByText(strings.folderMoveDown));
+    await fireEvent.press(screen.getByTestId('folder-down-uf_b'));
     await act(async () => {});
     expect(toast).toHaveBeenCalledWith(strings.folderSaveFailed);
   });
 
   async function submitRename(name: string) {
-    await fireEvent.press(screen.getByTestId('folder-menu-uf_a'));
-    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    await fireEvent.press(screen.getByTestId('folder-rename-uf_a'));
     await fireEvent.changeText(screen.getByPlaceholderText(strings.createFolderNamePlaceholder), name);
     await fireEvent.press(screen.getByLabelText(strings.confirm));
     await act(async () => {});
@@ -176,9 +194,10 @@ describe('device folders that share a label', () => {
   });
 
   it('keeps both rows reachable by their own id', async () => {
+    // They own no video in this fixture, so they sit in the empty section.
     await render(<FolderOrderScreen />);
-    expect(screen.getByTestId('device-folder-row-wa-v')).toBeTruthy();
-    expect(screen.getByTestId('device-folder-row-wa-i')).toBeTruthy();
+    expect(screen.getByTestId('device-empty-row-wa-v')).toBeTruthy();
+    expect(screen.getByTestId('device-empty-row-wa-i')).toBeTruthy();
   });
 });
 
@@ -223,9 +242,9 @@ describe('albums with no visible videos', () => {
     await render(<FolderOrderScreen />);
     expect(screen.getByText(strings.deviceFoldersEmptySection)).toBeTruthy();
     expect(screen.getByText(strings.deviceFoldersEmptyNote)).toBeTruthy();
-    // Still reachable and still reorderable: nothing was removed.
-    expect(screen.getByTestId('device-folder-row-stale')).toBeTruthy();
-    expect(screen.getByTestId('device-folder-menu-stale')).toBeTruthy();
+    // It owns no video at all, so it is listed here with a delete action.
+    expect(screen.getByTestId('device-empty-row-stale')).toBeTruthy();
+    expect(screen.getByTestId('device-empty-delete-stale')).toBeTruthy();
     // The populated section keeps the album that owns a video.
     expect(screen.getByTestId('device-folder-row-live')).toBeTruthy();
   });
@@ -256,11 +275,13 @@ describe('albums with no visible videos', () => {
         ['alb_a', { id: 'alb_a', display_name: 'WhatsApp Video', album_title: 'Camera' }],
         ['alb_b', { id: 'alb_b', display_name: 'WhatsApp Video', album_title: 'Downloads' }],
       ]),
-      videos: new Map(),
+      videos: new Map([
+        ['v1', video('v1', 'alb_a')],
+        ['v2', video('v2', 'alb_b')],
+      ]),
     } as never);
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('device-folder-menu-alb_a'));
-    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    await fireEvent.press(screen.getByTestId('device-folder-rename-alb_a'));
     const input = screen.getByPlaceholderText(strings.createFolderNamePlaceholder);
     expect(input.props.value).toBe('WhatsApp Video');
     // Confirming without touching the name must not save the qualifier.
@@ -273,12 +294,11 @@ describe('albums with no visible videos', () => {
   it('a custom name is what the rename sheet shows', async () => {
     useLibraryStore.setState({
       folders: new Map([['alb_c', { id: 'alb_c', display_name: 'WhatsApp Video', album_title: 'Camera' }]]),
-      videos: new Map(),
+      videos: new Map([['v1', video('v1', 'alb_c')]]),
     } as never);
     useFolderOverridesStore.setState({ names: { alb_c: 'مقاطع مهمة' } } as never);
     await render(<FolderOrderScreen />);
-    await fireEvent.press(screen.getByTestId('device-folder-menu-alb_c'));
-    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    await fireEvent.press(screen.getByTestId('device-folder-rename-alb_c'));
     expect(screen.getByPlaceholderText(strings.createFolderNamePlaceholder).props.value).toBe(
       'مقاطع مهمة',
     );
