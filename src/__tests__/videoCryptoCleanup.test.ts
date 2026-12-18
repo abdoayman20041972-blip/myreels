@@ -79,6 +79,13 @@ jest.mock('expo-file-system', () => {
       this.uri = parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/') + '/';
     }
     create() {}
+    createFile(name: string) {
+      const file = new File(this, name);
+      if (!mockFs.has(file.uri)) {
+        mockFs.set(file.uri, new Uint8Array(0));
+      }
+      return file;
+    }
     list() {
       return [...mockFs.keys()].filter((k) => k.startsWith(this.uri)).map((k) => new File(k));
     }
