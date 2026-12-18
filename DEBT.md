@@ -47,3 +47,13 @@ Known gaps that are deliberately not part of the current change.
 - **`promoteWithinFolder`'s retry is untested.** The retry path (a destination
   recreated between the delete and the rename) has no test: the fake cannot
   easily recreate the destination inside the call.
+- **No lock around a migration run.** `startMigration` guards with a ref that
+  lives in one screen mount, so leaving the screen and coming back during a run
+  can start a second run over the same `destUri`/`partUri`. The delete-then-
+  rename window in `promoteWithinFolder` makes that a real (if narrow) way to
+  lose the other run's file. A module-level lock is the fix.
+- **The gate fake still differs from the native module in one place:**
+  `createDirectory`/`createFile` throw when the name is taken, while the native
+  `mkdir()`/`createNewFile()` return false and expo ignores the result. The
+  catch path therefore cannot happen on a device, and a name clash arrives as a
+  null instead. `rename` now refuses an existing destination, which is faithful.

@@ -18,6 +18,8 @@ import { fakeFs, FAKE_DOCUMENT, FAKE_STORAGE_ROOT } from './helpers/fakeExpoFile
 import { createEmptyFile, ensureDirectory } from '../services/externalFs';
 import { realMigrationIo } from '../services/storageMigration';
 import { encryptVideoFile } from '../services/videoCrypto';
+import { MRLV_HEADER_BYTES, buildHeader, encryptedSizeFor } from '../domain/videoCrypto';
+import { runMigration, type MigrationDb } from '../services/storageMigration';
 
 jest.mock('expo-file-system', () => jest.requireActual('./helpers/fakeExpoFileSystem').fakeExpoFileSystem);
 jest.mock('expo-file-system/legacy', () => ({}));
@@ -247,5 +249,72 @@ describe('a new encrypted video lands on the shared volume', () => {
     expect(fakeFs.readFile(dest).length).toBeGreaterThan(plain.length);
     expect([...fakeFs.entries.keys()].filter((uri) => uri.endsWith('.part'))).toEqual([]);
     expect(fakeFs.createGateHits).toBe(0);
+  });
+});
+
+describe('a row that changed under the copy', () => {
+  const CHUNK = 1024;
+
+  function blob(plainSize: number): Uint8Array {
+    const total = encryptedSizeFor(plainSize, CHUNK);
+    const out = new Uint8Array(total);
+    out.set(buildHeader({ chunkSize: CHUNK, plainSize, noncePrefix: new Uint8Array(8) }), 0);
+    for (let i = MRLV_HEADER_BYTES; i < total; i += 1) {
+      out[i] = i & 0xff;
+    }
+    return out;
+  }
+
+  function db(overrides: Partial<MigrationDb>): MigrationDb {
+    return {
+      listCandidates: async () => [
+        { id: 'a', uri: `${FAKE_DOCUMENT}/myreels-vault/a.mrlv`, sizeBytes: 0 },
+      ],
+      countUnencryptedPrivate: async () => 0,
+      switchUri: async () => false,
+      refreshRow: () => {},
+      getState: async () => ({ status: 'idle', mode: 'copy-all', lastVideoId: null, movedCount: 0, movedBytes: 0, failedIds: [], updatedAt: 0 }),
+      saveState: async () => {},
+      getLedger: async () => [],
+      saveLedger: async () => {},
+      setTargetMode: async () => {},
+      removePlayCacheFor: () => {},
+      ...overrides,
+    } as MigrationDb;
+  }
+
+  it('keeps the verified copy when the row cannot be read', async () => {
+    const source = `${FAKE_DOCUMENT}/myreels-vault/a.mrlv`;
+    const bytes = blob(3000);
+    fakeFs.seedFile(source, bytes);
+    ensureDirectory(`${BASE}/v`);
+
+    const result = await runMigration({
+      mode: 'copy-all',
+      externalBase: BASE,
+      db: db({
+        currentUri: async () => {
+          throw new Error('database is locked');
+        },
+      }),
+    });
+
+    expect(result.failedIds).toEqual(['a']);
+    // The only file left is the copy, so it must still be there.
+    expect(fakeFs.readFile(`${BASE}/v/m_a.mrlv`)).toEqual(Array.from(bytes));
+  });
+
+  it('removes the copy when the row provably points somewhere else', async () => {
+    const source = `${FAKE_DOCUMENT}/myreels-vault/a.mrlv`;
+    fakeFs.seedFile(source, blob(3000));
+    ensureDirectory(`${BASE}/v`);
+
+    await runMigration({
+      mode: 'copy-all',
+      externalBase: BASE,
+      db: db({ currentUri: async () => `${FAKE_DOCUMENT}/elsewhere.mrlv` }),
+    });
+
+    expect(fakeFs.hasFile(`${BASE}/v/m_a.mrlv`)).toBe(false);
   });
 });

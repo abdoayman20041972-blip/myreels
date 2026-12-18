@@ -106,6 +106,15 @@ export function ensureNomediaFile(dir: Directory): boolean {
         }
       }
     }
+    if (!marker.exists) {
+      // A directory sitting at the marker's name: createFile returns without
+      // creating, so the folder would be indexed by MediaStore with nothing
+      // said anywhere.
+      appendErrorLog({
+        message: `[privateStore] .nomedia is not a file in: ${dir.uri}`,
+        at: Date.now(),
+      });
+    }
     return marker.exists;
   } catch (error) {
     appendErrorLog({

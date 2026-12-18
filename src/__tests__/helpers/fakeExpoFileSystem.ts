@@ -152,6 +152,10 @@ export class File {
       throw new Error(`file does not exist (${this.uri})`);
     }
     const target = joinUri(parentOf(this.uri), [newName]);
+    if (fakeFs.entries.has(target)) {
+      // The native rename is Files.move without REPLACE_EXISTING: it throws.
+      throw new Error(`the destination already exists (${target})`);
+    }
     const entry = fakeFs.entries.get(this.uri);
     fakeFs.entries.delete(this.uri);
     if (entry) {

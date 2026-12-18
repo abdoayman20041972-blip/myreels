@@ -703,8 +703,22 @@ export async function runMigration(options: {
       // may already have switched this row to `destUri`, and deleting it then
       // would take the live file while the internal original is gone. When the
       // row cannot be read, the copy is kept.
-      const currentUri = db.currentUri ? await db.currentUri(candidate.id).catch(() => null) : null;
-      if (currentUri === destUri) {
+      // undefined = «cannot tell», and that must never delete: the row may
+      // already point at this very copy, which would then be the only file left.
+      let currentUri: string | null | undefined;
+      if (db.currentUri) {
+        try {
+          currentUri = await db.currentUri(candidate.id);
+        } catch {
+          currentUri = undefined;
+        }
+      }
+      if (currentUri === undefined) {
+        appendErrorLog({
+          message: `[storageMigration] cannot read row ${candidate.id}; keeping its verified copy`,
+          at: Date.now(),
+        });
+      } else if (currentUri === destUri) {
         appendErrorLog({
           message: `[storageMigration] row ${candidate.id} already points at the copy; keeping it`,
           at: Date.now(),

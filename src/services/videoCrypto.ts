@@ -93,7 +93,9 @@ function writerFor(file: File): { w: WritableBytes; close: () => void } {
   // `file.create()` cannot make a new `.part` on the shared volume: its gate is
   // File.canWrite() of the file itself, which a file that is not there fails.
   // createEmptyFile() makes it through its own folder, on either root.
-  createEmptyFile(file.uri);
+  if (!createEmptyFile(file.uri)) {
+    throw new Error(`the destination file could not be created: ${file.uri}`);
+  }
   const handle = file.open(FileMode.Truncate);
   return {
     w: {
