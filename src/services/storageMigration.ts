@@ -72,6 +72,8 @@ export { resolveExternalBase } from './externalBase';
  */
 
 const CHUNK_BYTES = 1024 * 1024;
+/** Name of the probe file `probeWritable` writes, reads back and deletes. */
+const PROBE_NAME = '.probe';
 /** Plaintext vault photos above this size are never encrypted (vault rule). */
 const VAULT_PHOTO_ENCRYPT_LIMIT_BYTES = 50 * 1024 * 1024;
 
@@ -201,11 +203,17 @@ export const realMigrationIo: MigrationIo = {
   },
   async probeWritable(dirUri) {
     try {
-      const probe = new File(dirUri, '.probe');
-      if (probe.exists) {
-        probe.delete();
+      const dir = ensureDirectory(dirUri);
+      if (!dir) {
+        return false;
       }
-      probe.create();
+      // `probe.create()` was the second half of the same defect: a NEW file on
+      // the shared volume fails the WRITE gate that reads File.canWrite() of
+      // the file itself. It is created through its folder instead.
+      const probe = createEmptyFile(new File(dir, PROBE_NAME).uri);
+      if (!probe) {
+        return false;
+      }
       await probe.write('ok');
       const back = probe.textSync();
       probe.delete();
