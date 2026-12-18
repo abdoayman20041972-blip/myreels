@@ -39,7 +39,7 @@ import {
   type StorageTargetMode,
 } from './storageSettings';
 import { currentExternalBase } from './externalBase';
-import { createEmptyFile, ensureDirectory } from './externalFs';
+import { createEmptyFile, ensureDirectory, promoteWithinFolder } from './externalFs';
 
 // 8.3.1 — the base resolution moved to its own module so the usage scan, the
 // sweeper, the delete path and the key probe can share it instead of each
@@ -72,8 +72,11 @@ export { resolveExternalBase } from './externalBase';
  */
 
 const CHUNK_BYTES = 1024 * 1024;
-/** Name of the probe file `probeWritable` writes, reads back and deletes. */
+/** Prefix of the probe file `probeWritable` writes, reads back and deletes. */
 const PROBE_NAME = '.probe';
+/** Two pre-flights can run at once (screen mount, mode switch, return from
+ *  Settings); a shared probe name made one run delete the other's file. */
+let probeSeq = 0;
 /** Plaintext vault photos above this size are never encrypted (vault rule). */
 const VAULT_PHOTO_ENCRYPT_LIMIT_BYTES = 50 * 1024 * 1024;
 
@@ -194,6 +197,10 @@ export const realMigrationIo: MigrationIo = {
       // exist yet fails. ensureDirectory() builds it through its parent.
       const dir = ensureDirectory(dirUri);
       if (!dir) {
+        appendErrorLog({
+          message: `[storageMigration] the destination folder could not be created: ${dirUri}`,
+          at: Date.now(),
+        });
         return false;
       }
       return ensureNomediaFile(dir);
@@ -209,12 +216,17 @@ export const realMigrationIo: MigrationIo = {
     try {
       const dir = ensureDirectory(dirUri);
       if (!dir) {
+        appendErrorLog({
+          message: `[storageMigration] the write probe has no folder: ${dirUri}`,
+          at: Date.now(),
+        });
         return false;
       }
       // `probe.create()` was the second half of the same defect: a NEW file on
       // the shared volume fails the WRITE gate that reads File.canWrite() of
       // the file itself. It is created through its folder instead.
-      const probe = createEmptyFile(new File(dir, PROBE_NAME).uri);
+      probeSeq += 1;
+      const probe = createEmptyFile(new File(dir, `${PROBE_NAME}-${Date.now()}-${probeSeq}`).uri);
       if (!probe) {
         return false;
       }
@@ -342,17 +354,11 @@ export const realMigrationIo: MigrationIo = {
     }
   },
   async promote(partUri, destUri) {
-    const part = new File(partUri);
-    const dest = new File(destUri);
-    if (dest.exists) {
-      dest.delete();
-    }
-    // Same folder, so this is a rename: atomic and instant. `rename()` asks for
-    // WRITE on the source, which exists, and never validates the destination
-    // path, while `move()` asked for WRITE on a destination that did not exist
-    // yet and threw. rename() also REPOINTS `part` at the destination, which is
-    // why the caller must never delete `part` afterwards.
-    part.rename(dest.name);
+    // Same folder, so this is a rename: atomic and instant. promoteWithinFolder
+    // asks for WRITE on the source only (move() asked it of a destination that
+    // did not exist yet), checks the two share a folder, and REPOINTS `part` at
+    // the destination, which is why the caller must never delete it afterwards.
+    promoteWithinFolder(partUri, destUri);
   },
 };
 

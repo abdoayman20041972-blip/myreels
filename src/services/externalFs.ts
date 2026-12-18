@@ -24,6 +24,17 @@ const MAX_DEPTH = 64;
  * `null` when it cannot be reached or created.
  */
 export function ensureDirectory(uri: string): Directory | null {
+  try {
+    return buildDirectory(uri);
+  } catch {
+    // The declared contract is null, not an exception: a caller that reads the
+    // result must not have to guess. (Real causes: the walk reached a folder
+    // this app may not write to, or the depth guard ran out.)
+    return null;
+  }
+}
+
+function buildDirectory(uri: string): Directory | null {
   const target = new Directory(uri);
   if (target.exists) {
     return target;
@@ -66,4 +77,28 @@ export function createEmptyFile(uri: string): File | null {
   }
   const created = dir.createFile(file.name, 'application/octet-stream');
   return created.exists ? created : null;
+}
+
+/**
+ * Deletes whatever sits at `destUri`, then renames `partUri` onto it INSIDE ITS
+ * OWN FOLDER.
+ *
+ * `move()` validates WRITE on the destination, and a name that does not exist
+ * yet fails that check; `rename()` asks for WRITE on the source only. The two
+ * paths must share a folder for that to be the same operation, so the shared
+ * folder is checked instead of assumed: a cross-folder call would otherwise
+ * rename inside the wrong folder and leave an orphan under the final name.
+ */
+export function promoteWithinFolder(partUri: string, destUri: string): void {
+  const part = new File(partUri);
+  const dest = new File(destUri);
+  if (part.parentDirectory.uri !== dest.parentDirectory.uri) {
+    throw new Error(
+      `promote: the .part and its destination must share a folder (${partUri} -> ${destUri})`,
+    );
+  }
+  if (dest.exists) {
+    dest.delete();
+  }
+  part.rename(dest.name);
 }

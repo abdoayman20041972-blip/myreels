@@ -2,6 +2,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import * as Crypto from 'expo-crypto';
 import { AESEncryptionKey, AESSealedData, aesDecryptAsync, aesEncryptAsync } from 'expo-crypto';
 import { toError } from '../domain/toError';
+import { createEmptyFile, promoteWithinFolder } from './externalFs';
 import {
   EngineAborted,
   GCM_TAG_BYTES,
@@ -89,9 +90,10 @@ function readerFor(file: File): { r: ReadableBytes; close: () => void } {
 }
 
 function writerFor(file: File): { w: WritableBytes; close: () => void } {
-  if (!file.exists) {
-    file.create();
-  }
+  // `file.create()` cannot make a new `.part` on the shared volume: its gate is
+  // File.canWrite() of the file itself, which a file that is not there fails.
+  // createEmptyFile() makes it through its own folder, on either root.
+  createEmptyFile(file.uri);
   const handle = file.open(FileMode.Truncate);
   return {
     w: {
@@ -201,12 +203,12 @@ export async function encryptVideoFile(
     }
     reader.close();
     reader = null;
-    removeQuietly(dst);
-    // expo-file-system 58: move() is ASYNC (returns a Promise). It used to be
-    // called without await, so the `dst.exists` check right below raced the
-    // rename and often saw «missing» — the cause of «تعذر تشغيل هذا الفيديو»
-    // and of failed saves/shares of encrypted videos.
-    await part.move(dst);
+    // Same folder, so a rename does the job — and it is the only form that
+    // works on the shared volume, where move() asks for WRITE on a destination
+    // that does not exist yet. It is synchronous, so the `dst.exists` check
+    // below cannot race it (the old un-awaited move() did, which produced
+    // «تعذر تشغيل هذا الفيديو»).
+    promoteWithinFolder(part.uri, dst.uri);
     // expo-file-system's move() REPOINTS `part.uri` at the destination. The
     // `finally` below used to delete `part` — i.e. the freshly written result
     // itself — so every "successful" encrypt/decrypt produced no file.
@@ -269,9 +271,8 @@ export async function decryptVideoFile(
     writer = null;
     reader.close();
     reader = null;
-    removeQuietly(dst);
-    await part.move(dst);
-    moved = true; // see encryptVideoFile: move() repoints `part` at dst
+    promoteWithinFolder(part.uri, dst.uri);
+    moved = true; // see encryptVideoFile: the rename repoints `part` at dst
     if (!dst.exists) {
       return { ok: false, reason: 'error', message: 'decrypted file missing after rename' };
     }
@@ -410,9 +411,8 @@ export async function decryptVideoHeadForPlayback(
     const complete = encSize <= encryptedSizeFor(written);
     reader.close();
     reader = null;
-    removeQuietly(target);
-    await part.move(target);
-    moved = true; // move() repoints `part` at the target
+    promoteWithinFolder(part.uri, target.uri);
+    moved = true; // the rename repoints `part` at the target
     if (!target.exists) {
       return { ok: false, reason: 'error', message: 'head file missing after rename' };
     }
