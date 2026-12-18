@@ -916,9 +916,9 @@ export const strings = {
   playCacheNote:
     'الفيديو المشفّر يُفكّ إلى ملف مؤقت أثناء التشغيل. كلما اتسع النطاق كان التنقل أسرع وازدادت المساحة المستخدمة.',
   playCacheWindowTitle: 'نطاق فك التشفير',
-  playCachePresetTiny: 'أقل مساحة (الحالي فقط)',
-  playCachePresetBalanced: 'متوازن (الحالي + التالي — افتراضي)',
-  playCachePresetFast: 'سريع (السابق + الحالي + التالي)',
+  playCachePresetOne: 'فيديو واحد قبل وواحد بعد (افتراضي)',
+  playCachePresetTwo: 'فيديوهان قبل وفيديوهان بعد',
+  playCachePresetThree: 'ثلاثة قبل وثلاثة بعد (أسرع وأكبر)',
   playCacheWarmTitle: 'فك التشفير قبل كلمة السر',
   playCacheWarmOff: 'إيقاف — أأمن (افتراضي)',
   playCacheWarmOne: 'فيديو واحد',

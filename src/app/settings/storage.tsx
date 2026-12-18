@@ -311,13 +311,14 @@ const styles = StyleSheet.create({
 });
 
 function presetLabel(preset: PlaybackWindowBounds): string {
-  if (preset.before === 0 && preset.after === 0) {
-    return strings.playCachePresetTiny;
+  switch (preset.before) {
+    case 1:
+      return strings.playCachePresetOne;
+    case 2:
+      return strings.playCachePresetTwo;
+    default:
+      return strings.playCachePresetThree;
   }
-  if (preset.before === 1 && preset.after === 1) {
-    return strings.playCachePresetFast;
-  }
-  return strings.playCachePresetBalanced;
 }
 
 function warmLabel(n: number): string {

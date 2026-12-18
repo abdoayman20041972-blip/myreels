@@ -16,29 +16,32 @@ export type PlaybackCacheConfig = PlaybackWindowBounds & {
   autoClearOnExit: boolean;
 };
 
-/** Allowed values for each knob: 0, 1 or 2 (per the 8.3.0 spec). */
-export const PLAYBACK_STEP_MAX = 2;
+/** Videos kept on each side of the current one: 0 to 3 (1/2/3 on the screen). */
+export const PLAYBACK_STEP_MAX = 3;
+
+/** Videos decrypted while the lock screen is up: 0, 1 or 2 (never more). */
+export const WARM_STEP_MAX = 2;
 
 /**
- * 8.3.0 defaults: the current video plus the NEXT one, and NO pre-decrypt while
- * the lock screen is up. The old 2/2 window with 2 warm videos is what filled
- * the cache folder.
+ * 8.3.2 defaults: ONE video on each side of the current one, and NO
+ * pre-decrypt while the lock screen is up. The window is the user's choice
+ * now (1, 2 or 3 per side); 1 is the default.
  */
 export const PLAYBACK_CACHE_DEFAULTS: PlaybackCacheConfig = {
-  before: 0,
+  before: 1,
   after: 1,
   warmMax: 0,
   autoClearOnExit: true,
 };
 
-/** The three presets the settings screen offers (labels live in strings.ar). */
+/** The three presets the settings screen offers: 1, 2 or 3 videos per side. */
 export const PLAYBACK_WINDOW_PRESETS: readonly PlaybackWindowBounds[] = [
-  { before: 0, after: 0 },
-  { before: 0, after: 1 },
   { before: 1, after: 1 },
+  { before: 2, after: 2 },
+  { before: 3, after: 3 },
 ];
 
-function step(value: unknown, fallback: number): number {
+function clamp(value: unknown, fallback: number, max: number): number {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) {
     return fallback;
@@ -47,7 +50,7 @@ function step(value: unknown, fallback: number): number {
   if (rounded < 0) {
     return 0;
   }
-  return rounded > PLAYBACK_STEP_MAX ? PLAYBACK_STEP_MAX : rounded;
+  return rounded > max ? max : rounded;
 }
 
 /** Any stored/partial value -> a valid config (never throws). */
@@ -56,9 +59,9 @@ export function normalizePlaybackCacheConfig(
 ): PlaybackCacheConfig {
   const raw = input ?? {};
   return {
-    before: step(raw.before, PLAYBACK_CACHE_DEFAULTS.before),
-    after: step(raw.after, PLAYBACK_CACHE_DEFAULTS.after),
-    warmMax: step(raw.warmMax, PLAYBACK_CACHE_DEFAULTS.warmMax),
+    before: clamp(raw.before, PLAYBACK_CACHE_DEFAULTS.before, PLAYBACK_STEP_MAX),
+    after: clamp(raw.after, PLAYBACK_CACHE_DEFAULTS.after, PLAYBACK_STEP_MAX),
+    warmMax: clamp(raw.warmMax, PLAYBACK_CACHE_DEFAULTS.warmMax, WARM_STEP_MAX),
     autoClearOnExit:
       typeof raw.autoClearOnExit === 'boolean'
         ? raw.autoClearOnExit
