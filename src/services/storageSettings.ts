@@ -247,10 +247,14 @@ export async function readMigrationState(): Promise<MigrationStateRead> {
   if (
     !isStatus(value.status) ||
     (value.mode !== 'copy-all' && value.mode !== 'per-file') ||
+    // A negative or fractional counter is a broken state, not a zero: it must
+    // not slide through as «nothing moved».
     typeof value.movedCount !== 'number' ||
-    !Number.isFinite(value.movedCount) ||
+    !Number.isInteger(value.movedCount) ||
+    value.movedCount < 0 ||
     typeof value.updatedAt !== 'number' ||
-    !Number.isFinite(value.updatedAt)
+    !Number.isInteger(value.updatedAt) ||
+    value.updatedAt < 0
   ) {
     return { status: 'unreadable', reason: 'corrupt' };
   }

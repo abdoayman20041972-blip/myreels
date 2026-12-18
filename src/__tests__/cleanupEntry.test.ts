@@ -131,6 +131,42 @@ describe('the cleanup entry states', () => {
     expect(summary.status).toBeNull();
   });
 
+  it('a run recorded as running with zero files is not «no record»', () => {
+    for (const status of ['running', 'paused', 'completed_copy_all'] as const) {
+      const summary = summarizeCleanupEntry({
+        ledger: { status: 'empty' },
+        migration: okState({ status, mode: 'copy-all', movedCount: 0 }),
+        candidates: 0,
+      });
+      // It may have been interrupted between switching a row and writing its
+      // ledger entry, which leaves an internal original with no record.
+      expect(summary.state).toBe('run-unconfirmed');
+      expect(summary.tone).toBe('warn');
+    }
+  });
+
+  it('an idle or finished run with zero files is «no record»', () => {
+    for (const status of ['idle', 'done'] as const) {
+      const summary = summarizeCleanupEntry({
+        ledger: { status: 'empty' },
+        migration: okState({ status, mode: 'per-file', movedCount: 0 }),
+        candidates: 0,
+      });
+      expect(summary.state).toBe('no-record');
+      expect(summary.tone).toBe('info');
+    }
+  });
+
+  it('warns when the ledger is readable but the migration state is not', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'ok', entries: [row(10)], dropped: 0 },
+      migration: { status: 'unreadable', reason: 'db' },
+      candidates: 0,
+    });
+    expect(summary.state).toBe('ledger');
+    expect(summary.tone).toBe('warn');
+  });
+
   it('a saved state with zero moved files is not evidence of a previous run', () => {
     const summary = summarizeCleanupEntry({
       ledger: { status: 'empty' },
@@ -167,6 +203,11 @@ describe('the cleanup entry states', () => {
       { ledger: { status: 'empty' }, migration: { status: 'empty' }, candidates: 2 },
       { ledger: { status: 'empty' }, migration: { status: 'unreadable', reason: 'db' }, candidates: 0 },
       { ledger: { status: 'unreadable', reason: 'db' }, migration: null, candidates: 0 },
+      {
+        ledger: { status: 'empty' },
+        migration: okState({ status: 'running', movedCount: 0 }),
+        candidates: 0,
+      },
     ];
     for (const input of inputs) {
       expect(summarizeCleanupEntry(input).actionEnabled).toBe(false);

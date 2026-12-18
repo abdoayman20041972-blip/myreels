@@ -82,30 +82,44 @@ function ExternalStorageBody(): React.JSX.Element {
   const [progress, setProgress] = useState<MigrationProgress | null>(null);
   const runningRef = useRef(false);
 
+  // 8.3.4 — every refresh gets a generation. A read that lands after a newer
+  // refresh started is dropped instead of overwriting fresher data (a slow
+  // pre-flight finishing after a migration used to put an older summary back
+  // on screen), and each read is applied the moment it settles, so one slow or
+  // hanging read cannot freeze the whole card.
+  const refreshSeq = useRef(0);
   const refresh = useCallback(async (nextMode: MigrationMode) => {
-    // 8.3.4 — the reads are settled one by one: one failing read (a broken
-    // breakdown, a pre-flight that throws) must not blank the cleanup entry,
-    // and a failed pre-flight must leave the candidate count UNKNOWN rather
-    // than reading as «nothing left inside».
-    const [pre, usage, migration, ledgerRead, stateRead] = await Promise.allSettled([
-      prepareMigration({ mode: nextMode }),
-      scanStorageBreakdown(),
-      getMigrationState(),
-      readMigrationLedger(),
-      readMigrationState(),
-    ]);
-    setPreflight(pre.status === 'fulfilled' ? pre.value : null);
-    setBreakdown(usage.status === 'fulfilled' ? usage.value : null);
-    setState(migration.status === 'fulfilled' ? migration.value : null);
-    setLedger(
-      ledgerRead.status === 'fulfilled'
-        ? ledgerRead.value
-        : { status: 'unreadable', reason: 'db' },
+    refreshSeq.current += 1;
+    const generation = refreshSeq.current;
+    const live = (): boolean => refreshSeq.current === generation;
+    const settle = <T,>(
+      work: Promise<T>,
+      apply: (value: T) => void,
+      fallback: () => void,
+    ): void => {
+      void work.then(
+        (value) => {
+          if (live()) {
+            apply(value);
+          }
+        },
+        () => {
+          if (live()) {
+            fallback();
+          }
+        },
+      );
+    };
+    // A failing read must not blank the cleanup entry, and a failed pre-flight
+    // must leave the candidate count UNKNOWN, not «nothing left inside».
+    settle(prepareMigration({ mode: nextMode }), setPreflight, () => setPreflight(null));
+    settle(scanStorageBreakdown(), setBreakdown, () => setBreakdown(null));
+    settle(getMigrationState(), setState, () => setState(null));
+    settle(readMigrationLedger(), setLedger, () =>
+      setLedger({ status: 'unreadable', reason: 'db' }),
     );
-    setMigrationRead(
-      stateRead.status === 'fulfilled'
-        ? stateRead.value
-        : { status: 'unreadable', reason: 'db' },
+    settle(readMigrationState(), setMigrationRead, () =>
+      setMigrationRead({ status: 'unreadable', reason: 'db' }),
     );
   }, []);
 
@@ -497,6 +511,8 @@ function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.
         return strings.cleanupEntryPerFileHeadline;
       case 'copy-all-unrecorded':
         return strings.cleanupEntryUnrecordedHeadline;
+      case 'run-unconfirmed':
+        return strings.cleanupEntryRunUnconfirmedHeadline;
       default:
         return strings.cleanupEntryNoRecordHeadline;
     }
@@ -516,6 +532,8 @@ function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.
         return strings.cleanupEntryPerFileDetail;
       case 'copy-all-unrecorded':
         return strings.cleanupEntryUnrecordedDetail;
+      case 'run-unconfirmed':
+        return strings.cleanupEntryRunUnconfirmedDetail;
       default:
         return strings.cleanupEntryNoRecordDetail;
     }

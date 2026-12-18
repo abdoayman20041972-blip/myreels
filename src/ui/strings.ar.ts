@@ -898,7 +898,7 @@ export const strings = {
     `${count} نسخة داخلية مسجّلة من نقل سابق (${size})`,
   cleanupEntryLedgerDetail:
     'دي صفوف مسجّلة من نقل سابق؛ وجود الملفات الفعلي على الديسك لسه ما اتحققش منه. التحقق الكامل لسه ما اشتغلش، فالحذف مقفول في النسخة دي.',
-  cleanupEntryUnreadableHeadline: 'سجل النقل موجود بس مش مقروء',
+  cleanupEntryUnreadableHeadline: 'مش قادر أقرا سجل النقل',
   cleanupEntryUnreadableDetail:
     'ده مش معناه إن مفيش نسخ داخلية — معناه إن التطبيق مش قادر يقرا السجل دلوقتي. الملفات اللي على الديسك ماتلمستش.',
   cleanupEntryPerFileHeadline: 'آخر نقل مسجّل كان بوضع «ملف بملف»',
@@ -907,6 +907,9 @@ export const strings = {
   cleanupEntryUnrecordedHeadline: 'آخر نقل مسجّل كان «نسخ الكل»، ومفيش سجل نسخ محفوظ',
   cleanupEntryUnrecordedDetail:
     'مش قادر أأكد إن التنظيف اتعمل ولا إن التحقق كامل، والحذف مقفول.',
+  cleanupEntryRunUnconfirmedHeadline: 'فيه تشغيل نقل مسجّل من غير عدّاد ملفات',
+  cleanupEntryRunUnconfirmedDetail:
+    'ممكن يكون تشغيل اتقطع في النص قبل ما يكتب سجله، وساعتها ممكن يكون فيه أصل داخلي على الديسك من غير سجل. الحذف مقفول.',
   cleanupEntryNoRecordHeadline: 'مفيش سجل نقل على الجهاز ده',
   cleanupEntryNoRecordDetail:
     'يعني مفيش نسخ داخلية مسجّلة من نقل سابق. ده مش دليل إن فيه نسخ مخفية على الديسك.',

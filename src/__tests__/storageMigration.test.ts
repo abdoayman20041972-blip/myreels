@@ -565,6 +565,30 @@ describe('pre-flight', () => {
     expect(pre.missingBytes).toBe(pre.requiredBytes);
   });
 
+  it('a failed candidate read is UNKNOWN, not «nothing to move»', async () => {
+    seed('a', INTERNAL_VAULT, 1000);
+    const brokenDb: MigrationDb = {
+      ...fakeDb,
+      async listCandidates() {
+        throw new Error('database is locked');
+      },
+    };
+
+    const pre = await prepareMigration({
+      mode: 'copy-all',
+      externalBase: mockBase,
+      io: fakeIo,
+      db: brokenDb,
+    });
+
+    expect(pre.candidatesKnown).toBe(false);
+    expect(pre.candidates).toEqual([]);
+
+    // The healthy path still reports a known list.
+    const ok = await prepareMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    expect(ok.candidatesKnown).toBe(true);
+  });
+
   it('nothing to move is reported as such, without touching anything', async () => {
     const start = await startMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
     expect(start.ok).toBe(false);

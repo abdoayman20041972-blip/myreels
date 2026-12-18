@@ -61,7 +61,15 @@ jest.mock('../services/storageMigration', () => ({
   pauseMigration: jest.fn(),
 }));
 jest.mock('../services/storageSettings', () => ({
-  getMigrationState: jest.fn(async () => null),
+  getMigrationState: jest.fn(async () => ({
+    status: 'idle',
+    mode: 'copy-all',
+    lastVideoId: null,
+    movedCount: 0,
+    movedBytes: 0,
+    failedIds: [],
+    updatedAt: 0,
+  })),
   readMigrationState: jest.fn(async () => mockState),
   readMigrationLedger: jest.fn(async () =>
     mockLedgerPending ? new Promise(() => undefined) : mockLedger,
@@ -190,10 +198,35 @@ describe('the cleanup entry is always rendered', () => {
     mockCandidates = 5;
     mockCandidatesKnown = false;
     const screen = await renderScreen();
-    await waitFor(() =>
-      expect(screen.getByText(strings.cleanupEntryCandidatesUnknown)).toBeTruthy(),
-    );
+    await expectHeadline(screen, strings.cleanupEntryNoRecordHeadline);
+    expect(screen.getByText(strings.cleanupEntryCandidatesUnknown)).toBeTruthy();
     expect(screen.queryByText(strings.cleanupEntryCandidates(5))).toBeNull();
+  });
+
+  it('shows the dropped rows line, so a partly unreadable ledger is not the whole picture', async () => {
+    mockLedger = { status: 'ok', entries: [{ bytes: 2048 }], dropped: 2 };
+    const screen = await renderScreen();
+    await expectHeadline(screen, strings.cleanupEntryLedgerHeadline(1, '2 KB'));
+    expect(screen.getByText(strings.cleanupEntryDropped(2))).toBeTruthy();
+  });
+
+  it('keeps the card honest when one read fails and another succeeds', async () => {
+    mockState = { status: 'unreadable', reason: 'db' };
+    mockLedger = { status: 'empty' };
+    const screen = await renderScreen();
+    // The ledger read still landed, so the entry reports the state problem
+    // instead of blanking out.
+    await expectHeadline(screen, strings.cleanupEntryStateUnreadableHeadline);
+    expect(screen.getByTestId('cleanup-entry')).toBeTruthy();
+  });
+
+  it('reports an interrupted run with a zero counter as unconfirmed', async () => {
+    mockState = {
+      status: 'ok',
+      state: { status: 'running', mode: 'copy-all', movedCount: 0, updatedAt: 1_700_000_000_000 },
+    };
+    const screen = await renderScreen();
+    await expectHeadline(screen, strings.cleanupEntryRunUnconfirmedHeadline);
   });
 
   it('always renders the risk note and the way back', async () => {
@@ -232,6 +265,10 @@ describe('the action stays visible and locked', () => {
       mockLedger = item.ledger;
       mockState = item.state;
       const screen = await renderScreen();
+      // Wait for a settled state: the first paint is «loading».
+      await waitFor(() =>
+        expect(headlineOf(screen)).not.toBe(strings.cleanupEntryLoadingHeadline),
+      );
       const action = screen.getByTestId('cleanup-entry-action');
       expect(action.props.accessibilityState).toEqual({ disabled: true });
       expect(screen.getByTestId('cleanup-entry-locked')).toBeTruthy();

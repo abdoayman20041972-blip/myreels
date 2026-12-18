@@ -60,6 +60,11 @@ export type CleanupEntryState =
   | 'per-file'
   /** Copy-all moved files but left no readable record: cannot claim it was cleaned. */
   | 'copy-all-unrecorded'
+  /**
+   * A run is recorded but no file was counted: it may have been interrupted
+   * between switching a row and writing its ledger entry. Not «no record».
+   */
+  | 'run-unconfirmed'
   /** Nothing was ever recorded on this install. */
   | 'no-record';
 
@@ -123,8 +128,9 @@ export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySum
       entries: input.ledger.entries.length,
       bytes: input.ledger.entries.reduce((total, entry) => total + Math.max(0, entry.bytes), 0),
       dropped: input.ledger.dropped,
-      // A ledger that lost rows cannot be presented as the whole picture.
-      tone: input.ledger.dropped > 0 ? 'warn' : 'info',
+      // A ledger that lost rows cannot be presented as the whole picture, and
+      // neither can one whose migration state never loaded or is corrupt.
+      tone: input.ledger.dropped > 0 || migrationRead?.status !== 'ok' ? 'warn' : 'info',
     };
   }
 
@@ -143,8 +149,19 @@ export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySum
     // so this is NOT «no record».
     return { ...base, ...nothing, state: 'state-unreadable', tone: 'warn' };
   }
-  if (migrationRead.status === 'empty' || migrationRead.state.movedCount <= 0) {
+  if (migrationRead.status === 'empty') {
     return { ...base, ...nothing, state: 'no-record', tone: 'info' };
+  }
+  if (migrationRead.state.movedCount <= 0) {
+    // Zero moved files only means «nothing ever happened» for a state that
+    // never started or that finished. A run recorded as running/paused/
+    // completed-with-zero may have been interrupted between switching a row
+    // and writing its ledger entry, which leaves an internal original on disk
+    // with no record — exactly what this entry exists to surface.
+    const quiet = migrationRead.state.status === 'idle' || migrationRead.state.status === 'done';
+    return quiet
+      ? { ...base, ...nothing, state: 'no-record', tone: 'info' }
+      : { ...base, ...nothing, state: 'run-unconfirmed', tone: 'warn' };
   }
   if (migrationRead.state.mode === 'per-file') {
     // Per-file copies and deletes each original as it goes, so an empty ledger

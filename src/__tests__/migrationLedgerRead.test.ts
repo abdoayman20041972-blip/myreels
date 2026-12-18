@@ -108,13 +108,18 @@ describe('readMigrationLedger', () => {
 
   it('counts rows with a broken size as dropped instead of showing them as zero', async () => {
     mockGetSetting.mockResolvedValue(
-      JSON.stringify([row, { ...row, bytes: 'many' }, { ...row, bytes: -5000 }]),
+      JSON.stringify([
+        row,
+        { ...row, bytes: 'many' },
+        { ...row, bytes: -5000 },
+        { ...row, bytes: 12.5 },
+      ]),
     );
     const read = await readMigrationLedger();
     expect(read.status).toBe('ok');
     if (read.status === 'ok') {
       expect(read.entries).toHaveLength(1);
-      expect(read.dropped).toBe(2);
+      expect(read.dropped).toBe(3);
     }
   });
 });
@@ -160,6 +165,24 @@ describe('readMigrationState', () => {
       reason: 'corrupt',
     });
     mockGetSetting.mockResolvedValue(JSON.stringify({ ...saved, mode: 'sideways' }));
+    await expect(readMigrationState()).resolves.toEqual({
+      status: 'unreadable',
+      reason: 'corrupt',
+    });
+  });
+
+  it('rejects a negative or fractional counter instead of reading it as zero', async () => {
+    for (const bad of [{ movedCount: -5 }, { movedCount: 0.5 }, { updatedAt: -1 }, { updatedAt: 1.5 }]) {
+      mockGetSetting.mockResolvedValue(JSON.stringify({ ...saved, ...bad }));
+      await expect(readMigrationState()).resolves.toEqual({
+        status: 'unreadable',
+        reason: 'corrupt',
+      });
+    }
+  });
+
+  it('reads an empty string as a broken state, not as «nothing happened»', async () => {
+    mockGetSetting.mockResolvedValue('');
     await expect(readMigrationState()).resolves.toEqual({
       status: 'unreadable',
       reason: 'corrupt',
