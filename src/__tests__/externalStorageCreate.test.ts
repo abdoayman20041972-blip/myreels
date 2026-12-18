@@ -1,0 +1,163 @@
+/**
+ * The destination folder on the shared volume, against a fake expo-file-system
+ * that enforces the library's real WRITE gate.
+ *
+ * What this file exists for: `Directory.create()` and `File.create()` are
+ * refused for any path that does not exist yet, so the migration could never
+ * create its folder, its `.nomedia`, its `.probe`, its `.part`, or its final
+ * name, on any device, with or without «All files access». The 1991 tests did
+ * not see it because every one of them injects an in-memory MigrationIo and
+ * never touches the real adapter.
+ *
+ * Every test also asserts `fakeFs.createGateHits === 0`: that counter rises
+ * the moment anything goes back to creating a missing path directly.
+ */
+
+import { Directory, File } from 'expo-file-system';
+import { fakeFs, FAKE_DOCUMENT, FAKE_STORAGE_ROOT } from './helpers/fakeExpoFileSystem';
+import { createEmptyFile, ensureDirectory } from '../services/externalFs';
+import { realMigrationIo } from '../services/storageMigration';
+
+jest.mock('expo-file-system', () => jest.requireActual('./helpers/fakeExpoFileSystem').fakeExpoFileSystem);
+jest.mock('expo-file-system/legacy', () => ({}));
+jest.mock('expo-media-library/legacy', () => ({}));
+jest.mock('expo-video', () => ({ createVideoPlayer: jest.fn() }));
+jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({})) }));
+jest.mock('../data/videosRepo', () => ({}));
+jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
+jest.mock('../state/uiStore', () => ({ withSystemDialogGuard: (run: () => unknown) => run() }));
+jest.mock('../state/libraryStore', () => ({
+  useLibraryStore: {
+    getState: () => ({ videos: new Map() }),
+    setState: jest.fn(),
+  },
+}));
+jest.mock('../services/videoCrypto', () => ({ cleanPlaybackTemp: jest.fn() }));
+jest.mock('../services/permissions', () => ({
+  hasAllFilesAccess: () => true,
+  externalStorageRoot: () => '/storage/emulated/0',
+  freeBytesAtPath: () => 64 * 1024 ** 3,
+}));
+jest.mock('../services/storageSettings', () => ({
+  getMigrationState: jest.fn(),
+  setMigrationState: jest.fn(),
+  getMigrationLedger: jest.fn(async () => []),
+  setMigrationLedger: jest.fn(),
+  setStorageTargetMode: jest.fn(),
+  getExternalRootUri: jest.fn(async () => null),
+  setExternalRootUri: jest.fn(),
+  getStorageTargetMode: jest.fn(async () => 'internal'),
+}));
+
+const BASE = `${FAKE_STORAGE_ROOT}/.sys_data_01`;
+const ROOT_DIR = 'file:///storage/emulated/0/.sys_data_01';
+
+beforeEach(() => {
+  fakeFs.reset();
+});
+
+describe('the gate this fix works around', () => {
+  it('rejects Directory.create() for a folder that does not exist yet', () => {
+    expect(() => new Directory(ROOT_DIR).create({ idempotent: true })).toThrow(/WRITE/);
+    expect(fakeFs.createGateHits).toBe(1);
+  });
+
+  it('rejects File.create() for a file that does not exist yet', () => {
+    expect(() => new File(`${ROOT_DIR}/.probe`).create()).toThrow(/WRITE/);
+    expect(fakeFs.createGateHits).toBe(1);
+  });
+});
+
+describe('externalFs', () => {
+  it('builds a missing tree from the nearest existing parent', () => {
+    const dir = ensureDirectory(`${BASE}/v`);
+
+    expect(dir).not.toBeNull();
+    expect(fakeFs.hasDir(BASE)).toBe(true);
+    expect(fakeFs.hasDir(`${BASE}/v`)).toBe(true);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('is a no-op for a folder that is already there', () => {
+    ensureDirectory(BASE);
+    const again = ensureDirectory(BASE);
+
+    expect(again?.uri).toBe(BASE);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('creates a new file through its folder', () => {
+    const file = createEmptyFile(`${BASE}/.nomedia`);
+
+    expect(file).not.toBeNull();
+    expect(fakeFs.hasFile(`${BASE}/.nomedia`)).toBe(true);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('reuses a file left behind by an interrupted run', () => {
+    fakeFs.seedFile(`${BASE}/m_a.mrlv.part`, new Uint8Array([7, 7]));
+
+    const file = createEmptyFile(`${BASE}/m_a.mrlv.part`);
+
+    expect(file).not.toBeNull();
+    expect(fakeFs.readFile(`${BASE}/m_a.mrlv.part`)).toEqual([7, 7]);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('gives up instead of looping when no ancestor exists', () => {
+    expect(ensureDirectory('file:///nowhere/at/all/x')).toBeNull();
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+});
+
+describe('realMigrationIo on the shared volume', () => {
+  it('ensureDir prepares the folder and writes its .nomedia', () => {
+    expect(realMigrationIo.ensureDir(ROOT_DIR)).toBe(true);
+
+    expect(fakeFs.hasDir(ROOT_DIR)).toBe(true);
+    expect(fakeFs.hasFile(`${ROOT_DIR}/.nomedia`)).toBe(true);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('probeWritable writes, reads back and cleans up', async () => {
+    expect(await realMigrationIo.probeWritable(ROOT_DIR)).toBe(true);
+
+    expect(fakeFs.hasFile(`${ROOT_DIR}/.probe`)).toBe(false);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('copyChunked creates a new .part and copies every byte', async () => {
+    const source = `${FAKE_DOCUMENT}/myreels-vault/a.mrlv`;
+    fakeFs.seedFile(source, new Uint8Array([1, 2, 3, 4, 5]));
+    const onChunk = jest.fn();
+
+    const written = await realMigrationIo.copyChunked(source, `${BASE}/m_a.mrlv.part`, onChunk);
+
+    expect(written).toBe(5);
+    expect(fakeFs.readFile(`${BASE}/m_a.mrlv.part`)).toEqual([1, 2, 3, 4, 5]);
+    expect(onChunk).toHaveBeenCalledWith(5);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('promote renames the verified .part to its final name', async () => {
+    ensureDirectory(BASE);
+    fakeFs.seedFile(`${BASE}/m_a.mrlv.part`, new Uint8Array([9, 8, 7]));
+
+    await realMigrationIo.promote(`${BASE}/m_a.mrlv.part`, `${BASE}/m_a.mrlv`);
+
+    expect(fakeFs.readFile(`${BASE}/m_a.mrlv`)).toEqual([9, 8, 7]);
+    expect(fakeFs.hasFile(`${BASE}/m_a.mrlv.part`)).toBe(false);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('promote replaces a stale file with the same name', async () => {
+    ensureDirectory(BASE);
+    fakeFs.seedFile(`${BASE}/m_a.mrlv`, new Uint8Array([1]));
+    fakeFs.seedFile(`${BASE}/m_a.mrlv.part`, new Uint8Array([2, 2]));
+
+    await realMigrationIo.promote(`${BASE}/m_a.mrlv.part`, `${BASE}/m_a.mrlv`);
+
+    expect(fakeFs.readFile(`${BASE}/m_a.mrlv`)).toEqual([2, 2]);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+});
