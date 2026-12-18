@@ -339,10 +339,12 @@ export const realMigrationIo: MigrationIo = {
     if (dest.exists) {
       dest.delete();
     }
-    // Same mount point, so this is a rename: atomic and instant. move() also
-    // REPOINTS `part` at the destination, which is why the caller must never
-    // delete `part` afterwards.
-    await part.move(dest);
+    // Same folder, so this is a rename: atomic and instant. `rename()` asks for
+    // WRITE on the source, which exists, and never validates the destination
+    // path, while `move()` asked for WRITE on a destination that did not exist
+    // yet and threw. rename() also REPOINTS `part` at the destination, which is
+    // why the caller must never delete `part` afterwards.
+    part.rename(dest.name);
   },
 };
 
