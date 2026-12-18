@@ -6,6 +6,7 @@ import * as KeepAwake from 'expo-keep-awake';
 import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
+import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useScreenCapturePolicy } from '@/ui/useScreenCapturePolicy';
 import { facadeCovering } from '@/state/facadeStore';
@@ -14,6 +15,7 @@ import type { MigrationMode } from '@/domain/storageRoot';
 import { megabytes, missingSpaceMessage } from '@/domain/storageMessages';
 import { hasAllFilesAccess, requestAllFilesAccess } from '@/services/permissions';
 import {
+  confirmDeleteOldInternalCopies,
   cleanupLeftoverParts,
   isMigrationPaused,
   pauseMigration,
@@ -23,15 +25,20 @@ import {
   type MigrationProgress,
 } from '@/services/storageMigration';
 import {
+  appendCleanupLog,
   getMigrationState,
+  readCleanupLog,
   readMigrationLedger,
   readMigrationState,
+  type CleanupLogEntry,
   type MigrationLedgerRead,
   type MigrationState,
   type MigrationStateRead,
 } from '@/services/storageSettings';
 import { summarizeCleanupEntry, type CleanupEntrySummary } from '@/domain/cleanupEntry';
 import { describeTransferCounts } from '@/domain/transferCounts';
+import { summarizeCleanupLog } from '@/domain/cleanupLog';
+import { formatDateTimeArabic } from '@/domain/timestamp';
 import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
 
@@ -79,6 +86,7 @@ function ExternalStorageBody(): React.JSX.Element {
   const [state, setState] = useState<MigrationState | null>(null);
   const [ledger, setLedger] = useState<MigrationLedgerRead | null>(null);
   const [migrationRead, setMigrationRead] = useState<MigrationStateRead | null>(null);
+  const [cleanupLog, setCleanupLog] = useState<CleanupLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<MigrationProgress | null>(null);
   const runningRef = useRef(false);
@@ -122,6 +130,7 @@ function ExternalStorageBody(): React.JSX.Element {
     settle(readMigrationState(), setMigrationRead, () =>
       setMigrationRead({ status: 'unreadable', reason: 'db' }),
     );
+    settle(readCleanupLog(), setCleanupLog, () => setCleanupLog([]));
   }, []);
 
   useEffect(() => {
@@ -239,6 +248,46 @@ function ExternalStorageBody(): React.JSX.Element {
   // user pressed it straight into «تعذّر تجهيز مجلد الوجهة».
   const startBlocked =
     busy || !preflight?.hasAccess || !preflight.enoughSpace || !preflight.foldersReady;
+
+  // 8.3.4 — the user asked for the cleanup to be usable, with a mandatory
+  // gate per row (the external copy exists and matches the recorded size, and
+  // the row still points at it), an explicit confirmation, and a log of what
+  // happened. Nothing runs without the tap.
+  const runCleanup = useCallback(() => {
+    if (!ledger || ledger.status !== 'ok' || ledger.entries.length === 0) {
+      return;
+    }
+    const count = ledger.entries.length;
+    const size = formatBytes(ledger.entries.reduce((total, entry) => total + entry.bytes, 0));
+    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(count, size), [
+      { text: strings.cancel, style: 'cancel' },
+      {
+        text: strings.confirm,
+        style: 'destructive',
+        onPress: () => {
+          void confirmDeleteOldInternalCopies()
+            .then(async (result) => {
+              showToast(
+                result.deleted > 0
+                  ? strings.cleanupDoneToast(result.deleted, formatBytes(result.bytes))
+                  : strings.cleanupNothingDoneToast(result.skipped.length),
+              );
+              await appendCleanupLog({
+                at: Date.now(),
+                deleted: result.deleted,
+                bytes: result.bytes,
+                remaining: result.remaining,
+                skipped: result.skipped,
+              }).catch(() => undefined);
+              void refresh(mode);
+            })
+            .catch(() => {
+              showToast(strings.externalStorageFailedToast);
+            });
+        },
+      },
+    ]);
+  }, [ledger, mode, refresh, showToast]);
 
   // 8.3.4 — the cleanup entry is always rendered, and it only ever describes
   // what is recorded. A failed ledger read is never shown as «zero».
@@ -477,7 +526,11 @@ function ExternalStorageBody(): React.JSX.Element {
               <Text style={styles.primaryText}>{strings.externalStorageStart}</Text>
             </Pressable>
           </View>
-          <CleanupEntryCard summary={cleanupSummary} />
+          <CleanupEntryCard
+            summary={cleanupSummary}
+            onRun={runCleanup}
+            log={summarizeCleanupLog(cleanupLog[0] ?? null)}
+          />
           <Pressable onPress={cleanParts} style={styles.secondaryBtn} accessibilityRole="button">
             <Text style={styles.secondaryText}>{strings.externalStorageCleanupParts}</Text>
           </Pressable>
@@ -537,7 +590,32 @@ function usageLabel(key: string): string {
  * copies, whole-file authenticated comparison), which lands separately. No
  * video name and no file path appears here — counts and sizes only.
  */
-function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.JSX.Element {
+function CleanupEntryCard({
+  summary,
+  onRun,
+  log,
+}: {
+  summary: CleanupEntrySummary;
+  onRun: () => void;
+  log: ReturnType<typeof summarizeCleanupLog>;
+}): React.JSX.Element {
+  const canRun = summary.state === 'ledger' && summary.entries > 0;
+  const skipLabel = (reason: string): string => {
+    switch (reason) {
+      case 'external-missing':
+        return strings.cleanupSkipExternalMissing;
+      case 'size-mismatch':
+        return strings.cleanupSkipSizeMismatch;
+      case 'row-moved':
+        return strings.cleanupSkipRowMoved;
+      case 'delete-failed':
+        return strings.cleanupSkipDeleteFailed;
+      case 'still-present':
+        return strings.cleanupSkipStillPresent;
+      default:
+        return strings.cleanupSkipUnknown;
+    }
+  };
   const headline = ((): string => {
     switch (summary.state) {
       case 'loading':
@@ -602,18 +680,40 @@ function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.
       </Text>
       <Text style={styles.note}>{strings.cleanupEntryRollback}</Text>
       <Pressable
-        disabled
-        style={[styles.dangerBtn, { opacity: 0.45 }]}
+        onPress={canRun ? onRun : undefined}
+        disabled={!canRun}
+        style={[styles.dangerBtn, !canRun && { opacity: 0.45 }]}
         accessibilityRole="button"
-        accessibilityState={{ disabled: true }}
-        accessibilityLabel={strings.cleanupEntryAction}
+        accessibilityState={{ disabled: !canRun }}
+        accessibilityLabel={strings.cleanupRunButton}
         testID="cleanup-entry-action"
       >
-        <Text style={styles.dangerText}>{strings.cleanupEntryAction}</Text>
+        <Text style={styles.dangerText}>{strings.cleanupRunButton}</Text>
       </Pressable>
-      <Text style={styles.note} testID="cleanup-entry-locked">
-        {strings.cleanupEntryActionLocked}
-      </Text>
+      {canRun ? null : (
+        <Text style={styles.note} testID="cleanup-entry-locked">
+          {strings.cleanupEntryActionLocked}
+        </Text>
+      )}
+      {log ? (
+        <View testID="cleanup-log">
+          <Text style={styles.sectionLabel}>{strings.cleanupLogTitle}</Text>
+          <Text style={styles.note} testID="cleanup-log-line">
+            {strings.cleanupLogLine(formatDateTimeArabic(log.at), log.deleted, formatBytes(log.bytes))}
+          </Text>
+          {log.skippedCount > 0 ? (
+            <Text style={styles.warn} testID="cleanup-log-skipped">
+              {strings.cleanupLogSkippedLine(
+                log.skippedCount,
+                log.skipped.map((tally) => `${skipLabel(tally.reason)} (${tally.count})`).join(' · '),
+              )}
+            </Text>
+          ) : null}
+          {log.remaining > 0 ? (
+            <Text style={styles.note}>{strings.cleanupLogRemaining(log.remaining)}</Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

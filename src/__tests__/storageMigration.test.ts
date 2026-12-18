@@ -318,6 +318,62 @@ describe('Option B (copy-all) — the default', () => {
     expect(mockState.status).toBe('done');
   });
 
+  it('reports WHY a row was skipped, not just that it was', async () => {
+    const a = seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    fs.delete(`${mockBase}/v/m_a.mrlv`);
+
+    const cleanup = await confirmDeleteOldInternalCopies({ io: fakeIo, db: fakeDb });
+
+    expect(cleanup.skipped).toEqual([{ videoId: 'a', reason: 'external-missing' }]);
+  });
+
+  it('skips a row whose external file has a different size', async () => {
+    const a = seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    // Same path, different bytes: it cannot be the copy the ledger recorded.
+    fs.set(`${mockBase}/v/m_a.mrlv`, new Uint8Array(10));
+
+    const cleanup = await confirmDeleteOldInternalCopies({ io: fakeIo, db: fakeDb });
+
+    expect(cleanup.deleted).toBe(0);
+    expect(cleanup.skipped).toEqual([{ videoId: 'a', reason: 'size-mismatch' }]);
+    expect(fs.has(a)).toBe(true);
+  });
+
+  it('skips a row that no longer points at the verified copy', async () => {
+    const a = seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    // The row moved to some other file after the migration.
+    const row = rows.find((r) => r.id === 'a');
+    if (row) {
+      row.uri = 'file:///data/other.mrlv';
+    }
+
+    const cleanup = await confirmDeleteOldInternalCopies({ io: fakeIo, db: fakeDb });
+
+    expect(cleanup.deleted).toBe(0);
+    expect(cleanup.skipped).toEqual([{ videoId: 'a', reason: 'row-moved' }]);
+    expect(fs.has(a)).toBe(true);
+    expect(mockLedger).toHaveLength(1);
+  });
+
+  it('skips a row whose current uri cannot be read at all', async () => {
+    seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    const blindDb: MigrationDb = {
+      ...fakeDb,
+      async currentUri() {
+        throw new Error('database is locked');
+      },
+    };
+
+    const cleanup = await confirmDeleteOldInternalCopies({ io: fakeIo, db: blindDb });
+
+    expect(cleanup.deleted).toBe(0);
+    expect(cleanup.skipped).toEqual([{ videoId: 'a', reason: 'row-moved' }]);
+  });
+
   it('a confirm never deletes an internal copy whose external file is not provably there', async () => {
     const a = seed('a', INTERNAL_VAULT, 1000);
     await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });

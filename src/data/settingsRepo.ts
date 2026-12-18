@@ -97,6 +97,7 @@ export const SETTINGS_KEYS = {
   // JSON cleanup ledger of Option B (videoId -> old internal uri), deleted
   // only when he presses «تأكيد وحذف النسخ الداخلية القديمة».
   storageMigrationLedger: 'storage_migration_ledger',
+  storageCleanupLog: 'storage_cleanup_log',
   // 8.3.0 — playback cache policy (domain/playbackCache.ts).
   playbackWindowBefore: 'playback_window_before',
   playbackWindowAfter: 'playback_window_after',
