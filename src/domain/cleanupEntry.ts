@@ -16,9 +16,10 @@
  *    original is waiting;
  *  - an unknown candidate count stays unknown instead of disappearing.
  *
- * Nothing here enables the destructive action: full per-video proof (identity
- * of both copies, streamed authenticated comparison of the whole file) is a
- * separate stage, so `actionEnabled` is false in every state.
+ * `actionEnabled` says only «this state holds recorded copies worth reviewing».
+ * Whether a run may start is the screen's call (it also knows about a run in
+ * flight), and whether a given row may be deleted is the service's
+ * (domain/cleanupGate plus the file checks).
  */
 
 /** The only thing this module needs from a ledger row. */
@@ -60,6 +61,8 @@ export type CleanupEntryState =
   | 'per-file'
   /** Copy-all moved files but left no readable record: cannot claim it was cleaned. */
   | 'copy-all-unrecorded'
+  /** The ledger is empty because a cleanup ran and reported what it removed. */
+  | 'cleaned'
   /**
    * A run is recorded but no file was counted: it may have been interrupted
    * between switching a row and writing its ledger entry. Not «no record».
@@ -82,13 +85,15 @@ export type CleanupEntrySummary = {
   mode: MigrationMode | null;
   /** The last recorded run's status, when one is readable. */
   status: MigrationStatus | null;
-  /** Whether the destructive action may run. False in this batch, always. */
+  /** Whether the destructive action may run at all (nothing in flight known here). */
   actionEnabled: boolean;
   /** 'warn' whenever the screen must not read as «nothing to check». */
   tone: 'info' | 'warn';
 };
 
 export type CleanupEntryInput = {
+  /** The last recorded cleanup run, when one exists. */
+  lastCleanup?: { at: number; deleted: number } | null;
   /** null while the read is still in flight. */
   ledger: CleanupLedgerRead | null;
   /** null while the read is still in flight. */
@@ -112,7 +117,9 @@ export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySum
     candidates,
     mode: facts?.mode ?? null,
     status: facts?.status ?? null,
-    actionEnabled: false,
+    // Only a readable ledger with something in it may offer the action; the
+    // screen still decides whether a run is already in flight.
+    actionEnabled: input.ledger?.status === 'ok' && input.ledger.entries.length > 0,
   } as const;
 
   const nothing = { entries: 0, bytes: 0, dropped: 0 } as const;
@@ -148,6 +155,11 @@ export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySum
     // Without the state there is no way to say whether anything ever moved,
     // so this is NOT «no record».
     return { ...base, ...nothing, state: 'state-unreadable', tone: 'warn' };
+  }
+  if (input.lastCleanup != null && input.lastCleanup.deleted > 0) {
+    // A run already removed copies and recorded that it did: the empty ledger
+    // is the result, not a lost record.
+    return { ...base, ...nothing, state: 'cleaned', tone: 'info' };
   }
   if (migrationRead.status === 'empty') {
     return { ...base, ...nothing, state: 'no-record', tone: 'info' };

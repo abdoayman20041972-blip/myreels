@@ -17,8 +17,9 @@
  */
 
 export type TransferCountsInput = {
-  /** The stored counter of files the migration itself switched. */
-  movedCount: number;
+  /** The stored counter of files the migration itself switched, or null when
+   *  the recorded state could not be read (then nothing causal is claimed). */
+  movedCount: number | null;
   movedBytes: number;
   /** Encrypted present app-private rows, or null when the count could not be read. */
   encryptedPrivate: number | null;
@@ -52,7 +53,8 @@ function count(value: number | null): number | null {
 }
 
 export function describeTransferCounts(input: TransferCountsInput): TransferCounts {
-  const moved = count(input.movedCount) ?? 0;
+  const movedKnown = count(input.movedCount);
+  const moved = movedKnown ?? 0;
   const encryptedPrivate = count(input.encryptedPrivate);
   const candidates = count(input.candidates);
 
@@ -61,12 +63,16 @@ export function describeTransferCounts(input: TransferCountsInput): TransferCoun
       ? null
       : Math.max(0, encryptedPrivate - candidates);
 
-  const movedExceedsLive = encryptedPrivate != null && moved > encryptedPrivate;
+  // The counter is compared with what is actually OUTSIDE, not with the whole
+  // encrypted set: the videos still waiting to move were never counted by it.
+  const movedExceedsLive = outside != null && moved > outside;
 
-  // The gap is only meaningful in one direction: encrypted AFTER the counter
-  // was written. The other direction is the counter carrying deleted files.
+  // The gap is only meaningful in one direction — encrypted AFTER the counter
+  // was written — and only when the counter itself was readable.
   const afterLastMove =
-    outside == null || movedExceedsLive ? null : Math.max(0, outside - moved);
+    outside == null || movedKnown == null || movedExceedsLive
+      ? null
+      : Math.max(0, outside - moved);
 
   return { moved, movedBytes: Math.max(0, input.movedBytes), outside, afterLastMove, movedExceedsLive };
 }

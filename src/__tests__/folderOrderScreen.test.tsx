@@ -247,4 +247,40 @@ describe('albums with no visible videos', () => {
     expect(screen.getByText('اسمي')).toBeTruthy();
     useFolderOverridesStore.setState({ names: {}, order: [] } as never);
   });
+
+  it('opens the rename sheet with the folder own name, never the disambiguating label', async () => {
+    // Two WhatsApp albums the alias table labels identically: the list has to
+    // tell them apart, but the SAVED name must stay what the folder is called.
+    useLibraryStore.setState({
+      folders: new Map([
+        ['alb_a', { id: 'alb_a', display_name: 'WhatsApp Video', album_title: 'Camera' }],
+        ['alb_b', { id: 'alb_b', display_name: 'WhatsApp Video', album_title: 'Downloads' }],
+      ]),
+      videos: new Map(),
+    } as never);
+    await render(<FolderOrderScreen />);
+    await fireEvent.press(screen.getByTestId('device-folder-menu-alb_a'));
+    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    const input = screen.getByPlaceholderText(strings.createFolderNamePlaceholder);
+    expect(input.props.value).toBe('WhatsApp Video');
+    // Confirming without touching the name must not save the qualifier.
+    await fireEvent.press(screen.getByLabelText(strings.confirm));
+    await act(async () => {});
+    const { useFolderOverridesStore } = jest.requireActual('../state/folderOverridesStore');
+    expect(useFolderOverridesStore.getState().names.alb_a ?? 'WhatsApp Video').toBe('WhatsApp Video');
+  });
+
+  it('a custom name is what the rename sheet shows', async () => {
+    useLibraryStore.setState({
+      folders: new Map([['alb_c', { id: 'alb_c', display_name: 'WhatsApp Video', album_title: 'Camera' }]]),
+      videos: new Map(),
+    } as never);
+    useFolderOverridesStore.setState({ names: { alb_c: 'مقاطع مهمة' } } as never);
+    await render(<FolderOrderScreen />);
+    await fireEvent.press(screen.getByTestId('device-folder-menu-alb_c'));
+    await fireEvent.press(screen.getByText(strings.folderMenuRename));
+    expect(screen.getByPlaceholderText(strings.createFolderNamePlaceholder).props.value).toBe(
+      'مقاطع مهمة',
+    );
+  });
 });

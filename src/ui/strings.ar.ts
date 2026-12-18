@@ -885,7 +885,7 @@ export const strings = {
   externalStorageCountsHistory: (moved: number) =>
     `العدّاد التاريخي (${moved}) أكبر من المشفّر الحالي، وده طبيعي: بيفضل شايل ملفات اتمسحت أو اتفك تشفيرها بعد كده.`,
   externalStorageEncryptionSetNote:
-    'شاشة «التشفير» بتعدّ الفيديوهات الخاصة الظاهرة بس (مش المخفية ولا اللي مش معلّم «خاص بالتطبيق»)، فـ«269 من 269» فيها مش معناها إن كل حاجة جوه التطبيق مشفّرة.',
+    'شاشة «التشفير» بتعدّ الفيديوهات الخاصة الظاهرة بس (مش المخفية ولا اللي مش معلّم «خاص بالتطبيق»)، فالرقم اللي فيها مش معناها إن كل حاجة جوه التطبيق مشفّرة.',
   externalStorageModeTitle: 'طريقة النقل',
   externalStorageModeCopyAll: 'نسخ الكل أولًا، ثم الحذف بعد التأكيد (الافتراضي)',
   externalStorageModeCopyAllHint:
@@ -907,6 +907,10 @@ export const strings = {
     'مجلد الوجهة غير جاهز على هذا الهاتف، فالنقل متوقف قبل أن يبدأ. لم يُنقل أي فيديو ولم يُحذف أي أصل.',
   externalStorageDoneToast: 'نُقل %1 فيديو (%2) إلى مساحة الهاتف',
   externalStoragePausedToast: 'توقف النقل — يمكنك الاستكمال لاحقًا من نفس المكان',
+  externalStorageBusyToast: 'فيه عملية تانية شغالة دلوقتي — استنى لما تخلص.',
+  cleanupChangedToast: 'السجل اتغيّر بعد ما فتحت التأكيد — راجع الأرقام تاني.',
+  cleanupUnreadableToast: 'مش قادر أقرا سجل النسخ، فمفيش حاجة اتمسحت.',
+  cleanupLedgerWriteFailedToast: 'اتمسح جزء، بس مقدرتش أحدّث السجل — فوقفنا. راجع السجل قبل أي محاولة تانية.',
   externalStorageFailedToast: 'توقف النقل عند فيديو لم يجتز التحقق — لم يُحذف أي أصل',
   // 8.3.4 — the always-visible cleanup entry. Counts and sizes only: never a
   // video name or a file path on the summary.
@@ -924,6 +928,9 @@ export const strings = {
   cleanupEntryUnrecordedHeadline: 'آخر نقل مسجّل كان «نسخ الكل»، ومفيش سجل نسخ محفوظ',
   cleanupEntryUnrecordedDetail:
     'مش قادر أأكد إن التنظيف اتعمل ولا إن التحقق كامل، والحذف مقفول.',
+  cleanupEntryCleanedHeadline: 'اتعمل تنظيف للنسخ الداخلية',
+  cleanupEntryCleanedDetail:
+    'السجل فاضي لأن آخر عملية تنظيف مسحت النسخ المسجّلة. التفاصيل تحت في سجل آخر عملية.',
   cleanupEntryRunUnconfirmedHeadline: 'فيه تشغيل نقل مسجّل من غير عدّاد ملفات',
   cleanupEntryRunUnconfirmedDetail:
     'ممكن يكون تشغيل اتقطع في النص قبل ما يكتب سجله، وساعتها ممكن يكون فيه أصل داخلي على الديسك من غير سجل. الحذف مقفول.',

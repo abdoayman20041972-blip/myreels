@@ -512,4 +512,86 @@ describe('the log is shown on the same screen', () => {
     await waitFor(() => expect(screen.getByTestId('cleanup-entry')).toBeTruthy());
     expect(screen.queryByTestId('cleanup-log')).toBeNull();
   });
+
+describe('a run that does not happen says why', () => {
+  const ledgerEntry = {
+    videoId: 'v1',
+    oldInternalUri: 'file:///doc/myreels-vault/v1',
+    externalUri: 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mp4',
+    bytes: 4096,
+  };
+
+  const press = async (target: Screen): Promise<void> => {
+    await waitFor(() =>
+      expect(target.getByTestId('cleanup-entry-action').props.accessibilityState).toEqual({
+        disabled: false,
+      }),
+    );
+    await fireEvent.press(target.getByTestId('cleanup-entry-action'));
+    const buttons = (appAlert as jest.Mock).mock.calls[0][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    await act(async () => {
+      buttons.find((b) => b.text === strings.confirm)?.onPress?.();
+    });
+  };
+
+  beforeEach(() => {
+    mockLedger = { status: 'ok', entries: [ledgerEntry], dropped: 0 };
+    (appAlert as jest.Mock).mockClear();
+    (jest.requireMock('../services/storageMigration').confirmDeleteOldInternalCopies as jest.Mock).mockClear();
+    (jest.requireMock('../services/storageSettings').appendCleanupLog as jest.Mock).mockClear();
+  });
+
+  it('tells the user the ledger changed instead of pretending it ran', async () => {
+    mockCleanupResult = {
+      outcome: 'changed',
+      deleted: 0,
+      bytes: 0,
+      failed: [],
+      skipped: [],
+      remaining: 1,
+    };
+    const target = await renderScreen();
+    await press(target);
+    const { appendCleanupLog } = jest.requireMock('../services/storageSettings');
+    await waitFor(() => expect(appAlert).toHaveBeenCalled());
+    expect(appendCleanupLog).not.toHaveBeenCalled();
+  });
+
+  it('does not record a run that was refused as busy', async () => {
+    mockCleanupResult = {
+      outcome: 'busy',
+      deleted: 0,
+      bytes: 0,
+      failed: [],
+      skipped: [],
+      remaining: -1,
+    };
+    const target = await renderScreen();
+    await press(target);
+    const { appendCleanupLog } = jest.requireMock('../services/storageSettings');
+    await waitFor(() => expect(target.getByTestId('cleanup-entry')).toBeTruthy());
+    expect(appendCleanupLog).not.toHaveBeenCalled();
+  });
+
+  it('hands the confirmed snapshot to the service', async () => {
+    mockCleanupResult = {
+      outcome: 'ok',
+      deleted: 1,
+      bytes: 4096,
+      failed: [],
+      skipped: [],
+      remaining: 0,
+    };
+    const target = await renderScreen();
+    await press(target);
+    const { confirmDeleteOldInternalCopies } = jest.requireMock('../services/storageMigration');
+    await waitFor(() => expect(confirmDeleteOldInternalCopies).toHaveBeenCalled());
+    expect(confirmDeleteOldInternalCopies.mock.calls[0][0]).toEqual({
+      expected: { entries: 1, bytes: 4096 },
+    });
+  });
+});
 });

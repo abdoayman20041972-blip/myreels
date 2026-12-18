@@ -49,6 +49,17 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const [deviceMenuId, setDeviceMenuId] = useState<string | null>(null);
   const [deviceRenameId, setDeviceRenameId] = useState<string | null>(null);
 
+  // 8.3.4 — the rename sheet must open with the folder's OWN name, never the
+  // display-only disambiguated label: confirming that label would save the
+  // «· WhatsApp Video» suffix as a custom name the user never typed.
+  const deviceBaseNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of libraryFolders.values()) {
+      map.set(f.id, folderDisplayName(f.id, f.display_name, deviceNames));
+    }
+    return map;
+  }, [libraryFolders, deviceNames]);
+
   const deviceFolders = useMemo(() => {
     const list = Array.from(libraryFolders.values())
       .map((f) => ({
@@ -85,12 +96,18 @@ export default function FolderOrderScreen(): React.JSX.Element {
   const moveDevice = useCallback(
     (id: string, direction: 'up' | 'down') => {
       setDeviceMenuId(null);
+      // Move inside the section the row is drawn in: swapping a row with a
+      // folder from the other section changes the saved order with no visible
+      // effect.
+      const section = deviceWithVideos.some((f) => f.id === id)
+        ? deviceWithVideos
+        : deviceEmpty;
       void useFolderOverridesStore
         .getState()
         .moveFolder(
           id,
           direction,
-          deviceFolders.map((f) => f.id),
+          section.map((f) => f.id),
         )
         .then((ok) => {
           if (!ok) {
@@ -98,7 +115,7 @@ export default function FolderOrderScreen(): React.JSX.Element {
           }
         });
     },
-    [deviceFolders, showToast],
+    [deviceEmpty, deviceWithVideos, showToast],
   );
 
   const move = useCallback((id: string, direction: 'up' | 'down') => {
@@ -308,7 +325,7 @@ export default function FolderOrderScreen(): React.JSX.Element {
       <FolderMetaSheet
         visible={deviceRenameFolder != null}
         title={strings.renameFolder}
-        initialName={deviceRenameFolder?.name ?? ''}
+        initialName={deviceBaseNames.get(deviceRenameId ?? '') ?? deviceRenameFolder?.name ?? ''}
         initialIcon="folder"
         submitLabel={strings.confirm}
         showIconPicker={false}

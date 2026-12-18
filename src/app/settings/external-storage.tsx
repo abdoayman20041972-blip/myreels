@@ -257,20 +257,46 @@ function ExternalStorageBody(): React.JSX.Element {
     if (!ledger || ledger.status !== 'ok' || ledger.entries.length === 0) {
       return;
     }
-    const count = ledger.entries.length;
-    const size = formatBytes(ledger.entries.reduce((total, entry) => total + entry.bytes, 0));
-    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(count, size), [
+    if (busy || runningRef.current || isMigrationPaused()) {
+      showToast(strings.externalStorageBusyToast);
+      return;
+    }
+    // The confirmation and the run must agree on the SAME set: the snapshot the
+    // user is looking at is handed to the service, which aborts if the ledger
+    // changed meanwhile.
+    const expected = {
+      entries: ledger.entries.length,
+      bytes: ledger.entries.reduce((total, entry) => total + entry.bytes, 0),
+    };
+    const size = formatBytes(expected.bytes);
+    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(expected.entries, size), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.confirm,
         style: 'destructive',
         onPress: () => {
-          void confirmDeleteOldInternalCopies()
+          runningRef.current = true;
+          setBusy(true);
+          void confirmDeleteOldInternalCopies({ expected })
             .then(async (result) => {
+              if (result.outcome === 'busy') {
+                showToast(strings.externalStorageBusyToast);
+                return;
+              }
+              if (result.outcome === 'changed') {
+                showToast(strings.cleanupChangedToast);
+                return;
+              }
+              if (result.outcome === 'unreadable') {
+                showToast(strings.cleanupUnreadableToast);
+                return;
+              }
               showToast(
-                result.deleted > 0
-                  ? strings.cleanupDoneToast(result.deleted, formatBytes(result.bytes))
-                  : strings.cleanupNothingDoneToast(result.skipped.length),
+                result.outcome === 'ledger-write-failed'
+                  ? strings.cleanupLedgerWriteFailedToast
+                  : result.deleted > 0
+                    ? strings.cleanupDoneToast(result.deleted, formatBytes(result.bytes))
+                    : strings.cleanupNothingDoneToast(result.skipped.length),
               );
               await appendCleanupLog({
                 at: Date.now(),
@@ -279,15 +305,19 @@ function ExternalStorageBody(): React.JSX.Element {
                 remaining: result.remaining,
                 skipped: result.skipped,
               }).catch(() => undefined);
-              void refresh(mode);
             })
             .catch(() => {
               showToast(strings.externalStorageFailedToast);
+            })
+            .finally(() => {
+              runningRef.current = false;
+              setBusy(false);
+              void refresh(mode);
             });
         },
       },
     ]);
-  }, [ledger, mode, refresh, showToast]);
+  }, [busy, ledger, mode, refresh, showToast]);
 
   // 8.3.4 — the cleanup entry is always rendered, and it only ever describes
   // what is recorded. A failed ledger read is never shown as «zero».
@@ -298,8 +328,9 @@ function ExternalStorageBody(): React.JSX.Element {
         migration: migrationRead,
         // Unknown, not zero: a failed pre-flight must not read as «nothing left».
         candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
+        lastCleanup: cleanupLog[0] ? { at: cleanupLog[0].at, deleted: cleanupLog[0].deleted } : null,
       }),
-    [ledger, migrationRead, preflight],
+    [ledger, migrationRead, preflight, cleanupLog],
   );
 
   // 8.3.4 — the stored counter is history, the live number is the census. They
@@ -310,7 +341,7 @@ function ExternalStorageBody(): React.JSX.Element {
       describeTransferCounts({
         // The counter comes from the honest read: an unreadable state shows no
         // history at all rather than the tolerant reader's neutral zero.
-        movedCount: migrationRead?.status === 'ok' ? migrationRead.state.movedCount : 0,
+        movedCount: migrationRead?.status === 'ok' ? migrationRead.state.movedCount : null,
         movedBytes: migrationRead?.status === 'ok' ? migrationRead.state.movedBytes : 0,
         encryptedPrivate: preflight?.encryptedPrivateCount ?? null,
         candidates: preflight?.candidatesKnown === false ? null : (preflight?.candidates.length ?? null),
@@ -529,6 +560,7 @@ function ExternalStorageBody(): React.JSX.Element {
           <CleanupEntryCard
             summary={cleanupSummary}
             onRun={runCleanup}
+            busy={busy}
             log={summarizeCleanupLog(cleanupLog[0] ?? null)}
           />
           <Pressable onPress={cleanParts} style={styles.secondaryBtn} accessibilityRole="button">
@@ -585,21 +617,24 @@ function usageLabel(key: string): string {
  * 8.3.4 — «النسخ الداخلية القديمة»: a permanent entry that explains the state
  * of the internal originals a copy-all migration kept.
  *
- * Read-only by design. The action is always rendered and always disabled in
- * this version: deleting needs the full per-video proof (identity of both
- * copies, whole-file authenticated comparison), which lands separately. No
- * video name and no file path appears here — counts and sizes only.
+ * The action is always rendered and only enabled when the ledger holds
+ * recorded copies and no run is in flight. Every deletion is gated per row by
+ * the service (domain/cleanupGate + the file checks), and the confirmation
+ * says plainly that the copy's content is not verified. No video name and no
+ * file path appears here — counts and sizes only.
  */
 function CleanupEntryCard({
   summary,
   onRun,
+  busy,
   log,
 }: {
   summary: CleanupEntrySummary;
   onRun: () => void;
+  busy: boolean;
   log: ReturnType<typeof summarizeCleanupLog>;
 }): React.JSX.Element {
-  const canRun = summary.state === 'ledger' && summary.entries > 0;
+  const canRun = summary.actionEnabled && !busy;
   const skipLabel = (reason: string): string => {
     switch (reason) {
       case 'external-missing':
@@ -632,6 +667,8 @@ function CleanupEntryCard({
         return strings.cleanupEntryUnrecordedHeadline;
       case 'run-unconfirmed':
         return strings.cleanupEntryRunUnconfirmedHeadline;
+      case 'cleaned':
+        return strings.cleanupEntryCleanedHeadline;
       default:
         return strings.cleanupEntryNoRecordHeadline;
     }
@@ -653,6 +690,8 @@ function CleanupEntryCard({
         return strings.cleanupEntryUnrecordedDetail;
       case 'run-unconfirmed':
         return strings.cleanupEntryRunUnconfirmedDetail;
+      case 'cleaned':
+        return strings.cleanupEntryCleanedDetail;
       default:
         return strings.cleanupEntryNoRecordDetail;
     }

@@ -50,7 +50,7 @@ describe('the cleanup entry states', () => {
     expect(summary.state).toBe('ledger');
     expect(summary.entries).toBe(2);
     expect(summary.bytes).toBe(350);
-    expect(summary.actionEnabled).toBe(false);
+    expect(summary.actionEnabled).toBe(true);
     expect(summary.tone).toBe('info');
   });
 
@@ -194,10 +194,19 @@ describe('the cleanup entry states', () => {
     expect(summary.candidates).toBeNull();
   });
 
-  it('never enables the action, in any state', () => {
-    const inputs: CleanupEntryInput[] = [
+  it('enables the action only when a readable ledger holds a recorded copy', () => {
+    expect(
+      summarizeCleanupEntry({
+        ledger: { status: 'ok', entries: [row(1)], dropped: 0 },
+        migration: copyAllRun,
+        candidates: 0,
+      }).actionEnabled,
+    ).toBe(true);
+    // Everything else keeps it closed: nothing recorded, unreadable, loading,
+    // or a ledger whose rows were all dropped.
+    const closed: CleanupEntryInput[] = [
       { ledger: null, migration: null, candidates: null },
-      { ledger: { status: 'ok', entries: [row(1)], dropped: 0 }, migration: copyAllRun, candidates: 0 },
+      { ledger: { status: 'ok', entries: [], dropped: 0 }, migration: copyAllRun, candidates: 0 },
       { ledger: { status: 'empty' }, migration: copyAllRun, candidates: 0 },
       { ledger: { status: 'empty' }, migration: perFileRun, candidates: 0 },
       { ledger: { status: 'empty' }, migration: { status: 'empty' }, candidates: 2 },
@@ -209,8 +218,30 @@ describe('the cleanup entry states', () => {
         candidates: 0,
       },
     ];
-    for (const input of inputs) {
+    for (const input of closed) {
       expect(summarizeCleanupEntry(input).actionEnabled).toBe(false);
     }
+  });
+
+  it('reads an empty ledger after a recorded run as «cleaned», not «no record»', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'empty' },
+      migration: copyAllRun,
+      candidates: 0,
+      lastCleanup: { at: 1_700_000_000_000, deleted: 3 },
+    });
+    expect(summary.state).toBe('cleaned');
+    expect(summary.tone).toBe('info');
+    expect(summary.actionEnabled).toBe(false);
+  });
+
+  it('a recorded run that deleted nothing does not read as «cleaned»', () => {
+    const summary = summarizeCleanupEntry({
+      ledger: { status: 'empty' },
+      migration: copyAllRun,
+      candidates: 0,
+      lastCleanup: { at: 1_700_000_000_000, deleted: 0 },
+    });
+    expect(summary.state).not.toBe('cleaned');
   });
 });

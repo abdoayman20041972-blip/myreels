@@ -72,4 +72,19 @@ describe('describeTransferCounts', () => {
     expect(counts.outside).toBe(12);
     expect(counts.afterLastMove).toBe(12);
   });
+
+  it('claims no gap at all when the stored counter could not be read', () => {
+    const out = describeTransferCounts({ ...base, movedCount: null, encryptedPrivate: 269, candidates: 4 });
+    expect(out.outside).toBe(265);
+    expect(out.afterLastMove).toBeNull();
+    expect(out.moved).toBe(0);
+    expect(out.movedExceedsLive).toBe(false);
+  });
+
+  it('compares the counter with what is outside, not with the whole encrypted set', () => {
+    // 265 outside, 263 moved: the 2 remaining candidates were never counted.
+    const out = describeTransferCounts({ ...base, encryptedPrivate: 269, candidates: 4 });
+    expect(out.afterLastMove).toBe(2);
+    expect(out.movedExceedsLive).toBe(false);
+  });
 });

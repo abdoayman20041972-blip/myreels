@@ -68,17 +68,19 @@ Known gaps that are deliberately not part of the current change.
 
 ## The cleanup entry (8.3.4, `feat/cleanup-entry-always-visible`)
 
-- **The destructive cleanup action is LOCKED in the UI on purpose.** The entry
-  is always rendered now, and its action is always disabled. The service
-  (`confirmDeleteOldInternalCopies`) is untouched and still verifies only that
-  the external file exists with the recorded size; that is not enough proof to
-  delete a file that may be the last copy of a video. Unlocking needs, per
-  video: identity of both copies, a streamed authenticated comparison of the
-  whole file (no plaintext on disk), a fresh DB/path re-check at the moment of
-  deletion, and a decision for a storage volume that disappears mid-check.
-- **`getMigrationLedger` still answers `[]` for a failed read** (the delete path
-  uses it). The screen uses `readMigrationLedger`, which distinguishes empty
-  from unreadable; the service should follow once the delete path is redesigned.
+- **The cleanup deletes on existence + size, not on content.** The user chose
+  to enable it with that gate, and the confirmation says so verbatim. A full
+  proof (streamed authenticated comparison of the whole file, no plaintext on
+  disk) is still missing: a same-size corrupted external file would pass and
+  the internal copy would go. The gate now also refuses a row whose paths are
+  identical or not on the expected roots, a zero/invalid recorded size, a
+  missing internal file, a row that no longer points at the copy, and a row
+  whose current uri cannot be read.
+- **The delete path still reads the ledger with the tolerant `getMigrationLedger`**
+  and then validates every row itself (`domain/cleanupGate`). A dropped/corrupt
+  row is skipped as `unverifiable` rather than trusted, but the strict reader
+  (`readMigrationLedger`) should become the single source once the fake adapters
+  in the tests are updated.
 - **`startBlocked` ignores the candidate list.** With no encrypted video to move
   the button is enabled and the tap answers «لا توجد فيديوهات مشفّرة داخل
   التطبيق لنقلها» instead of the screen saying it. The new card shows the
@@ -94,6 +96,11 @@ Known gaps that are deliberately not part of the current change.
 - **`startMigration` still treats an unreadable candidate list as «no
   candidates».** `prepareMigration` now reports `candidatesKnown: false`, and the
   card shows the count as unknown, but the start button's answer is unchanged.
+- **The cleanup log holds the last 10 runs and shows only the last one.** A
+  corrupt log value reads as empty and the next run overwrites the history.
+- **A concurrent migration and cleanup are now mutually exclusive** (one writer
+  at a time, `busy` otherwise), but a killed process can still leave a `.part`
+  behind; the existing "clean leftover parts" button handles those.
 - **No reverse migration exists.** There is no in-app path from the external
   folder back into the app, so the internal copy is the only rollback a user has
   until it is deleted. The card says so; a real "move back" action does not
