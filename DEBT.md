@@ -57,3 +57,11 @@ Known gaps that are deliberately not part of the current change.
   `mkdir()`/`createNewFile()` return false and expo ignores the result. The
   catch path therefore cannot happen on a device, and a name clash arrives as a
   null instead. `rename` now refuses an existing destination, which is faithful.
+- **The current video's playback copy is not budgeted.** The byte budget in
+  `playbackWindow` governs prefetch only: a video over 400 MiB is never
+  prefetched, the ready set is capped at 1 GiB and 256 MiB must stay free, but
+  the video the user is actually watching is decrypted whatever its size. With
+  the window at three per side the ready set reaches the 1 GiB cap sooner, so
+  the peak plaintext on disk (current + ready) can approach ~2.5 GiB. Pre-existing
+  and deliberate; worth a second look if a device reports low space during
+  playback.

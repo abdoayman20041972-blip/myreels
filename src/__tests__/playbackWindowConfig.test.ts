@@ -85,7 +85,7 @@ jest.mock('../services/videoCrypto', () => ({
   onForceWipe: () => () => undefined,
 }));
 jest.mock('../services/storageSettings', () => ({
-  getPlaybackCacheConfig: async () => ({ before: 0, after: 1, warmMax: 0, autoClearOnExit: true }),
+  getPlaybackCacheConfig: async () => ({ before: 1, after: 1, warmMax: 0, autoClearOnExit: true }),
 }));
 
 import {
@@ -95,11 +95,15 @@ import {
   presetIndexFor,
 } from '../domain/playbackCache';
 import {
+  demand,
   getLiveCacheConfig,
   getPlaybackBounds,
+  getWindowSnapshot,
   isAutoClearPlayCacheEnabled,
   loadPlaybackCacheConfig,
+  newWindowOwner,
   resetPlaybackWindowForTests,
+  setWindow,
   subscribePlaybackConfig,
   updatePlaybackWindowConfig,
   warmBeforeUnlock,
@@ -113,6 +117,13 @@ const realVideoCrypto = jest.requireActual('../services/videoCrypto') as {
   cleanPlaybackTemp: (keep?: string | null, force?: boolean) => number;
 };
 
+/** Let the window's prefetches settle (the mocked decrypt resolves at once). */
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
+};
+
 beforeEach(() => {
   mockFs.clear();
   mockDirs.clear();
@@ -124,9 +135,9 @@ beforeEach(() => {
 });
 
 describe('the policy itself', () => {
-  it('defaults to the current video + the next one, no warm decrypt, auto-clear ON', () => {
+  it('defaults to one video each side, no warm decrypt, auto-clear ON', () => {
     expect(PLAYBACK_CACHE_DEFAULTS).toEqual({
-      before: 0,
+      before: 1,
       after: 1,
       warmMax: 0,
       autoClearOnExit: true,
@@ -135,21 +146,31 @@ describe('the policy itself', () => {
 
   it('offers exactly the three presets the screen shows', () => {
     expect(PLAYBACK_WINDOW_PRESETS).toEqual([
-      { before: 0, after: 0 },
-      { before: 0, after: 1 },
       { before: 1, after: 1 },
+      { before: 2, after: 2 },
+      { before: 3, after: 3 },
     ]);
-    expect(presetIndexFor({ before: 0, after: 0 })).toBe(0);
-    expect(presetIndexFor({ before: 0, after: 1 })).toBe(1);
-    expect(presetIndexFor({ before: 1, after: 1 })).toBe(2);
-    expect(presetIndexFor({ before: 2, after: 2 })).toBe(-1);
+    expect(presetIndexFor({ before: 1, after: 1 })).toBe(0);
+    expect(presetIndexFor({ before: 2, after: 2 })).toBe(1);
+    expect(presetIndexFor({ before: 3, after: 3 })).toBe(2);
+    expect(presetIndexFor({ before: 0, after: 0 })).toBe(-1);
   });
 
   it('clamps junk to a valid config instead of trusting it', () => {
     expect(normalizePlaybackCacheConfig({ before: 9, after: -3, warmMax: 7 })).toMatchObject({
-      before: 2,
-      after: 0,
+      before: 3,
+      after: 1,
       warmMax: 2,
+    });
+    // A width stored by the old 0/0 and 0/1 presets is lifted to the new floor,
+    // so an updated install does not keep the old window with no radio picked.
+    expect(normalizePlaybackCacheConfig({ before: 0, after: 1 })).toMatchObject({
+      before: 1,
+      after: 1,
+    });
+    expect(normalizePlaybackCacheConfig({ before: 0, after: 0 })).toMatchObject({
+      before: 1,
+      after: 1,
     });
     expect(normalizePlaybackCacheConfig(null)).toEqual(PLAYBACK_CACHE_DEFAULTS);
     expect(normalizePlaybackCacheConfig({ autoClearOnExit: false }).autoClearOnExit).toBe(false);
@@ -158,21 +179,21 @@ describe('the policy itself', () => {
   it('applies a change live and tells the feed', () => {
     const seen: string[] = [];
     const off = subscribePlaybackConfig(() => seen.push('changed'));
-    expect(getPlaybackBounds()).toEqual({ before: 0, after: 1 });
+    expect(getPlaybackBounds()).toEqual({ before: 1, after: 1 });
 
     updatePlaybackWindowConfig({ before: 1, after: 1 });
     expect(getPlaybackBounds()).toEqual({ before: 1, after: 1 });
     expect(seen).toHaveLength(1);
 
     off();
-    updatePlaybackWindowConfig({ before: 0, after: 0 });
+    updatePlaybackWindowConfig({ before: 2, after: 2 });
     expect(seen).toHaveLength(1); // unsubscribed
-    expect(getPlaybackBounds()).toEqual({ before: 0, after: 0 });
+    expect(getPlaybackBounds()).toEqual({ before: 2, after: 2 });
   });
 
   it('loads the stored policy at boot', async () => {
     await loadPlaybackCacheConfig();
-    expect(getLiveCacheConfig()).toMatchObject({ before: 0, after: 1, warmMax: 0 });
+    expect(getLiveCacheConfig()).toMatchObject({ before: 1, after: 1, warmMax: 0 });
     expect(isAutoClearPlayCacheEnabled()).toBe(true);
   });
 });
@@ -187,6 +208,57 @@ describe('warm decrypt is OFF by default', () => {
     updatePlaybackWindowConfig({ warmMax: 1 });
     warmBeforeUnlock([{ id: 'a', encUri: 'enc://a' }]);
     expect(mockDecryptCalls).toEqual(['enc://a']);
+  });
+
+  it('a three-per-side window applies live and is clamped at three', () => {
+    const seen: string[] = [];
+    const off = subscribePlaybackConfig(() => seen.push('changed'));
+
+    updatePlaybackWindowConfig({ before: 3, after: 3 });
+    expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
+    expect(getLiveCacheConfig()).toMatchObject({ before: 3, after: 3 });
+    expect(seen.length).toBeGreaterThan(0);
+
+    // Four is not offered by the screen, and the policy refuses to store it.
+    updatePlaybackWindowConfig({ before: 9, after: 9 });
+    expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
+    off();
+  });
+
+  it('widening the window keeps the ready neighbours instead of re-decrypting them', async () => {
+    useLockStore.setState({ locked: false });
+    updatePlaybackWindowConfig({ before: 1, after: 1 });
+    const owner = newWindowOwner();
+    // The feed claims the current video and one neighbour, so the neighbour
+    // really becomes a READY decrypted copy before the width changes.
+    setWindow(owner, [
+      { id: 'a', encUri: 'enc://a' },
+      { id: 'b', encUri: 'enc://b' },
+    ]);
+    const release = demand('a', 'enc://a');
+    await flush();
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+    expect(getWindowSnapshot('b').phase).toBe('ready');
+    const decrypted = mockDecryptCalls.length;
+
+    updatePlaybackWindowConfig({ before: 3, after: 3 });
+    await flush();
+    // Widening re-queues nothing: the ready copies are still there.
+    expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
+    expect(getWindowSnapshot('b').phase).toBe('ready');
+    expect(mockDecryptCalls.length).toBe(decrypted);
+
+    // The assertion above is not vacuous: a NARROWER window still releases the
+    // neighbour, which then has to be decrypted again.
+    updatePlaybackWindowConfig({ before: 1, after: 1 });
+    await flush();
+    expect(mockDecryptCalls.length).toBeGreaterThan(decrypted);
+    release();
+  });
+
+  it('the warm cap stays at two even when the window widens', () => {
+    updatePlaybackWindowConfig({ before: 3, after: 3, warmMax: 9 });
+    expect(getLiveCacheConfig().warmMax).toBe(2);
   });
 
   it('turning it back off drops the cap to zero', () => {
