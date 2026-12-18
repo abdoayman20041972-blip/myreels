@@ -143,14 +143,14 @@ export const strings = {
   heldFilesIntro: 'الأصول اللي التشفير حفظها بدل ما يمسحها. مفيش حذف من غير اختيارك، والتحقق بيتعرض كتحذير.',
   heldFilesEmpty: 'مفيش ملفات أصلية محفوظة',
   heldFilesTotal: (count: number, size: string) => `${count} ملف · ${size}`,
-  heldStateReplaced: 'هيتمسح بعد التأكد إن النسخة الحالية مطابقة',
+  heldStateReplaced: 'مرتبط بفيديو — بيتقارن بالنسخة التانية والنتيجة بتتسجل',
   heldStateNoVideo: 'مفيش فيديو في المكتبة مرتبط بيه. ممكن يكون النسخة الوحيدة',
   heldStateInTrash: 'الفيديو في سلة المحذوفات، وبيتمسح مع تفريغها',
-  heldStateOnlyCopy: 'النسخة الحالية مفقودة. ده الأصل الوحيد وهيترجع لوحده',
-  heldStateInUse: 'مستخدم دلوقتي',
-  heldStateUnverifiable: 'مش قادر أقارنه بالنسخة الحالية، فهيفضل محفوظ',
+  heldStateOnlyCopy: 'النسخة الحالية مفقودة — ده الأصل الوحيد',
+  heldStateInUse: 'ده الملف الحالي نفسه — حذفه بيشيل الفيديو',
+  heldStateUnverifiable: 'مش قادر أقارنه بالنسخة الحالية',
   heldDelete: 'مسح',
-  heldDeleteAllSafe: (count: number) => `مسح المؤكَّد بس (${count})`,
+  heldDeleteAllSafe: (count: number) => `حذف المرتبطة بفيديو (${count})`,
   heldDeleteTitle: 'مسح الملف الأصلي؟',
   heldDeleteBody: (size: string) =>
     `هيتأكد الأول إن النسخة الحالية مطابقة، وبعدين يمسح الأصل (${size}). المسح نهائي.`,
@@ -183,15 +183,16 @@ export const strings = {
   heldKeepMissing: 'مش موجود',
   heldKeepError: 'خطأ',
   externalStorageHoldLinkNote: 'الأصول القديمة اللي التشفير حفظها — راجعها وامسح اللي تختاره.',
-  heldDeleteAllTitle: 'مسح كل الأصول المؤكَّدة؟',
+  heldDeleteAllTitle: 'حذف الملفات المرتبطة بفيديو؟',
   heldDeleteAllBody: (count: number, size: string) =>
-    `${count} ملف (${size}). كل واحد بيتأكد منه لوحده قبل المسح، واللي مش مطابق بيفضل محفوظ. المسح نهائي.`,
+    `${count} ملف (${size}). كل ملف بيتقارن بالنسخة التانية ونتيجة المقارنة بتتسجل، والحذف بيتم مهما كانت النتيجة. الحذف مبيرجعش.`,
   heldChecking: 'بيتأكد…',
   heldDeletedToast: (deleted: number, kept: number) =>
-    kept > 0
-      ? `اتمسح ${deleted}، وفضل ${kept} محفوظ لأني مقدرتش أتأكد منه`
-      : `اتمسح ${deleted}`,
-  heldKeptToast: 'فضل محفوظ: مقدرتش أتأكد إن النسخة الحالية مطابقة',
+    kept > 0 ? `اتمسح ${deleted}، وفضل ${kept} — السبب في السجل` : `اتمسح ${deleted}`,
+  heldKeptToast: 'الملف ماتمسحش — السبب في السجل',
+  heldLoadFailed: 'مش قادر أقرا مجلد الملفات المحفوظة دلوقتي.',
+  heldLogProofs: (identical: number, differs: number, none: number, unknown: number) =>
+    `المقارنة: مطابق ${identical} · مش مطابق ${differs} · مفيش نسخة ${none} · مش قادر أقارن ${unknown}`,
   heldBusyToast: 'فيه مراجعة شغالة في الخلفية. جرّب بعد شوية',
 
   // Feed

@@ -54,6 +54,27 @@ describe('summarizeHeldRun', () => {
   it('a run that deleted everything has no kept lines', () => {
     expect(summarizeHeldRun({ at: 1, deleted: 2, deletedBytes: 5, kept: [] }).kept).toEqual([]);
   });
+
+  it('records what the proof said for every deleted file, without blocking', () => {
+    const log = summarizeHeldRun({
+      at: 1,
+      deleted: 4,
+      deletedBytes: 10,
+      kept: [],
+      proofs: ['identical', 'differs', 'no-other-copy', 'unverifiable'],
+    });
+    expect(log.deleted).toBe(4);
+    expect(log.proofs).toEqual({ identical: 1, differs: 1, none: 1, unknown: 1 });
+  });
+
+  it('a run with no proofs recorded shows zeros, never a guess', () => {
+    expect(summarizeHeldRun({ at: 1, deleted: 0, deletedBytes: 0, kept: [] }).proofs).toEqual({
+      identical: 0,
+      differs: 0,
+      none: 0,
+      unknown: 0,
+    });
+  });
 });
 
 describe('orphanVideoId', () => {

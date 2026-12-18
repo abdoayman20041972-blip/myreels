@@ -125,6 +125,8 @@ describe('HeldFilesScreen', () => {
       fireEvent.press(screen.getByLabelText(strings.heldDeleteAllSafe(1)));
     });
     expect(mockAlert.mock.calls[0][0]).toBe(strings.heldDeleteAllTitle);
+    // The wording must say the delete happens whatever the proof said.
+    expect(mockAlert.mock.calls[0][1]).toContain('مهما كانت النتيجة');
     await confirmAlert();
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete).toHaveBeenCalledWith('file:///hold/a');
@@ -138,6 +140,9 @@ describe('HeldFilesScreen', () => {
     await confirmAlert();
     expect(screen.getByTestId('held-log-line').props.children).toBe(
       strings.heldLogLine(1, '2 KB'),
+    );
+    expect(screen.getByTestId('held-log-proofs').props.children).toBe(
+      strings.heldLogProofs(1, 0, 0, 0),
     );
   });
 

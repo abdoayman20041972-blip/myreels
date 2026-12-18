@@ -76,11 +76,20 @@ export function summarizeHeld(
 /** What the pre-delete proof said. NEVER blocks a delete the user asked for. */
 export type HeldProof = 'identical' | 'differs' | 'no-other-copy' | 'unverifiable';
 
+export type HeldProofCounts = {
+  identical: number;
+  differs: number;
+  none: number;
+  unknown: number;
+};
+
 export type HeldRunLog = {
   at: number;
   deleted: number;
   bytes: number;
   kept: { reason: HeldKeepReason; count: number }[];
+  /** What the proof said for each file the run deleted (it never blocked). */
+  proofs: HeldProofCounts;
 };
 
 export type HeldKeepReason = 'kept-unverified' | 'kept-state' | 'busy' | 'missing' | 'error';
@@ -99,7 +108,20 @@ export function summarizeHeldRun(input: {
   deleted: number;
   deletedBytes: number;
   kept: readonly HeldKeepReason[];
+  proofs?: readonly HeldProof[];
 }): HeldRunLog {
+  const proofs: HeldProofCounts = { identical: 0, differs: 0, none: 0, unknown: 0 };
+  for (const proof of input.proofs ?? []) {
+    if (proof === 'identical') {
+      proofs.identical += 1;
+    } else if (proof === 'differs') {
+      proofs.differs += 1;
+    } else if (proof === 'no-other-copy') {
+      proofs.none += 1;
+    } else {
+      proofs.unknown += 1;
+    }
+  }
   const counts = new Map<HeldKeepReason, number>();
   for (const reason of input.kept) {
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
@@ -112,6 +134,7 @@ export function summarizeHeldRun(input: {
       reason,
       count: counts.get(reason) ?? 0,
     })),
+    proofs,
   };
 }
 

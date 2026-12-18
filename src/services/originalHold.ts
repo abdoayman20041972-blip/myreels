@@ -563,8 +563,12 @@ async function filesByteEqual(aUri: string, bUri: string): Promise<boolean> {
   const hb = b.open(FileMode.ReadOnly);
   try {
     const size = ha.size ?? a.size ?? 0;
-    if (size <= 0 || size !== (hb.size ?? b.size ?? 0)) {
+    const otherSize = hb.size ?? b.size ?? 0;
+    if (size !== otherSize) {
       return false;
+    }
+    if (size === 0) {
+      return true; // two empty files are equal, not «different»
     }
     const CHUNK = 64 * 1024;
     for (let offset = 0; offset < size; offset += CHUNK) {
@@ -606,7 +610,12 @@ async function filesByteEqual(aUri: string, bUri: string): Promise<boolean> {
  */
 export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
   const none: HeldInspection = { proof: 'no-other-copy', detail: 'no-other-copy', otherCopyBytes: null };
+  const unknown = (detail: string): HeldInspection => ({ proof: 'unverifiable', detail, otherCopyBytes: null });
   try {
+    const dir = holdDir(false);
+    if (!dir || !isDirectChild(dir.uri, uri)) {
+      return unknown('outside-hold');
+    }
     const item = new File(uri);
     if (!item.exists) {
       return { proof: 'unverifiable', detail: 'missing', otherCopyBytes: null };
@@ -626,7 +635,18 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
         return none;
       }
       const row = await videosRepo.getVideoById(db, id);
-      if (!row || row.storage !== 'private' || !new File(row.uri).exists) {
+      if (!row) {
+        return none;
+      }
+      if (row.storage !== 'private') {
+        return unknown('not-private');
+      }
+      if (row.uri === item.uri) {
+        // The row points at THIS file: comparing it with itself would claim a
+        // second copy that does not exist.
+        return unknown('in-use');
+      }
+      if (!new File(row.uri).exists) {
         return none;
       }
       const other = new File(row.uri);
@@ -638,9 +658,20 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
       };
     }
 
+    if (!libraryHasRows) {
+      // An empty library says nothing about a held file: never call that
+      // «no other copy».
+      return unknown('empty-library');
+    }
     const row = await videosRepo.getVideoById(db, decodeHeldId(parsed.videoId));
-    if (!row || !libraryHasRows || row.storage !== 'private' || row.uri === item.uri) {
+    if (!row) {
       return none;
+    }
+    if (row.storage !== 'private') {
+      return unknown('not-private');
+    }
+    if (row.uri === item.uri) {
+      return unknown('in-use');
     }
     if (!new File(row.uri).exists) {
       return none;
@@ -656,13 +687,14 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
       await verifyEncryptedMatchesPlain(encUri, plainUri);
       return { proof: 'identical', detail: 'identical', otherCopyBytes: new File(row.uri).size ?? null };
     } catch (error) {
-      appendErrorLog({
-        message: `[originalHold] proof differs: ${toError(error).message}`,
-        at: Date.now(),
-      });
+      const message = toError(error).message;
+      appendErrorLog({ message: `[originalHold] proof: ${message}`, at: Date.now() });
+      // Only an explicit content/size mismatch is a «differs». A vanished file,
+      // a key problem or a read error is «cannot compare», not «different».
+      const mismatch = /content differs|size differs/i.test(message);
       return {
-        proof: 'differs',
-        detail: toError(error).message,
+        proof: mismatch ? 'differs' : 'unverifiable',
+        detail: message,
         otherCopyBytes: new File(row.uri).size ?? null,
       };
     }
@@ -677,7 +709,7 @@ export async function inspectHeldFile(uri: string): Promise<HeldInspection> {
 
 export type HeldDeleteResult =
   | { ok: true; bytes: number; proof: HeldProof }
-  | { ok: false; reason: 'missing' | 'outside-hold' | 'decoy' | 'error' };
+  | { ok: false; reason: 'missing' | 'outside-hold' | 'decoy' | 'busy' | 'error' };
 
 /**
  * 8.3.5 — deletes ONE held file the user confirmed, whatever the proof said.
@@ -689,6 +721,12 @@ export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
   if (isDecoySession()) {
     return { ok: false, reason: 'decoy' };
   }
+  // ONE holder at a time: the background pass, the boot restore and the trash
+  // purge all move or delete files in this folder.
+  if (discarding) {
+    return { ok: false, reason: 'busy' };
+  }
+  discarding = true;
   try {
     const dir = holdDir(false);
     if (!dir || !isDirectChild(dir.uri, uri)) {
@@ -703,6 +741,14 @@ export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
     if (!item.exists) {
       return { ok: false, reason: 'missing' };
     }
+    // The proof can take minutes on a big video: re-check the session right
+    // before the file goes, and never delete a folder entry.
+    if (isDecoySession()) {
+      return { ok: false, reason: 'decoy' };
+    }
+    if (typeof item.size !== 'number') {
+      return { ok: false, reason: 'error' };
+    }
     item.delete();
     return { ok: true, bytes, proof };
   } catch (error) {
@@ -711,5 +757,7 @@ export async function deleteHeldFile(uri: string): Promise<HeldDeleteResult> {
       at: Date.now(),
     });
     return { ok: false, reason: 'error' };
+  } finally {
+    discarding = false;
   }
 }

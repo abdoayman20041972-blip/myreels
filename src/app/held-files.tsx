@@ -52,8 +52,13 @@ const PROOF_TEXT: Record<HeldProof, string> = {
 
 /** Outside the component: the run log carries a timestamp, and a component
  *  body must stay pure for the render-time rules. */
-function buildRunLog(deleted: number, bytes: number, kept: HeldKeepReason[]): HeldRunLog {
-  return summarizeHeldRun({ at: Date.now(), deleted, deletedBytes: bytes, kept });
+function buildRunLog(
+  deleted: number,
+  bytes: number,
+  kept: HeldKeepReason[],
+  proofs: HeldProof[] = [],
+): HeldRunLog {
+  return summarizeHeldRun({ at: Date.now(), deleted, deletedBytes: bytes, kept, proofs });
 }
 
 const KEEP_TEXT: Record<HeldKeepReason, string> = {
@@ -75,6 +80,7 @@ export default function HeldFilesScreen() {
     null,
   );
   const [log, setLog] = useState<HeldRunLog | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const stopRef = useRef(false);
   // A decoy session never sees (or touches) the real private files.
   const decoy = useDecoyStore((st) => st.active); // reactive: a session switch re-renders at once
@@ -82,7 +88,19 @@ export default function HeldFilesScreen() {
   const items = decoy ? [] : loaded;
 
   const load = useCallback(async () => {
-    setItems(decoy ? [] : await listHeldForReview());
+    if (decoy) {
+      setItems([]);
+      setLoadFailed(false);
+      return;
+    }
+    try {
+      setItems(await listHeldForReview());
+      setLoadFailed(false);
+    } catch {
+      // A failed read must never look like an empty folder.
+      setItems([]);
+      setLoadFailed(true);
+    }
   }, [decoy]);
 
   useFocusEffect(
@@ -122,7 +140,7 @@ export default function HeldFilesScreen() {
                 const result = await deleteHeldFile(item.uri);
                 setBusyUri(null);
                 if (result.ok) {
-                  setLog(buildRunLog(1, result.bytes, []));
+                  setLog(buildRunLog(1, result.bytes, [], [result.proof]));
                   showToast(strings.heldDeletedToast(1, 0));
                 } else {
                   showToast(strings.heldKeptToast);
@@ -141,6 +159,7 @@ export default function HeldFilesScreen() {
     setBulk(true);
     setProgress({ done: 0, total: targets.length, bytes: 0 });
     const kept: HeldKeepReason[] = [];
+    const proofs: HeldProof[] = [];
     let deleted = 0;
     let bytes = 0;
     let done = 0;
@@ -155,12 +174,16 @@ export default function HeldFilesScreen() {
       if (result.ok) {
         deleted += 1;
         bytes += result.bytes;
+        proofs.push(result.proof);
       } else if (result.reason === 'missing') {
         kept.push('missing');
       } else if (result.reason === 'error') {
         kept.push('error');
       } else if (result.reason === 'decoy') {
         kept.push('kept-state');
+        break;
+      } else if (result.reason === 'busy') {
+        kept.push('busy');
         break;
       } else {
         kept.push('kept-state');
@@ -172,7 +195,7 @@ export default function HeldFilesScreen() {
     }
     setBulk(false);
     setProgress(null);
-    setLog(buildRunLog(deleted, bytes, kept));
+    setLog(buildRunLog(deleted, bytes, kept, proofs));
     showToast(strings.heldDeletedToast(deleted, kept.length));
     await load();
   };
@@ -239,7 +262,14 @@ export default function HeldFilesScreen() {
         <Icon name="archive-outline" size={22} color={colors.textSecondary} />
       </View>
       <Text style={styles.intro}>{strings.heldFilesIntro}</Text>
-      {items.length === 0 ? (
+      {loadFailed ? (
+        <View style={styles.emptyWrap}>
+          <Icon name="alert-circle-outline" size={48} color={colors.danger} />
+          <Text style={styles.emptyText} testID="held-load-failed">
+            {strings.heldLoadFailed}
+          </Text>
+        </View>
+      ) : items.length === 0 ? (
         <View style={styles.emptyWrap}>
           <Icon name="checkmark-circle-outline" size={48} color={colors.textSecondary} />
           <Text style={styles.emptyText}>{strings.heldFilesEmpty}</Text>
@@ -301,6 +331,16 @@ export default function HeldFilesScreen() {
               <Text style={styles.summaryLine} testID="held-log-line">
                 {strings.heldLogLine(log.deleted, formatBytes(log.bytes))}
               </Text>
+              {log.deleted > 0 ? (
+                <Text style={styles.summaryLine} testID="held-log-proofs">
+                  {strings.heldLogProofs(
+                    log.proofs.identical,
+                    log.proofs.differs,
+                    log.proofs.none,
+                    log.proofs.unknown,
+                  )}
+                </Text>
+              ) : null}
               {log.kept.map((entry) => (
                 <Text key={entry.reason} style={styles.summaryLine}>
                   {strings.heldLogKept(KEEP_TEXT[entry.reason], entry.count)}
