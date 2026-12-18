@@ -248,9 +248,12 @@ export const realMigrationIo: MigrationIo = {
   },
   async copyChunked(srcUri, partUri, onChunk) {
     const source = new File(srcUri);
-    const part = new File(partUri);
-    if (!part.exists) {
-      part.create();
+    // The `.part` is a NEW file on the shared volume, so `part.create()` hit
+    // the same WRITE gate as the folder: it is created through its folder.
+    // A `.part` left by an interrupted run is reused, not recreated.
+    const part = createEmptyFile(partUri);
+    if (!part) {
+      throw new Error(`the destination file could not be created: ${partUri}`);
     }
     const reader = source.open(FileMode.ReadOnly);
     const writer = part.open(FileMode.Truncate);
