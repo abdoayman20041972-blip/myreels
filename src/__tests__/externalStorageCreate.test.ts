@@ -17,11 +17,34 @@ import { Directory, File } from 'expo-file-system';
 import { fakeFs, FAKE_DOCUMENT, FAKE_STORAGE_ROOT } from './helpers/fakeExpoFileSystem';
 import { createEmptyFile, ensureDirectory } from '../services/externalFs';
 import { realMigrationIo } from '../services/storageMigration';
+import { encryptVideoFile } from '../services/videoCrypto';
 
 jest.mock('expo-file-system', () => jest.requireActual('./helpers/fakeExpoFileSystem').fakeExpoFileSystem);
 jest.mock('expo-file-system/legacy', () => ({}));
 jest.mock('expo-media-library/legacy', () => ({}));
 jest.mock('expo-video', () => ({ createVideoPlayer: jest.fn() }));
+jest.mock('expo-crypto', () => ({
+  getRandomBytesAsync: async (n: number) => new Uint8Array(n).fill(7),
+  AESEncryptionKey: { import: async () => ({}) },
+  AESSealedData: { fromParts: (_n: Uint8Array, sealed: Uint8Array) => ({ sealed }) },
+  aesEncryptAsync: async (plain: Uint8Array) => ({
+    ciphertext: async () => {
+      const out = new Uint8Array(plain.length + 16);
+      for (let i = 0; i < plain.length; i += 1) out[i] = plain[i] ^ 0x5a;
+      return out;
+    },
+  }),
+  aesDecryptAsync: async (data: { sealed: Uint8Array }) => {
+    const n = data.sealed.length - 16;
+    const out = new Uint8Array(n);
+    for (let i = 0; i < n; i += 1) out[i] = data.sealed[i] ^ 0x5a;
+    return out;
+  },
+}));
+jest.mock('../services/vaultCrypto', () => ({
+  getVaultMasterKey: async () => new Uint8Array(32),
+  cleanPlaybackTemp: jest.fn(),
+}));
 jest.mock('../data/db', () => ({ openDatabase: jest.fn(async () => ({})) }));
 jest.mock('../data/videosRepo', () => ({}));
 jest.mock('../ui/errorLog', () => ({ appendErrorLog: jest.fn() }));
@@ -32,7 +55,10 @@ jest.mock('../state/libraryStore', () => ({
     setState: jest.fn(),
   },
 }));
-jest.mock('../services/videoCrypto', () => ({ cleanPlaybackTemp: jest.fn() }));
+jest.mock('../services/videoCrypto', () => ({
+  ...jest.requireActual('../services/videoCrypto'),
+  cleanPlaybackTemp: jest.fn(),
+}));
 jest.mock('../services/permissions', () => ({
   hasAllFilesAccess: () => true,
   externalStorageRoot: () => '/storage/emulated/0',
@@ -200,6 +226,26 @@ describe('realMigrationIo on the shared volume', () => {
     await realMigrationIo.promote(`${BASE}/m_a.mrlv.part`, `${BASE}/m_a.mrlv`);
 
     expect(fakeFs.readFile(`${BASE}/m_a.mrlv`)).toEqual([2, 2]);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+});
+
+describe('a new encrypted video lands on the shared volume', () => {
+  it('encrypts it there without ever touching the create gate', async () => {
+    const plain = new Uint8Array(64 * 1024);
+    for (let i = 0; i < plain.length; i += 1) {
+      plain[i] = (i * 31) % 251;
+    }
+    const source = `${FAKE_DOCUMENT}/myreels-vault/a.mp4`;
+    fakeFs.seedFile(source, plain);
+    const dest = `${BASE}/v/m_a.mrlv`;
+
+    const result = await encryptVideoFile(source, dest);
+
+    expect(result).toEqual({ ok: true });
+    expect(fakeFs.hasFile(dest)).toBe(true);
+    expect(fakeFs.readFile(dest).length).toBeGreaterThan(plain.length);
+    expect([...fakeFs.entries.keys()].filter((uri) => uri.endsWith('.part'))).toEqual([]);
     expect(fakeFs.createGateHits).toBe(0);
   });
 });
