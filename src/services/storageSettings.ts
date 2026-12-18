@@ -134,6 +134,65 @@ export async function setExternalRootUri(uri: string | null): Promise<void> {
   await setSetting(db, SETTINGS_KEYS.externalStorageRootUri, uri ?? '');
 }
 
+/**
+ * What the migration ledger actually is, without ever answering «zero» for a
+ * read that failed.
+ *
+ * 8.3.3 and earlier answered `[]` for a missing key, a corrupt value AND a
+ * database error alike, so the cleanup entry in the storage screen could not
+ * tell «nothing was ever recorded» from «the record exists but I cannot read
+ * it». The delete path keeps using `getMigrationLedger` (an unreadable ledger
+ * deletes nothing); the screen uses this.
+ */
+export type MigrationLedgerRead =
+  | { status: 'ok'; entries: LedgerEntry[]; dropped: number }
+  | { status: 'empty' }
+  | { status: 'unreadable'; reason: 'corrupt' | 'shape' | 'db' };
+
+function isLedgerEntry(value: unknown): value is LedgerEntry {
+  const entry = value as Partial<LedgerEntry> | null;
+  return (
+    typeof entry?.videoId === 'string' &&
+    entry.videoId.length > 0 &&
+    typeof entry.oldInternalUri === 'string' &&
+    entry.oldInternalUri.length > 0 &&
+    typeof entry.externalUri === 'string' &&
+    entry.externalUri.length > 0 &&
+    typeof entry.bytes === 'number' &&
+    Number.isFinite(entry.bytes)
+  );
+}
+
+export async function readMigrationLedger(): Promise<MigrationLedgerRead> {
+  let raw: string | null;
+  try {
+    const db = await openDatabase();
+    raw = await getSetting(db, SETTINGS_KEYS.storageMigrationLedger);
+  } catch {
+    return { status: 'unreadable', reason: 'db' };
+  }
+  if (!raw) {
+    return { status: 'empty' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return { status: 'unreadable', reason: 'corrupt' };
+  }
+  if (!Array.isArray(parsed)) {
+    return { status: 'unreadable', reason: 'shape' };
+  }
+  const entries = parsed.filter(isLedgerEntry);
+  const dropped = parsed.length - entries.length;
+  if (entries.length === 0) {
+    // A non-empty value that carries no usable entry is a broken record, not
+    // «nothing to clean»: say so instead of showing a clean zero.
+    return { status: 'unreadable', reason: 'shape' };
+  }
+  return { status: 'ok', entries, dropped };
+}
+
 export async function getMigrationLedger(): Promise<LedgerEntry[]> {
   try {
     const db = await openDatabase();
