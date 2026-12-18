@@ -18,6 +18,7 @@ import { withSystemDialogGuard } from '../state/uiStore';
 import { hasAllFilesAccess } from './permissions';
 import { getStorageTargetMode } from './storageSettings';
 import { currentExternalBase } from './externalBase';
+import { ensureDirectory } from './externalFs';
 
 /**
  * v2.4 — private storage ("MyReels vault").
@@ -93,7 +94,26 @@ export function ensureNomediaFile(dir: Directory): boolean {
   try {
     const marker = new File(dir, NOMEDIA_NAME);
     if (!marker.exists) {
-      marker.create();
+      // A NEW file on the shared volume fails expo-file-system's WRITE gate
+      // (it reads File.canWrite() of the file itself), so the folder creates
+      // it. In the sandbox both paths work; this one works in both places.
+      try {
+        dir.createFile(NOMEDIA_NAME, 'text/plain');
+      } catch (error) {
+        // A concurrent run may have written it between the check and the call.
+        if (!marker.exists) {
+          throw error;
+        }
+      }
+    }
+    if (!marker.exists) {
+      // A directory sitting at the marker's name: createFile returns without
+      // creating, so the folder would be indexed by MediaStore with nothing
+      // said anywhere.
+      appendErrorLog({
+        message: `[privateStore] .nomedia is not a file in: ${dir.uri}`,
+        at: Date.now(),
+      });
     }
     return marker.exists;
   } catch (error) {
@@ -120,11 +140,17 @@ export async function externalVideoDir(area: PrivateArea): Promise<Directory | n
     return null;
   }
   try {
-    const dir = new Directory(externalDirPath(base, extArea));
-    if (!dir.exists) {
-      dir.create({ idempotent: true });
-    }
-    if (!dir.exists) {
+    // `Directory.create()` cannot make a folder on the shared volume: its WRITE
+    // gate reads File.canWrite() of the folder that is not there yet.
+    const dir = ensureDirectory(externalDirPath(base, extArea));
+    if (!dir) {
+      // ensureDirectory answers null instead of throwing, so the catch below
+      // never sees this: without a line here a new video silently encrypts into
+      // the sandbox while the user believes it is on the shared volume.
+      appendErrorLog({
+        message: `[privateStore] external dir unavailable: ${externalDirPath(base, extArea)}`,
+        at: Date.now(),
+      });
       return null;
     }
     ensureNomediaFile(dir);
@@ -167,11 +193,12 @@ export async function externalRootDirectory(): Promise<Directory | null> {
     return null;
   }
   try {
-    const dir = new Directory(externalRootPath(base));
-    if (!dir.exists) {
-      dir.create({ idempotent: true });
-    }
-    if (!dir.exists) {
+    const dir = ensureDirectory(externalRootPath(base));
+    if (!dir) {
+      appendErrorLog({
+        message: `[privateStore] external root unavailable: ${externalRootPath(base)}`,
+        at: Date.now(),
+      });
       return null;
     }
     ensureNomediaFile(dir);

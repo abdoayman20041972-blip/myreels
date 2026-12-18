@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { createEmptyFile, promoteWithinFolder } from './externalFs';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -248,6 +249,11 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
   const temp = new File(dirUri, `${finalName}.tmp`);
   try {
     const plain = await source.bytes();
+    // A new file on the shared volume cannot be made by File.write() alone:
+    // it creates through File.create(), which fails that root's WRITE gate.
+    if (!createEmptyFile(temp.uri)) {
+      throw new Error(`the ciphertext temp could not be created: ${temp.uri}`);
+    }
     await temp.write(await encryptBytes(plain));
     // v5.7 — verify the magic by reading just the HEADER, not the whole
     // ciphertext: the old full re-read meant a ~3x file-size memory peak
@@ -281,7 +287,7 @@ export async function encryptVaultFileAt(sourceUri: string): Promise<string | nu
     if (!sameBytes(roundTrip, plain)) {
       throw new Error('ciphertext verify failed (round-trip mismatch)');
     }
-    await temp.move(target);
+    promoteWithinFolder(temp.uri, target.uri);
     source.delete();
     return target.uri;
   } catch (error) {
@@ -336,14 +342,14 @@ export async function writeEncryptedThumbInto(
     try {
       const plain = await new File(rendered.uri).bytes();
       const temp = new File(dirUri, `${target.name}.tmp`);
+      if (!createEmptyFile(temp.uri)) {
+        throw new Error(`the thumb temp could not be created: ${temp.uri}`);
+      }
       await temp.write(await encryptBytes(plain));
       if (!temp.exists || !hasVaultMagic(await temp.bytes())) {
         throw new Error('thumb ciphertext verify failed');
       }
-      if (target.exists) {
-        target.delete();
-      }
-      await temp.move(target);
+      promoteWithinFolder(temp.uri, target.uri);
     } finally {
       try {
         const leftover = new File(rendered.uri);

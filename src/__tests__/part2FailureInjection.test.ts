@@ -59,6 +59,19 @@ jest.mock('expo-file-system', () => {
     get name(): string {
       return this.uri.slice(this.uri.lastIndexOf('/') + 1);
     }
+    get parentDirectory(): FakeDirectory {
+      return new FakeDirectory(this.uri.slice(0, this.uri.lastIndexOf('/')));
+    }
+    rename(newName: string): void {
+      const target = `${this.uri.slice(0, this.uri.lastIndexOf('/'))}/${newName}`;
+      const entry = mockFiles.get(this.uri);
+      if (!entry) {
+        throw new Error(`ENOENT: ${this.uri}`);
+      }
+      mockFiles.set(target, entry);
+      mockFiles.delete(this.uri);
+      this.uri = target;
+    }
     get size(): number {
       const entry = mockFiles.get(this.uri);
       if (!entry) {
@@ -129,6 +142,13 @@ jest.mock('expo-file-system', () => {
     }
     create(): void {
       /* the map is global */
+    }
+    createFile(name: string): FakeFile {
+      const file = new FakeFile(this.uri, name);
+      if (!mockFiles.has(file.uri)) {
+        mockFiles.set(file.uri, { bytes: new Uint8Array(0), size: 0, modificationTime: Date.now() });
+      }
+      return file;
     }
     *list(): Generator<FakeFile> {
       for (const uri of [...mockFiles.keys()]) {

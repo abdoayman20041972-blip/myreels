@@ -126,6 +126,10 @@ const fakeDb: MigrationDb = {
   async countUnencryptedPrivate() {
     return unencryptedCount;
   },
+  async currentUri(id) {
+    // The row still sits where it was: the copy is provably unwanted.
+    return rows.find((r) => r.id === id)?.uri ?? null;
+  },
   async switchUri(id, oldUri, newUri) {
     switchCalls += 1;
     if (switchReturns) {

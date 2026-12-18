@@ -26,8 +26,22 @@ jest.mock('expo-file-system', () => {
     get size() {
       return mockFs.get(this.uri)?.length ?? 0;
     }
+    get name() {
+      return this.uri.slice(this.uri.lastIndexOf('/') + 1);
+    }
+    get parentDirectory() {
+      return new Directory(this.uri.slice(0, this.uri.lastIndexOf('/')));
+    }
     create() {
       mockFs.set(this.uri, new Uint8Array(0));
+    }
+    rename(newName: string) {
+      const target = `${this.uri.slice(0, this.uri.lastIndexOf('/'))}/${newName}`;
+      const data = mockFs.get(this.uri);
+      if (!data) throw new Error('missing source');
+      mockFs.delete(this.uri);
+      mockFs.set(target, data);
+      this.uri = target;
     }
     delete() {
       mockFs.delete(this.uri);
@@ -79,6 +93,13 @@ jest.mock('expo-file-system', () => {
       this.uri = parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/') + '/';
     }
     create() {}
+    createFile(name: string) {
+      const file = new File(this, name);
+      if (!mockFs.has(file.uri)) {
+        mockFs.set(file.uri, new Uint8Array(0));
+      }
+      return file;
+    }
     list() {
       return [...mockFs.keys()].filter((k) => k.startsWith(this.uri)).map((k) => new File(k));
     }

@@ -39,6 +39,7 @@ import {
   type StorageTargetMode,
 } from './storageSettings';
 import { currentExternalBase } from './externalBase';
+import { createEmptyFile, ensureDirectory, promoteWithinFolder } from './externalFs';
 
 // 8.3.1 — the base resolution moved to its own module so the usage scan, the
 // sweeper, the delete path and the key probe can share it instead of each
@@ -71,6 +72,11 @@ export { resolveExternalBase } from './externalBase';
  */
 
 const CHUNK_BYTES = 1024 * 1024;
+/** Prefix of the probe file `probeWritable` writes, reads back and deletes. */
+const PROBE_NAME = '.probe';
+/** Two pre-flights can run at once (screen mount, mode switch, return from
+ *  Settings); a shared probe name made one run delete the other's file. */
+let probeSeq = 0;
 /** Plaintext vault photos above this size are never encrypted (vault rule). */
 const VAULT_PHOTO_ENCRYPT_LIMIT_BYTES = 50 * 1024 * 1024;
 
@@ -102,6 +108,9 @@ export type MigrationDb = {
   listCandidates(externalBase: string): Promise<MigrationCandidate[]>;
   countUnencryptedPrivate(): Promise<number>;
   switchUri(id: string, oldUri: string, newUri: string): Promise<boolean>;
+  /** The row's uri right now, or null when it is gone. Optional: a caller that
+   *  cannot answer must keep the copy rather than delete it. */
+  currentUri?(id: string): Promise<string | null>;
   refreshRow(id: string, newUri: string): void;
   getState(): Promise<MigrationState>;
   saveState(state: MigrationState): Promise<void>;
@@ -186,28 +195,66 @@ export const realMigrationIo: MigrationIo = {
   remove: quietRemove,
   ensureDir(dirUri) {
     try {
-      const dir = new Directory(dirUri);
-      if (!dir.exists) {
-        dir.create({ idempotent: true });
+      // `Directory.create()` threw on every missing folder: its write gate is
+      // `File.canWrite()` of the folder itself, which a folder that does not
+      // exist yet fails. ensureDirectory() builds it through its parent.
+      const dir = ensureDirectory(dirUri);
+      if (!dir) {
+        appendErrorLog({
+          message: `[storageMigration] the destination folder could not be created: ${dirUri}`,
+          at: Date.now(),
+        });
+        return false;
       }
-      return dir.exists && ensureNomediaFile(dir);
-    } catch {
+      return ensureNomediaFile(dir);
+    } catch (error) {
+      appendErrorLog({
+        message: `[storageMigration] the destination folder could not be prepared: ${toError(error).message}`,
+        at: Date.now(),
+      });
       return false;
     }
   },
   async probeWritable(dirUri) {
+    const probeRef: { current: File | null } = { current: null };
     try {
-      const probe = new File(dirUri, '.probe');
-      if (probe.exists) {
-        probe.delete();
+      const dir = ensureDirectory(dirUri);
+      if (!dir) {
+        appendErrorLog({
+          message: `[storageMigration] the write probe has no folder: ${dirUri}`,
+          at: Date.now(),
+        });
+        return false;
       }
-      probe.create();
+      // `probe.create()` was the second half of the same defect: a NEW file on
+      // the shared volume fails the WRITE gate that reads File.canWrite() of
+      // the file itself. It is created through its folder instead.
+      probeSeq += 1;
+      const probe = createEmptyFile(new File(dir, `${PROBE_NAME}-${Date.now()}-${probeSeq}`).uri);
+      probeRef.current = probe;
+      if (!probe) {
+        appendErrorLog({
+          message: `[storageMigration] the write probe could not be created in: ${dirUri}`,
+          at: Date.now(),
+        });
+        return false;
+      }
       await probe.write('ok');
-      const back = probe.textSync();
-      probe.delete();
-      return back === 'ok';
-    } catch {
+      return probe.textSync() === 'ok';
+    } catch (error) {
+      appendErrorLog({
+        message: `[storageMigration] the destination folder rejected the write probe: ${toError(error).message}`,
+        at: Date.now(),
+      });
       return false;
+    } finally {
+      // Never leave a probe behind, and never let a failed delete fail the
+      // check: the read-back above is the proof.
+      try {
+        probeRef.current?.delete();
+      } catch {
+        /* best effort */
+      }
     }
   },
   listFiles(dirUri) {
@@ -236,9 +283,12 @@ export const realMigrationIo: MigrationIo = {
   },
   async copyChunked(srcUri, partUri, onChunk) {
     const source = new File(srcUri);
-    const part = new File(partUri);
-    if (!part.exists) {
-      part.create();
+    // The `.part` is a NEW file on the shared volume, so `part.create()` hit
+    // the same WRITE gate as the folder: it is created through its folder.
+    // A `.part` left by an interrupted run is reused, not recreated.
+    const part = createEmptyFile(partUri);
+    if (!part) {
+      throw new Error(`the destination file could not be created: ${partUri}`);
     }
     const reader = source.open(FileMode.ReadOnly);
     const writer = part.open(FileMode.Truncate);
@@ -319,15 +369,11 @@ export const realMigrationIo: MigrationIo = {
     }
   },
   async promote(partUri, destUri) {
-    const part = new File(partUri);
-    const dest = new File(destUri);
-    if (dest.exists) {
-      dest.delete();
-    }
-    // Same mount point, so this is a rename: atomic and instant. move() also
-    // REPOINTS `part` at the destination, which is why the caller must never
-    // delete `part` afterwards.
-    await part.move(dest);
+    // Same folder, so this is a rename: atomic and instant. promoteWithinFolder
+    // asks for WRITE on the source only (move() asked it of a destination that
+    // did not exist yet), checks the two share a folder, and REPOINTS `part` at
+    // the destination, which is why the caller must never delete it afterwards.
+    promoteWithinFolder(partUri, destUri);
   },
 };
 
@@ -343,6 +389,11 @@ export const realMigrationDb: MigrationDb = {
     return rows.filter(
       (row) => row.storage === 'private' && row.is_encrypted !== 1 && row.is_missing === 0,
     ).length;
+  },
+  async currentUri(id) {
+    const db = await openDatabase();
+    const rows = await videosRepo.getAllVideos(db);
+    return rows.find((row) => row.id === id)?.uri ?? null;
   },
   async switchUri(id, oldUri, newUri) {
     const db = await openDatabase();
@@ -647,7 +698,34 @@ export async function runMigration(options: {
     // The row moves only if it STILL points at the file we copied.
     const switched = await db.switchUri(candidate.id, candidate.uri, destUri).catch(() => false);
     if (!switched) {
-      io.remove(destUri); // the row moved/was deleted meanwhile: keep the source
+      // The row moved or was deleted while the copy ran. The verified copy is
+      // removed ONLY when nothing points at it: an earlier or a concurrent run
+      // may already have switched this row to `destUri`, and deleting it then
+      // would take the live file while the internal original is gone. When the
+      // row cannot be read, the copy is kept.
+      // undefined = «cannot tell», and that must never delete: the row may
+      // already point at this very copy, which would then be the only file left.
+      let currentUri: string | null | undefined;
+      if (db.currentUri) {
+        try {
+          currentUri = await db.currentUri(candidate.id);
+        } catch {
+          currentUri = undefined;
+        }
+      }
+      if (currentUri === undefined) {
+        appendErrorLog({
+          message: `[storageMigration] cannot read row ${candidate.id}; keeping its verified copy`,
+          at: Date.now(),
+        });
+      } else if (currentUri === destUri) {
+        appendErrorLog({
+          message: `[storageMigration] row ${candidate.id} already points at the copy; keeping it`,
+          at: Date.now(),
+        });
+      } else {
+        io.remove(destUri); // the row moved/was deleted meanwhile: keep the source
+      }
       failedIds.push(candidate.id);
       continue;
     }

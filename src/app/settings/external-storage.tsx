@@ -220,7 +220,11 @@ function ExternalStorageBody(): React.JSX.Element {
   }, [mode, refresh, showToast]);
 
   const running = state?.status === 'running';
-  const startBlocked = busy || !preflight?.hasAccess || !preflight.enoughSpace;
+  // 8.3.1 — a destination that cannot be prepared is a hard block, not a
+  // toast after the tap: without this the button stayed enabled and the
+  // user pressed it straight into «تعذّر تجهيز مجلد الوجهة».
+  const startBlocked =
+    busy || !preflight?.hasAccess || !preflight.enoughSpace || !preflight.foldersReady;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -384,12 +388,17 @@ function ExternalStorageBody(): React.JSX.Element {
               {strings.externalStorageLedgerCount.replace('%1', String(ledgerCount))}
             </Text>
           ) : null}
+          {preflight && preflight.hasAccess && !preflight.foldersReady ? (
+            <Text style={styles.warn}>{strings.externalStorageFoldersBlocked}</Text>
+          ) : null}
           <View style={styles.btnRow}>
             {running || isMigrationPaused() ? (
               <Pressable
                 onPress={busy ? pause : start}
-                style={styles.secondaryBtn}
+                disabled={!busy && startBlocked}
+                style={[styles.secondaryBtn, !busy && startBlocked && { opacity: 0.45 }]}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: !busy && startBlocked }}
               >
                 <Text style={styles.secondaryText}>
                   {busy ? strings.externalStoragePause : strings.externalStorageResume}

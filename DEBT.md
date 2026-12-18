@@ -1,0 +1,59 @@
+# Debt
+
+Known gaps that are deliberately not part of the current change.
+
+## Storage migration (after 8.3.1)
+
+- **Version bump before the next build.** `app.json` still says 8.3.1 /
+  versionCode 129, which is already released, so the external-storage fixes
+  below cannot ship under that number.
+- **`reason: 'folders'` still hides four causes.** `startMigration` returns one
+  reason for a missing base, a folder that cannot be created, a `.nomedia` that
+  cannot be written, and a probe that cannot be written. The screen can only say
+  «تعذّر تجهيز مجلد الوجهة». Split the reason and give each one its own string.
+- **`startBlocked` ignores the candidate list.** With no encrypted video to move,
+  the button is enabled and the tap answers «لا توجد فيديوهات مشفّرة داخل
+  التطبيق لنقلها» instead of the screen saying it.
+- **Creating outside the sandbox is only safe through
+  `services/externalFs.ts`.** `Directory.create()` and `File.create()` still
+  fail for any path on the shared volume. Anything new that writes there must go
+  through `ensureDirectory()` / `createEmptyFile()`, or through
+  `Directory.createDirectory()` / `createFile()` on an existing parent.
+- **`bytesCopied` in `runMigration` is assigned and never read** (pre-existing
+  `@typescript-eslint/no-unused-vars` warning at the copy loop).
+
+## From the Muse review of `fix/external-storage-create`
+
+- **The crypto/UI fakes pin a model, not the library.** The fake expo-file-system
+  encodes the WRITE gate as this branch understands it; if expo-file-system
+  changes that gate in an update, every test here stays green while the device
+  breaks. A single real-device smoke (tap «نقل», then encrypt one video) is the
+  only proof that survives an upgrade.
+- **`ensureDirectory`'s «no parent» test asserts the fake.** On a device `/`
+  always exists, so the walk stops there and `createDirectory('storage')` throws;
+  the catch turns it into null. The fake's invented `parentOf` root hides that.
+- **Nothing tests the screen**: `externalVideoDir`, `externalRootDirectory`, the
+  Start/Resume buttons, or a denied grant.
+- **Type collisions never heal.** If `.sys_data_01` (or `v`, `.nomedia`, `.probe`,
+  `.part`) already exists as the wrong kind, every run fails the same way, and
+  «تنظيف الملفات المتبقية» only lists files, so it cannot clear a directory
+  sitting at a file name.
+- **No retry affordance.** When `foldersReady` flips to false the card explains
+  it and Start is disabled, but there is no button that re-runs the pre-flight.
+- **expo ignores `mkdir()`/`createNewFile()` results.** A create that fails
+  without throwing still lands as `null`/`false`; it is logged now, not repaired.
+- **Pre-existing, not from this branch:** the per-file mode deletes the internal
+  original without an fsync of the verified copy.
+- **`promoteWithinFolder`'s retry is untested.** The retry path (a destination
+  recreated between the delete and the rename) has no test: the fake cannot
+  easily recreate the destination inside the call.
+- **No lock around a migration run.** `startMigration` guards with a ref that
+  lives in one screen mount, so leaving the screen and coming back during a run
+  can start a second run over the same `destUri`/`partUri`. The delete-then-
+  rename window in `promoteWithinFolder` makes that a real (if narrow) way to
+  lose the other run's file. A module-level lock is the fix.
+- **The gate fake still differs from the native module in one place:**
+  `createDirectory`/`createFile` throw when the name is taken, while the native
+  `mkdir()`/`createNewFile()` return false and expo ignores the result. The
+  catch path therefore cannot happen on a device, and a name clash arrives as a
+  null instead. `rename` now refuses an existing destination, which is faithful.
