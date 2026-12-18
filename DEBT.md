@@ -65,3 +65,25 @@ Known gaps that are deliberately not part of the current change.
   the peak plaintext on disk (current + ready) can approach ~2.5 GiB. Pre-existing
   and deliberate; worth a second look if a device reports low space during
   playback.
+
+## The cleanup entry (8.3.4, `feat/cleanup-entry-always-visible`)
+
+- **The destructive cleanup action is LOCKED in the UI on purpose.** The entry
+  is always rendered now, and its action is always disabled. The service
+  (`confirmDeleteOldInternalCopies`) is untouched and still verifies only that
+  the external file exists with the recorded size; that is not enough proof to
+  delete a file that may be the last copy of a video. Unlocking needs, per
+  video: identity of both copies, a streamed authenticated comparison of the
+  whole file (no plaintext on disk), a fresh DB/path re-check at the moment of
+  deletion, and a decision for a storage volume that disappears mid-check.
+- **`getMigrationLedger` still answers `[]` for a failed read** (the delete path
+  uses it). The screen uses `readMigrationLedger`, which distinguishes empty
+  from unreadable; the service should follow once the delete path is redesigned.
+- **`startBlocked` ignores the candidate list.** With no encrypted video to move
+  the button is enabled and the tap answers «لا توجد فيديوهات مشفّرة داخل
+  التطبيق لنقلها» instead of the screen saying it. The new card shows the
+  candidate count, but the button is unchanged.
+- **No reverse migration exists.** There is no in-app path from the external
+  folder back into the app, so the internal copy is the only rollback a user has
+  until it is deleted. The card says so; a real "move back" action does not
+  exist and is not promised.

@@ -891,6 +891,35 @@ export const strings = {
   externalStorageDoneToast: 'نُقل %1 فيديو (%2) إلى مساحة الهاتف',
   externalStoragePausedToast: 'توقف النقل — يمكنك الاستكمال لاحقًا من نفس المكان',
   externalStorageFailedToast: 'توقف النقل عند فيديو لم يجتز التحقق — لم يُحذف أي أصل',
+  // 8.3.4 — the always-visible cleanup entry. Counts and sizes only: never a
+  // video name or a file path on the summary.
+  cleanupEntryTitle: 'النسخ الداخلية القديمة',
+  cleanupEntryLedgerHeadline: (count: number, size: string) =>
+    `${count} نسخة داخلية مسجّلة من نقل سابق (${size})`,
+  cleanupEntryLedgerDetail:
+    'دي الأصول اللي اتحفظت وقت «نسخ الكل». التحقق الكامل من كل نسخة لسه ما اشتغلش، فالحذف مقفول في النسخة دي.',
+  cleanupEntryUnreadableHeadline: 'سجل النقل موجود بس مش مقروء',
+  cleanupEntryUnreadableDetail:
+    'ده مش معناه إن مفيش نسخ داخلية — معناه إن التطبيق مش قادر يقرا السجل دلوقتي. الملفات اللي على الديسك ماتلمستش.',
+  cleanupEntryPerFileHeadline: 'آخر نقل مسجّل كان بوضع «ملف بملف»',
+  cleanupEntryPerFileDetail:
+    'الوضع ده بيحذف الأصل الداخلي وقت النقل نفسه، فمفيش نسخ مستنية الحذف من السجل.',
+  cleanupEntryUnrecordedHeadline: 'آخر نقل مسجّل كان «نسخ الكل»، ومفيش سجل نسخ محفوظ',
+  cleanupEntryUnrecordedDetail:
+    'مش قادر أأكد إن التنظيف اتعمل ولا إن التحقق كامل، والحذف مقفول.',
+  cleanupEntryNoRecordHeadline: 'مفيش سجل نقل على الجهاز ده',
+  cleanupEntryNoRecordDetail:
+    'يعني مفيش نسخ داخلية مسجّلة من نقل سابق. ده مش دليل إن فيه نسخ مخفية على الديسك.',
+  cleanupEntryDropped: (count: number) => `${count} صف في سجل النقل مش مفهوم واتخطّى.`,
+  cleanupEntryCandidates: (count: number) =>
+    `${count} فيديو مشفّر لسه جوه مساحة التطبيق ومحتاج نقل.`,
+  cleanupEntryRisk:
+    'المخاطر: لو الحذف اتفعّل بعدين، النسخة الخارجية تبقى الوحيدة. لو الصلاحية اتشالت أو المجلد اتمسح أو الذاكرة اتفصلت، الفيديوهات تختفي من المكتبة لحد ما الملفات ترجع. مفيش رجوع من داخل التطبيق بعد الحذف.',
+  cleanupEntryRollback:
+    'الرجوع المتاح دلوقتي هو النسخة الداخلية نفسها — طالما موجودة، هي الأمان.',
+  cleanupEntryAction: 'راجع النسخ الداخلية',
+  cleanupEntryActionLocked:
+    'الحذف مقفول في النسخة دي لحد ما التحقق الكامل من كل نسخة يخلص.',
   externalStorageConfirmDelete: 'تأكيد وحذف النسخ الداخلية القديمة',
   externalStorageConfirmDeleteHint:
     'شغّل بعض الفيديوهات من الخارج أولًا. الحذف لا يمسّ إلا النسخ التي تحقّقنا منها.',

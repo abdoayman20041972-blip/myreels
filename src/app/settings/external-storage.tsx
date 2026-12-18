@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,7 +6,6 @@ import * as KeepAwake from 'expo-keep-awake';
 import { DecoyGuard } from '@/features/security/DecoyGuard';
 import { Icon } from '@/ui/Icon';
 import { strings } from '@/ui/strings.ar';
-import { appAlert } from '@/ui/appDialog';
 import { useUiStore } from '@/state/uiStore';
 import { useScreenCapturePolicy } from '@/ui/useScreenCapturePolicy';
 import { facadeCovering } from '@/state/facadeStore';
@@ -15,7 +14,6 @@ import type { MigrationMode } from '@/domain/storageRoot';
 import { megabytes, missingSpaceMessage } from '@/domain/storageMessages';
 import { hasAllFilesAccess, requestAllFilesAccess } from '@/services/permissions';
 import {
-  confirmDeleteOldInternalCopies,
   cleanupLeftoverParts,
   isMigrationPaused,
   pauseMigration,
@@ -24,7 +22,13 @@ import {
   type MigrationPreflight,
   type MigrationProgress,
 } from '@/services/storageMigration';
-import { getMigrationLedger, getMigrationState, type MigrationState } from '@/services/storageSettings';
+import {
+  getMigrationState,
+  readMigrationLedger,
+  type MigrationLedgerRead,
+  type MigrationState,
+} from '@/services/storageSettings';
+import { summarizeCleanupEntry, type CleanupEntrySummary } from '@/domain/cleanupEntry';
 import { scanStorageBreakdown, type StorageBreakdown } from '@/services/storageUsage';
 import { colors, fonts, fontSizes, radius, softShadow, spacing, tints } from '@/ui/theme';
 
@@ -70,22 +74,22 @@ function ExternalStorageBody(): React.JSX.Element {
   const [preflight, setPreflight] = useState<MigrationPreflight | null>(null);
   const [breakdown, setBreakdown] = useState<StorageBreakdown | null>(null);
   const [state, setState] = useState<MigrationState | null>(null);
-  const [ledgerCount, setLedgerCount] = useState(0);
+  const [ledger, setLedger] = useState<MigrationLedgerRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<MigrationProgress | null>(null);
   const runningRef = useRef(false);
 
   const refresh = useCallback(async (nextMode: MigrationMode) => {
-    const [pre, usage, migration, ledger] = await Promise.all([
+    const [pre, usage, migration, ledgerRead] = await Promise.all([
       prepareMigration({ mode: nextMode }),
       scanStorageBreakdown(),
       getMigrationState(),
-      getMigrationLedger(),
+      readMigrationLedger(),
     ]);
     setPreflight(pre);
     setBreakdown(usage);
     setState(migration);
-    setLedgerCount(ledger.length);
+    setLedger(ledgerRead);
   }, []);
 
   useEffect(() => {
@@ -184,28 +188,6 @@ function ExternalStorageBody(): React.JSX.Element {
     showToast(strings.externalStoragePausedToast);
   }, [showToast]);
 
-  const confirmDelete = useCallback(() => {
-    appAlert(strings.externalStorageConfirmDeleteTitle, strings.externalStorageConfirmDeleteBody, [
-      { text: strings.cancel, style: 'cancel' },
-      {
-        text: strings.confirm,
-        style: 'destructive',
-        onPress: () => {
-          void confirmDeleteOldInternalCopies().then((result) => {
-            showToast(
-              result.deleted > 0
-                ? strings.externalStorageConfirmDeleteDone
-                    .replace('%1', String(result.deleted))
-                    .replace('%2', formatBytes(result.bytes))
-                : strings.externalStorageConfirmDeleteLeft.replace('%1', String(result.failed.length)),
-            );
-            void refresh(mode);
-          });
-        },
-      },
-    ]);
-  }, [mode, refresh, showToast]);
-
   const cleanParts = useCallback(() => {
     void cleanupLeftoverParts().then((result) => {
       showToast(
@@ -225,6 +207,18 @@ function ExternalStorageBody(): React.JSX.Element {
   // user pressed it straight into «تعذّر تجهيز مجلد الوجهة».
   const startBlocked =
     busy || !preflight?.hasAccess || !preflight.enoughSpace || !preflight.foldersReady;
+
+  // 8.3.4 — the cleanup entry is always rendered, and it only ever describes
+  // what is recorded. A failed ledger read is never shown as «zero».
+  const cleanupSummary: CleanupEntrySummary = useMemo(
+    () =>
+      summarizeCleanupEntry({
+        ledger: ledger ?? { status: 'unreadable', reason: 'db' },
+        migration: state,
+        candidates: preflight?.candidates.length ?? 0,
+      }),
+    [ledger, state, preflight],
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -383,11 +377,6 @@ function ExternalStorageBody(): React.JSX.Element {
               {formatBytes(state.movedBytes)} · {state.movedCount}
             </Text>
           ) : null}
-          {ledgerCount > 0 ? (
-            <Text style={styles.note}>
-              {strings.externalStorageLedgerCount.replace('%1', String(ledgerCount))}
-            </Text>
-          ) : null}
           {preflight && preflight.hasAccess && !preflight.foldersReady ? (
             <Text style={styles.warn}>{strings.externalStorageFoldersBlocked}</Text>
           ) : null}
@@ -415,14 +404,7 @@ function ExternalStorageBody(): React.JSX.Element {
               <Text style={styles.primaryText}>{strings.externalStorageStart}</Text>
             </Pressable>
           </View>
-          {ledgerCount > 0 ? (
-            <>
-              <Pressable onPress={confirmDelete} style={styles.dangerBtn} accessibilityRole="button">
-                <Text style={styles.dangerText}>{strings.externalStorageConfirmDelete}</Text>
-              </Pressable>
-              <Text style={styles.note}>{strings.externalStorageConfirmDeleteHint}</Text>
-            </>
-          ) : null}
+          <CleanupEntryCard summary={cleanupSummary} />
           <Pressable onPress={cleanParts} style={styles.secondaryBtn} accessibilityRole="button">
             <Text style={styles.secondaryText}>{strings.externalStorageCleanupParts}</Text>
           </Pressable>
@@ -471,6 +453,82 @@ function usageLabel(key: string): string {
     default:
       return key;
   }
+}
+
+/**
+ * 8.3.4 — «النسخ الداخلية القديمة»: a permanent entry that explains the state
+ * of the internal originals a copy-all migration kept.
+ *
+ * Read-only by design. The action is always rendered and always disabled in
+ * this version: deleting needs the full per-video proof (identity of both
+ * copies, whole-file authenticated comparison), which lands separately. No
+ * video name and no file path appears here — counts and sizes only.
+ */
+function CleanupEntryCard({ summary }: { summary: CleanupEntrySummary }): React.JSX.Element {
+  const headline = ((): string => {
+    switch (summary.state) {
+      case 'ledger':
+        return strings.cleanupEntryLedgerHeadline(summary.entries, formatBytes(summary.bytes));
+      case 'record-unreadable':
+        return strings.cleanupEntryUnreadableHeadline;
+      case 'per-file':
+        return strings.cleanupEntryPerFileHeadline;
+      case 'copy-all-unrecorded':
+        return strings.cleanupEntryUnrecordedHeadline;
+      default:
+        return strings.cleanupEntryNoRecordHeadline;
+    }
+  })();
+
+  const detail = ((): string => {
+    switch (summary.state) {
+      case 'ledger':
+        return strings.cleanupEntryLedgerDetail;
+      case 'record-unreadable':
+        return strings.cleanupEntryUnreadableDetail;
+      case 'per-file':
+        return strings.cleanupEntryPerFileDetail;
+      case 'copy-all-unrecorded':
+        return strings.cleanupEntryUnrecordedDetail;
+      default:
+        return strings.cleanupEntryNoRecordDetail;
+    }
+  })();
+
+  return (
+    <View style={styles.card} testID="cleanup-entry">
+      <Text style={styles.sectionLabel}>{strings.cleanupEntryTitle}</Text>
+      <Text style={styles.note} testID="cleanup-entry-headline">
+        {headline}
+      </Text>
+      <Text style={styles.note} testID="cleanup-entry-detail">
+        {detail}
+      </Text>
+      {summary.candidates > 0 ? (
+        <Text style={styles.note}>{strings.cleanupEntryCandidates(summary.candidates)}</Text>
+      ) : null}
+      {summary.dropped > 0 ? (
+        <Text style={styles.warn}>{strings.cleanupEntryDropped(summary.dropped)}</Text>
+      ) : null}
+      <Text style={summary.tone === 'warn' ? styles.warn : styles.note}>
+        {strings.cleanupEntryRisk}
+      </Text>
+      <Text style={styles.note}>{strings.cleanupEntryRollback}</Text>
+      <Pressable
+        disabled
+        style={[styles.dangerBtn, { opacity: 0.45 }]}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: true }}
+        accessibilityLabel={strings.cleanupEntryAction}
+        testID="cleanup-entry-action"
+      >
+        <Text style={styles.dangerText}>{strings.cleanupEntryAction}</Text>
+      </Pressable>
+      <Text style={styles.note} testID="cleanup-entry-locked">
+        {strings.cleanupEntryActionLocked}
+      </Text>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
