@@ -964,6 +964,9 @@ export const strings = {
   cleanupSkipRowMoved: 'الصف مابقاش بيشاور على النسخة',
   cleanupSkipDeleteFailed: 'الحذف فشل',
   cleanupSkipStillPresent: 'الملف لسه موجود',
+  cleanupSkipInternalMissing: 'النسخة الداخلية مش موجودة أصلًا',
+  cleanupSkipUnverifiable: 'الصف مش موثّق كفاية (بيانات ناقصة)',
+  cleanupSkipDuplicate: 'الصف متكرر في السجل',
   cleanupSkipUnknown: 'سبب غير معروف',
   cleanupEntryRisk:
     'المخاطر: بعد الحذف النسخة الخارجية تبقى الوحيدة. لو الصلاحية اتشالت أو المجلد اتمسح أو الذاكرة اتفصلت، الفيديوهات تختفي من المكتبة لحد ما الملفات ترجع. مفيش رجوع من داخل التطبيق بعد الحذف.',

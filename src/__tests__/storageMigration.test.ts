@@ -739,7 +739,7 @@ describe('the cleanup refuses to run on a set it cannot prove', () => {
     const cleanup = await confirmDeleteOldInternalCopies({
       io: fakeIo,
       db: fakeDb,
-      expected: { entries: 1, bytes: mockLedger[0].bytes },
+      expected: { ids: [mockLedger[0].videoId], bytes: mockLedger[0].bytes },
     });
 
     expect(cleanup.outcome).toBe('changed');
@@ -755,7 +755,7 @@ describe('the cleanup refuses to run on a set it cannot prove', () => {
     const cleanup = await confirmDeleteOldInternalCopies({
       io: fakeIo,
       db: fakeDb,
-      expected: { entries: 1, bytes: mockLedger[0].bytes },
+      expected: { ids: [mockLedger[0].videoId], bytes: mockLedger[0].bytes },
     });
 
     expect(cleanup.outcome).toBe('ok');
@@ -909,5 +909,86 @@ describe('the cleanup refuses to run on a set it cannot prove', () => {
 
     expect(cleanup.outcome).toBe('unreadable');
     expect(cleanup.deleted).toBe(0);
+  });
+
+  it('a dropped row does not turn every run into «changed»', async () => {
+    const a = seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    const good = { ...mockLedger[0] };
+    // The tolerant reader would hand back a row with no paths at all.
+    mockLedger = [good, { videoId: 'broken', oldInternalUri: '', externalUri: '', bytes: 0 }];
+
+    const cleanup = await confirmDeleteOldInternalCopies({
+      io: fakeIo,
+      db: fakeDb,
+      expected: { ids: [good.videoId], bytes: good.bytes },
+    });
+
+    expect(cleanup.outcome).toBe('ok');
+    expect(cleanup.deleted).toBe(1);
+    expect(cleanup.skipped).toEqual([{ videoId: 'broken', reason: 'unverifiable' }]);
+    expect(fs.has(a)).toBe(false);
+    // The row that could not be proven is kept, not dropped from the record.
+    expect(mockLedger.map((entry) => entry.videoId)).toContain('broken');
+  });
+
+  it('refuses the run when a different row now stands in the confirmed one', async () => {
+    seed('a', INTERNAL_VAULT, 1000);
+    seed('b', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    const [first] = mockLedger;
+
+    const cleanup = await confirmDeleteOldInternalCopies({
+      io: fakeIo,
+      db: fakeDb,
+      // Same count and same total size, different identity.
+      expected: { ids: ['somebody-else'], bytes: first.bytes },
+    });
+
+    expect(cleanup.outcome).toBe('changed');
+    expect(cleanup.deleted).toBe(0);
+  });
+
+  it('skips an internal path that is not inside the app sandbox', async () => {
+    const a = seed('a', INTERNAL_VAULT, 1000);
+    await runMigration({ mode: 'copy-all', externalBase: mockBase, io: fakeIo, db: fakeDb });
+    const outside = 'file:///storage/emulated/0/DCIM/Camera/IMG_0001.mp4';
+    fs.set(outside, new Uint8Array(4));
+    mockLedger = [{ ...mockLedger[0], oldInternalUri: outside }];
+
+    const cleanup = await confirmDeleteOldInternalCopies({ io: fakeIo, db: fakeDb });
+
+    expect(cleanup.deleted).toBe(0);
+    expect(cleanup.skipped).toEqual([{ videoId: 'a', reason: 'unverifiable' }]);
+    expect(fs.has(outside)).toBe(true);
+    expect(fs.has(a)).toBe(true);
+  });
+
+  it('never starts a second migration while one is running', async () => {
+    seed('a', INTERNAL_VAULT, 1000);
+    seed('b', INTERNAL_VAULT, 1000);
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slowIo: MigrationIo = {
+      ...fakeIo,
+      async copyChunked(src, part, onChunk) {
+        await gate;
+        return fakeIo.copyChunked(src, part, onChunk);
+      },
+    };
+
+    const first = startMigration({ mode: 'copy-all', externalBase: mockBase, io: slowIo, db: fakeDb });
+    const second = await startMigration({ mode: 'copy-all', externalBase: mockBase, io: slowIo, db: fakeDb });
+
+    expect(second.ok).toBe(false);
+    if (second.ok) {
+      throw new Error('unreachable');
+    }
+    expect(second.reason).toBe('busy');
+    release();
+    const done = await first;
+    expect(done.ok).toBe(true);
   });
 });

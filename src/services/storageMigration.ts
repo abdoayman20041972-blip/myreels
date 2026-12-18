@@ -832,26 +832,29 @@ export async function startMigration(options: {
   shouldPause?: () => boolean;
 }): Promise<MigrationStartResult> {
   pauseRequested = false;
-  const preflight = await prepareMigration(options);
-  if (cleanupRunning) {
-    // The cleanup is rewriting the same ledger: starting a copy now would race
-    // it and could resurrect rows whose files are already gone.
-    return { ok: false, reason: 'busy', preflight };
+  if (migrationRunning || cleanupRunning) {
+    // One writer at a time. Two copies would write the same destination and
+    // the same ledger, and a copy during a cleanup would resurrect rows whose
+    // files are already gone.
+    return { ok: false, reason: 'busy', preflight: await prepareMigration(options) };
   }
-  if (!preflight.hasAccess) {
-    return { ok: false, reason: 'no-access', preflight };
-  }
-  if (!preflight.foldersReady) {
-    return { ok: false, reason: 'folders', preflight };
-  }
-  if (preflight.candidates.length === 0) {
-    return { ok: false, reason: 'no-candidates', preflight };
-  }
-  if (!preflight.enoughSpace) {
-    return { ok: false, reason: 'no-space', preflight };
-  }
+  // Set BEFORE the first await: two presses in the same tick must not both get
+  // through the check above.
   migrationRunning = true;
   try {
+    const preflight = await prepareMigration(options);
+    if (!preflight.hasAccess) {
+      return { ok: false, reason: 'no-access', preflight };
+    }
+    if (!preflight.foldersReady) {
+      return { ok: false, reason: 'folders', preflight };
+    }
+    if (preflight.candidates.length === 0) {
+      return { ok: false, reason: 'no-candidates', preflight };
+    }
+    if (!preflight.enoughSpace) {
+      return { ok: false, reason: 'no-space', preflight };
+    }
     const run = await runMigration({ ...options, externalBase: preflight.externalBase });
     return { ok: true, preflight, run };
   } finally {
@@ -902,9 +905,33 @@ export type CleanupResult = {
 export type CleanupOptions = {
   io?: MigrationIo;
   db?: MigrationDb;
-  /** The snapshot the user confirmed. When present, a different ledger aborts. */
-  expected?: { entries: number; bytes: number };
+  /**
+   * The snapshot the user confirmed: the IDs of the rows the screen showed and
+   * their total size. When present, a ledger whose deletable rows are not
+   * exactly this set aborts the run.
+   */
+  expected?: { ids: readonly string[]; bytes: number };
 };
+
+/**
+ * The app's own sandbox root (`Paths.document`). Every internal copy the
+ * migration records lives under it. When the root cannot be read, the gate
+ * refuses every row rather than deleting something it cannot place.
+ */
+function internalSandboxRoot(): string {
+  try {
+    return Paths.document.uri.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+const SANDBOX_ROOT = internalSandboxRoot();
+
+/** True only for a path POSITIVELY inside the app sandbox. */
+function isSandboxUri(uri: string): boolean {
+  return SANDBOX_ROOT !== '' && (uri === SANDBOX_ROOT || uri.startsWith(`${SANDBOX_ROOT}/`));
+}
 
 /**
  * «تأكيد وحذف النسخ الداخلية القديمة» — deletes the internal originals Option B
@@ -946,20 +973,30 @@ export async function confirmDeleteOldInternalCopies(
     if (!Array.isArray(ledger)) {
       return empty('unreadable');
     }
+    const base = (await currentExternalBase()) ?? '';
+    const isVault = (uri: string): boolean => base !== '' && isExternalVaultUri(uri, base);
+
     if (options.expected) {
-      const bytes = ledger.reduce(
+      // Compare the rows that could actually be deleted (the gate-passing
+      // ones) with the rows the user was shown. Rows the gate rejects are
+      // skipped and kept, so they must not turn every run into «changed».
+      const gated = ledger.filter((entry) => judgeLedgerRow(entry, isVault, isSandboxUri) === 'ok');
+      const gatedIds = gated.map((entry) => entry.videoId).sort();
+      const expectedIds = [...options.expected.ids].sort();
+      const gatedBytes = gated.reduce(
         (total, entry) => total + (Number.isFinite(entry.bytes) ? Math.max(0, entry.bytes) : 0),
         0,
       );
-      if (ledger.length !== options.expected.entries || bytes !== options.expected.bytes) {
+      if (
+        gatedIds.length !== expectedIds.length ||
+        gatedIds.some((id, index) => id !== expectedIds[index]) ||
+        gatedBytes !== options.expected.bytes
+      ) {
         // The confirmation was for a different set: never delete what the user
         // did not see.
         return empty('changed');
       }
     }
-
-    const base = (await currentExternalBase()) ?? '';
-    const isVault = (uri: string): boolean => base !== '' && isExternalVaultUri(uri, base);
 
     const failed: string[] = [];
     const skipped: CleanupSkipped[] = [];
@@ -977,7 +1014,7 @@ export async function confirmDeleteOldInternalCopies(
 
     for (let index = 0; index < ledger.length; index += 1) {
       const entry = ledger[index];
-      const verdict = judgeLedgerRow(entry, isVault);
+      const verdict = judgeLedgerRow(entry, isVault, isSandboxUri);
       if (verdict !== 'ok') {
         skip(entry, 'unverifiable');
         continue;
@@ -1065,8 +1102,14 @@ export async function confirmDeleteOldInternalCopies(
     }
     if (kept.length === 0 && remaining === 0 && !writeFailed) {
       await db.setTargetMode('external').catch(() => undefined);
-      const state = await db.getState();
-      await db.saveState({ ...state, status: 'done', updatedAt: Date.now() });
+      // A failure here must not lose a run that already deleted and recorded:
+      // the deletions are on disk and in the ledger either way.
+      try {
+        const state = await db.getState();
+        await db.saveState({ ...state, status: 'done', updatedAt: Date.now() });
+      } catch {
+        // best effort
+      }
     }
     return {
       outcome: writeFailed ? 'ledger-write-failed' : 'ok',

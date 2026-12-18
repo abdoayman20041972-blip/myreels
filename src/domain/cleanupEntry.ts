@@ -156,7 +156,13 @@ export function summarizeCleanupEntry(input: CleanupEntryInput): CleanupEntrySum
     // so this is NOT «no record».
     return { ...base, ...nothing, state: 'state-unreadable', tone: 'warn' };
   }
-  if (input.lastCleanup != null && input.lastCleanup.deleted > 0) {
+  // Only a cleanup recorded AFTER the last recorded migration may explain an
+  // empty ledger: an old run must not make a later interrupted copy look done.
+  if (
+    input.lastCleanup != null &&
+    input.lastCleanup.deleted > 0 &&
+    input.lastCleanup.at >= (facts?.updatedAt ?? 0)
+  ) {
     // A run already removed copies and recorded that it did: the empty ledger
     // is the result, not a lost record.
     return { ...base, ...nothing, state: 'cleaned', tone: 'info' };

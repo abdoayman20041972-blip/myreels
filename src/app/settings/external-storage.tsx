@@ -200,7 +200,9 @@ function ExternalStorageBody(): React.JSX.Element {
                 ? missingSpaceMessage(result.preflight.requiredBytes, result.preflight.freeBytes)
                 : result.reason === 'folders'
                   ? strings.externalStorageFoldersFailed
-                  : strings.externalStorageNoCandidates,
+                  : result.reason === 'busy'
+                    ? strings.externalStorageBusyToast
+                    : strings.externalStorageNoCandidates,
           );
           return;
         }
@@ -265,11 +267,11 @@ function ExternalStorageBody(): React.JSX.Element {
     // user is looking at is handed to the service, which aborts if the ledger
     // changed meanwhile.
     const expected = {
-      entries: ledger.entries.length,
+      ids: ledger.entries.map((entry) => entry.videoId),
       bytes: ledger.entries.reduce((total, entry) => total + entry.bytes, 0),
     };
     const size = formatBytes(expected.bytes);
-    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(expected.entries, size), [
+    appAlert(strings.cleanupConfirmTitle, strings.cleanupConfirmBody(expected.ids.length, size), [
       { text: strings.cancel, style: 'cancel' },
       {
         text: strings.confirm,
@@ -647,6 +649,12 @@ function CleanupEntryCard({
         return strings.cleanupSkipDeleteFailed;
       case 'still-present':
         return strings.cleanupSkipStillPresent;
+      case 'internal-missing':
+        return strings.cleanupSkipInternalMissing;
+      case 'unverifiable':
+        return strings.cleanupSkipUnverifiable;
+      case 'duplicate':
+        return strings.cleanupSkipDuplicate;
       default:
         return strings.cleanupSkipUnknown;
     }

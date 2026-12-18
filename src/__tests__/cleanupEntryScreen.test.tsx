@@ -590,7 +590,7 @@ describe('a run that does not happen says why', () => {
     const { confirmDeleteOldInternalCopies } = jest.requireMock('../services/storageMigration');
     await waitFor(() => expect(confirmDeleteOldInternalCopies).toHaveBeenCalled());
     expect(confirmDeleteOldInternalCopies.mock.calls[0][0]).toEqual({
-      expected: { entries: 1, bytes: 4096 },
+      expected: { ids: ['v1'], bytes: 4096 },
     });
   });
 });

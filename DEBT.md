@@ -101,6 +101,21 @@ Known gaps that are deliberately not part of the current change.
 - **A concurrent migration and cleanup are now mutually exclusive** (one writer
   at a time, `busy` otherwise), but a killed process can still leave a `.part`
   behind; the existing "clean leftover parts" button handles those.
+- **A row that cannot be proven stays in the ledger forever.** `duplicate` and
+  `internal-missing` rows are kept (they are the only record of something worth
+  looking at), so a ledger that holds one never empties and the card never
+  reaches «cleaned». That is deliberate: an empty ledger must mean «nothing
+  left», not «nothing checkable left».
+- **A paused migration blocks the cleanup** until the migration resumes or the
+  app restarts (`isMigrationPaused`), so the cleanup can answer «busy» with no
+  run actually moving. Resuming the migration clears it.
+- **«نظّف الملفات المتبقية» has no lock** and its button stays live during a
+  copy; pressing it then removes the in-flight `.part` and fails that file (the
+  original is untouched). The next run redoes it.
+- **TOCTOU between the size check and the delete** is inherent to
+  existence+size verification: an external file that disappears or is
+  corrupted after the check still lets the internal copy go. The confirmation
+  text says the content is not verified.
 - **No reverse migration exists.** There is no in-app path from the external
   folder back into the app, so the internal copy is the only rollback a user has
   until it is deleted. The card says so; a real "move back" action does not
