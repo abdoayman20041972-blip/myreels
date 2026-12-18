@@ -285,6 +285,66 @@ export async function getMigrationLedger(): Promise<LedgerEntry[]> {
   }
 }
 
+/**
+ * 8.3.4 — what the cleanup did, kept on the device so the screen can show it
+ * after the fact: when, how many internal copies went, how much was freed, and
+ * which rows were left alone with the reason.
+ */
+export type CleanupLogEntry = {
+  at: number;
+  deleted: number;
+  bytes: number;
+  remaining: number;
+  skipped: { videoId: string; reason: string }[];
+};
+
+/** How many runs the screen keeps. Older runs fall off the end. */
+export const CLEANUP_LOG_MAX = 10;
+
+function isCleanupLogEntry(value: unknown): value is CleanupLogEntry {
+  const entry = value as Partial<CleanupLogEntry> | null;
+  return (
+    typeof entry?.at === 'number' &&
+    Number.isFinite(entry.at) &&
+    typeof entry.deleted === 'number' &&
+    typeof entry.bytes === 'number' &&
+    typeof entry.remaining === 'number' &&
+    Array.isArray(entry.skipped)
+  );
+}
+
+export async function readCleanupLog(): Promise<CleanupLogEntry[]> {
+  try {
+    const db = await openDatabase();
+    const raw = await getSetting(db, SETTINGS_KEYS.storageCleanupLog);
+    if (raw == null || raw === '') {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter(isCleanupLogEntry)
+      .slice(0, CLEANUP_LOG_MAX)
+      .map((entry) => ({
+        ...entry,
+        skipped: entry.skipped.filter(
+          (item) => item != null && typeof item.videoId === 'string' && typeof item.reason === 'string',
+        ),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function appendCleanupLog(entry: CleanupLogEntry): Promise<void> {
+  const existing = await readCleanupLog();
+  const next = [entry, ...existing].slice(0, CLEANUP_LOG_MAX);
+  const db = await openDatabase();
+  await setSetting(db, SETTINGS_KEYS.storageCleanupLog, JSON.stringify(next));
+}
+
 export async function setMigrationLedger(entries: LedgerEntry[]): Promise<void> {
   const db = await openDatabase();
   await setSetting(db, SETTINGS_KEYS.storageMigrationLedger, JSON.stringify(entries));

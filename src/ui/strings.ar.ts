@@ -914,7 +914,7 @@ export const strings = {
   cleanupEntryLedgerHeadline: (count: number, size: string) =>
     `${count} نسخة داخلية مسجّلة من نقل سابق (${size})`,
   cleanupEntryLedgerDetail:
-    'دي صفوف مسجّلة من نقل سابق؛ وجود الملفات الفعلي على الديسك لسه ما اتحققش منه. التحقق الكامل لسه ما اشتغلش، فالحذف مقفول في النسخة دي.',
+    'دي صفوف مسجّلة من نقل سابق. الحذف بيتأكد لكل صف إن النسخة الخارجية موجودة وحجمها مطابق وإن الصف لسه بيشاور عليها — لكنه مابيفحصش محتوى النسخة. أي صف مش مطابق بيتخطى وبيظهر في السجل.',
   cleanupEntryUnreadableHeadline: 'مش قادر أقرا سجل النقل',
   cleanupEntryUnreadableDetail:
     'ده مش معناه إن مفيش نسخ داخلية — معناه إن التطبيق مش قادر يقرا السجل دلوقتي. الملفات اللي على الديسك ماتلمستش.',
@@ -941,13 +941,29 @@ export const strings = {
     'سجل النسخ فاضي، وحالة النقل نفسها مش مقروءة — يعني مش قادر أقول إن مفيش نسخ داخلية ولا إن فيه. الحذف مقفول.',
   cleanupEntryCandidatesUnknown:
     'مش قادر أعدّ الفيديوهات اللي لسه جوه مساحة التطبيق دلوقتي.',
+  cleanupConfirmTitle: 'حذف النسخ الداخلية؟',
+  cleanupConfirmBody: (count: number, size: string) =>
+    `هيتم حذف النسخ الداخلية القديمة اللي ليها نسخة مشفّرة خارجية مطابقة في الحجم. التحقق من محتوى النسخة مش كامل. الحذف مبيرجعش.\n${count} ملف · ${size} هتتحرر.`,
+  cleanupRunButton: 'راجع النسخ الداخلية',
+  cleanupDoneToast: (deleted: number, size: string) => `اتمسح ${deleted} نسخة داخلية (${size})`,
+  cleanupNothingDoneToast: (skipped: number) => `مفيش حاجة اتمسحت — ${skipped} ملف اتخطى`,
+  cleanupLogTitle: 'سجل آخر عملية',
+  cleanupLogLine: (date: string, deleted: number, size: string) =>
+    `${date} · اتمسح ${deleted} نسخة (${size})`,
+  cleanupLogSkippedLine: (count: number, reasons: string) => `اتخطى ${count} ملف: ${reasons}`,
+  cleanupLogRemaining: (count: number) => `${count} فيديو لسه محتاج نقل بعد العملية.`,
+  cleanupSkipExternalMissing: 'النسخة الخارجية مش موجودة',
+  cleanupSkipSizeMismatch: 'الحجم مش مطابق',
+  cleanupSkipRowMoved: 'الصف مابقاش بيشاور على النسخة',
+  cleanupSkipDeleteFailed: 'الحذف فشل',
+  cleanupSkipStillPresent: 'الملف لسه موجود',
+  cleanupSkipUnknown: 'سبب غير معروف',
   cleanupEntryRisk:
-    'المخاطر: لو الحذف اتفعّل بعدين، النسخة الخارجية تبقى الوحيدة. لو الصلاحية اتشالت أو المجلد اتمسح أو الذاكرة اتفصلت، الفيديوهات تختفي من المكتبة لحد ما الملفات ترجع. مفيش رجوع من داخل التطبيق بعد الحذف.',
+    'المخاطر: بعد الحذف النسخة الخارجية تبقى الوحيدة. لو الصلاحية اتشالت أو المجلد اتمسح أو الذاكرة اتفصلت، الفيديوهات تختفي من المكتبة لحد ما الملفات ترجع. مفيش رجوع من داخل التطبيق بعد الحذف.',
   cleanupEntryRollback:
     'الرجوع الوحيد المتاح هو النسخة الداخلية لو كانت موجودة فعلًا. بعد الحذف مفيش رجوع من داخل التطبيق.',
   cleanupEntryAction: 'راجع النسخ الداخلية',
-  cleanupEntryActionLocked:
-    'الحذف مقفول في النسخة دي لحد ما التحقق الكامل من كل نسخة يخلص.',
+  cleanupEntryActionLocked: 'مفيش نسخ داخلية مسجّلة جاهزة للحذف دلوقتي.',
   externalStorageConfirmDelete: 'تأكيد وحذف النسخ الداخلية القديمة',
   externalStorageConfirmDeleteHint:
     'شغّل بعض الفيديوهات من الخارج أولًا. الحذف لا يمسّ إلا النسخ التي تحقّقنا منها.',

@@ -7,8 +7,9 @@
  * recorded in an earlier version left no readable record, and the old screen
  * simply rendered nothing, which reads as «nothing to check».
  */
-import { render, cleanup, waitFor } from '@testing-library/react-native';
+import { render, cleanup, waitFor, fireEvent, act } from '@testing-library/react-native';
 import { strings } from '../ui/strings.ar';
+import { appAlert } from '../ui/appDialog';
 import { formatBytes } from '../domain/spaceAnalyzer';
 
 let mockLedger: unknown = { status: 'empty' };
@@ -17,6 +18,8 @@ let mockCandidates = 0;
 let mockCandidatesKnown = true;
 let mockLedgerPending = false;
 let mockEncryptedPrivate: number | null = 0;
+let mockCleanupLog: unknown[] = [];
+let mockCleanupResult: unknown = { deleted: 0, bytes: 0, failed: [], skipped: [], remaining: 0 };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
@@ -37,6 +40,7 @@ jest.mock('../services/permissions', () => ({
   requestAllFilesAccess: jest.fn(),
 }));
 jest.mock('../services/storageMigration', () => ({
+  confirmDeleteOldInternalCopies: jest.fn(async () => mockCleanupResult),
   prepareMigration: jest.fn(async () => ({
     hasAccess: true,
     externalBase: 'file:///storage/emulated/0/.sys_data_01',
@@ -77,6 +81,8 @@ jest.mock('../services/storageSettings', () => ({
   readMigrationLedger: jest.fn(async () =>
     mockLedgerPending ? new Promise(() => undefined) : mockLedger,
   ),
+  readCleanupLog: jest.fn(async () => mockCleanupLog),
+  appendCleanupLog: jest.fn(async () => undefined),
 }));
 jest.mock('../services/storageUsage', () => ({
   scanStorageBreakdown: jest.fn(async () => ({
@@ -90,6 +96,7 @@ jest.mock('../services/storageUsage', () => ({
   })),
 }));
 jest.mock('../ui/Icon', () => ({ Icon: () => null }));
+jest.mock('../ui/appDialog', () => ({ appAlert: jest.fn() }));
 
 import ExternalStorageScreen from '../app/settings/external-storage';
 
@@ -119,6 +126,8 @@ beforeEach(() => {
   mockCandidatesKnown = true;
   mockLedgerPending = false;
   mockEncryptedPrivate = 0;
+  mockCleanupLog = [];
+  mockCleanupResult = { deleted: 0, bytes: 0, failed: [], skipped: [], remaining: 0 };
 });
 
 describe('the cleanup entry is always rendered', () => {
@@ -388,5 +397,119 @@ describe('the two counters are shown as what they are', () => {
     await waitFor(() =>
       expect(screen.getByText(strings.externalStorageEncryptionSetNote)).toBeTruthy(),
     );
+  });
+});
+
+describe('the cleanup can run, and only behind the gate', () => {
+  const ledgerEntry = {
+    videoId: 'v1',
+    oldInternalUri: 'file:///doc/myreels-vault/v1',
+    externalUri: 'file:///storage/emulated/0/.sys_data_01/v/m_v1.mp4',
+    bytes: 4096,
+  };
+
+  beforeEach(() => {
+    mockLedger = { status: 'ok', entries: [ledgerEntry], dropped: 0 };
+  });
+
+  it('enables the action when there is a recorded copy to clean', async () => {
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('cleanup-entry-action').props.accessibilityState).toEqual({
+        disabled: false,
+      }),
+    );
+    expect(screen.queryByTestId('cleanup-entry-locked')).toBeNull();
+  });
+
+  it('asks first, with the exact wording, the count and the space', async () => {
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('cleanup-entry-action').props.accessibilityState).toEqual({
+        disabled: false,
+      }),
+    );
+    await fireEvent.press(screen.getByTestId('cleanup-entry-action'));
+    const [title, body] = (appAlert as jest.Mock).mock.calls[0];
+    expect(title).toBe(strings.cleanupConfirmTitle);
+    expect(body).toBe(strings.cleanupConfirmBody(1, formatBytes(4096)));
+    // The wording the user demanded, verbatim.
+    expect(body).toContain('التحقق من محتوى النسخة مش كامل');
+    expect(body).toContain('الحذف مبيرجعش');
+  });
+
+  it('does not delete anything unless the confirmation is pressed', async () => {
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('cleanup-entry-action').props.accessibilityState).toEqual({
+        disabled: false,
+      }),
+    );
+    await fireEvent.press(screen.getByTestId('cleanup-entry-action'));
+    const { confirmDeleteOldInternalCopies } = jest.requireMock('../services/storageMigration');
+    expect(confirmDeleteOldInternalCopies).not.toHaveBeenCalled();
+  });
+
+  it('runs the service and records the run in the log', async () => {
+    mockCleanupResult = {
+      deleted: 1,
+      bytes: 4096,
+      failed: [],
+      skipped: [],
+      remaining: 0,
+    };
+    const screen = await renderScreen();
+    await waitFor(() =>
+      expect(screen.getByTestId('cleanup-entry-action').props.accessibilityState).toEqual({
+        disabled: false,
+      }),
+    );
+    await fireEvent.press(screen.getByTestId('cleanup-entry-action'));
+    const buttons = (appAlert as jest.Mock).mock.calls[0][2] as {
+      text: string;
+      onPress?: () => void;
+    }[];
+    await act(async () => {
+      buttons.find((b) => b.text === strings.confirm)?.onPress?.();
+    });
+    const { confirmDeleteOldInternalCopies } = jest.requireMock('../services/storageMigration');
+    const { appendCleanupLog } = jest.requireMock('../services/storageSettings');
+    expect(confirmDeleteOldInternalCopies).toHaveBeenCalled();
+    await waitFor(() => expect(appendCleanupLog).toHaveBeenCalled());
+    const logged = (appendCleanupLog as jest.Mock).mock.calls[0][0];
+    expect(logged).toMatchObject({ deleted: 1, bytes: 4096, remaining: 0, skipped: [] });
+  });
+});
+
+describe('the log is shown on the same screen', () => {
+  it('shows the last run: date, count, freed space and the skipped reasons', async () => {
+    mockCleanupLog = [
+      {
+        at: 1_700_000_000_000,
+        deleted: 4,
+        bytes: 8192,
+        remaining: 2,
+        skipped: [
+          { videoId: 'a', reason: 'external-missing' },
+          { videoId: 'b', reason: 'size-mismatch' },
+          { videoId: 'c', reason: 'size-mismatch' },
+        ],
+      },
+    ];
+    const screen = await renderScreen();
+    await waitFor(() => expect(screen.getByTestId('cleanup-log')).toBeTruthy());
+    const line = screen.getByTestId('cleanup-log-line').props.children as string;
+    expect(line).toContain('4');
+    const skipped = screen.getByTestId('cleanup-log-skipped').props.children as string;
+    expect(skipped).toContain(strings.cleanupSkipExternalMissing);
+    expect(skipped).toContain(`${strings.cleanupSkipSizeMismatch} (2)`);
+    expect(screen.getByText(strings.cleanupLogRemaining(2))).toBeTruthy();
+  });
+
+  it('shows no log when nothing has run yet', async () => {
+    mockCleanupLog = [];
+    const screen = await renderScreen();
+    await waitFor(() => expect(screen.getByTestId('cleanup-entry')).toBeTruthy());
+    expect(screen.queryByTestId('cleanup-log')).toBeNull();
   });
 });

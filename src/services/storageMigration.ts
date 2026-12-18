@@ -842,7 +842,24 @@ export async function startMigration(options: {
 /* Option B: the explicit cleanup                                      */
 /* ------------------------------------------------------------------ */
 
-export type CleanupResult = { deleted: number; bytes: number; failed: string[]; remaining: number };
+export type CleanupSkipReason =
+  | 'external-missing'
+  | 'size-mismatch'
+  | 'row-moved'
+  | 'delete-failed'
+  | 'still-present';
+
+export type CleanupSkipped = { videoId: string; reason: CleanupSkipReason };
+
+export type CleanupResult = {
+  deleted: number;
+  bytes: number;
+  /** Ids that were not deleted (kept for compatibility with the old shape). */
+  failed: string[];
+  /** The same skips with the reason the row was left alone. */
+  skipped: CleanupSkipped[];
+  remaining: number;
+};
 
 /**
  * «تأكيد وحذف النسخ الداخلية القديمة» — deletes the internal originals Option B
@@ -856,28 +873,51 @@ export async function confirmDeleteOldInternalCopies(
   const db = options.db ?? realMigrationDb;
   const ledger = await db.getLedger();
   const failed: string[] = [];
+  const skipped: CleanupSkipped[] = [];
   let deleted = 0;
   let bytes = 0;
   const kept: LedgerEntry[] = [];
+  const skip = (entry: LedgerEntry, reason: CleanupSkipReason): void => {
+    failed.push(entry.videoId);
+    skipped.push({ videoId: entry.videoId, reason });
+    kept.push(entry);
+  };
   for (const entry of ledger) {
-    const destOk = io.exists(entry.externalUri) && io.size(entry.externalUri) === entry.bytes;
-    if (!destOk) {
-      // The external copy is not provably there: keep the internal one and the
-      // ledger row so the next run can finish the job.
-      failed.push(entry.videoId);
-      kept.push(entry);
+    if (!io.exists(entry.externalUri)) {
+      // No external copy on disk: the internal one is not a duplicate, it may
+      // be the only copy. Never delete it.
+      skip(entry, 'external-missing');
       continue;
+    }
+    if (io.size(entry.externalUri) !== entry.bytes) {
+      // Present but a different size: it cannot be the copy this row recorded.
+      skip(entry, 'size-mismatch');
+      continue;
+    }
+    // The row must still point at the copy that was verified: if it moved to
+    // another file meanwhile, the internal one may be what it now needs.
+    if (db.currentUri) {
+      let current: string | null | undefined;
+      try {
+        current = await db.currentUri(entry.videoId);
+      } catch {
+        current = undefined;
+      }
+      // `undefined` means «cannot tell», and a null means the row is gone:
+      // both keep the internal file. Only an exact match may delete it.
+      if (current !== entry.externalUri) {
+        skip(entry, 'row-moved');
+        continue;
+      }
     }
     try {
       io.remove(entry.oldInternalUri);
     } catch {
-      failed.push(entry.videoId);
-      kept.push(entry);
+      skip(entry, 'delete-failed');
       continue;
     }
     if (io.exists(entry.oldInternalUri)) {
-      failed.push(entry.videoId);
-      kept.push(entry);
+      skip(entry, 'still-present');
       continue;
     }
     deleted += 1;
@@ -890,7 +930,7 @@ export async function confirmDeleteOldInternalCopies(
     const state = await db.getState();
     await db.saveState({ ...state, status: 'done', updatedAt: Date.now() });
   }
-  return { deleted, bytes, failed, remaining };
+  return { deleted, bytes, failed, skipped, remaining };
 }
 
 /**
