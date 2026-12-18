@@ -1,6 +1,9 @@
 import { AppState } from 'react-native';
 import { toError } from '@/domain/toError';
 import { canPrefetch } from '@/domain/playbackBudget';
+import { pickLargeEncryptedVideos, LARGE_VIDEO_FREE_RESERVE_BYTES } from '@/domain/playbackCache';
+import { isLibraryVisible } from '@/domain/visibility';
+import { useLibraryStore } from '@/state/libraryStore';
 import { hasEnoughSpace } from '@/domain/videoCrypto';
 import {
   PLAYBACK_CACHE_DEFAULTS,
@@ -182,6 +185,13 @@ export async function loadPlaybackCacheConfig(): Promise<PlaybackCacheConfig> {
 }
 
 let warmItems: Item[] = [];
+/**
+ * 8.3.5 — set when the warm entries were made for the LARGE-video preparation:
+ * those are expensive to rebuild, so the post-unlock grace timer must not throw
+ * them away. A lock, a backgrounding (force wipe) or a decoy session still
+ * drops them like everything else.
+ */
+let warmPersistent = false;
 let warmTimer: ReturnType<typeof setTimeout> | null = null;
 /**
  * 8.2.0 — publish the warm state so the LOCK SCREEN can show that the first
@@ -677,6 +687,7 @@ export function warmBeforeUnlock(items: readonly Item[]): void {
 /** Drops the warm flag AND its plaintext (teardown deletes the file). */
 export function clearWarmBeforeUnlock(): void {
   clearWarmTimer();
+  warmPersistent = false;
   if (warmItems.length === 0) {
     return;
   }
@@ -700,6 +711,7 @@ export function resetPlaybackWindowForTests(): void {
 onForceWipe(() => {
   // the files are already gone: forget them; refill only while unlocked
   clearWarmTimer();
+  warmPersistent = false;
   warmItems = [];
   dropAll();
   pump();
@@ -715,7 +727,12 @@ useDecoyStore.subscribe((state) => {
 });
 
 useLockStore.subscribe(() => {
-  if (!isLocked() && warmItems.length > 0) {
+  if (!isLocked()) {
+    // 8.3.5 — the password is in: prepare the videos larger than 100 MB, which
+    // the prefetch budget can never touch (they are above its per-video cap).
+    warmLargeEncryptedVideos();
+  }
+  if (!isLocked() && warmItems.length > 0 && !warmPersistent) {
     // The password is in: the copy stays usable for the feed, but only for a
     // bounded grace period in case he never opens it.
     clearWarmTimer();
@@ -727,3 +744,56 @@ useLockStore.subscribe(() => {
   }
   pump();
 });
+
+/**
+ * 8.3.5 — prepares the encrypted videos larger than 100 MB after the password
+ * (his request: «الفيديوهات فوق 100 ميجا تتفك بعد القفل عشان تبقى جاهزة»).
+ * Runs only while unlocked, never in a decoy session, at most two videos, and
+ * only when the free space still leaves the reserve afterwards. Returns the
+ * ids it queued.
+ */
+export function warmLargeEncryptedVideos(): string[] {
+  if (isLocked() || useDecoyStore.getState().active) {
+    return [];
+  }
+  const rows = [...useLibraryStore.getState().videos.values()].map((row) => ({
+    id: row.id,
+    uri: row.uri,
+    sizeBytes: typeof row.size_bytes === 'number' ? row.size_bytes : 0,
+    isEncrypted: row.is_encrypted === 1,
+    visible: isLibraryVisible(row),
+    missing: row.is_missing === 1,
+    createdAt: row.file_created_at ?? 0,
+  }));
+  const picked = pickLargeEncryptedVideos(rows);
+  if (picked.length === 0) {
+    return [];
+  }
+  let free = freeDiskBytes();
+  const queued: string[] = [];
+  for (const row of picked) {
+    if (warmItems.some((item) => item.id === row.id)) {
+      continue;
+    }
+    const bytes = row.sizeBytes;
+    if (!Number.isFinite(free) || !(bytes > 0)) {
+      continue;
+    }
+    if (free - bytes < LARGE_VIDEO_FREE_RESERVE_BYTES) {
+      appendErrorLog({
+        message: `[playback] large-video warm skipped (needs ${bytes}, free ${free})`,
+        at: Date.now(),
+      });
+      continue;
+    }
+    warmItems.push({ id: row.id, encUri: row.uri });
+    free -= bytes;
+    queued.push(row.id);
+  }
+  if (queued.length > 0) {
+    warmPersistent = true;
+    publishWarm();
+    pump();
+  }
+  return queued;
+}
