@@ -44,3 +44,12 @@ Known gaps that are deliberately not part of the current change.
   without throwing still lands as `null`/`false`; it is logged now, not repaired.
 - **Pre-existing, not from this branch:** the per-file mode deletes the internal
   original without an fsync of the verified copy.
+- **No test drives `encryptVideoFile` onto `.sys_data_01/v`.** The crypto path
+  now creates and promotes through `externalFs`, and the two crypto suites that
+  exercise it use their own fakes, but nothing asserts `createGateHits === 0`
+  for an encrypt whose destination is the shared volume. That is the test that
+  would have caught the regression the first review found; writing it needs the
+  expo-crypto AES mocks the other crypto suites use.
+- **`promoteWithinFolder`'s retry is untested.** The retry path (a destination
+  recreated between the delete and the rename) has no test: the fake cannot
+  easily recreate the destination inside the call.
