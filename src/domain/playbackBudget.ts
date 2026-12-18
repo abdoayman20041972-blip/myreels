@@ -2,7 +2,8 @@
  * 8.0.0 — size-aware budget for the decrypted-copy window. PURE.
  *
  * Every decrypted copy is a full plaintext file in the cache, so the window
- * (up to 5 copies) must not be allowed to eat the disk when videos are big.
+ * (up to 7 copies with the 3+3 preset) must not be allowed to eat the disk
+ * when videos are big.
  * Only PREFETCHED neighbours are limited here; the video the user is looking
  * at is always attempted (and fails with a clear 'no-space' if it truly does
  * not fit, see decryptVideoFile).

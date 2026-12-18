@@ -163,7 +163,7 @@ export async function setMigrationLedger(entries: LedgerEntry[]): Promise<void> 
   await setSetting(db, SETTINGS_KEYS.storageMigrationLedger, JSON.stringify(entries));
 }
 
-/** The live playback-cache policy (defaults 0/1, warm 0, auto-clear ON). */
+/** The live playback-cache policy (defaults 1/1, warm 0, auto-clear ON). */
 export async function getPlaybackCacheConfig(): Promise<PlaybackCacheConfig> {
   try {
     const db = await openDatabase();

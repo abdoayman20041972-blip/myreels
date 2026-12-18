@@ -95,11 +95,15 @@ import {
   presetIndexFor,
 } from '../domain/playbackCache';
 import {
+  demand,
   getLiveCacheConfig,
   getPlaybackBounds,
+  getWindowSnapshot,
   isAutoClearPlayCacheEnabled,
   loadPlaybackCacheConfig,
+  newWindowOwner,
   resetPlaybackWindowForTests,
+  setWindow,
   subscribePlaybackConfig,
   updatePlaybackWindowConfig,
   warmBeforeUnlock,
@@ -111,6 +115,13 @@ import { useDecoyStore } from '../state/decoyStore';
 const realVideoCrypto = jest.requireActual('../services/videoCrypto') as {
   markPlaybackInUse: (uri: string) => void;
   cleanPlaybackTemp: (keep?: string | null, force?: boolean) => number;
+};
+
+/** Let the window's prefetches settle (the mocked decrypt resolves at once). */
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
 };
 
 beforeEach(() => {
@@ -214,14 +225,35 @@ describe('warm decrypt is OFF by default', () => {
     off();
   });
 
-  it('widening the window keeps the ready neighbours instead of re-decrypting them', () => {
+  it('widening the window keeps the ready neighbours instead of re-decrypting them', async () => {
+    useLockStore.setState({ locked: false });
     updatePlaybackWindowConfig({ before: 1, after: 1 });
-    // The feed claims two neighbours; both become ready.
-    const before = mockDecryptCalls.length;
+    const owner = newWindowOwner();
+    // The feed claims the current video and one neighbour, so the neighbour
+    // really becomes a READY decrypted copy before the width changes.
+    setWindow(owner, [
+      { id: 'a', encUri: 'enc://a' },
+      { id: 'b', encUri: 'enc://b' },
+    ]);
+    const release = demand('a', 'enc://a');
+    await flush();
+    expect(getWindowSnapshot('a').phase).toBe('ready');
+    expect(getWindowSnapshot('b').phase).toBe('ready');
+    const decrypted = mockDecryptCalls.length;
+
     updatePlaybackWindowConfig({ before: 3, after: 3 });
-    // Nothing is re-queued by the change itself: the copies stay ready.
+    await flush();
+    // Widening re-queues nothing: the ready copies are still there.
     expect(getPlaybackBounds()).toEqual({ before: 3, after: 3 });
-    expect(mockDecryptCalls.length).toBe(before);
+    expect(getWindowSnapshot('b').phase).toBe('ready');
+    expect(mockDecryptCalls.length).toBe(decrypted);
+
+    // The assertion above is not vacuous: a NARROWER window still releases the
+    // neighbour, which then has to be decrypted again.
+    updatePlaybackWindowConfig({ before: 1, after: 1 });
+    await flush();
+    expect(mockDecryptCalls.length).toBeGreaterThan(decrypted);
+    release();
   });
 
   it('the warm cap stays at two even when the window widens', () => {
