@@ -197,7 +197,11 @@ export const realMigrationIo: MigrationIo = {
         return false;
       }
       return ensureNomediaFile(dir);
-    } catch {
+    } catch (error) {
+      appendErrorLog({
+        message: `[storageMigration] the destination folder could not be prepared: ${toError(error).message}`,
+        at: Date.now(),
+      });
       return false;
     }
   },
@@ -218,7 +222,11 @@ export const realMigrationIo: MigrationIo = {
       const back = probe.textSync();
       probe.delete();
       return back === 'ok';
-    } catch {
+    } catch (error) {
+      appendErrorLog({
+        message: `[storageMigration] the destination folder rejected the write probe: ${toError(error).message}`,
+        at: Date.now(),
+      });
       return false;
     }
   },
