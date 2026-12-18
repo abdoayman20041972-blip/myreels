@@ -280,6 +280,9 @@ export const strings = {
   deviceFoldersSection: 'مجلدات الجهاز',
   folderOrderTitle: 'ترتيب المجلدات',
   folderOrderEmpty: 'لا توجد مجلدات بعد',
+  deviceFoldersEmptySection: 'مجلدات مالهاش فيديوهات',
+  deviceFoldersEmptyNote:
+    'ألبومات موجودة على الجهاز بس مفيهاش فيديوهات ظاهرة دلوقتي. مابتظهرش في الشبكة الرئيسية، وسايبينها هنا عشان تقدر تسمّيها أو ترتّبها.',
   folderOrderNote: 'اضغط على النقاط الثلاث لتغيير الاسم أو نقل المجلد لأعلى أو لأسفل.',
   folderMenuLabel: 'خيارات المجلد',
   folderMenuRename: 'تغيير الاسم',

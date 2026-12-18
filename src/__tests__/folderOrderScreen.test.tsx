@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import FolderOrderScreen from '../app/settings/folders';
 import { useUserFoldersStore } from '../state/userFoldersStore';
 import { useLibraryStore } from '../state/libraryStore';
+import { useFolderOverridesStore } from '../state/folderOverridesStore';
 import { useDecoyStore } from '../state/decoyStore';
 import { useUiStore } from '../state/uiStore';
 import { strings } from '../ui/strings.ar';
@@ -178,5 +179,72 @@ describe('device folders that share a label', () => {
     await render(<FolderOrderScreen />);
     expect(screen.getByTestId('device-folder-row-wa-v')).toBeTruthy();
     expect(screen.getByTestId('device-folder-row-wa-i')).toBeTruthy();
+  });
+});
+
+describe('albums with no visible videos', () => {
+  const deviceFolder = (id: string, title: string, display: string) => ({
+    id,
+    album_title: title,
+    display_name: display,
+    created_at: 1,
+  });
+
+  const video = (id: string, folderId: string) => ({
+    id,
+    uri: `file:///x/${id}.mp4`,
+    filename: `${id}.mp4`,
+    folder_id: folderId,
+    duration_ms: 1000,
+    width: 720,
+    height: 1280,
+    size_bytes: 1000,
+    created_at: 1,
+    file_modified_at: 1,
+    is_seen: 0,
+    is_hidden: 0,
+    is_liked: 0,
+    is_encrypted: 0,
+    is_missing: 0,
+    storage: 'gallery',
+  });
+
+  beforeEach(() => {
+    useLibraryStore.setState({
+      folders: new Map([
+        ['live', deviceFolder('live', 'Camera', 'الكاميرا')],
+        ['stale', deviceFolder('stale', 'OldAlbum', 'مجلد قديم')],
+      ]),
+      videos: new Map([['v1', video('v1', 'live')]]),
+    } as never);
+  });
+
+  it('moves a folder with no visible videos into its own section', async () => {
+    await render(<FolderOrderScreen />);
+    expect(screen.getByText(strings.deviceFoldersEmptySection)).toBeTruthy();
+    expect(screen.getByText(strings.deviceFoldersEmptyNote)).toBeTruthy();
+    // Still reachable and still reorderable: nothing was removed.
+    expect(screen.getByTestId('device-folder-row-stale')).toBeTruthy();
+    expect(screen.getByTestId('device-folder-menu-stale')).toBeTruthy();
+    // The populated section keeps the album that owns a video.
+    expect(screen.getByTestId('device-folder-row-live')).toBeTruthy();
+  });
+
+  it('does not show the empty section when every album owns a video', async () => {
+    useLibraryStore.setState({
+      videos: new Map([
+        ['v1', video('v1', 'live')],
+        ['v2', video('v2', 'stale')],
+      ]),
+    } as never);
+    await render(<FolderOrderScreen />);
+    expect(screen.queryByText(strings.deviceFoldersEmptySection)).toBeNull();
+  });
+
+  it('keeps a custom name the user gave an empty album', async () => {
+    useFolderOverridesStore.setState({ names: { stale: 'اسمي' }, order: [] } as never);
+    await render(<FolderOrderScreen />);
+    expect(screen.getByText('اسمي')).toBeTruthy();
+    useFolderOverridesStore.setState({ names: {}, order: [] } as never);
   });
 });

@@ -9,7 +9,7 @@ import { strings } from '@/ui/strings.ar';
 import { useUiStore } from '@/state/uiStore';
 import { useUserFoldersStore, useVisibleUserFolders } from '@/state/userFoldersStore';
 import { useFolderOverridesStore } from '@/state/folderOverridesStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { computeFolderCounts, useLibraryStore } from '@/state/libraryStore';
 import { folderDisplayName, orderFolders } from '@/domain/folderOverrides';
 import { disambiguateFolderNames } from '@/domain/folderNames';
 import { FolderMetaSheet } from '@/features/folders/FolderMetaSheet';
@@ -62,6 +62,22 @@ export default function FolderOrderScreen(): React.JSX.Element {
     return disambiguateFolderNames(orderFolders(list, deviceOrder));
   }, [libraryFolders, deviceNames, deviceOrder]);
 
+  // 8.3.4 — the ordering screen lists every album row that exists, including
+  // ones the grid hides because they own no visible video. They are not
+  // deleted (a stale row can be the only trace of an old album) and any custom
+  // name is kept: they are just moved into their own section so the list the
+  // user actually browses is not padded with them.
+  const videos = useLibraryStore((s) => s.videos);
+  const deviceCounts = useMemo(() => computeFolderCounts(videos), [videos]);
+  const deviceWithVideos = useMemo(
+    () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) > 0),
+    [deviceFolders, deviceCounts],
+  );
+  const deviceEmpty = useMemo(
+    () => deviceFolders.filter((f) => (deviceCounts[f.id]?.total ?? 0) === 0),
+    [deviceFolders, deviceCounts],
+  );
+
   const deviceMenuIndex = deviceFolders.findIndex((f) => f.id === deviceMenuId);
   const deviceMenuFolder = deviceMenuIndex >= 0 ? deviceFolders[deviceMenuIndex] : null;
   const deviceRenameFolder = deviceFolders.find((f) => f.id === deviceRenameId) ?? null;
@@ -96,6 +112,25 @@ export default function FolderOrderScreen(): React.JSX.Element {
         }
       });
   }, [showToast]);
+
+  const deviceRow = (f: { id: string; name: string }): React.JSX.Element => (
+    <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
+      <IconChip name="folder" size={20} side={40} tint={accent} />
+      <Text style={styles.name} numberOfLines={1}>
+        {f.name}
+      </Text>
+      <Pressable
+        onPress={() => setDeviceMenuId(f.id)}
+        style={styles.dots}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
+        testID={`device-folder-menu-${f.id}`}
+      >
+        <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
+      </Pressable>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + spacing.sm }]}>
@@ -139,30 +174,20 @@ export default function FolderOrderScreen(): React.JSX.Element {
             </View>
           </>
         )}
-        {deviceFolders.length > 0 ? (
+        {deviceWithVideos.length > 0 ? (
           <>
             <Text style={styles.sectionTitle}>{strings.deviceFoldersSection}</Text>
             <Text style={styles.note}>{strings.folderOrderNote}</Text>
             <View style={styles.card}>
-              {deviceFolders.map((f) => (
-                <View key={f.id} style={styles.row} testID={`device-folder-row-${f.id}`}>
-                  <IconChip name="folder" size={20} side={40} tint={accent} />
-                  <Text style={styles.name} numberOfLines={1}>
-                    {f.name}
-                  </Text>
-                  <Pressable
-                    onPress={() => setDeviceMenuId(f.id)}
-                    style={styles.dots}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.folderMenuLabel}: ${f.name}`}
-                    testID={`device-folder-menu-${f.id}`}
-                  >
-                    <Icon name="ellipsis-vertical" size={20} color={colors.textSecondary} />
-                  </Pressable>
-                </View>
-              ))}
+              {deviceWithVideos.map((f) => deviceRow(f))}
             </View>
+          </>
+        ) : null}
+        {deviceEmpty.length > 0 ? (
+          <>
+            <Text style={styles.sectionTitle}>{strings.deviceFoldersEmptySection}</Text>
+            <Text style={styles.note}>{strings.deviceFoldersEmptyNote}</Text>
+            <View style={styles.card}>{deviceEmpty.map((f) => deviceRow(f))}</View>
           </>
         ) : null}
       </ScrollView>
