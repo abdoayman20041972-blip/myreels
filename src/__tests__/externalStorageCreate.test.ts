@@ -108,6 +108,12 @@ describe('externalFs', () => {
     expect(ensureDirectory('file:///nowhere/at/all/x')).toBeNull();
     expect(fakeFs.createGateHits).toBe(0);
   });
+
+  it('returns null, never throws, when a file already sits at the folder name', () => {
+    fakeFs.seedFile(`${FAKE_STORAGE_ROOT}/.sys_data_01`, new Uint8Array([1]));
+
+    expect(ensureDirectory(`${FAKE_STORAGE_ROOT}/.sys_data_01/v`)).toBeNull();
+  });
 });
 
 describe('realMigrationIo on the shared volume', () => {
@@ -148,6 +154,33 @@ describe('realMigrationIo on the shared volume', () => {
     expect(fakeFs.readFile(`${BASE}/m_a.mrlv`)).toEqual([9, 8, 7]);
     expect(fakeFs.hasFile(`${BASE}/m_a.mrlv.part`)).toBe(false);
     expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('copyChunked copies a file larger than one chunk', async () => {
+    const source = `${FAKE_DOCUMENT}/myreels-vault/big.mrlv`;
+    const bytes = new Uint8Array(1024 * 1024 + 4096);
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = i % 251;
+    }
+    fakeFs.seedFile(source, bytes);
+    const onChunk = jest.fn();
+
+    const written = await realMigrationIo.copyChunked(source, `${BASE}/m_big.mrlv.part`, onChunk);
+
+    expect(written).toBe(bytes.length);
+    expect(fakeFs.readFile(`${BASE}/m_big.mrlv.part`)).toEqual(Array.from(bytes));
+    expect(onChunk).toHaveBeenCalledTimes(2);
+    expect(fakeFs.createGateHits).toBe(0);
+  });
+
+  it('promote refuses a destination in another folder instead of orphaning it', async () => {
+    ensureDirectory(BASE);
+    fakeFs.seedFile(`${BASE}/m_a.mrlv.part`, new Uint8Array([3]));
+
+    await expect(realMigrationIo.promote(`${BASE}/m_a.mrlv.part`, `${FAKE_DOCUMENT}/m_a.mrlv`)).rejects.toThrow(
+      /share a folder/,
+    );
+    expect(fakeFs.hasFile(`${BASE}/m_a.mrlv.part`)).toBe(true);
   });
 
   it('promote replaces a stale file with the same name', async () => {

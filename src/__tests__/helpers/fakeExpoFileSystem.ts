@@ -245,6 +245,11 @@ export class Directory {
       throw new Error(`parent directory does not exist (${this.uri})`);
     }
     const child = new Directory(joinUri(this.uri, [name]));
+    if (fakeFs.hasFile(child.uri)) {
+      // The real mkdir() returns false and expo ignores it; the caller then
+      // finds no folder. Modelled as a throw so ensureDirectory's catch runs.
+      throw new Error(`a file already sits at ${child.uri}`);
+    }
     fakeFs.entries.set(child.uri, { kind: 'dir' });
     return child;
   }
