@@ -39,6 +39,7 @@ import {
   type StorageTargetMode,
 } from './storageSettings';
 import { currentExternalBase } from './externalBase';
+import { createEmptyFile, ensureDirectory } from './externalFs';
 
 // 8.3.1 — the base resolution moved to its own module so the usage scan, the
 // sweeper, the delete path and the key probe can share it instead of each
@@ -186,11 +187,14 @@ export const realMigrationIo: MigrationIo = {
   remove: quietRemove,
   ensureDir(dirUri) {
     try {
-      const dir = new Directory(dirUri);
-      if (!dir.exists) {
-        dir.create({ idempotent: true });
+      // `Directory.create()` threw on every missing folder: its write gate is
+      // `File.canWrite()` of the folder itself, which a folder that does not
+      // exist yet fails. ensureDirectory() builds it through its parent.
+      const dir = ensureDirectory(dirUri);
+      if (!dir) {
+        return false;
       }
-      return dir.exists && ensureNomediaFile(dir);
+      return ensureNomediaFile(dir);
     } catch {
       return false;
     }
